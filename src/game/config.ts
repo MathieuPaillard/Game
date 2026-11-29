@@ -1438,6 +1438,123 @@ export const ENCAMPMENT_GATE: Point[] = (() => {
   return [a, b, outward(b), outward(a)]
 })()
 
+// --- La carte commune ---
+// Le monde que partageront de nombreux joueurs. Ses zones forment des anneaux autour du centre, de plus
+// en plus riches et dangereuses vers lui : les cités naissent dans la zone extérieure, et les meilleures
+// terres sont au centre. Des barrières de montagnes séparent les zones ; chaque passage est gardé par un
+// grand campement (une porte qu'ouvre la clef de son gardien). Chaque zone est partagée en régions,
+// chacune avec son terrain. geography.ts calcule cette carte à partir de ces chiffres, toujours la même.
+// (Elle ne remplace pas encore les alentours : c'est la première étape de la carte commune.)
+
+export type TerrainId = 'plains' | 'forest' | 'hills' | 'marsh' | 'ancient'
+
+export interface TerrainDef {
+  id: TerrainId
+  name: string
+  icon: string
+  /** La famille de troupes qui s'y bat le mieux (aucune au centre). */
+  family: Family | null
+  /** La ressource que ses gisements donnent le plus souvent. */
+  resource: ResourceId
+}
+
+export const TERRAINS: TerrainDef[] = [
+  { id: 'plains', name: 'Plaines', icon: '🌾', family: 'rider', resource: 'food' },
+  { id: 'forest', name: 'Forêts', icon: '🌲', family: 'archer', resource: 'wood' },
+  { id: 'hills', name: 'Collines', icon: '⛰️', family: 'warrior', resource: 'stone' },
+  { id: 'marsh', name: 'Marais', icon: '🐸', family: 'mage', resource: 'mana' },
+  { id: 'ancient', name: 'Terres anciennes', icon: '✨', family: null, resource: 'gold' },
+]
+
+/** Une région : une part d'une zone, avec son nom et son terrain. */
+export interface RegionDef {
+  name: string
+  terrain: TerrainId
+}
+
+export interface ZoneDef {
+  id: number
+  name: string
+  /**
+   * Ses régions, qui se partagent l'anneau à parts égales, dans le sens des aiguilles d'une montre à
+   * partir de l'est.
+   */
+  regions: RegionDef[]
+}
+
+/** Les zones, de l'extérieur vers le centre. */
+export const ZONES: ZoneDef[] = [
+  {
+    id: 1,
+    name: 'Les Marches',
+    regions: [
+      { name: 'Plaines d’Aubeval', terrain: 'plains' },
+      { name: 'Forêt des Murmures', terrain: 'forest' },
+      { name: 'Collines Rousses', terrain: 'hills' },
+      { name: 'Marais de Brumefonde', terrain: 'marsh' },
+      { name: 'Plaines du Couchant', terrain: 'plains' },
+      { name: 'Forêt de Sombrebois', terrain: 'forest' },
+      { name: 'Collines Grises', terrain: 'hills' },
+      { name: 'Marais des Saules', terrain: 'marsh' },
+    ],
+  },
+  {
+    id: 2,
+    name: 'Les Terres sauvages',
+    regions: [
+      { name: 'Hauts de Pierrecendre', terrain: 'hills' },
+      { name: 'Tourbières d’Ombre', terrain: 'marsh' },
+      { name: 'Lande Dorée', terrain: 'plains' },
+      { name: 'Bois Anciens', terrain: 'forest' },
+    ],
+  },
+  { id: 3, name: 'Le Cœur du royaume', regions: [{ name: 'Le Cœur du royaume', terrain: 'ancient' }] },
+]
+
+/** La carte commune est un carré de ce côté, en unités de carte (les alentours d'aujourd'hui font 3 000 sur 1 200). */
+export const MAP_SIZE = 8000
+
+/**
+ * Les barrières de montagnes entre les zones, de l'extérieur vers le centre : l'anneau qu'elles
+ * occupent (leurs rayons), leurs passages (un au milieu de chaque région de la zone qu'elles bordent
+ * vers le centre… ou de celle d'avant), et le rayon du cirque de chaque grand campement.
+ */
+export const BARRIERS: { inner: number; outer: number; passes: number; cirque: number }[] = [
+  { inner: 2300, outer: 2500, passes: 8, cirque: 230 },
+  { inner: 1000, outer: 1200, passes: 4, cirque: 260 },
+]
+/** Le mur d'un cirque : son épaisseur, et le nombre de ses côtés (l'entrée et la porte en prennent un chacune). */
+export const CIRQUE_WALL = 120
+export const CIRQUE_SIDES = 10
+
+/**
+ * Les places de départ des cités : un anneau dans la zone extérieure, à ce rayon (deux places par
+ * région, de part et d'autre de son passage), et une dans chaque coin de la carte, à ce rayon.
+ */
+export const START_RING = 3150
+export const START_CORNER = 4800
+
+/** Un lieu à tenir : tant qu'une armée l'occupe, il donne un avantage à sa cité. */
+export interface PlaceDef {
+  id: string
+  name: string
+  icon: string
+  /** Sa zone, et sa région (dans cette zone). */
+  zone: number
+  region: number
+}
+
+/** Les lieux à tenir : un sanctuaire dans chaque région des Terres sauvages, et l'autel au centre. */
+export const PLACES: PlaceDef[] = [
+  { id: 'rockShrine', name: 'Sanctuaire de la Roche', icon: '🏛️', zone: 2, region: 0 },
+  { id: 'mistShrine', name: 'Sanctuaire des Brumes', icon: '🏛️', zone: 2, region: 1 },
+  { id: 'harvestShrine', name: 'Sanctuaire des Moissons', icon: '🏛️', zone: 2, region: 2 },
+  { id: 'sylvanShrine', name: 'Sanctuaire des Sylves', icon: '🏛️', zone: 2, region: 3 },
+  { id: 'ancientAltar', name: 'Autel des Anciens', icon: '🌟', zone: 3, region: 0 },
+]
+/** Les sanctuaires se dressent à ce rayon, au milieu de leur région. */
+export const SHRINE_RING = 1750
+
 /** Vitesse de marche des armées, en unités de carte par seconde (Marche forcée l'augmente). */
 export const MARCH_SPEED = 10
 /** Tant que des armées sont dehors, le monde avance par pas d'une seconde. */

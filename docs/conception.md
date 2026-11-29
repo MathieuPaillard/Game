@@ -159,6 +159,14 @@ Boucle de jeu : récolter des ressources → construire et améliorer → entra�
 
 - **[Décidé]** Une carte commune à tous les joueurs d'un serveur : cités, gisements de ressources, monstres, lieux légendaires.
 - **[Décidé]** Des **alliances** : entraide, attaques groupées, territoire commun.
+- **[Décidé]** On commence la carte commune, avec une vision multijoueur : de nombreux nouveaux joueurs arrivent, donc il faut de nombreuses places de départ. Les zones les plus intéressantes sont au centre, pas à l'extérieur (le 29 novembre 2026).
+- **[Décidé]** La carte se partage en **zones** de plus en plus riches vers le centre, chacune faite de régions qui ont chacune leur **terrain** (le 29 novembre 2026).
+- **[Décidé]** Les avantages des zones : des **gisements plus riches**, des **bonus selon le terrain**, des **lieux à tenir** et un **butin rare** (le 29 novembre 2026).
+- **[Décidé]** On passe d'une zone à la suivante par un **grand campement**, comme celui des Crocs : il faut vaincre son gardien, prendre la clef et ouvrir la porte (le 29 novembre 2026).
+- **[Proposition]** Le plan de la carte commune (`src/game/geography.ts` le calcule, et une page le montre) : un carré de 8 000 unités de côté (les alentours d'aujourd'hui tiendraient dans une seule région), avec trois zones en anneaux. **Les Marches**, la zone extérieure, ont 8 régions et 20 places de départ : 16 sur un anneau, deux par région, et 4 dans les coins. **Les Terres sauvages** ont 4 régions, chacune avec un sanctuaire. **Le Cœur du royaume**, au centre, a l'Autel des Anciens. Deux anneaux de montagnes séparent les zones ; leurs passages sont 8 grands campements entre les Marches et les Terres sauvages, et 4 entre les Terres sauvages et le Cœur, chacun dans un cirque, avec l'entrée côté extérieur et la porte côté centre. D'une place de départ au centre, il faut environ 6 minutes de marche, portes ouvertes.
+- **[Proposition]** Les terrains : Plaines (les cavaliers s'y battent mieux ; la nourriture), Forêts (les archers ; le bois), Collines (les guerriers ; la pierre), Marais (les mages ; le mana) et, au centre, les Terres anciennes (l'or). Sur son terrain, une troupe frapperait 15 % plus fort, et les gisements de la ressource du terrain y seraient plus nombreux et plus riches. Les régions : Plaines d'Aubeval, Forêt des Murmures, Collines Rousses, Marais de Brumefonde, Plaines du Couchant, Forêt de Sombrebois, Collines Grises et Marais des Saules dans les Marches ; Hauts de Pierrecendre, Tourbières d'Ombre, Lande Dorée et Bois Anciens dans les Terres sauvages.
+- **[Proposition]** Les lieux à tenir, gardés d'abord par des monstres : une armée qui les occupe donne leur avantage à sa cité, tant qu'elle y reste. Les sanctuaires des Moissons, des Sylves, de la Roche et des Brumes : +10 % de nourriture, de bois, de pierre ou de mana. L'Autel des Anciens : +10 % d'or et +5 % d'attaque pour toutes les troupes.
+- **[Proposition]** Le butin rare : les monstres laissent parfois des accélérations (−5 min, −1 h, −8 h) pour un chantier, une recherche ou un entraînement, plus souvent vers le centre.
 - **[Proposition]** En attendant la carte commune (étape 4), une carte des « alentours » de la cité, avec cinq camps de monstres, du niveau 1 au niveau 5 : Tanière de loups, Campement gobelin, Ruines hantées, Antre du troll et, de l'autre côté de la rivière, le Nid de la vouivre. Chaque victoire rapporte son butin.
 - **[Décidé]** Un camp vaincu se repeuple au bout d'un moment : toutes les 2 heures pendant les essais, toutes les 8 heures une fois le jeu en ligne. En attendant, il est vide, et la carte dit quand ses monstres reviennent.
 - **[Proposition]** Un camp vide se voit sur la carte : des tentes pâlies, sans feu de camp, et sous son nom le temps avant le retour de ses monstres. On ne peut pas l'attaquer ; une armée qui l'atteint alors qu'une autre vient de le vider attend sur place.
@@ -256,6 +264,16 @@ La suite, décidée le 27 novembre 2026, dans l'ordre :
 6. Le dragon dans l'armée : le cône de flammes et les natures de dragon. *Fait* : le cône toutes les 3 manches ; Braise, Givre, Orage et Écaille.
 7. La progression sur plusieurs mois : des durées bien plus longues, des niveaux sans limite. *Fait* : le bouton « Terminer » du mode d'essai, 50 niveaux et leurs durées, les rangs des troupes, les grandes recherches, les cercles de recherches, et les monstres qui suivent le Château.
 8. Les éclaireurs et le brouillard de guerre.
+
+Puis, à la demande du propriétaire (le 29 novembre 2026), la **carte commune**, en cinq étapes :
+
+1. La géographie : les zones, les régions et leurs terrains, les passages et leurs grands campements, les places de départ et les lieux à tenir. *Fait* : calculée par le jeu, et montrée sur une page.
+2. Jouer seul sur la grande carte : elle remplace les alentours.
+3. Les avantages des zones : les terrains, les gisements, les lieux à tenir, le butin rare.
+4. Plusieurs cités dans le même monde.
+5. Le monde partagé sur le serveur : chaque nouveau joueur reçoit une place de départ libre.
+
+Ensuite : les attaques entre joueurs, les alliances, les éclaireurs et le brouillard de guerre.
 
 - **[Décidé]** Pour les essais, un **mode d'essai** renforce les troupes du joueur, pour tester seul ce qui demande normalement plusieurs joueurs. Il ne sert qu'aux parties sans compte : le serveur le refuse.
 - **[Proposition]** Il s'active dans le Menu. Les troupes du joueur et son dragon frappent et encaissent alors 10 fois plus, y compris quand ils défendent la cité, et une étiquette « Essai ×10 » reste visible en haut de l'écran.
