@@ -36,6 +36,7 @@ import {
   PATROL_RADIUS,
   PATROL_SPEED,
   QUESTS,
+  CAMPS,
   RACES,
   RAID_CASTLE_LEVEL,
   RAID_FIRST_SECONDS,
@@ -145,6 +146,7 @@ import {
   getBandKind,
   getBuilding,
   getCamp,
+  campKindOf,
   getHero,
   getHeroDef,
   getMonster,
@@ -653,7 +655,7 @@ describe('la limite des réserves', () => {
   })
 
   it('le butin entre même au-delà de la limite : rien de ce que rapporte une armée n’est perdu', () => {
-    const den = getCamp('wolfDen')
+    const den = campKindOf('wolfDen')
     const room = storageCapacity(cramped({}))
     const kept = RESOURCE_IDS.find((id) => id !== 'food' && (den.loot[id] ?? 0) > 0)!
     const game = { ...cramped({ food: 1e9, wood: room, stone: room, gold: room, mana: room }), troops: army({ warrior: 1000 }) }
@@ -1029,7 +1031,7 @@ describe('les batailles', () => {
     expect(report.outcome).toBe('victory')
     expect(report.rounds.length).toBeGreaterThanOrEqual(MIN_BATTLE_ROUNDS)
     // Les loups tombent peu à peu : jamais plus d'un dixième de la meute à chaque manche.
-    const wolves = getCamp('wolfDen').defenders.wolf ?? 0
+    const wolves = campKindOf('wolfDen').defenders.wolf ?? 0
     for (const round of report.rounds) {
       expect(round.enemyLost.wolf ?? 0).toBeLessThanOrEqual(Math.ceil(wolves / MIN_BATTLE_ROUNDS))
     }
@@ -1118,7 +1120,7 @@ describe('les batailles', () => {
     const taken = loadSize(report.loot)
     expect(taken).toBeGreaterThan(0)
     expect(taken).toBeLessThanOrEqual(200)
-    expect(taken).toBeLessThan(loadSize(getCamp('wolfDen').loot))
+    expect(taken).toBeLessThan(loadSize(campKindOf('wolfDen').loot))
     expect(loadSize(won.armies[0].load)).toBeLessThanOrEqual(carryCapacity(won, won.armies[0].troops) + 1e-9)
   })
 
@@ -1142,7 +1144,7 @@ describe('les batailles', () => {
     const ally = allyIn(fighting)!
     const own = fighterHealth(ally)
     const foe = fighterHealth(foeIn(fighting)!)
-    const wolves = (getCamp('wolfDen').defenders.wolf ?? 0) * getMonster('wolf').health
+    const wolves = (campKindOf('wolfDen').defenders.wolf ?? 0) * getMonster('wolf').health
     expect(own.start).toBeCloseTo(30 * getUnit('warrior').health * ally.healthFactor)
     expect(foe.start).toBe(wolves)
     // Deux manches : chaque camp a perdu de la vie, jamais plus d'un dixième à chaque manche.
@@ -1164,10 +1166,11 @@ describe('les batailles', () => {
 
   it('victorieuse, l’armée reste sur place avec le butin, puis le rapporte à la cité', () => {
     const den = getCamp('wolfDen')
+    const loot = campKindOf('wolfDen').loot
     const start = startMarch(richGame({}, { warrior: 1000 }), toCamp('wolfDen'), army({ warrior: 1000 }), T0)
     const won = runUntil(start, (s) => s.reports.length > 0)
-    expect(won.reports[0]).toMatchObject({ foe: toCamp('wolfDen'), outcome: 'victory', ambush: false, loot: den.loot })
-    expect(won.armies[0]).toMatchObject({ status: 'idle', order: null, position: den.position, load: den.loot })
+    expect(won.reports[0]).toMatchObject({ foe: toCamp('wolfDen'), outcome: 'victory', ambush: false, loot: loot })
+    expect(won.armies[0]).toMatchObject({ status: 'idle', order: null, position: den.position, load: loot })
 
     const home = runUntil(orderArmy(won, won.armies[0].id, CITY_TARGET, won.updatedAt), (s) => s.armies.length === 0)
     expect(home.troops.warrior).toBe(1000 - won.reports[0].lost.warrior)
@@ -1175,7 +1178,7 @@ describe('les batailles', () => {
     const hours = (home.updatedAt - start.updatedAt) / HOUR
     for (const id of RESOURCE_IDS.filter((r) => r !== 'food')) {
       const produced = productionPerHour(start)[id] * hours
-      expect(home.resources[id] - start.resources[id] - produced).toBeCloseTo(den.loot[id] ?? 0)
+      expect(home.resources[id] - start.resources[id] - produced).toBeCloseTo(loot[id] ?? 0)
     }
   })
 
@@ -1183,7 +1186,7 @@ describe('les batailles', () => {
     const troops = army({ warrior: 20, archer: 10 })
     const start = startMarch(richGame({}, troops), toCamp('goblinCamp'), troops, T0)
     const report = runUntil(start, (s) => s.reports.length > 0).reports[0]
-    expect(report.enemies).toEqual(getCamp('goblinCamp').defenders)
+    expect(report.enemies).toEqual(campKindOf('goblinCamp').defenders)
     expect(report.rounds.length).toBeGreaterThan(0)
     // Les pertes de chaque manche s'additionnent pour donner les pertes totales.
     for (const id of UNIT_IDS) {
@@ -1192,6 +1195,24 @@ describe('les batailles', () => {
     for (const [id, lost] of Object.entries(report.enemyLost)) {
       expect(report.rounds.reduce((sum, r) => sum + (r.enemyLost[id as keyof typeof r.enemyLost] ?? 0), 0)).toBe(lost)
     }
+  })
+
+  it('un camp est d’une sorte, qui donne ses défenseurs et son butin ; sa victoire compte pour sa sorte', () => {
+    // Chaque camp de la carte est d'une sorte connue.
+    for (const camp of CAMPS) expect(campKindOf(camp.id).id).toBe(camp.kind)
+    const start = startMarch(richGame({}, { warrior: 1000 }), toCamp('trollLair'), army({ warrior: 1000 }), T0)
+    const won = runUntil(start, (s) => s.reports.length > 0)
+    const kind = campKindOf('trollLair')
+    expect(won.reports[0]).toMatchObject({
+      foe: { type: 'camp', camp: 'trollLair', kind: kind.id },
+      enemies: kind.defenders,
+      outcome: 'victory',
+      loot: kind.loot,
+    })
+    expect(won.stats.campsDefeated).toEqual({ [kind.id]: 1 })
+    // L'objectif « un Antre du troll » compte les victoires contre cette sorte de camp.
+    const quest = QUESTS.find((q) => q.goal.kind === 'camp' && q.goal.camp === kind.id)!
+    expect(questProgress(won, quest)).toEqual({ current: 1, target: 1 })
   })
 
   it('une armée anéantie disparaît, sans butin', () => {
@@ -1930,7 +1951,7 @@ describe('les héros', () => {
 
   it('le héros gagne de l’expérience pour chaque monstre vaincu', () => {
     const game = recruitHero(richGame({ castle: 5 }, { warrior: 1000 }), 'ysolde', T0)
-    const den = getCamp('wolfDen')
+    const den = campKindOf('wolfDen')
     const won = runUntil(startMarch(game, toCamp('wolfDen'), army({ warrior: 1000 }), T0, 'ysolde'), (s) =>
       s.reports.length > 0,
     )

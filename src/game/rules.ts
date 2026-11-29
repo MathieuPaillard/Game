@@ -36,6 +36,7 @@ import {
   BATTLE_ROUND_SECONDS,
   BUILDINGS,
   CAMPS,
+  CAMP_KINDS,
   COST_POWER,
   DRAGON_ATTACK,
   DRAGON_BREATH_EVERY,
@@ -125,6 +126,8 @@ import {
   type BuildingId,
   type CampDef,
   type CampId,
+  type CampKindDef,
+  type CampKindId,
   type DragonNature,
   type DragonNatureDef,
   type EncampmentBandDef,
@@ -204,12 +207,12 @@ export type Target =
   | { type: 'city' }
 
 /**
- * Contre qui une bataille a lieu, pour les rapports : un camp, ou une sorte de bande et son niveau
- * (`raid` : cette bande était un raid, en marche vers la cité). Un piège du grand campement a aussi
- * son rapport, sans bataille.
+ * Contre qui une bataille a lieu, pour les rapports : un camp (et sa sorte, qui le nomme même s'il a
+ * disparu de la carte), ou une sorte de bande et son niveau (`raid` : cette bande était un raid, en
+ * marche vers la cité). Un piège du grand campement a aussi son rapport, sans bataille.
  */
 export type Foe =
-  | { type: 'camp'; camp: CampId }
+  | { type: 'camp'; camp: CampId; kind: CampKindId }
   | { type: 'band'; kind: BandKindId; level: number; raid?: boolean }
   | { type: 'trap' }
 
@@ -516,8 +519,8 @@ export interface Stats {
   gathered: number
   /** Raids repoussés : vaincus aux portes de la cité, ou interceptés en chemin. */
   raidsRepelled: number
-  /** Victoires contre chaque camp de monstres. */
-  campsDefeated: Partial<Record<CampId, number>>
+  /** Victoires contre chaque sorte de camp de monstres. */
+  campsDefeated: Partial<Record<CampKindId, number>>
 }
 
 /** Tout ce qu'il faut savoir sur une partie. Les heures sont en millisecondes (comme Date.now()). */
@@ -685,8 +688,19 @@ export function getMonster(id: MonsterId): MonsterDef {
   return byId(MONSTERS, id)
 }
 
+/** Un camp de la carte. */
 export function getCamp(id: CampId): CampDef {
   return byId(CAMPS, id)
+}
+
+/** Une sorte de camp : son nom, son niveau, ses défenseurs et son butin. */
+export function getCampKind(id: CampKindId): CampKindDef {
+  return byId(CAMP_KINDS, id)
+}
+
+/** La sorte d'un camp de la carte. */
+export function campKindOf(id: CampId): CampKindDef {
+  return getCampKind(getCamp(id).kind)
 }
 
 export function getBandKind(id: BandKindId): BandKindDef {
@@ -1888,7 +1902,7 @@ function removeArmy(state: GameState, id: number): GameState {
 /** Tout le butin que laisse un adversaire vaincu : un camp, une bande ou un raid (un piège n'en laisse aucun). */
 export function foeLoot(foe: Foe): Partial<Resources> {
   if (foe.type === 'trap') return {}
-  if (foe.type === 'camp') return { ...getCamp(foe.camp).loot }
+  if (foe.type === 'camp') return { ...getCampKind(foe.kind).loot }
   return foe.raid ? raidLoot(foe.kind, foe.level) : bandLoot(foe.kind, foe.level)
 }
 
@@ -2448,8 +2462,8 @@ function newFighter(state: GameState, ref: string, at: number, ambush: boolean):
     const band = getBand(state, Number(id))
     return band && monsterFighter(ref, bandFoe(band), band.monsters, at)
   }
-  const camp = getCamp(id as CampId)
-  return monsterFighter(ref, { type: 'camp', camp: camp.id }, camp.defenders, at)
+  const camp = getCamp(id)
+  return monsterFighter(ref, { type: 'camp', camp: camp.id, kind: camp.kind }, getCampKind(camp.kind).defenders, at)
 }
 
 /** Ce combattant s'arrête pour se battre : une armée est au combat, une bande quitte sa ronde (ou sa marche). */
@@ -2861,7 +2875,7 @@ function foeFalls(state: GameState, battleId: number, ref: string, at: number): 
     next = {
       ...next,
       campsCleared: { ...next.campsCleared, [kind.camp]: at + CAMP_RESPAWN_SECONDS * SECOND },
-      stats: { ...stats, campsDefeated: { ...stats.campsDefeated, [kind.camp]: (stats.campsDefeated[kind.camp] ?? 0) + 1 } },
+      stats: { ...stats, campsDefeated: { ...stats.campsDefeated, [kind.kind]: (stats.campsDefeated[kind.kind] ?? 0) + 1 } },
     }
   } else if (kind.type === 'band') {
     // Un raid arrêté en chemin, ou aux portes, n'atteindra jamais la cité : il est repoussé.

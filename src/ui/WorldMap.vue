@@ -24,6 +24,7 @@ import {
   fighterPosition,
   getArmy,
   getBand,
+  getCampKind,
   foeLevel,
   getBandKind,
   getHeroDef,
@@ -358,15 +359,16 @@ const dangers = computed(() => {
 const camps = computed(() =>
   CAMPS.filter((camp) => shown(camp.position.x, camp.position.y)).map((camp) => {
     const target: Target = { type: 'camp', camp: camp.id }
+    const kind = getCampKind(camp.kind)
     // Vaincu, le camp reste vide un moment : on voit quand ses monstres reviennent.
     const until = campEmptyUntil(props.state, camp.id, props.now)
     return {
       key: camp.id,
       target,
       ...camp.position,
-      name: camp.name,
-      level: camp.level,
-      icon: until === null ? monstersIcon(camp.defenders) : '⛺',
+      name: kind.name,
+      level: kind.level,
+      icon: until === null ? monstersIcon(kind.defenders) : '⛺',
       back: until === null ? null : until - props.now,
       selected: isSelectedTarget(target) || isOrdered(target),
       // Le cône du dragon vient de toucher ses défenseurs : la manche où il les a touchés, sinon null.

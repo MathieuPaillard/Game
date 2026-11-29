@@ -1649,25 +1649,23 @@ export const MONSTERS: MonsterDef[] = [
   { id: 'demon', name: 'Démons des abîmes', icon: '😈', family: 'mage', attack: 480, health: 640, xp: 127, tier: 5 },
 ]
 
-export type CampId = 'wolfDen' | 'goblinCamp' | 'hauntedRuins' | 'trollLair' | 'wyvernNest'
+export type CampKindId = 'wolfDen' | 'goblinCamp' | 'hauntedRuins' | 'trollLair' | 'wyvernNest'
 
-export interface CampDef {
-  id: CampId
+/** Une sorte de camp : sur la carte, chaque camp est d'une sorte, qui dit son nom, ses défenseurs et son butin. */
+export interface CampKindDef {
+  id: CampKindId
   name: string
   level: number
-  /** Sa place sur la carte des alentours. */
-  position: Point
   defenders: Partial<Record<MonsterId, number>>
   /** Ce que l'armée rapporte en cas de victoire. */
   loot: Partial<Resources>
 }
 
-export const CAMPS: CampDef[] = [
+export const CAMP_KINDS: CampKindDef[] = [
   {
     id: 'wolfDen',
     name: 'Tanière de loups',
     level: 1,
-    position: { x: 560, y: 470 },
     defenders: { wolf: 8 },
     loot: { food: 250, wood: 150 },
   },
@@ -1675,7 +1673,6 @@ export const CAMPS: CampDef[] = [
     id: 'goblinCamp',
     name: 'Campement gobelin',
     level: 2,
-    position: { x: 1110, y: 430 },
     defenders: { goblin: 14, shaman: 4 },
     loot: { food: 400, wood: 400, stone: 250, gold: 80 },
   },
@@ -1683,7 +1680,6 @@ export const CAMPS: CampDef[] = [
     id: 'hauntedRuins',
     name: 'Ruines hantées',
     level: 3,
-    position: { x: 1190, y: 870 },
     defenders: { skeleton: 26, shaman: 6 },
     loot: { stone: 700, gold: 250, mana: 100 },
   },
@@ -1691,19 +1687,37 @@ export const CAMPS: CampDef[] = [
     id: 'trollLair',
     name: 'Antre du troll',
     level: 4,
-    position: { x: 360, y: 930 },
     defenders: { troll: 2, goblin: 30, wolf: 15 },
     loot: { food: 1200, wood: 1200, stone: 900, gold: 450, mana: 200 },
   },
   {
-    // Le plus redoutable des camps, de l'autre côté de la rivière : les vouivres y gardent leur nid.
+    // Le plus redoutable des camps : les vouivres y gardent leur nid.
     id: 'wyvernNest',
     name: 'Nid de la vouivre',
     level: 5,
-    position: { x: 230, y: 160 },
     defenders: { wyvern: 4, boar: 16, troll: 3 },
     loot: { food: 1500, wood: 1500, stone: 1500, gold: 800, mana: 500 },
   },
+]
+
+/** Le nom d'un camp de la carte. */
+export type CampId = string
+
+/** Un camp de la carte : sa sorte, et sa place. */
+export interface CampDef {
+  id: CampId
+  kind: CampKindId
+  position: Point
+}
+
+/** Les camps des alentours : un de chaque sorte, qui porte le nom de sa sorte. */
+export const CAMPS: CampDef[] = [
+  { id: 'wolfDen', kind: 'wolfDen', position: { x: 560, y: 470 } },
+  { id: 'goblinCamp', kind: 'goblinCamp', position: { x: 1110, y: 430 } },
+  { id: 'hauntedRuins', kind: 'hauntedRuins', position: { x: 1190, y: 870 } },
+  { id: 'trollLair', kind: 'trollLair', position: { x: 360, y: 930 } },
+  // De l'autre côté de la rivière.
+  { id: 'wyvernNest', kind: 'wyvernNest', position: { x: 230, y: 160 } },
 ]
 
 /**
@@ -2328,8 +2342,8 @@ export type QuestGoal =
   | { kind: 'gathered'; amount: number }
   /** Autant de raids repoussés aux portes de la cité. */
   | { kind: 'raids'; count: number }
-  /** Autant de victoires contre ce camp de monstres. */
-  | { kind: 'camp'; camp: CampId; count: number }
+  /** Autant de victoires contre des camps de cette sorte. */
+  | { kind: 'camp'; camp: CampKindId; count: number }
   /** Le dragon atteint ce niveau (le niveau 1 : il vient d'éclore). */
   | { kind: 'dragonLevel'; level: number }
 
@@ -2496,7 +2510,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'trollLair',
     name: 'L’Antre du troll',
-    description: 'Remporte une victoire contre l’Antre du troll.',
+    description: 'Remporte une victoire contre un Antre du troll.',
     goal: { kind: 'camp', camp: 'trollLair', count: 1 },
     reward: { food: 1500, gold: 600 },
   },

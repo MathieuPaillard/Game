@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DRAGON_NATURES, ENCAMPMENTS, QUESTS, RAID_CASTLE_LEVEL, RAID_FIRST_SECONDS, START_LEVELS, WORLD } from './config.ts'
-import { advance, bandPosition, emptyArmy, emptyTechs, newGame, startMarch } from './rules.ts'
+import { advance, bandPosition, emptyArmy, emptyTechs, newGame, startMarch, type Foe } from './rules.ts'
 import { restoreState } from './save.ts'
 
 const T0 = Date.UTC(2026, 0, 1)
@@ -161,6 +161,34 @@ describe('restoreState', () => {
     expect(restoreState({ ...saved, encampments: { [ENCAMPMENTS[0].id]: { resetAt: 'bientôt', gateOpen: false, sprung: [] } } })).toBeNull()
   })
 
+  it('une mêlée et des rapports d’avant les sortes de camps nomment leurs camps par leur sorte', () => {
+    // Une armée qui se bat contre le campement gobelin, sur une carte sans bandes.
+    const game = { ...newGame('humans', T0), bands: [], nextBandAt: null, encampments: {} }
+    let fighting = startMarch({ ...game, troops: { ...game.troops, warrior: 30 } }, { type: 'camp', camp: 'goblinCamp' }, { ...emptyArmy(), warrior: 30 }, T0)
+    for (let t = T0 + 1000; fighting.battles.length === 0; t += 1000) fighting = advance(fighting, t)
+    const battle = fighting.battles[0]
+    // Avant, un camp ne disait que son nom : on enlève sa sorte partout où il est nommé.
+    const unkind = (foe: Foe) => (foe.type === 'camp' ? { type: 'camp', camp: foe.camp } : foe)
+    const old = {
+      ...fighting,
+      battles: [
+        {
+          ...battle,
+          allies: battle.allies.map((ally) => ({ ...ally, met: ally.met.map((met) => ({ ...met, foe: unkind(met.foe) })) })),
+          foes: battle.foes.map((foe) => ({ ...foe, foe: unkind(foe.foe) })),
+        },
+      ],
+      reports: [
+        { at: T0, foe: { type: 'camp', camp: 'wolfDen' }, sent: {}, lost: {} },
+        // Un camp qui n'existe plus : son rapport ne peut plus le nommer, il est oublié.
+        { at: T0, foe: { type: 'camp', camp: 'vieuxCamp' }, sent: {}, lost: {} },
+      ],
+    }
+    const restored = restoreState(JSON.parse(JSON.stringify(old)))!
+    expect(restored.battles).toEqual([battle])
+    expect(restored.reports.map((report) => report.foes)).toEqual([[{ type: 'camp', camp: 'wolfDen', kind: 'wolfDen' }]])
+  })
+
   it('oublie une bande sans monstres, qu’une ancienne version laissait parfois sur la carte', () => {
     const game = newGame('humans', T0)
     const empty = { ...game.bands[0], monsters: { wolf: 0 } }
@@ -205,7 +233,9 @@ describe('restoreState', () => {
       healing: null,
     })
     expect(state?.reports[0]).toMatchObject({
-      foe: { type: 'camp', camp: 'wolfDen' },
+      // Avant que les camps aient une sorte, chacun était seul de la sienne, et portait son nom.
+      foe: { type: 'camp', camp: 'wolfDen', kind: 'wolfDen' },
+      foes: [{ type: 'camp', camp: 'wolfDen', kind: 'wolfDen' }],
       ambush: false,
       outcome: 'victory',
       startedAt: T0,
@@ -291,11 +321,17 @@ describe('restoreState', () => {
     expect(state.armies[0].troops).toEqual({ ...emptyArmy(), warrior: 30 })
     // Elle devient une mêlée à deux : l'armée face au camp.
     expect(state.battles[0].allies[0]).toMatchObject({ ref: 'army:5', target: 'camp:wolfDen', health: { ...emptyArmy(), warrior: 1500 } })
-    expect(state.battles[0].foes[0]).toMatchObject({ ref: 'camp:wolfDen', camp: 'wolfDen', target: 'army:5' })
+    expect(state.battles[0].foes[0]).toMatchObject({
+      ref: 'camp:wolfDen',
+      camp: 'wolfDen',
+      target: 'army:5',
+      foe: { type: 'camp', camp: 'wolfDen', kind: 'wolfDen' },
+    })
     // La bataille se joue jusqu'au bout, sans valeur absurde.
     const later = advance(state, T0 + 10 * 60_000)
     expect(later.battles).toEqual([])
     expect(later.reports[0].outcome).toBe('victory')
+    expect(later.stats.campsDefeated).toEqual({ wolfDen: 1 })
     expect(Object.values(later.reports[0].lost).every(Number.isFinite)).toBe(true)
   })
 

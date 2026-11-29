@@ -31,6 +31,7 @@ import {
   getBandKind,
   campEmptyUntil,
   getCamp,
+  getCampKind,
   getHeroDef,
   getMonster,
   getNode,
@@ -84,13 +85,14 @@ const info = computed(() => {
   const target = props.target
   if (target.type === 'camp') {
     const camp = getCamp(target.camp)
+    const kind = getCampKind(camp.kind)
     return {
       key: camp.id,
       kind: 'camp' as const,
-      name: camp.name,
-      level: camp.level,
-      monsters: camp.defenders,
-      loot: camp.loot,
+      name: kind.name,
+      level: kind.level,
+      monsters: kind.defenders,
+      loot: kind.loot,
       emptyUntil: campEmptyUntil(props.state, camp.id, props.now),
     }
   }

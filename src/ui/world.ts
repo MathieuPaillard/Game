@@ -6,7 +6,7 @@ import {
   fighterHealth,
   fighterOf,
   getBand,
-  getCamp,
+  campKindOf,
   getMonster,
   getNode,
   raidArrival,
@@ -110,7 +110,7 @@ export function targetName(state: GameState, target: Target): string {
     case 'point':
       return 'cet endroit'
     case 'camp':
-      return getCamp(target.camp).name
+      return campKindOf(target.camp).name
     case 'band': {
       const band = getBand(state, target.band)
       return band ? bandName(band) : 'une bande disparue'

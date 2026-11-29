@@ -2,6 +2,8 @@
 // version plus ancienne du jeu qui l'a enregistrée.
 
 import {
+  CAMPS,
+  CAMP_KINDS,
   DRAGON_NATURES,
   ENCAMPMENTS,
   QUESTS,
@@ -15,6 +17,7 @@ import {
   WORLD_TICK_SECONDS,
   type Army,
   type CampId,
+  type CampKindId,
   type EncampmentId,
   type MonsterId,
   type Point,
@@ -61,12 +64,15 @@ interface OldExpedition {
 /** Une bande d'avant les patrouilles : elle restait immobile, à `position`. */
 type SavedBand = Partial<Band> & { position?: { x: number; y: number } }
 
+/** Un adversaire enregistré : avant que les camps aient une sorte, un camp ne disait que son nom. */
+type SavedFoe = Exclude<Foe, { type: 'camp' }> | { type: 'camp'; camp: CampId; kind?: CampKindId }
+
 /** Une bataille d'avant les mêlées : une armée (ou la cité) contre une seule bande, ou un camp. */
 interface OldBattle {
   id: number
   army: number | null
   band: number | null
-  foe: Foe
+  foe: SavedFoe
   ambush?: boolean
   startedAt: number
   sent: Partial<Army>
@@ -81,7 +87,7 @@ interface OldBattle {
 }
 
 /** Un rapport d'une version plus ancienne : il nommait un camp, et disait seulement victoire ou non. */
-type SavedReport = Partial<BattleReport> & { camp?: CampId; victory?: boolean }
+type SavedReport = Partial<Omit<BattleReport, 'foe' | 'foes'>> & { foe?: SavedFoe; foes?: SavedFoe[]; camp?: CampId; victory?: boolean }
 
 /** Une armée enregistrée : avant qu'il y ait plusieurs grands campements, elle portait ou non la clef du seul. */
 type SavedArmy = Omit<FieldArmy, 'keys'> & { keys?: EncampmentId[]; key?: boolean }
@@ -231,7 +237,10 @@ export function restoreState(saved: unknown): GameState | null {
         escaped: army.escaped ?? [],
       })),
       battles: (state.battles ?? []).map(upgradeBattle),
-      reports: (state.reports ?? []).filter((report) => isObject(report) && (report.foe || report.camp)).map(upgradeReport),
+      reports: (state.reports ?? [])
+        .filter((report) => isObject(report) && (report.foe || report.camp))
+        .map(upgradeReport)
+        .filter(namesFoes),
       // Avant les quêtes, rien n'était compté : les compteurs partent de zéro.
       stats: { ...emptyStats(), ...state.stats },
       quests: questChain(state.quests ?? []),
@@ -321,7 +330,13 @@ function isSound(state: GameState): boolean {
             Array.isArray(ally.rounds),
         ) &&
         battle.foes.every(
-          (foe) => typeof foe.ref === 'string' && [foe.start, foe.slot].every(finite) && [foe.enemies, foe.health].every(isCounts),
+          (foe) =>
+            typeof foe.ref === 'string' &&
+            [foe.start, foe.slot].every(finite) &&
+            [foe.enemies, foe.health].every(isCounts) &&
+            // Un camp en pleine bataille est sur la carte, et sa sorte connue (pour son butin).
+            (foe.camp === null || CAMPS.some((camp) => camp.id === foe.camp)) &&
+            (foe.foe.type !== 'camp' || isCampKind(foe.foe.kind)),
         ),
     ) &&
     state.bands.every(
@@ -464,10 +479,10 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
         ...ally,
         sent: { ...emptyArmy(), ...ally.sent },
         health: { ...emptyArmy(), ...ally.health },
-        met: ally.met ?? [],
+        met: (ally.met ?? []).map((met) => ({ ...met, foe: upgradeFoe(met.foe) })),
         loot: ally.loot ?? {},
       })),
-      foes: battle.foes.map((foe) => ({ ...foe, damageBy: foe.damageBy ?? {} })),
+      foes: battle.foes.map((foe) => ({ ...foe, foe: upgradeFoe(foe.foe), damageBy: foe.damageBy ?? {} })),
     }
   }
   const allyRef = battle.army === null ? 'city' : `army:${battle.army}`
@@ -497,7 +512,7 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
     siege,
     dragon,
     rounds,
-    met: [{ ref: foeRef, foe: battle.foe, monsters: battle.enemies }],
+    met: [{ ref: foeRef, foe: upgradeFoe(battle.foe), monsters: battle.enemies }],
     loot: {},
   }
   const foe: FoeFighter = {
@@ -512,12 +527,31 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
     taken: last?.dealt ?? 0,
     band: battle.band,
     camp,
-    foe: battle.foe,
+    foe: upgradeFoe(battle.foe),
     enemies: battle.enemies,
     health: battle.foeHealth,
     damageBy: { [allyRef]: rounds.reduce((sum, round) => sum + round.dealt, 0) },
   }
   return { id: battle.id, startedAt: battle.startedAt, round: rounds.length, allies: [ally], foes: [foe] }
+}
+
+/**
+ * Avant que les camps aient une sorte, un camp n'était désigné que par son nom : chacun était alors
+ * seul de sa sorte, et portait le nom de sa sorte.
+ */
+function upgradeFoe(foe: SavedFoe): Foe {
+  if (foe.type !== 'camp' || foe.kind) return foe as Foe
+  return { ...foe, kind: CAMPS.find((camp) => camp.id === foe.camp)?.kind ?? (foe.camp as CampKindId) }
+}
+
+/** Une sorte de camp connue (un camp d'un rapport ancien a pu disparaître, et sa sorte avec lui). */
+function isCampKind(id: unknown): boolean {
+  return CAMP_KINDS.some((kind) => kind.id === id)
+}
+
+/** Chaque adversaire de ce rapport peut être nommé : un camp, par sa sorte. */
+function namesFoes(report: BattleReport): boolean {
+  return [report.foe, ...report.foes].every((foe) => foe.type !== 'camp' || isCampKind(foe.kind))
 }
 
 function upgradeReport(report: SavedReport): BattleReport {
@@ -534,9 +568,9 @@ function upgradeReport(report: SavedReport): BattleReport {
     startedAt: report.startedAt ?? report.at ?? 0,
     // null : le rapport d'un siège. Les très vieux rapports, eux, ne disaient pas quelle armée s'était battue.
     army: report.army === undefined ? 0 : report.army,
-    foe: report.foe ?? { type: 'camp', camp: camp as CampId },
+    foe: upgradeFoe(report.foe ?? { type: 'camp', camp: camp ?? '' }),
     // Avant les mêlées, une bataille n'avait qu'un adversaire.
-    foes: report.foes ?? [report.foe ?? { type: 'camp', camp: camp as CampId }],
+    foes: (report.foes ?? [report.foe ?? { type: 'camp', camp: camp ?? '' }]).map(upgradeFoe),
     ambush: report.ambush ?? false,
     outcome,
     // Les rapports d'avant le journal du combat n'ont ni manches ni liste des monstres.

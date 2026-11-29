@@ -12,7 +12,7 @@ import {
   type BandKindId,
   type MonsterId,
 } from '../game/config'
-import { foeLevel, getBandKind, getCamp, getMonster, getUnit, type BattleReport, type Foe, type Outcome } from '../game/rules'
+import { foeLevel, getBandKind, getCampKind, getMonster, getUnit, type BattleReport, type Foe, type Outcome } from '../game/rules'
 import { formatAmount } from './format'
 
 /** L'issue d'une bataille, pour le titre d'un rapport. */
@@ -48,7 +48,7 @@ export function bandLabel(kind: BandKindId, level: number): string {
  */
 export function foeName(foe: Foe): string {
   if (foe.type === 'trap') return 'Piège du grand campement'
-  if (foe.type === 'camp') return getCamp(foe.camp).name
+  if (foe.type === 'camp') return getCampKind(foe.kind).name
   return foe.raid ? `Raid : ${bandLabel(foe.kind, foe.level)}` : bandLabel(foe.kind, foe.level)
 }
 
