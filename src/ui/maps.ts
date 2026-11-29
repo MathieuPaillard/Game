@@ -6,6 +6,31 @@ import { inside } from '../game/terrain'
 
 export type { Point }
 
+/** Un rectangle de la carte, en unités de la carte : par exemple ce que montre l'écran, avec une marge. */
+export interface Area {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/** Ce qu'on dessine autour de ce point, jusqu'à cette distance (son nom, son cercle…), touche-t-il la zone ? */
+export function inArea(area: Area, x: number, y: number, reach = 0): boolean {
+  return x + reach >= area.left && x - reach <= area.right && y + reach >= area.top && y - reach <= area.bottom
+}
+
+/** Deux rectangles se touchent-ils ? */
+export function overlaps(a: Area, b: Area): boolean {
+  return a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom
+}
+
+/** Le rectangle qui contient ces points. */
+export function boundsOf(points: Point[]): Area {
+  const xs = points.map((p) => p.x)
+  const ys = points.map((p) => p.y)
+  return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) }
+}
+
 export interface Mountain extends Point {
   /** Largeur de la base et hauteur, en unités de la carte. */
   w: number

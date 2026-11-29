@@ -7,6 +7,7 @@ import {
   ENCAMPMENT_TRAPS,
   MOUNTAINS,
   NODE_KINDS,
+  PATROL_RADIUS,
   WATCH_RADIUS,
   type CampId,
 } from '../game/config'
@@ -46,7 +47,18 @@ import HealthBar from './HealthBar.vue'
 import MapGround from './MapGround.vue'
 import MapViewport from './MapViewport.vue'
 import { formatClock, formatDuration, formatShort } from './format'
-import { WORLD_DECOR, WORLD_MAP, mountainLight, mountainPoints, mountainSnow, type Point } from './maps'
+import {
+  WORLD_DECOR,
+  WORLD_MAP,
+  boundsOf,
+  inArea,
+  mountainLight,
+  mountainPoints,
+  mountainSnow,
+  overlaps,
+  type Area,
+  type Point,
+} from './maps'
 import { STATUS_ICONS, fightFx, monstersIcon, shot, type Selection } from './world'
 
 // Les alentours de la cité : les camps, les gisements, les bandes qui patrouillent (avec la zone où
@@ -65,7 +77,10 @@ const tower = computed(() => watchtower(props.state)?.home ?? null)
 const sprungTraps = computed(() =>
   props.state.encampment.resetAt === null
     ? []
-    : props.state.encampment.sprung.flatMap((i) => (ENCAMPMENT_TRAPS[i] ? [{ key: i, ...ENCAMPMENT_TRAPS[i] }] : [])),
+    : props.state.encampment.sprung.flatMap((i) => {
+        const trap = ENCAMPMENT_TRAPS[i]
+        return trap && shown(trap.x, trap.y, 40) ? [{ key: i, ...trap }] : []
+      }),
 )
 
 // Le grand campement se repeuple bientôt : dans combien de temps.
@@ -74,8 +89,13 @@ const encampmentBack = computed(() => {
   return at === null ? null : Math.max(0, at - props.now)
 })
 
-// Le relief, qui ne change pas : les massifs de la barrière, et la porte du grand campement.
-const MASSIFS = MOUNTAINS.map((massif) => massif.map((p) => `${p.x},${p.y}`).join(' '))
+// Le relief, qui ne change pas : les massifs de la barrière (et le rectangle de chacun), et la porte du
+// grand campement.
+const MASSIFS = MOUNTAINS.map((massif, i) => ({
+  key: i,
+  points: massif.map((p) => `${p.x},${p.y}`).join(' '),
+  bounds: boundsOf(massif),
+}))
 const GATE = ENCAMPMENT_GATE.map((p) => `${p.x},${p.y}`).join(' ')
 const GATE_AT = {
   x: ENCAMPMENT_GATE.reduce((sum, p) => sum + p.x, 0) / ENCAMPMENT_GATE.length,
@@ -90,6 +110,40 @@ const emit = defineEmits<{
 
 /** La place de la cité, sur la carte. */
 const city = computed(() => props.state.city)
+
+// --- Ne dessiner que ce que montre la carte ---
+
+/** La partie du monde que montre la carte, avec une marge (rien avant que la carte ait une taille). */
+const area = ref<Area | null>(null)
+/** Jusqu'où s'étend le dessin d'un repère autour de son point : son nom dessous, sa vie et ses dégâts dessus. */
+const SPOT_REACH = 200
+
+/** Ce qu'on dessine autour de ce point, jusqu'à cette distance, se voit-il sur la carte ? */
+function shown(x: number, y: number, reach = SPOT_REACH): boolean {
+  return area.value !== null && inArea(area.value, x, y, reach)
+}
+
+// Le décor : chaque élément garde sa clef (et chaque arbre son espèce) quand on n'en dessine qu'une partie.
+const PATCHES = WORLD_DECOR.patches
+const MARSHES = WORLD_DECOR.marshes.map((marsh, i) => ({ key: i, ...marsh }))
+const PEAKS = WORLD_DECOR.peaks.map((peak, i) => ({ key: i, ...peak }))
+const HILLS = WORLD_DECOR.mountains.map((mountain, i) => ({ key: i, ...mountain }))
+const TREES = WORLD_DECOR.trees.map((tree, i) => ({ key: i, ...tree, icon: i % 3 === 0 ? '🌳' : '🌲' }))
+
+const decor = computed(() => ({
+  patches: PATCHES.filter((patch) => shown(patch.cx, patch.cy, Math.max(patch.rx, patch.ry))),
+  marshes: MARSHES.filter((marsh) => shown(marsh.cx, marsh.cy, Math.max(marsh.rx, marsh.ry))),
+  massifs: MASSIFS.filter((massif) => area.value !== null && overlaps(area.value, massif.bounds)),
+  peaks: PEAKS.filter((peak) => shown(peak.x, peak.y, Math.max(peak.w, peak.h))),
+  hills: HILLS.filter((hill) => shown(hill.x, hill.y, Math.max(hill.w, hill.h))),
+  trees: TREES.filter((tree) => shown(tree.x, tree.y, 60)),
+}))
+
+/** Les chemins de la cité aux camps, quand ils passent sur la carte. */
+const roads = computed(() =>
+  CAMPS.filter((camp) => area.value !== null && overlaps(area.value, boundsOf([city.value, camp.position]))),
+)
+
 const CITY_TARGET: Target = { type: 'city' }
 const viewport = ref<InstanceType<typeof MapViewport> | null>(null)
 
@@ -286,7 +340,7 @@ const dangers = computed(() => {
 })
 
 const camps = computed(() =>
-  CAMPS.map((camp) => {
+  CAMPS.filter((camp) => shown(camp.position.x, camp.position.y)).map((camp) => {
     const target: Target = { type: 'camp', camp: camp.id }
     // Vaincu, le camp reste vide un moment : on voit quand ses monstres reviennent.
     const until = campEmptyUntil(props.state, camp.id, props.now)
@@ -314,25 +368,39 @@ function campFlames(camp: CampId): number | null {
 }
 
 const nodes = computed(() =>
-  props.state.nodes.map((node) => {
-    const target: Target = { type: 'node', node: node.id }
-    return {
-      key: `node-${node.id}`,
-      target,
-      ...node.position,
-      name: NODE_KINDS[node.resource].name,
-      icon: NODE_KINDS[node.resource].icon,
-      level: node.level,
-      remaining: formatShort(node.remaining),
-      busy: nodeGatherer(props.state, node.id)?.status === 'gathering',
-      selected: isSelectedTarget(target) || isOrdered(target),
-    }
-  }),
+  props.state.nodes
+    .filter((node) => shown(node.position.x, node.position.y))
+    .map((node) => {
+      const target: Target = { type: 'node', node: node.id }
+      return {
+        key: `node-${node.id}`,
+        target,
+        ...node.position,
+        name: NODE_KINDS[node.resource].name,
+        icon: NODE_KINDS[node.resource].icon,
+        level: node.level,
+        remaining: formatShort(node.remaining),
+        busy: nodeGatherer(props.state, node.id)?.status === 'gathering',
+        selected: isSelectedTarget(target) || isOrdered(target),
+      }
+    }),
 )
 
 const bands = computed(() => {
   const siege = siegeOf(props.state)
-  return props.state.bands.map((band) => {
+  return props.state.bands.flatMap((band) => {
+    const position = placed.value.get(`band:${band.id}`) ?? drawnPosition(band, props.now)
+    // Une bande en patrouille prend en chasse l'armée qu'elle voit : son cercle, c'est sa vue. Les
+    // chefs et les raids attaquent ce qui entre dans leur zone d'aggro.
+    const radius = canChase(band) ? sightRadius(band.level) : aggroRadius(band.level)
+    const hasLoop = !band.raid && !band.still
+    // Hors de la carte, ni elle, ni son cercle, ni sa ronde : on ne la dessine pas. Un raid se dessine
+    // toujours, avec son chemin jusqu'à la cité.
+    const seen =
+      band.raid ||
+      shown(position.x, position.y, Math.max(SPOT_REACH, radius)) ||
+      (hasLoop && shown(band.home.x, band.home.y, PATROL_RADIUS))
+    if (!seen) return []
     const target: Target = { type: 'band', band: band.id }
     const fighting = bandBattle(props.state, band.id)
     const battle = fighting?.battle
@@ -354,43 +422,42 @@ const bands = computed(() => {
     const returning = !battle && band.chase !== null && band.chase.army === null
     const doing = battle ? 'au combat' : hunting ? 'poursuit ton armée' : returning ? 'regagne sa ronde' : 'en patrouille'
     const chief = band.kind === 'watchtower' ? 'tour de guet du grand campement' : 'chef du grand campement'
-    return {
-      key: `band-${band.id}`,
-      target,
-      ...(placed.value.get(`band:${band.id}`) ?? drawnPosition(band, props.now)),
-      raid: band.raid,
-      // Un chef du grand campement garde sa place : pas de ronde, mais un insigne.
-      still: band.still,
-      chief: band.still ? (CHIEF_BADGES[band.kind] ?? null) : null,
-      loop:
-        band.raid || band.still
-          ? ''
-          : patrolLoop(band.home)
+    return [
+      {
+        key: `band-${band.id}`,
+        target,
+        ...position,
+        raid: band.raid,
+        // Un chef du grand campement garde sa place : pas de ronde, mais un insigne.
+        still: band.still,
+        chief: band.still ? (CHIEF_BADGES[band.kind] ?? null) : null,
+        loop: hasLoop
+          ? patrolLoop(band.home)
               .map((p) => `${p.x},${p.y}`)
-              .join(' '),
-      // Une bande en patrouille prend en chasse l'armée qu'elle voit : son cercle, c'est sa vue. Les
-      // chefs et les raids attaquent ce qui entre dans leur zone d'aggro.
-      radius: canChase(band) ? sightRadius(band.level) : aggroRadius(band.level),
-      name: band.raid ? `Raid : ${name}` : name,
-      sublabel: band.raid ? raidState : hunting ? 'Te poursuit !' : returning ? 'Regagne sa ronde' : null,
-      label: band.raid
-        ? `Raid : ${name}, niveau ${level}, ${besieging ? 'assiège la cité' : left === null ? 'au combat' : `arrive à la cité dans ${formatDuration(left)}`}`
-        : band.still
-          ? `${name}, ${chief}, niveau ${level}${battle ? ', au combat' : ''}`
-          : `${name}, bande de niveau ${level}, ${doing}`,
-      level,
-      icon: monstersIcon(band.monsters),
-      danger: dangers.value.has(band.id),
-      selected: isSelectedTarget(target) || isOrdered(target),
-      fight: fighting ? fightFx(fighting.battle, fighting.foe) : null,
-      hunting,
-      // Au grand campement, les cercles se chevauchent tous : on n'en trace le bord que pour la bande
-      // choisie, ou celles qui guettent le chemin.
-      faint: band.encampment,
-      // Elle avance : sur sa ronde, vers la cité, ou à la poursuite d'une armée (en courant).
-      walking: (band.since !== null && band.since <= props.now) || hunting || returning,
-      hurry: band.raid || hunting,
-    }
+              .join(' ')
+          : '',
+        radius,
+        name: band.raid ? `Raid : ${name}` : name,
+        sublabel: band.raid ? raidState : hunting ? 'Te poursuit !' : returning ? 'Regagne sa ronde' : null,
+        label: band.raid
+          ? `Raid : ${name}, niveau ${level}, ${besieging ? 'assiège la cité' : left === null ? 'au combat' : `arrive à la cité dans ${formatDuration(left)}`}`
+          : band.still
+            ? `${name}, ${chief}, niveau ${level}${battle ? ', au combat' : ''}`
+            : `${name}, bande de niveau ${level}, ${doing}`,
+        level,
+        icon: monstersIcon(band.monsters),
+        danger: dangers.value.has(band.id),
+        selected: isSelectedTarget(target) || isOrdered(target),
+        fight: fighting ? fightFx(fighting.battle, fighting.foe) : null,
+        hunting,
+        // Au grand campement, les cercles se chevauchent tous : on n'en trace le bord que pour la bande
+        // choisie, ou celles qui guettent le chemin.
+        faint: band.encampment,
+        // Elle avance : sur sa ronde, vers la cité, ou à la poursuite d'une armée (en courant).
+        walking: (band.since !== null && band.since <= props.now) || hunting || returning,
+        hurry: band.raid || hunting,
+      },
+    ]
   })
 })
 
@@ -477,9 +544,10 @@ const battles = computed(() =>
     :span-height="560"
     label="Carte des alentours"
     @tap="onTap"
+    @area="area = $event"
   >
-    <!-- Le décor -->
-    <MapGround id="world" :width="WORLD_MAP.width" :height="WORLD_MAP.height" :patches="WORLD_DECOR.patches" />
+    <!-- Le décor (seulement ce que montre la carte) -->
+    <MapGround id="world" :width="WORLD_MAP.width" :height="WORLD_MAP.height" :patches="decor.patches" />
     <ellipse :cx="city.x" :cy="city.y" rx="260" ry="190" class="meadow" />
     <path :d="WORLD_DECOR.river" class="river" />
     <path :d="WORLD_DECOR.river" class="river-light" />
@@ -491,13 +559,21 @@ const battles = computed(() =>
       :ry="WORLD_DECOR.lake.ry * 0.45"
       class="water-shine"
     />
-    <ellipse v-for="(marsh, i) in WORLD_DECOR.marshes" :key="`marsh-${i}`" v-bind="marsh" class="marsh" />
+    <ellipse
+      v-for="marsh in decor.marshes"
+      :key="`marsh-${marsh.key}`"
+      :cx="marsh.cx"
+      :cy="marsh.cy"
+      :rx="marsh.rx"
+      :ry="marsh.ry"
+      class="marsh"
+    />
     <!-- La barrière de montagnes, que rien ne traverse, et le grand campement en son cœur -->
     <circle :cx="ENCAMPMENT.center.x" :cy="ENCAMPMENT.center.y" :r="ENCAMPMENT.radius" class="cirque" />
     <!-- Les massifs se chevauchent : leur contour d'abord, puis leur roche, pour qu'ils ne fassent qu'un. -->
-    <polygon v-for="(massif, i) in MASSIFS" :key="`massif-edge-${i}`" :points="massif" class="massif-edge" />
-    <polygon v-for="(massif, i) in MASSIFS" :key="`massif-${i}`" :points="massif" class="massif" />
-    <g v-for="(peak, i) in WORLD_DECOR.peaks" :key="`peak-${i}`" aria-hidden="true">
+    <polygon v-for="massif in decor.massifs" :key="`massif-edge-${massif.key}`" :points="massif.points" class="massif-edge" />
+    <polygon v-for="massif in decor.massifs" :key="`massif-${massif.key}`" :points="massif.points" class="massif" />
+    <g v-for="peak in decor.peaks" :key="`peak-${peak.key}`" aria-hidden="true">
       <polygon :points="mountainPoints(peak)" class="rock" />
       <polygon :points="mountainLight(peak)" class="rock-light" />
       <polygon :points="mountainSnow(peak)" class="snow" />
@@ -522,7 +598,7 @@ const battles = computed(() =>
     >
       Se repeuple dans {{ formatClock(encampmentBack) }}
     </text>
-    <g v-for="camp in CAMPS" :key="`road-${camp.id}`">
+    <g v-for="camp in roads" :key="`road-${camp.id}`">
       <line :x1="city.x" :y1="city.y" :x2="camp.position.x" :y2="camp.position.y" class="trail-edge" />
       <line :x1="city.x" :y1="city.y" :x2="camp.position.x" :y2="camp.position.y" class="trail" />
     </g>
@@ -549,15 +625,15 @@ const battles = computed(() =>
       :y2="city.y"
       class="raid-path"
     />
-    <g v-for="(mountain, i) in WORLD_DECOR.mountains" :key="`mountain-${i}`" aria-hidden="true">
+    <g v-for="mountain in decor.hills" :key="`mountain-${mountain.key}`" aria-hidden="true">
       <ellipse :cx="mountain.x + 10" :cy="mountain.y" :rx="mountain.w * 0.55" :ry="12" class="shade" />
       <polygon :points="mountainPoints(mountain)" class="rock" />
       <polygon :points="mountainLight(mountain)" class="rock-light" />
       <polygon :points="mountainSnow(mountain)" class="snow" />
     </g>
-    <g v-for="(tree, i) in WORLD_DECOR.trees" :key="`tree-${i}`" aria-hidden="true">
+    <g v-for="tree in decor.trees" :key="`tree-${tree.key}`" aria-hidden="true">
       <ellipse :cx="tree.x + 5" :cy="tree.y + 20 * tree.size" :rx="16 * tree.size" :ry="6 * tree.size" class="shade" />
-      <text :x="tree.x" :y="tree.y" :font-size="44 * tree.size" class="emoji">{{ i % 3 === 0 ? '🌳' : '🌲' }}</text>
+      <text :x="tree.x" :y="tree.y" :font-size="44 * tree.size" class="emoji">{{ tree.icon }}</text>
     </g>
 
     <!-- Le chemin : de l'armée vers son but, ou de la cité vers la cible choisie -->

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import type { Point } from './maps'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue'
+import type { Area, Point } from './maps'
 
 // Une carte qui remplit tout son cadre. On la fait glisser (doigt ou souris) et on la zoome
 // (molette, pincement ou boutons). Le dessin lui-même est fourni par le composant parent, en
 // unités de la carte. Toucher la carte ailleurs que sur un repère donne l'endroit touché, en
-// unités de la carte (événement `tap`).
+// unités de la carte (événement `tap`). La carte dit aussi quelle partie du monde elle montre
+// (événement `area`), pour qu'on ne dessine que ce qui s'y trouve.
 const props = defineProps<{
   /** Taille du monde dessiné, en unités de la carte. */
   width: number
@@ -18,18 +19,27 @@ const props = defineProps<{
   /** Nom de la carte, pour les lecteurs d'écran. */
   label: string
 }>()
-const emit = defineEmits<{ tap: [point: Point] }>()
+const emit = defineEmits<{ tap: [point: Point]; area: [area: Area] }>()
 
 const MAX_SCALE = 2.5
 const host = ref<HTMLDivElement | null>(null)
+/** Le calque qui porte le dessin : on le déplace et on le zoome. */
+const layer = ref<SVGGElement | null>(null)
 const view = reactive({ x: 0, y: 0, scale: 1 })
 const grabbing = ref(false)
-let box = { width: 1, height: 1 }
+/** La taille du cadre, en pixels. */
+const box = reactive({ width: 1, height: 1 })
 
-/** La taille du cadre, mesurée à l'instant : elle change quand un panneau s'ouvre à côté de la carte. */
-function measure() {
+/**
+ * La taille du cadre, mesurée à l'instant : elle change quand un panneau s'ouvre à côté de la carte.
+ * Une carte rangée (on regarde l'autre) n'a plus de taille : elle garde la dernière, et on répond non.
+ */
+function measure(): boolean {
   const el = host.value
-  if (el) box = { width: Math.max(1, el.clientWidth), height: Math.max(1, el.clientHeight) }
+  if (!el || el.clientWidth <= 1 || el.clientHeight <= 1) return false
+  box.width = el.clientWidth
+  box.height = el.clientHeight
+  return true
 }
 
 /** On peut dézoomer jusqu'à voir la carte entière, pas davantage. */
@@ -51,7 +61,7 @@ let pending: Point | null = null
 
 /** Montre un point du monde au milieu de la carte. */
 function centerOn(point: Point) {
-  if (!framed) {
+  if (!framed.value) {
     pending = point
     return
   }
@@ -181,16 +191,15 @@ function onKeydown(e: KeyboardEvent) {
 
 // La carte se cadre dès qu'elle a une vraie taille, puis garde sa vue (même quand on la range un moment
 // pour regarder l'autre carte).
-let framed = false
+const framed = ref(false)
 let observer: ResizeObserver | null = null
 onMounted(() => {
   const el = host.value
   if (!el) return
   observer = new ResizeObserver(() => {
-    measure()
-    if (box.width <= 1 || box.height <= 1) return
-    if (framed) return clamp()
-    framed = true
+    if (!measure()) return
+    if (framed.value) return clamp()
+    framed.value = true
     recenter()
     // Ce qu'on avait choisi avant que la carte s'affiche (une alerte touchée depuis l'autre carte…).
     if (pending) centerOn(pending)
@@ -199,6 +208,41 @@ onMounted(() => {
   observer.observe(el)
 })
 onBeforeUnmount(() => observer?.disconnect())
+
+// Glisser ou zoomer la carte ne change que la place du calque : on la lui donne directement. Écrite dans
+// le gabarit (template), elle ferait refaire tout le dessin de la carte à chaque pixel, car Vue refait le
+// contenu d'un slot en même temps que le composant qui l'affiche.
+watchEffect(() => layer.value?.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.scale})`))
+
+/**
+ * La partie du monde que montre la carte, élargie jusqu'aux lignes d'une grille dont le pas suit le zoom
+ * (environ un huitième de ce qu'on voit) : quand on glisse la carte, elle ne change qu'en passant une
+ * ligne, et c'est seulement alors qu'on redessine ce qui entre et ce qui sort (avant que l'écran ne
+ * s'affiche : rien ne manque jamais au bord).
+ */
+const area = computed<Area | null>((previous) => {
+  if (!framed.value) return null
+  const width = box.width / view.scale
+  const height = box.height / view.scale
+  const step = 2 ** Math.ceil(Math.log2(Math.max(width, height, 8) / 8))
+  const left = -view.x / view.scale
+  const top = -view.y / view.scale
+  const next = {
+    left: Math.floor(left / step) * step,
+    top: Math.floor(top / step) * step,
+    right: Math.ceil((left + width) / step) * step,
+    bottom: Math.ceil((top + height) / step) * step,
+  }
+  // La même zone qu'avant : on garde l'ancienne, pour ne rien redessiner.
+  const same =
+    previous &&
+    previous.left === next.left &&
+    previous.top === next.top &&
+    previous.right === next.right &&
+    previous.bottom === next.bottom
+  return same ? previous : next
+})
+watch(area, (shown) => shown && emit('area', shown))
 
 defineExpose({ centerOn, toWorld })
 </script>
@@ -221,7 +265,8 @@ defineExpose({ centerOn, toWorld })
     @keydown="onKeydown"
   >
     <svg class="map" width="100%" height="100%">
-      <g :transform="`translate(${view.x} ${view.y}) scale(${view.scale})`">
+      <!-- Sa place (le glissement et le zoom) lui est donnée plus haut, par `watchEffect`. -->
+      <g ref="layer">
         <slot />
       </g>
     </svg>

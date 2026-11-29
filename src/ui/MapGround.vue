@@ -24,9 +24,10 @@ defineProps<{ id: string; width: number; height: number; patches: Patch[] }>()
     </pattern>
   </defs>
   <rect :width="width" :height="height" class="ground" />
+  <!-- Une tache se reconnaît à sa place : la carte peut n'en donner qu'une partie. -->
   <ellipse
-    v-for="(patch, i) in patches"
-    :key="`patch-${i}`"
+    v-for="patch in patches"
+    :key="`patch-${patch.cx}-${patch.cy}`"
     :cx="patch.cx"
     :cy="patch.cy"
     :rx="patch.rx"
