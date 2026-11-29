@@ -35,6 +35,13 @@
   --map-massif: #4e525b;
   --map-field: #86773d;
   --map-field-line: #a3924c;
+  /* Les terrains des régions de la grande carte, posés en voile sur le sol. */
+  --map-plains: #8a9548;
+  --map-forest: #1f4a2e;
+  --map-hills: #8e6e4a;
+  --map-marsh: #275e57;
+  --map-ancient: #b08f4a;
+  --map-place: #d9c48a;
   --map-wall: #7a5c3a;
   --map-halo: rgba(12, 14, 20, 0.78);
   /* Le détail du terrain : touffes d'herbe, taches plus claires ou plus sombres, neige, ombres. */

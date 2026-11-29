@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { CITY_ACTIVITY_RADIUS, NODE_KINDS, PATROL_RADIUS, WATCH_RADIUS, type CampId } from '../game/config'
-import { CAMPS, ENCAMPMENTS, MOUNTAINS } from '../game/geography'
+import { CAMPS, ENCAMPMENTS, GEOGRAPHY, MOUNTAINS } from '../game/geography'
 import {
   aggroRadius,
   armyBattle,
@@ -40,9 +40,12 @@ import MapGround from './MapGround.vue'
 import MapViewport from './MapViewport.vue'
 import { formatClock, formatDuration, formatShort } from './format'
 import {
+  REGION_LIMITS,
+  REGION_SHAPES,
   WORLD_DECOR,
   WORLD_MAP,
   boundsOf,
+  decorIn,
   inArea,
   mountainLight,
   mountainPoints,
@@ -98,7 +101,7 @@ const encampments = computed(() =>
 // Les tours de guet, tant qu'elles tiennent : ce qu'elles voient.
 const towers = computed(() =>
   watchtowers(props.state)
-    .filter((tower) => shown(tower.home.x, tower.home.y, WATCH_RADIUS))
+    .filter((tower) => lod.value !== 'far' && shown(tower.home.x, tower.home.y, WATCH_RADIUS))
     .map((tower) => ({ key: tower.id, ...tower.home })),
 )
 
@@ -133,27 +136,90 @@ function shown(x: number, y: number, reach = SPOT_REACH): boolean {
   return area.value !== null && inArea(area.value, x, y, reach)
 }
 
+// --- De près, d'assez loin, de très loin ---
+
+/**
+ * Ce que la carte montre dépend de la distance d'où on la regarde (la largeur qu'elle montre, en unités
+ * de la carte). De près (`near`), tout : le décor arbre par arbre, les noms des camps et des bandes.
+ * D'assez loin (`mid`), les bosquets d'une pièce et plus de noms sous les repères. De très loin (`far`),
+ * les régions et leurs noms, les montagnes, les grands campements, les lieux saints, les camps en
+ * points, et ce qui bouge : la cité, tes armées, les raids, les bandes qui poursuivent ou se battent.
+ */
+type Lod = 'near' | 'mid' | 'far'
+const NEAR_WIDTH = 2600
+const FAR_WIDTH = 7500
+const lod = computed<Lod>(() => {
+  const shownArea = area.value
+  if (!shownArea) return 'near'
+  const width = shownArea.right - shownArea.left
+  return width <= NEAR_WIDTH ? 'near' : width <= FAR_WIDTH ? 'mid' : 'far'
+})
+
 // Le décor : chaque élément garde sa clef quand on n'en dessine qu'une partie.
 const PATCHES = WORLD_DECOR.patches
 const PEAKS = WORLD_DECOR.peaks.map((peak, i) => ({ key: i, ...peak }))
 
-/** Au plus loin, la carte des alentours montre cette largeur (en unités de la carte). */
-const WIDEST = 6000
+/** Rien du décor dans le pré qui entoure la cité (un peu plus grand que lui). */
+function inMeadow(point: Point): boolean {
+  return ((point.x - city.value.x) / 300) ** 2 + ((point.y - city.value.y) / 230) ** 2 < 1
+}
 
-const decor = computed(() => ({
-  patches: PATCHES.filter((patch) => shown(patch.cx, patch.cy, Math.max(patch.rx, patch.ry))),
-  massifs: MASSIFS.filter((massif) => area.value !== null && overlaps(area.value, massif.bounds)),
-  peaks: PEAKS.filter((peak) => shown(peak.x, peak.y, Math.max(peak.w, peak.h))),
-}))
+/** Ni sur le repaire d'une bande, ni sur un gisement : le décor s'écarte de ce qu'on peut toucher. */
+const DECOR_SPOT_CLEAR = 70
 
-/** Les chemins de la cité aux camps de ses alentours, quand ils passent sur la carte. */
+const decor = computed(() => {
+  const shownArea = area.value
+  const level = lod.value
+  const spots = [
+    ...props.state.bands.filter((band) => !band.raid).map((band) => band.home),
+    ...props.state.nodes.map((node) => node.position),
+  ]
+  const free = (item: { x: number; y: number; w: number; h: number; kind: string }) => {
+    const reach = item.kind === 'tree' ? 0 : Math.max(item.w, item.h) / 2
+    return spots.every((spot) => Math.abs(spot.x - item.x) > DECOR_SPOT_CLEAR + reach || Math.abs(spot.y - item.y) > DECOR_SPOT_CLEAR + reach)
+  }
+  const items =
+    shownArea && level !== 'far'
+      ? decorIn(shownArea).filter((item) => shown(item.x, item.y, Math.max(item.w, item.h, 60)) && !inMeadow(item) && free(item))
+      : []
+  return {
+    patches: level === 'far' ? [] : PATCHES.filter((patch) => shown(patch.cx, patch.cy, Math.max(patch.rx, patch.ry))),
+    massifs: MASSIFS.filter((massif) => shownArea !== null && overlaps(shownArea, massif.bounds)),
+    peaks: level === 'far' ? [] : PEAKS.filter((peak) => shown(peak.x, peak.y, Math.max(peak.w, peak.h))),
+    crops: items.filter((item) => item.kind === 'crop'),
+    pools: items.filter((item) => item.kind === 'pool'),
+    mounds: items.filter((item) => item.kind === 'mound'),
+    stones: level === 'near' ? items.filter((item) => item.kind === 'stones') : [],
+    // De près, les arbres un à un (ceux de devant cachent ceux de derrière) ; d'assez loin, les bosquets d'une pièce.
+    trees: level === 'near' ? items.filter((item) => item.kind === 'tree').sort((a, b) => a.y - b.y) : [],
+    groves: level === 'mid' ? items.filter((item) => item.kind === 'grove') : [],
+  }
+})
+
+/** Les lieux saints que montre la carte. */
+const places = computed(() => GEOGRAPHY.places.filter((place) => shown(place.position.x, place.position.y)))
+
+/** De loin, les camps ne sont plus que des points, de la couleur de leur niveau. */
+const campDots = computed(() =>
+  lod.value === 'far'
+    ? CAMPS.filter((camp) => shown(camp.position.x, camp.position.y, 60)).map((camp) => ({
+        key: camp.id,
+        ...camp.position,
+        level: getCampKind(camp.kind).level,
+      }))
+    : [],
+)
+
+/** Les chemins de la cité aux camps de ses alentours, quand ils passent sur la carte (pas de très loin). */
 const roads = computed(() =>
-  CAMPS.filter(
-    (camp) =>
-      distance(camp.position, city.value) <= CITY_ACTIVITY_RADIUS &&
-      area.value !== null &&
-      overlaps(area.value, boundsOf([city.value, camp.position])),
-  ),
+  lod.value === 'far'
+    ? []
+    : CAMPS.filter(
+        (camp) =>
+          distance(camp.position, city.value) <= CITY_ACTIVITY_RADIUS &&
+          area.value !== null &&
+          overlaps(area.value, boundsOf([city.value, camp.position])),
+      ),
 )
 
 const CITY_TARGET: Target = { type: 'city' }
@@ -352,7 +418,7 @@ const dangers = computed(() => {
 })
 
 const camps = computed(() =>
-  CAMPS.filter((camp) => shown(camp.position.x, camp.position.y)).map((camp) => {
+  (lod.value === 'far' ? [] : CAMPS.filter((camp) => shown(camp.position.x, camp.position.y))).map((camp) => {
     const target: Target = { type: 'camp', camp: camp.id }
     const kind = getCampKind(camp.kind)
     // Vaincu, le camp reste vide un moment : on voit quand ses monstres reviennent.
@@ -382,7 +448,7 @@ function campFlames(camp: CampId): number | null {
 
 const nodes = computed(() =>
   props.state.nodes
-    .filter((node) => shown(node.position.x, node.position.y))
+    .filter((node) => lod.value !== 'far' && shown(node.position.x, node.position.y))
     .map((node) => {
       const target: Target = { type: 'node', node: node.id }
       return {
@@ -408,14 +474,15 @@ const bands = computed(() => {
     const radius = canChase(band) ? sightRadius(band.level) : aggroRadius(band.level)
     const hasLoop = !band.raid && !band.still
     // Hors de la carte, ni elle, ni son cercle, ni sa ronde : on ne la dessine pas. Un raid se dessine
-    // toujours, avec son chemin jusqu'à la cité.
+    // toujours, avec son chemin jusqu'à la cité ; de très loin, seulement les bandes qui poursuivent une
+    // armée ou se battent.
+    const fighting = bandBattle(props.state, band.id)
     const seen =
       band.raid ||
-      shown(position.x, position.y, Math.max(SPOT_REACH, radius)) ||
-      (hasLoop && shown(band.home.x, band.home.y, PATROL_RADIUS))
+      ((lod.value !== 'far' || band.chase !== null || fighting !== undefined) &&
+        (shown(position.x, position.y, Math.max(SPOT_REACH, radius)) || (hasLoop && shown(band.home.x, band.home.y, PATROL_RADIUS))))
     if (!seen) return []
     const target: Target = { type: 'band', band: band.id }
-    const fighting = bandBattle(props.state, band.id)
     const battle = fighting?.battle
     const besieging = siege !== undefined && battle?.id === siege.id
     const name = getBandKind(band.kind).name
@@ -555,14 +622,74 @@ const battles = computed(() =>
     :center="city"
     :span="900"
     :span-height="560"
-    :widest="WIDEST"
     label="Carte des alentours"
     @tap="onTap"
     @area="area = $event"
   >
-    <!-- Le décor (seulement ce que montre la carte) -->
-    <MapGround id="world" :width="WORLD_MAP.width" :height="WORLD_MAP.height" :patches="decor.patches" />
+    <g :class="`lod-${lod}`">
+    <defs>
+      <!-- Les sillons des champs -->
+      <pattern id="world-crop" width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(-12)">
+        <rect width="18" height="18" class="crop-ground" />
+        <line x1="0" y1="9" x2="18" y2="9" class="crop-line" />
+      </pattern>
+    </defs>
+    <!-- Le décor (seulement ce que montre la carte), et le sol de chaque région, de la couleur de son terrain -->
+    <MapGround id="world" :width="WORLD_MAP.width" :height="WORLD_MAP.height" :patches="decor.patches">
+      <template #terrain>
+        <polygon
+          v-for="region in REGION_SHAPES"
+          :key="`region-${region.key}`"
+          :points="region.points"
+          class="region"
+          :class="region.terrain"
+        />
+      </template>
+    </MapGround>
     <ellipse :cx="city.x" :cy="city.y" rx="260" ry="190" class="meadow" />
+    <!-- Les limites des régions, vues d'assez loin -->
+    <template v-if="lod !== 'near'">
+      <line
+        v-for="limit in REGION_LIMITS"
+        :key="`limit-${limit.key}`"
+        :x1="limit.from.x"
+        :y1="limit.from.y"
+        :x2="limit.to.x"
+        :y2="limit.to.y"
+        class="region-limit"
+      />
+    </template>
+    <!-- Les champs des plaines, les mares des marais, les buttes des collines, les pierres levées des terres anciennes -->
+    <rect
+      v-for="crop in decor.crops"
+      :key="`crop-${crop.key}`"
+      :x="crop.x - crop.w / 2"
+      :y="crop.y - crop.h / 2"
+      :width="crop.w"
+      :height="crop.h"
+      rx="6"
+      fill="url(#world-crop)"
+      class="crop"
+    />
+    <g v-for="pool in decor.pools" :key="`pool-${pool.key}`" aria-hidden="true">
+      <ellipse :cx="pool.x" :cy="pool.y" :rx="pool.w" :ry="pool.h" class="pool" />
+      <ellipse :cx="pool.x - pool.w * 0.2" :cy="pool.y - pool.h * 0.25" :rx="pool.w * 0.45" :ry="pool.h * 0.3" class="pool-shine" />
+      <path
+        v-if="lod === 'near'"
+        :d="`M ${pool.x + pool.w * 0.7} ${pool.y + 4} l -4 -22 M ${pool.x + pool.w * 0.78} ${pool.y + 2} l 2 -26 M ${pool.x + pool.w * 0.86} ${pool.y - 2} l 6 -20 M ${pool.x - pool.w * 0.8} ${pool.y + 2} l -3 -18 M ${pool.x - pool.w * 0.72} ${pool.y + 4} l 3 -22`"
+        class="reeds"
+      />
+    </g>
+    <g v-for="mound in decor.mounds" :key="`mound-${mound.key}`" aria-hidden="true">
+      <polygon :points="mountainPoints(mound)" class="mound" />
+      <polygon :points="mountainLight(mound)" class="mound-light" />
+    </g>
+    <g v-for="stones in decor.stones" :key="`stones-${stones.key}`" :transform="`translate(${stones.x} ${stones.y})`" aria-hidden="true">
+      <ellipse :rx="stones.w * 0.6" :ry="stones.h * 0.22" cy="2" class="shade" />
+      <rect :x="-stones.w / 2" :y="-stones.h" width="12" :height="stones.h" rx="5" class="standing-stone" />
+      <rect x="-6" :y="-stones.h * 1.25" width="13" :height="stones.h * 1.25" rx="5" class="standing-stone" />
+      <rect :x="stones.w / 2 - 12" :y="-stones.h * 0.8" width="12" :height="stones.h * 0.8" rx="5" class="standing-stone" />
+    </g>
     <!-- Les barrières de montagnes, que rien ne traverse, et les grands campements dans leurs cirques -->
     <circle
       v-for="camp in encampments"
@@ -587,15 +714,17 @@ const battles = computed(() =>
         :aria-label="camp.open ? `${camp.name} : porte ouverte` : `${camp.name} : porte fermée, il faut sa clef`"
       >
         <polygon v-if="!camp.open" :points="camp.gate" class="gate-door" />
-        <text class="emoji" font-size="30" :x="camp.middle.x" :y="camp.middle.y">{{ camp.open ? '🔓' : '🔒' }}</text>
+        <text v-if="lod !== 'far'" class="emoji" font-size="30" :x="camp.middle.x" :y="camp.middle.y">{{ camp.open ? '🔓' : '🔒' }}</text>
       </g>
-      <!-- Son nom, sur la crête au-dessus du cirque, où rien ne le cache -->
-      <text class="map-label encampment-name" :x="camp.center.x" :y="camp.center.y - camp.radius - 34">
-        {{ camp.name }}
-      </text>
-      <text v-if="camp.back !== null" class="map-sublabel" :x="camp.center.x" :y="camp.center.y - camp.radius - 8">
-        Se repeuple dans {{ formatClock(camp.back) }}
-      </text>
+      <!-- Son nom, sur la crête au-dessus du cirque, où rien ne le cache (pas de très loin) -->
+      <template v-if="lod !== 'far'">
+        <text class="map-label encampment-name" :x="camp.center.x" :y="camp.center.y - camp.radius - 34">
+          {{ camp.name }}
+        </text>
+        <text v-if="camp.back !== null" class="map-sublabel" :x="camp.center.x" :y="camp.center.y - camp.radius - 8">
+          Se repeuple dans {{ formatClock(camp.back) }}
+        </text>
+      </template>
     </template>
     <g v-for="camp in roads" :key="`road-${camp.id}`">
       <line :x1="city.x" :y1="city.y" :x2="camp.position.x" :y2="camp.position.y" class="trail-edge" />
@@ -614,6 +743,58 @@ const battles = computed(() =>
       :y2="city.y"
       class="raid-path"
     />
+
+    <!-- De très loin, les camps ne sont plus que des points, de la couleur de leur niveau -->
+    <g
+      v-for="dot in campDots"
+      :key="`camp-dot-${dot.key}`"
+      :transform="`translate(${dot.x} ${dot.y})`"
+      class="camp-dot"
+      :class="`level-${dot.level}`"
+      aria-hidden="true"
+    >
+      <circle r="1" class="dot" />
+    </g>
+
+    <!-- Les lieux saints, que les guildes captureront : on peut y envoyer une armée en touchant le sol tout près -->
+    <g
+      v-for="place in places"
+      :key="`place-${place.id}`"
+      :transform="`translate(${place.position.x} ${place.position.y})`"
+      class="place"
+      role="img"
+      :aria-label="`${place.name} : un lieu saint, que les guildes pourront capturer`"
+    >
+      <g class="far-scale">
+        <ellipse class="place-base" rx="70" ry="26" cy="30" />
+        <text class="emoji" :font-size="place.kind === 'shrine' ? 64 : 84">{{ place.icon }}</text>
+        <text v-if="lod === 'near'" class="map-label" y="74">{{ place.name }}</text>
+      </g>
+    </g>
+
+    <!-- Les arbres, de près ; les bosquets d'une pièce, d'assez loin -->
+    <g v-for="tree in decor.trees" :key="`tree-${tree.key}`" aria-hidden="true">
+      <ellipse :cx="tree.x + 5" :cy="tree.y + 20 * tree.w" :rx="16 * tree.w" :ry="6 * tree.w" class="shade" />
+      <text :x="tree.x" :y="tree.y" :font-size="44 * tree.w" class="emoji">{{ tree.icon }}</text>
+    </g>
+    <g v-for="grove in decor.groves" :key="`grove-${grove.key}`" aria-hidden="true">
+      <ellipse :cx="grove.x" :cy="grove.y + 6" :rx="grove.w + 26" :ry="(grove.w + 26) * 0.62" class="grove" />
+      <ellipse :cx="grove.x - 8" :cy="grove.y" :rx="(grove.w + 26) * 0.7" :ry="(grove.w + 26) * 0.42" class="grove-light" />
+    </g>
+
+    <!-- Les noms des régions (et de leur zone), vus d'assez loin : ils gardent leur taille à l'écran -->
+    <template v-if="lod !== 'near'">
+      <text
+        v-for="region in REGION_SHAPES"
+        :key="`region-name-${region.key}`"
+        :x="region.label.x"
+        :y="region.label.y"
+        class="region-name"
+      >
+        {{ region.name }}
+        <tspan v-if="region.zone !== region.name" :x="region.label.x" dy="1.25em" class="zone-name">{{ region.zone }}</tspan>
+      </text>
+    </template>
 
     <!-- Le chemin : de l'armée vers son but, ou de la cité vers la cible choisie -->
     <polyline v-if="routeLine" :points="routeLine.points" class="route" :class="{ aiming: aim, blocked: routeLine.blocked }" />
@@ -635,21 +816,23 @@ const battles = computed(() =>
       @keydown.enter.prevent="select({ kind: 'target', target: CITY_TARGET })"
       @keydown.space.prevent="select({ kind: 'target', target: CITY_TARGET })"
     >
-      <ellipse class="spot-base" rx="84" ry="32" cy="46" />
-      <ellipse class="spot-ring" rx="96" ry="40" cy="46" />
-      <g :key="`city-${cityFight?.round ?? 0}`" :class="{ hit: (cityFight?.round ?? 0) > 0 }">
-        <text class="emoji" font-size="104">🏰</text>
+      <g class="far-scale">
+        <ellipse class="spot-base" rx="84" ry="32" cy="46" />
+        <ellipse class="spot-ring" rx="96" ry="40" cy="46" />
+        <g :key="`city-${cityFight?.round ?? 0}`" :class="{ hit: (cityFight?.round ?? 0) > 0 }">
+          <text class="emoji" font-size="104">🏰</text>
+        </g>
+        <text class="map-label" y="100">{{ cityName }}</text>
+        <template v-if="cityFight">
+          <HealthBar :ratio="cityFight.ratio" :y="-78" :width="96" />
+          <text v-if="cityFight.taken > 0" :key="`city-taken-${cityFight.round}`" class="float-damage ally" y="-96">
+            −{{ formatShort(cityFight.taken) }}
+          </text>
+          <text v-if="cityFight.healed > 0" :key="`city-healed-${cityFight.round}`" class="float-damage heal" y="-120">
+            +{{ formatShort(cityFight.healed) }}
+          </text>
+        </template>
       </g>
-      <text class="map-label" y="100">{{ cityName }}</text>
-      <template v-if="cityFight">
-        <HealthBar :ratio="cityFight.ratio" :y="-78" :width="96" />
-        <text v-if="cityFight.taken > 0" :key="`city-taken-${cityFight.round}`" class="float-damage ally" y="-96">
-          −{{ formatShort(cityFight.taken) }}
-        </text>
-        <text v-if="cityFight.healed > 0" :key="`city-healed-${cityFight.round}`" class="float-damage heal" y="-120">
-          +{{ formatShort(cityFight.healed) }}
-        </text>
-      </template>
     </g>
 
     <!-- Les gisements -->
@@ -771,6 +954,8 @@ const battles = computed(() =>
       @keydown.enter.prevent="select({ kind: 'target', target: band.target })"
       @keydown.space.prevent="select({ kind: 'target', target: band.target })"
     >
+      <!-- De loin, un raid (et tout ce qu'on voit encore de très loin) garde sa taille à l'écran -->
+      <g :class="{ 'far-scale': band.raid || lod === 'far' }">
       <ellipse class="spot-base band-base" rx="34" ry="13" cy="20" />
       <ellipse class="spot-ring" rx="44" ry="19" cy="20" />
       <g class="walker" :class="{ walking: band.walking, hurry: band.hurry }">
@@ -804,6 +989,7 @@ const battles = computed(() =>
         </text>
         <text v-if="band.fight.chilled" class="emoji" font-size="20" x="30" y="-34">❄️</text>
       </template>
+      </g>
     </g>
 
     <!-- Tes armées : on les touche pour les choisir, ou on les tire jusqu'à leur destination -->
@@ -823,6 +1009,7 @@ const battles = computed(() =>
       @keydown.enter.prevent="select({ kind: 'army', id: army.key })"
       @keydown.space.prevent="select({ kind: 'army', id: army.key })"
     >
+      <g class="far-scale">
       <circle r="34" class="spot-ring army-ring" />
       <g class="walker" :class="{ walking: army.status === 'marching' }">
         <g :key="`army-hit-${army.fight?.round ?? 0}`" :class="{ hit: (army.fight?.round ?? 0) > 0 }">
@@ -852,6 +1039,7 @@ const battles = computed(() =>
           +{{ formatShort(army.fight.healed) }}
         </text>
       </template>
+      </g>
     </g>
 
     <!-- Les mêlées en cours : les étincelles des coups, et les épées croisées avec le numéro de la manche -->
@@ -863,6 +1051,7 @@ const battles = computed(() =>
     </g>
     <g v-for="battle in battles" :key="`battle-${battle.key}`" class="battle" aria-hidden="true">
       <g :transform="`translate(${battle.x} ${battle.y})`">
+        <g class="far-scale">
         <g :key="`bump-${battle.round}`" class="bump">
           <circle r="19" class="clash-mark" />
           <text class="emoji" font-size="21">⚔️</text>
@@ -872,12 +1061,190 @@ const battles = computed(() =>
           <circle :r="battle.round + 1 > 9 ? 13 : 11" class="badge level" />
           <text class="badge-text round-number">{{ battle.round + 1 }}</text>
         </g>
+        </g>
       </g>
+    </g>
     </g>
   </MapViewport>
 </template>
 
 <style scoped>
+/* Le sol de chaque région, de la couleur de son terrain : un voile sur le sol, discret de près. */
+.region {
+  stroke: none;
+}
+
+.region.plains {
+  fill: var(--map-plains);
+  opacity: 0.3;
+}
+
+.region.forest {
+  fill: var(--map-forest);
+  opacity: 0.55;
+}
+
+.region.hills {
+  fill: var(--map-hills);
+  opacity: 0.35;
+}
+
+.region.marsh {
+  fill: var(--map-marsh);
+  opacity: 0.5;
+}
+
+.region.ancient {
+  fill: var(--map-ancient);
+  opacity: 0.4;
+}
+
+/* Les limites des régions : un trait fin, de la même épaisseur à l'écran quel que soit le zoom. */
+.region-limit {
+  stroke: var(--parchment);
+  stroke-width: 1.5px;
+  stroke-dasharray: 6 6;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.3;
+}
+
+/*
+ * Les noms des régions, et de leur zone : ils gardent leur taille à l'écran (--inv-zoom, donné par la
+ * carte), sauf quand toute la carte tient dans un petit écran, où ils rapetissent avec elle (sans quoi
+ * ils se chevaucheraient).
+ */
+.region-name {
+  font: 700 15px var(--font-display, var(--font-body));
+  font-size: min(calc(var(--inv-zoom, 1) * 15px), 240px);
+  letter-spacing: 0.04em;
+  text-anchor: middle;
+  fill: var(--parchment);
+  paint-order: stroke;
+  stroke: var(--map-halo);
+  stroke-width: min(calc(var(--inv-zoom, 1) * 4px), 64px);
+  stroke-linejoin: round;
+  opacity: 0.9;
+  pointer-events: none;
+  /* Sous le lieu saint de la région, à la même distance à l'écran quel que soit le zoom. */
+  transform: translateY(min(calc(var(--inv-zoom, 1) * 32px), 400px));
+}
+
+.zone-name {
+  font-weight: 400;
+  font-size: 0.75em;
+  fill: var(--faded);
+}
+
+/*
+ * Ce qui garde à peu près sa taille à l'écran quand on s'éloigne : la cité, tes armées, les raids, les
+ * lieux saints (jusqu'à six fois leur taille sur la carte, pour qu'ils ne se cachent pas les uns les autres).
+ */
+.far-scale {
+  transform: scale(clamp(1, calc(var(--inv-zoom, 1) * 0.35), 6));
+}
+
+/* Les champs, et leurs sillons. */
+.crop {
+  opacity: 0.85;
+}
+
+.crop-ground {
+  fill: var(--map-field);
+}
+
+.crop-line {
+  stroke: var(--map-field-line);
+  stroke-width: 3;
+}
+
+/* Les mares des marais, et leurs roseaux. */
+.pool {
+  fill: var(--map-water);
+}
+
+.pool-shine {
+  fill: var(--map-water-light);
+  opacity: 0.3;
+}
+
+.reeds {
+  stroke: #6f7f45;
+  stroke-width: 4;
+  stroke-linecap: round;
+  fill: none;
+}
+
+/* Les buttes des collines. */
+.mound {
+  fill: #6e5a42;
+}
+
+.mound-light {
+  fill: #86704f;
+}
+
+/* Les pierres levées des terres anciennes. */
+.standing-stone {
+  fill: var(--map-rock-light);
+  stroke: var(--map-rock);
+  stroke-width: 2;
+}
+
+/* Les bosquets, d'une pièce, vus d'assez loin. */
+.grove {
+  fill: #1d3d25;
+  opacity: 0.85;
+}
+
+.grove-light {
+  fill: #2c5a35;
+  opacity: 0.7;
+}
+
+/* Les lieux saints : un parvis clair sous leur temple. On touche le sol à côté pour y envoyer une armée. */
+.place {
+  pointer-events: none;
+}
+
+.place-base {
+  fill: var(--map-place);
+  opacity: 0.35;
+}
+
+/* De très loin, un camp n'est qu'un point, plus sombre à mesure que son niveau monte. Sa taille suit l'écran (sans dépasser 60). */
+.camp-dot .dot {
+  transform: scale(min(calc(var(--inv-zoom, 1) * 3.2), 60));
+  fill: #e0b36a;
+  stroke: var(--map-halo);
+  stroke-width: 0.35;
+}
+
+.camp-dot.level-2 .dot {
+  fill: #d98e4f;
+}
+
+.camp-dot.level-3 .dot {
+  fill: #c8643f;
+}
+
+.camp-dot.level-4 .dot {
+  fill: #a8433a;
+}
+
+.camp-dot.level-5 .dot {
+  fill: #7d2f3c;
+}
+
+/* D'assez loin, plus de noms sous les camps, les gisements et les bandes : on ne les lirait plus. */
+.lod-mid .camp .map-label,
+.lod-mid .camp .map-sublabel,
+.lod-mid .node .map-label,
+.lod-mid .node .map-sublabel,
+.lod-mid .band .map-label,
+.lod-mid .band .map-sublabel {
+  display: none;
+}
+
 .trail {
   stroke: var(--map-road);
   stroke-width: 8;

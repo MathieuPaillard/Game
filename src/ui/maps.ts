@@ -1,9 +1,26 @@
 // Les cartes du jeu : où se trouvent les bâtiments de la cité et les camps des alentours,
 // et le décor (forêts, montagnes, rivière…). Ce sont des choix d'affichage, pas des règles.
 
-import { WORLD, type BuildingId, type Point } from '../game/config'
-import { MOUNTAINS } from '../game/geography'
-import { inside } from '../game/terrain'
+import {
+  BARRIERS,
+  CAMP_CELL,
+  CIRQUE_WALL,
+  WORLD,
+  ZONES,
+  type BuildingId,
+  type Point,
+  type TerrainId,
+} from '../game/config'
+import {
+  CAMPS,
+  ENCAMPMENTS,
+  GEOGRAPHY,
+  MAP_CENTER,
+  MOUNTAINS,
+  nearBarrier,
+  regionAt,
+} from '../game/geography'
+import { inside, insideAny } from '../game/terrain'
 
 export type { Point }
 
@@ -207,4 +224,271 @@ export const WORLD_DECOR = {
   patches: patches(23, Math.round((WORLD.width * WORLD.height) / PATCH_AREA), WORLD.width, WORLD.height),
   /** Les sommets dessinés sur les barrières de montagnes infranchissables. */
   peaks: barrierPeaks(),
+}
+
+// --- Les régions de la grande carte, et leur décor ---
+
+/** Un tour complet, en radians. */
+const TURN = 2 * Math.PI
+
+/** Le point à cette distance du centre de la carte, dans cette direction (en tours, 0 à l'est, dans le sens des aiguilles d'une montre). */
+function fromCenter(radius: number, turn: number): Point {
+  return {
+    x: Math.round(MAP_CENTER.x + radius * Math.cos(turn * TURN)),
+    y: Math.round(MAP_CENTER.y + radius * Math.sin(turn * TURN)),
+  }
+}
+
+/** Les points d'un arc autour du centre de la carte, de la direction `from` à `to` (en tours), tous les deux degrés environ. */
+function arcPoints(radius: number, from: number, to: number): Point[] {
+  const steps = Math.max(1, Math.ceil((to - from) * 180))
+  return Array.from({ length: steps + 1 }, (_, i) => fromCenter(radius, from + ((to - from) * i) / steps))
+}
+
+/** Où sort de la carte (un carré autour de son centre) la ligne partie du centre dans cette direction. */
+function edgePoint(turn: number): Point {
+  const cos = Math.cos(turn * TURN)
+  const sin = Math.sin(turn * TURN)
+  const reach = WORLD.width / 2 / Math.max(Math.abs(cos), Math.abs(sin))
+  return { x: Math.round(MAP_CENTER.x + reach * cos), y: Math.round(MAP_CENTER.y + reach * sin) }
+}
+
+/** Le bord de la carte, de la direction `from` à `to` (en tours) : où il commence, ses coins entre les deux, où il finit. */
+function edgePoints(from: number, to: number): Point[] {
+  const corners = [1 / 8, 3 / 8, 5 / 8, 7 / 8].filter((corner) => corner > from && corner < to)
+  return [edgePoint(from), ...corners.map(edgePoint), edgePoint(to)]
+}
+
+/** Les rayons qui bornent une zone : sa barrière intérieure, et sa barrière extérieure (les Marches vont jusqu'au bord). */
+function zoneRadii(z: number): { inner: number; outer: number } {
+  return {
+    inner: z < BARRIERS.length ? BARRIERS[z].outer : 0,
+    outer: z === 0 ? WORLD.width / 2 : BARRIERS[z - 1].inner,
+  }
+}
+
+/** Une région de la grande carte : sa forme (une part de l'anneau de sa zone), son terrain, et où écrire son nom. */
+export interface RegionShape {
+  key: string
+  name: string
+  zone: string
+  terrain: TerrainId
+  points: string
+  label: Point
+}
+
+/**
+ * Le nom d'une région s'écrit sous son lieu saint, au milieu de la région : son sanctuaire, son temple,
+ * ou l'Autel des Anciens au Cœur (entre les bords de la région, si elle n'en avait pas).
+ */
+function labelOf(zone: number, region: number, inner: number, outer: number, middle: number): Point {
+  const place =
+    GEOGRAPHY.places.find((p) => p.zone === zone && p.region === region && (p.kind === 'shrine' || p.kind === 'temple')) ??
+    GEOGRAPHY.places.find((p) => p.zone === zone && p.kind === 'altar')
+  return place ? { ...place.position } : fromCenter((inner + outer) / 2, middle)
+}
+
+export const REGION_SHAPES: RegionShape[] = ZONES.flatMap((zone, z) => {
+  const { inner, outer } = zoneRadii(z)
+  const count = zone.regions.length
+  return zone.regions.map((region, k) => {
+    const from = k / count
+    const to = (k + 1) / count
+    // Une part d'anneau, coupée au bord de la carte pour les Marches ; le Cœur, un disque.
+    const outside = z === 0 ? edgePoints(from, to) : arcPoints(outer, from, to)
+    const points = count === 1 ? arcPoints(outer, 0, 1).slice(1) : [...outside, ...arcPoints(inner, from, to).reverse()]
+    return {
+      key: `${zone.id}-${k}`,
+      name: region.name,
+      zone: zone.name,
+      terrain: region.terrain,
+      points: points.map((p) => `${p.x},${p.y}`).join(' '),
+      label: labelOf(zone.id, k, inner, outer, (from + to) / 2),
+    }
+  })
+})
+
+/** Les limites entre les régions d'une même zone : des traits du bord intérieur de la zone à son bord extérieur. */
+export const REGION_LIMITS: { key: string; from: Point; to: Point }[] = ZONES.flatMap((zone, z) => {
+  const { inner, outer } = zoneRadii(z)
+  const count = zone.regions.length
+  return count === 1
+    ? []
+    : zone.regions.map((_, k) => ({
+        key: `${zone.id}-${k}`,
+        from: fromCenter(inner, k / count),
+        to: z === 0 ? edgePoint(k / count) : fromCenter(outer, k / count),
+      }))
+})
+
+/** Le décor de la grande carte se calcule par cases carrées de ce côté, la première fois qu'on les regarde. */
+export const DECOR_CELL = 500
+
+/**
+ * Un élément du décor : un arbre (`w` : son échelle), un bosquet (dessiné d'une pièce, de loin), un
+ * champ, une butte, une mare ou des pierres levées (`w` et `h` : sa taille).
+ */
+export interface DecorItem {
+  key: string
+  kind: 'tree' | 'grove' | 'crop' | 'mound' | 'pool' | 'stones'
+  x: number
+  y: number
+  w: number
+  h: number
+  /** L'arbre : 🌲 ou 🌳 (rien pour le reste). */
+  icon: string
+}
+
+/** Rien du décor ne se pose aussi près d'un lieu saint ou d'un camp. (La carte l'écarte aussi des bandes et des gisements présents.) */
+const PLACE_DECOR_CLEAR = 170
+const CAMP_DECOR_CLEAR = 120
+
+/** Un nombre entre 0 et 1, toujours le même pour ces trois entiers : le décor ne change pas d'une visite à l'autre. */
+function hash01(a: number, b: number, c: number): number {
+  let h = Math.imul(a ^ 0x5bd1e995, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35) ^ Math.imul(c + 0x27d4eb2f, 0x165667b1)
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d)
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39)
+  h ^= h >>> 15
+  return (h >>> 0) / 4294967296
+}
+
+function gap(a: Point, b: Point): number {
+  return Math.hypot(a.x - b.x, a.y - b.y)
+}
+
+/** Les camps, par case de leur grille (leur nom la donne : `camp-12-3`). */
+const CAMP_AT = new Map(CAMPS.map((camp) => [camp.id, camp.position]))
+
+function nearCamp(point: Point, reach: number): boolean {
+  const i = Math.floor(point.x / CAMP_CELL)
+  const j = Math.floor(point.y / CAMP_CELL)
+  for (let dj = -1; dj <= 1; dj++) {
+    for (let di = -1; di <= 1; di++) {
+      const camp = CAMP_AT.get(`camp-${i + di}-${j + dj}`)
+      if (camp && gap(camp, point) < reach) return true
+    }
+  }
+  return false
+}
+
+/**
+ * Un élément du décor de cette taille (`reach` : son rayon) peut-il se poser là ? Ni dans une montagne
+ * ni dans un cirque, ni sur un lieu saint ou un camp.
+ */
+function clearFor(point: Point, reach: number): boolean {
+  if (point.x < reach || point.y < reach || point.x > WORLD.width - reach || point.y > WORLD.height - reach) return false
+  if (nearBarrier(point, reach + 20)) {
+    const edges = [point, { x: point.x - reach, y: point.y }, { x: point.x + reach, y: point.y }, { x: point.x, y: point.y - reach }, { x: point.x, y: point.y + reach }]
+    if (edges.some((edge) => insideAny(edge, MOUNTAINS))) return false
+    if (ENCAMPMENTS.some((def) => gap(point, def.center) < def.radius + CIRQUE_WALL + reach)) return false
+  }
+  if (GEOGRAPHY.places.some((place) => gap(point, place.position) < PLACE_DECOR_CLEAR + reach)) return false
+  return !nearCamp(point, CAMP_DECOR_CLEAR + reach)
+}
+
+/** Les chances qu'un élément du décor se trouve là, selon le terrain (aucune dans une barrière). */
+const DECOR_CHANCES: Record<'grove' | 'crop' | 'mound' | 'pool' | 'stones' | 'tree', Partial<Record<TerrainId, number>>> = {
+  grove: { forest: 0.85, plains: 0.12, hills: 0.12, marsh: 0.15, ancient: 0.1 },
+  crop: { plains: 0.6, ancient: 0.15 },
+  mound: { hills: 0.8, plains: 0.08 },
+  pool: { marsh: 0.8, plains: 0.04, forest: 0.04 },
+  stones: { ancient: 0.7, hills: 0.25 },
+  tree: { forest: 0.5, plains: 0.4, hills: 0.25, marsh: 0.35, ancient: 0.25 },
+}
+
+/** Le décor d'une case : tiré au hasard, mais toujours le même, selon le terrain de chaque endroit. */
+function buildDecorCell(i: number, j: number): DecorItem[] {
+  const x0 = i * DECOR_CELL
+  const y0 = j * DECOR_CELL
+  let n = 0
+  const rand = () => hash01(i, j, n++)
+  const somewhere = () => ({ x: Math.round(x0 + rand() * DECOR_CELL), y: Math.round(y0 + rand() * DECOR_CELL) })
+  const items: DecorItem[] = []
+  const add = (item: Omit<DecorItem, 'key'>) => items.push({ ...item, key: `${i}-${j}-${items.length}` })
+  /** Cet élément est-il là ? Selon le terrain de l'endroit (et un tirage). */
+  const present = (kind: keyof typeof DECOR_CHANCES, point: Point, roll: number) => {
+    const terrain = regionAt(point)?.region.terrain
+    return terrain !== undefined && roll < (DECOR_CHANCES[kind][terrain] ?? 0) ? terrain : null
+  }
+
+  // Les bosquets : nombreux en forêt, rares ailleurs ; de près, leurs arbres un à un.
+  for (let g = 0; g < 3; g++) {
+    const at = somewhere()
+    const roll = rand()
+    const radius = Math.round(55 + rand() * 55)
+    const trees = 2 + Math.floor(rand() * 2)
+    const terrain = present('grove', at, roll)
+    if (!terrain || !clearFor(at, radius * 0.6)) continue
+    add({ kind: 'grove', x: at.x, y: at.y, w: radius, h: radius, icon: '' })
+    const count = terrain === 'forest' ? trees + 2 : trees
+    for (let t = 0; t < count; t++) {
+      const angle = rand() * TURN
+      const distance = Math.sqrt(rand()) * radius
+      const point = { x: Math.round(at.x + distance * Math.cos(angle)), y: Math.round(at.y + distance * Math.sin(angle) * 0.7) }
+      const size = 0.8 + rand() * 0.45
+      const pine = rand() < (terrain === 'forest' ? 0.7 : 0.3)
+      if (clearFor(point, 14)) add({ kind: 'tree', x: point.x, y: point.y, w: size, h: size, icon: pine ? '🌲' : '🌳' })
+    }
+  }
+  // Les champs des plaines (et quelques-uns sur les terres anciennes).
+  for (let f = 0; f < 2; f++) {
+    const at = somewhere()
+    const roll = rand()
+    const w = Math.round(110 + rand() * 70)
+    const h = Math.round(55 + rand() * 35)
+    if (present('crop', at, roll) && clearFor(at, w / 2)) add({ kind: 'crop', x: at.x, y: at.y, w, h, icon: '' })
+  }
+  // Les buttes des collines.
+  for (let m = 0; m < 2; m++) {
+    const at = somewhere()
+    const roll = rand()
+    const w = Math.round(80 + rand() * 50)
+    const h = Math.round(40 + rand() * 25)
+    if (present('mound', at, roll) && clearFor(at, w / 2)) add({ kind: 'mound', x: at.x, y: at.y, w, h, icon: '' })
+  }
+  // Les mares des marais.
+  for (let p = 0; p < 3; p++) {
+    const at = somewhere()
+    const roll = rand()
+    const w = Math.round(45 + rand() * 50)
+    if (present('pool', at, roll) && clearFor(at, w)) add({ kind: 'pool', x: at.x, y: at.y, w, h: Math.round(w * 0.45), icon: '' })
+  }
+  // Les pierres levées des terres anciennes (et des collines).
+  {
+    const at = somewhere()
+    const roll = rand()
+    const w = Math.round(50 + rand() * 20)
+    const h = Math.round(40 + rand() * 20)
+    if (present('stones', at, roll) && clearFor(at, w / 2)) add({ kind: 'stones', x: at.x, y: at.y, w, h, icon: '' })
+  }
+  // Quelques arbres seuls, un peu partout.
+  for (let t = 0; t < 3; t++) {
+    const at = somewhere()
+    const roll = rand()
+    const size = 0.8 + rand() * 0.4
+    const pine = rand() < 0.4
+    const terrain = present('tree', at, roll)
+    if (terrain && clearFor(at, 14)) add({ kind: 'tree', x: at.x, y: at.y, w: size, h: size, icon: pine || terrain === 'forest' ? '🌲' : '🌳' })
+  }
+  return items
+}
+
+const DECOR_CACHE = new Map<number, DecorItem[]>()
+
+/** Le décor des cases de la grande carte que touche cette zone de la carte (chaque case calculée une seule fois). */
+export function decorIn(area: Area): DecorItem[] {
+  const items: DecorItem[] = []
+  const last = Math.floor((WORLD.width - 1) / DECOR_CELL)
+  for (let j = Math.max(0, Math.floor(area.top / DECOR_CELL)); j <= Math.min(last, Math.floor(area.bottom / DECOR_CELL)); j++) {
+    for (let i = Math.max(0, Math.floor(area.left / DECOR_CELL)); i <= Math.min(last, Math.floor(area.right / DECOR_CELL)); i++) {
+      const id = i * 4096 + j
+      let cell = DECOR_CACHE.get(id)
+      if (!cell) {
+        cell = buildDecorCell(i, j)
+        DECOR_CACHE.set(id, cell)
+      }
+      items.push(...cell)
+    }
+  }
+  return items
 }

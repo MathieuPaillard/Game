@@ -122,6 +122,10 @@ Et pour les grandes recherches qui ouvrent ces rangs :
 | `gisement-source-mana.png` | Élément de carte, vu de trois quarts : une source violette et lumineuse qui jaillit entre des pierres levées couvertes de runes. |
 | `carte-armee.png` | Élément de carte : un étendard bleu nuit et or, planté au milieu d'un petit groupe de soldats vus de loin. |
 | `carte-raid.png` | Élément de carte : un étendard rouge déchiré, au milieu d'une horde de monstres en marche, torches allumées, vue de loin. |
+| `lieu-sanctuaire.png` | Élément de carte, vu de trois quarts : un petit sanctuaire en plein air, un cercle de pierres levées autour d'un autel de pierre où brûle une flamme. |
+| `lieu-temple.png` | Élément de carte, vu de trois quarts : un temple de pierre blanche à colonnes, coiffé d'un dôme de bronze, sur une terrasse dallée. |
+| `lieu-grand-temple.png` | Élément de carte, vu de trois quarts : un grand temple aux toits dorés, avec des escaliers monumentaux et deux statues de gardiens. |
+| `lieu-autel.png` | Élément de carte, vu de trois quarts : l'Autel des Anciens, un bloc de pierre veiné d'or, d'où monte une colonne de lumière dorée. |
 
 ### Créatures légendaires
 

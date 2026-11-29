@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { Patch } from './maps'
 
-// Le sol d'une carte : la couleur de la campagne, des taches plus claires ou plus sombres, et des
-// touffes d'herbe dessinées en motif. Le tout reste discret, sous le reste du décor.
+// Le sol d'une carte : la couleur de la campagne, celle de ses terrains (le slot `terrain`, sur la grande
+// carte), des taches plus claires ou plus sombres, et des touffes d'herbe dessinées en motif. Le tout reste
+// discret, sous le reste du décor.
 defineProps<{ id: string; width: number; height: number; patches: Patch[] }>()
 </script>
 
@@ -24,6 +25,7 @@ defineProps<{ id: string; width: number; height: number; patches: Patch[] }>()
     </pattern>
   </defs>
   <rect :width="width" :height="height" class="ground" />
+  <slot name="terrain" />
   <!-- Une tache se reconnaît à sa place : la carte peut n'en donner qu'une partie. -->
   <ellipse
     v-for="patch in patches"

@@ -375,7 +375,7 @@ const NODE_CLEAR = 50
  * Une montagne peut-elle se trouver à moins de `clearance` de ce point ? Les montagnes ne sont que les
  * barrières et les murs des cirques de leurs passages : loin de leur anneau, il n'y en a aucune.
  */
-function nearBarrier(point: Point, clearance: number): boolean {
+export function nearBarrier(point: Point, clearance: number): boolean {
   const radius = radiusOf(point)
   const reach = (barrier: (typeof BARRIERS)[number]) => barrier.cirque + CIRQUE_WALL + clearance
   return BARRIERS.some((barrier) => radius > barrier.inner - reach(barrier) && radius < barrier.outer + reach(barrier))

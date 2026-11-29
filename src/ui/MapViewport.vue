@@ -18,8 +18,6 @@ const props = defineProps<{
   spanHeight: number
   /** Nom de la carte, pour les lecteurs d'écran. */
   label: string
-  /** Au plus loin, ce qu'on voit d'un bord à l'autre du cadre, en unités de la carte (sans rien : toute la carte). */
-  widest?: number
 }>()
 const emit = defineEmits<{ tap: [point: Point]; area: [area: Area] }>()
 
@@ -44,10 +42,9 @@ function measure(): boolean {
   return true
 }
 
-/** On peut dézoomer jusqu'à voir la carte entière (ou jusqu'à `widest`), pas davantage. */
+/** On peut dézoomer jusqu'à voir la carte entière, pas davantage. */
 function minScale() {
-  const whole = Math.min(box.width / props.width, box.height / props.height)
-  return props.widest === undefined ? whole : Math.max(whole, Math.max(box.width, box.height) / props.widest)
+  return Math.min(box.width / props.width, box.height / props.height)
 }
 
 function clamp() {
@@ -215,7 +212,12 @@ onBeforeUnmount(() => observer?.disconnect())
 // Glisser ou zoomer la carte ne change que la place du calque : on la lui donne directement. Écrite dans
 // le gabarit (template), elle ferait refaire tout le dessin de la carte à chaque pixel, car Vue refait le
 // contenu d'un slot en même temps que le composant qui l'affiche.
-watchEffect(() => layer.value?.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.scale})`))
+// Le calque donne aussi l'inverse du zoom (--inv-zoom) : ce qui doit garder sa taille à l'écran quand on
+// s'éloigne (les noms des régions, la cité vue de loin…) s'en sert dans son style.
+watchEffect(() => {
+  layer.value?.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.scale})`)
+  layer.value?.style.setProperty('--inv-zoom', String(1 / view.scale))
+})
 
 /**
  * La partie du monde que montre la carte, élargie jusqu'aux lignes d'une grille dont le pas suit le zoom
