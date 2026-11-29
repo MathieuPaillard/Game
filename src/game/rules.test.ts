@@ -80,11 +80,8 @@ import {
   type UnitDef,
   CAMP_RESPAWN_SECONDS,
   TRIAL_BOOST,
-  ENCAMPMENT,
+  ENCAMPMENTS,
   MOUNTAINS,
-  ENCAMPMENT_BANDS,
-  ENCAMPMENT_GATE_FRONT,
-  ENCAMPMENT_TRAPS,
   CHASE_LEASH,
   CHASE_SPEED,
   ENCIRCLED_ATTACK_MALUS,
@@ -192,7 +189,8 @@ import {
   routeBetween,
   canChase,
   sightRadius,
-  watchtower,
+  watchtowers,
+  gateOpen,
   siegeOf,
   skillPoints,
   startMarch,
@@ -245,7 +243,7 @@ function richGame(levels: Partial<Record<BuildingId, number>> = {}, troops: Part
     nodes: [],
     nextNodeAt: null,
     // Sans grand campement : ses bandes ne viennent pas gêner les tests (withEncampment le remet).
-    encampment: { resetAt: null, gateOpen: false, sprung: [] },
+    encampments: {},
   }
 }
 
@@ -255,7 +253,7 @@ function army(troops: Partial<Army>): Army {
 
 /** Les bandes de la carte, sans celles du grand campement. */
 function patrols(game: GameState): Band[] {
-  return game.bands.filter((band) => !band.encampment)
+  return game.bands.filter((band) => band.encampment === null)
 }
 
 /** La même partie, avec certaines recherches déjà faites. */
@@ -275,7 +273,7 @@ function withFood(food: number, troops: Partial<Army>): GameState {
     nodes: [],
     nextNodeAt: null,
     // Sans grand campement : ses bandes ne viennent pas gêner les tests (withEncampment le remet).
-    encampment: { resetAt: null, gateOpen: false, sprung: [] },
+    encampments: {},
   }
 }
 
@@ -302,7 +300,7 @@ function withBand(
     since: game.updatedAt,
     direction: 1,
     raid: false,
-    encampment: false,
+    encampment: null,
     still: false,
     chase: null,
     goal: null,
@@ -332,7 +330,7 @@ function withRaid(
     since: game.updatedAt,
     direction: 1,
     raid: true,
-    encampment: false,
+    encampment: null,
     still: false,
     chase: null,
     goal: { ...game.city },
@@ -2491,7 +2489,7 @@ describe('les poursuites', () => {
   it('les chefs et les raids ne poursuivent personne', () => {
     const { game } = withRaid(richGame(), { wolf: 3 })
     expect(canChase(game.bands[0])).toBe(false)
-    const encampment = newGame('humans', T0).bands.filter((band) => band.encampment)
+    const encampment = newGame('humans', T0).bands.filter((band) => band.encampment !== null)
     expect(encampment.filter(canChase).every((band) => band.kind === 'crocs')).toBe(true)
     expect(encampment.filter((band) => band.still).some(canChase)).toBe(false)
   })
@@ -2801,8 +2799,11 @@ describe('les mêlées', () => {
   })
 })
 
+/** Le grand campement de la carte. */
+const CROCS = ENCAMPMENTS[0]
+
 describe('le relief', () => {
-  const cirque = ENCAMPMENT.center
+  const cirque = CROCS.center
   const beyond = { x: 2700, y: 520 }
 
   it('une armée contourne les montagnes : elle entre dans le grand campement par son col', () => {
@@ -2833,7 +2834,7 @@ describe('le relief', () => {
     })
     expect(checkMarch(game, toPoint(beyond), army({ warrior: 10 }))).toEqual({
       ok: false,
-      reason: 'Aucun chemin n’y mène : la porte du grand campement est fermée',
+      reason: 'Aucun chemin n’y mène : la porte d’un grand campement est fermée',
     })
   })
 
@@ -2864,18 +2865,18 @@ describe('le grand campement', () => {
   /** La même partie, avec le grand campement peuplé. */
   function withEncampment(game: GameState): GameState {
     const at = game.updatedAt + 1000
-    return advance({ ...game, encampment: { resetAt: at, gateOpen: false, sprung: [] } }, at)
+    return advance({ ...game, encampments: { [CROCS.id]: { resetAt: at, gateOpen: false, sprung: [] } } }, at)
   }
 
   const keeperOf = (game: GameState) => game.bands.find((band) => band.kind === 'keeper')
 
   it('est peuplé dès le début ; ses bandes ne comptent pas parmi celles de la carte, et ses chefs ne bougent pas', () => {
     const game = newGame('humans', T0)
-    const encampment = game.bands.filter((band) => band.encampment)
-    expect(encampment).toHaveLength(ENCAMPMENT_BANDS.length)
+    const encampment = game.bands.filter((band) => band.encampment === CROCS.id)
+    expect(encampment).toHaveLength(CROCS.bands.length)
     const chiefs = encampment.filter((band) => band.still).map((band) => band.kind)
     expect(chiefs.sort()).toEqual(['eliteGuard', 'eliteGuard', 'keeper', 'warlord', 'watchtower'])
-    expect(game.encampment).toEqual({ resetAt: T0 + CAMP_RESPAWN_SECONDS * 1000, gateOpen: false, sprung: [] })
+    expect(game.encampments).toEqual({ [CROCS.id]: { resetAt: T0 + CAMP_RESPAWN_SECONDS * 1000, gateOpen: false, sprung: [] } })
     const warlord = encampment.find((band) => band.kind === 'warlord')!
     expect(bandPosition(warlord, T0 + HOUR)).toEqual(warlord.home)
   })
@@ -2891,11 +2892,11 @@ describe('le grand campement', () => {
     }
     const id = placed.armies[0].id
     const won = runUntil(orderArmy(placed, id, toBand(keeper.id), placed.updatedAt), (s) => !keeperOf(s) && s.battles.length === 0)
-    expect(won.armies[0].key).toBe(true)
+    expect(won.armies[0].keys).toEqual([CROCS.id])
     const beyond = { x: 2700, y: 520 }
     expect(routeBetween(won, WORLD.city, beyond)).toBeNull()
-    const opened = runUntil(orderArmy(won, id, toPoint(ENCAMPMENT_GATE_FRONT), won.updatedAt), (s) => s.encampment.gateOpen, 2 * HOUR)
-    expect(opened.armies[0].key).toBe(false)
+    const opened = runUntil(orderArmy(won, id, toPoint(CROCS.gateFront), won.updatedAt), (s) => gateOpen(s, CROCS.id), 2 * HOUR)
+    expect(opened.armies[0].keys).toEqual([])
     expect(routeBetween(opened, WORLD.city, beyond)).not.toBeNull()
   })
 
@@ -2903,19 +2904,19 @@ describe('le grand campement', () => {
     const game = withEncampment(richGame({}, { warrior: 10 }))
     const withoutKeeper = { ...game, bands: game.bands.filter((band) => band.kind !== 'keeper') }
     const start = startMarch(withoutKeeper, toPoint(nearCity(100)), army({ warrior: 10 }), game.updatedAt)
-    const carrying: GameState = { ...start, armies: [{ ...start.armies[0], key: true }] }
+    const carrying: GameState = { ...start, armies: [{ ...start.armies[0], keys: [CROCS.id] }] }
     const home = runUntil(orderArmy(carrying, carrying.armies[0].id, CITY_TARGET, carrying.updatedAt), (s) => s.armies.length === 0)
     expect(keeperOf(home)).toBeDefined()
   })
 
   it('tant que la tour de guet tient, les patrouilles du campement accourent vers les armées qu’elle voit', () => {
     const game = withEncampment(richGame({}, { warrior: 10 }))
-    const tower = watchtower(game)!
+    const [tower] = watchtowers(game)
     // Une armée au nord du cirque, que la tour voit ; et la patrouille qui en est la plus loin, hors de sa vue.
     const spot = { x: 1900, y: 300 }
     expect(distance(tower.home, spot)).toBeLessThanOrEqual(WATCH_RADIUS)
     const far = game.bands
-      .filter((band) => band.encampment && canChase(band))
+      .filter((band) => band.encampment === CROCS.id && canChase(band))
       .sort((a, b) => distance(b.home, spot) - distance(a.home, spot))[0]
     expect(patrolDistance(far.home, spot)).toBeGreaterThan(sightRadius(far.level))
     const placed = placeArmy(startMarch({ ...game, bands: [far, tower] }, toPoint(nearCity(100)), army({ warrior: 10 }), game.updatedAt), spot)
@@ -2928,7 +2929,7 @@ describe('le grand campement', () => {
 
   it('ses pièges sont sur des passages où les armées peuvent aller', () => {
     const game = withEncampment(richGame())
-    for (const trap of ENCAMPMENT_TRAPS) {
+    for (const trap of CROCS.traps) {
       expect(insideAny(trap, MOUNTAINS)).toBe(false)
       expect(routeBetween(game, WORLD.city, trap)).not.toBeNull()
     }
@@ -2937,7 +2938,7 @@ describe('le grand campement', () => {
   it('un piège caché blesse la première armée qui passe dessus, puis reste désarmé jusqu’au repeuplement', () => {
     const game = { ...withEncampment(richGame({}, { warrior: 300 })), bands: [] }
     // Le piège de la sortie du col : l'armée le franchit en entrant dans le cirque.
-    const trap = ENCAMPMENT_TRAPS[0]
+    const trap = CROCS.traps[0]
     const before = { x: trap.x - 40, y: trap.y + 30 }
     const after = { x: trap.x + 40, y: trap.y - 30 }
     expect(insideAny(before, MOUNTAINS) || insideAny(after, MOUNTAINS)).toBe(false)
@@ -2948,19 +2949,19 @@ describe('le grand campement', () => {
     expect(crossed.reports).toHaveLength(1)
     expect(crossed.reports[0]).toMatchObject({ foe: { type: 'trap' }, army: id, sent: army({ warrior: 300 }), lost: army({ warrior: lost }) })
     expect(crossed.armies[0].troops.warrior).toBe(300 - lost)
-    expect(crossed.encampment.sprung).toEqual([0])
+    expect(crossed.encampments[CROCS.id]?.sprung).toEqual([0])
     // Désarmé : l'armée repasse sans encombre.
     const again = runUntil(orderArmy(crossed, id, toPoint(before), crossed.updatedAt), (s) => s.armies[0].status === 'idle')
     expect(again.reports).toHaveLength(1)
     // Au repeuplement, il est tendu à nouveau.
-    expect(advance(again, again.encampment.resetAt!).encampment.sprung).toEqual([])
+    expect(advance(again, again.encampments[CROCS.id]!.resetAt).encampments[CROCS.id]?.sprung).toEqual([])
   })
 
   it('une armée anéantie par un piège disparaît, et la clef qu’elle portait retourne à son gardien', () => {
     const game = { ...withEncampment(richGame({}, { warrior: 5 })), bands: [] }
-    const trap = ENCAMPMENT_TRAPS[0]
+    const trap = CROCS.traps[0]
     const start = startMarch(game, toPoint(nearCity(100)), army({ warrior: 5 }), game.updatedAt)
-    const placed = placeArmy({ ...start, armies: [{ ...start.armies[0], key: true }] }, { x: trap.x - 40, y: trap.y + 30 })
+    const placed = placeArmy({ ...start, armies: [{ ...start.armies[0], keys: [CROCS.id] }] }, { x: trap.x - 40, y: trap.y + 30 })
     const id = placed.armies[0].id
     const wiped = runUntil(orderArmy(placed, id, toPoint({ x: trap.x + 40, y: trap.y - 30 }), placed.updatedAt), (s) => s.armies.length === 0)
     expect(wiped.reports[0]).toMatchObject({ foe: { type: 'trap' }, lost: army({ warrior: 5 }) })
@@ -2969,7 +2970,7 @@ describe('le grand campement', () => {
 
   it('donne le même résultat d’un coup ou seconde par seconde, alertes, poursuites et pièges compris', () => {
     const game = withEncampment({ ...richGame({}, { warrior: 3000 }), trial: true })
-    const start = startMarch(game, toPoint(ENCAMPMENT.center), army({ warrior: 3000 }), game.updatedAt)
+    const start = startMarch(game, toPoint(CROCS.center), army({ warrior: 3000 }), game.updatedAt)
     const end = start.updatedAt + 30 * 60_000
     let stepped = start
     for (let t = start.updatedAt + 1000; t <= end; t += 1000) stepped = advance(stepped, t)
@@ -2977,20 +2978,20 @@ describe('le grand campement', () => {
     expectSameGame(jumped, stepped)
     // Il s'est bien passé quelque chose : des batailles, et le piège du col.
     expect(jumped.reports.some((report) => report.foe.type === 'band')).toBe(true)
-    expect(jumped.encampment.sprung).toContain(0)
+    expect(jumped.encampments[CROCS.id]?.sprung).toContain(0)
   })
 
   it('se repeuple toutes les deux heures : ses chefs reviennent, et sa porte se referme', () => {
     const game = withEncampment(richGame())
-    const resetAt = game.encampment.resetAt!
+    const camp = game.encampments[CROCS.id]!
     const opened: GameState = {
       ...game,
-      encampment: { ...game.encampment, gateOpen: true },
+      encampments: { [CROCS.id]: { ...camp, gateOpen: true } },
       bands: game.bands.filter((band) => band.kind !== 'warlord'),
     }
-    const later = advance(opened, resetAt)
-    expect(later.encampment).toEqual({ resetAt: resetAt + CAMP_RESPAWN_SECONDS * 1000, gateOpen: false, sprung: [] })
+    const later = advance(opened, camp.resetAt)
+    expect(later.encampments[CROCS.id]).toEqual({ resetAt: camp.resetAt + CAMP_RESPAWN_SECONDS * 1000, gateOpen: false, sprung: [] })
     expect(later.bands.filter((band) => band.kind === 'warlord')).toHaveLength(1)
-    expect(later.bands.filter((band) => band.encampment)).toHaveLength(ENCAMPMENT_BANDS.length)
+    expect(later.bands.filter((band) => band.encampment === CROCS.id)).toHaveLength(CROCS.bands.length)
   })
 })

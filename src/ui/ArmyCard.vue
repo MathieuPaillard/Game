@@ -12,6 +12,7 @@ import {
   foeSurvivors,
   relativeSlot,
   dragonLevel,
+  getEncampment,
   getHero,
   getHeroDef,
   getMonster,
@@ -43,6 +44,8 @@ const hero = computed(() => {
   return recruited ? { def: getHeroDef(recruited.id), level: recruited.level } : null
 })
 const fighting = computed(() => armyBattle(props.state, props.army.id))
+// Les clefs qu'elle porte : celles des grands campements dont elle a vaincu le gardien.
+const keys = computed(() => props.army.keys.map(getEncampment))
 // Les bandes qui la poursuivent (sans celles de sa mêlée).
 const hunters = computed(() =>
   chasers(props.state, props.army.id)
@@ -120,9 +123,10 @@ const load = computed(() =>
       (niveau {{ hero.level }})
     </p>
     <p v-if="army.dragon"><span aria-hidden="true">🐉</span> Le dragon l’accompagne (niveau {{ dragonLevel(state) }}).</p>
-    <p v-if="army.key" class="hint">
-      <span aria-hidden="true">🗝️</span> Ton armée porte la clef du campement : mène-la au seuil de la porte, à l’est du
-      cirque, pour l’ouvrir. Si elle tombe ou rentre à la cité, la clef retourne à son gardien.
+    <p v-for="key in keys" :key="key.id" class="hint">
+      <span aria-hidden="true">🗝️</span> Ton armée porte la clef de « {{ key.name }} » : mène-la au seuil de sa porte
+      (<span aria-hidden="true">🔒</span> sur la carte) pour l’ouvrir. Si elle tombe ou rentre à la cité, la clef retourne à son
+      gardien.
     </p>
     <p v-if="hunters.length" class="warning" role="status">
       Poursuivie par : {{ hunters.join(', ') }}.

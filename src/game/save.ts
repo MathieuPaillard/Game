@@ -3,6 +3,7 @@
 
 import {
   DRAGON_NATURES,
+  ENCAMPMENTS,
   QUESTS,
   RACES,
   RAID_CASTLE_LEVEL,
@@ -14,6 +15,7 @@ import {
   WORLD_TICK_SECONDS,
   type Army,
   type CampId,
+  type EncampmentId,
   type MonsterId,
   type Point,
   type RaceId,
@@ -36,6 +38,8 @@ import {
   type BattleRound,
   type Construction,
   type Dragon,
+  type EncampmentState,
+  type FieldArmy,
   type FoeFighter,
   type Foe,
   type GameState,
@@ -79,9 +83,18 @@ interface OldBattle {
 /** Un rapport d'une version plus ancienne : il nommait un camp, et disait seulement victoire ou non. */
 type SavedReport = Partial<BattleReport> & { camp?: CampId; victory?: boolean }
 
+/** Une armée enregistrée : avant qu'il y ait plusieurs grands campements, elle portait ou non la clef du seul. */
+type SavedArmy = Omit<FieldArmy, 'keys'> & { keys?: EncampmentId[]; key?: boolean }
+
+/** Le seul grand campement d'avant qu'il y en ait plusieurs. */
+const OLD_ENCAMPMENT: EncampmentId = 'crocs'
+
 /** Une partie enregistrée, peut-être par une version plus ancienne du jeu. */
-type SavedState = Partial<Omit<GameState, 'reports' | 'bands' | 'battles'>> & {
+type SavedState = Partial<Omit<GameState, 'reports' | 'bands' | 'battles' | 'armies'>> & {
   battles?: (Battle | OldBattle)[]
+  armies?: SavedArmy[]
+  /** Avant qu'il y ait plusieurs grands campements, le seul (`resetAt` null : aucun, comme dans les tests). */
+  encampment?: { resetAt: number | null; gateOpen?: boolean; sprung?: number[] }
   race: RaceId
   updatedAt: number
   reports?: SavedReport[]
@@ -207,13 +220,14 @@ export function restoreState(saved: unknown): GameState | null {
       dragon: state.dragon ? withNature(state.dragon, state.seed ?? state.updatedAt | 0) : null,
       // Avant les héros, les armées partaient sans héros. Et avant les troupes propres à chaque race,
       // une armée ne comptait que quatre types de troupes : les autres valent zéro.
-      armies: (state.armies ?? []).map((army) => ({
+      armies: (state.armies ?? []).map(({ key, ...army }) => ({
         ...army,
         troops: { ...emptyArmy(), ...army.troops },
         hero: army.hero ?? null,
         dragon: army.dragon ?? false,
-        // Avant le grand campement, personne ne portait sa clef ; et avant les poursuites, aucune bande n'avait été semée.
-        key: army.key ?? false,
+        // Avant le grand campement, personne ne portait de clef ; avant qu'il y en ait plusieurs, une armée
+        // portait ou non celle du seul. Et avant les poursuites, aucune bande n'avait été semée.
+        keys: (army.keys ?? (key ? [OLD_ENCAMPMENT] : [])).filter(isEncampment),
         escaped: army.escaped ?? [],
       })),
       battles: (state.battles ?? []).map(upgradeBattle),
@@ -224,12 +238,12 @@ export function restoreState(saved: unknown): GameState | null {
       // Avant le repeuplement des camps, un camp vaincu restait là ; et le mode d'essai n'existait pas.
       campsCleared: state.campsCleared ?? {},
       trial: state.trial ?? false,
-      // Avant le grand campement : il se peuple dès que la partie avance. Et avant ses pièges, aucun n'était déclenché.
-      encampment: state.encampment
-        ? { ...state.encampment, sprung: state.encampment.sprung ?? [] }
-        : { resetAt: state.updatedAt, gateOpen: false, sprung: [] },
-      // Une bande sans monstres (une ancienne version en laissait parfois) n'a plus rien à faire sur la carte.
-      bands: (state.bands ?? []).map((band) => upgradeBand(band, state.updatedAt, state.city ?? WORLD.city)).filter(hasMonsters),
+      encampments: restoreEncampments(state),
+      // Une bande sans monstres (une ancienne version en laissait parfois) n'a plus rien à faire sur la carte,
+      // ni une bande d'un grand campement qui n'existe plus.
+      bands: (state.bands ?? [])
+        .map((band) => upgradeBand(band, state.updatedAt, state.city ?? WORLD.city))
+        .filter((band) => hasMonsters(band) && (band.encampment === null || isEncampment(band.encampment))),
       // Avant les bandes et les gisements, la carte était vide : ils arrivent peu à peu.
       nextBandAt: state.nextBandAt === undefined ? state.updatedAt : state.nextBandAt,
       // Avant les raids, personne n'attaquait la cité : si son Château est déjà assez grand, un premier
@@ -275,11 +289,11 @@ function isSound(state: GameState): boolean {
     [state.resources, state.levels, state.techs, state.troops, state.wounded, state.campsCleared, state.spellsReadyAt].every(isCounts) &&
     (state.healing === null || (isCounts(state.healing.troops) && finite(state.healing.startedAt))) &&
     typeof state.trial === 'boolean' &&
-    isObject(state.encampment) &&
-    finiteOrNull(state.encampment.resetAt) &&
-    typeof state.encampment.gateOpen === 'boolean' &&
-    Array.isArray(state.encampment.sprung) &&
-    state.encampment.sprung.every(finite) &&
+    isObject(state.encampments) &&
+    Object.values(state.encampments).every(
+      (camp) =>
+        isObject(camp) && finite(camp.resetAt) && typeof camp.gateOpen === 'boolean' && Array.isArray(camp.sprung) && camp.sprung.every(finite),
+    ) &&
     works.every((work) => isObject(work) && finite(work.endsAt)) &&
     state.heroes.every((hero) => isObject(hero) && finite(hero.level) && finite(hero.xp)) &&
     state.armies.every(
@@ -290,7 +304,8 @@ function isSound(state: GameState): boolean {
         isCounts(army.troops) &&
         isCounts(army.load) &&
         Array.isArray(army.fought) &&
-        Array.isArray(army.escaped),
+        Array.isArray(army.escaped) &&
+        Array.isArray(army.keys),
     ) &&
     state.battles.every(
       (battle) =>
@@ -365,6 +380,29 @@ function isTarget(value: unknown): boolean {
   }
 }
 
+/** Un grand campement de la carte (celui d'une partie plus ancienne a pu disparaître). */
+function isEncampment(id: unknown): id is EncampmentId {
+  return ENCAMPMENTS.some((def) => def.id === id)
+}
+
+/**
+ * Les grands campements peuplés, parmi ceux de la carte. Avant qu'il y en ait plusieurs, la partie
+ * n'en avait qu'un, peut-être aucun ; avant ses pièges, aucun n'était déclenché ; et avant le grand
+ * campement, ils se peuplent tous dès que la partie avance.
+ */
+function restoreEncampments(state: SavedState): Partial<Record<EncampmentId, EncampmentState>> {
+  const saved = state.encampments
+  if (isObject(saved)) {
+    return Object.fromEntries(
+      Object.entries(saved).flatMap(([id, camp]) => (isEncampment(id) && camp ? [[id, { ...camp, sprung: camp.sprung ?? [] }]] : [])),
+    )
+  }
+  const old = state.encampment
+  if (!old) return Object.fromEntries(ENCAMPMENTS.map((def) => [def.id, { resetAt: state.updatedAt, gateOpen: false, sprung: [] }]))
+  if (old.resetAt === null || !isEncampment(OLD_ENCAMPMENT)) return {}
+  return { [OLD_ENCAMPMENT]: { resetAt: old.resetAt, gateOpen: old.gateOpen ?? false, sprung: old.sprung ?? [] } }
+}
+
 /**
  * Les objectifs réclamés. Ils forment une chaîne, qu'on réclame dans l'ordre : un objectif ajouté plus
  * tard au milieu de la chaîne compte comme réclamé quand un objectif qui le suit l'est déjà.
@@ -382,13 +420,15 @@ function hasMonsters(band: Band): boolean {
  * Une bande d'avant les patrouilles se met à faire sa ronde autour de l'endroit où elle était.
  * Avant les raids, toutes les bandes faisaient des rondes ; et avant les poursuites, aucune ne
  * poursuivait personne. Un raid d'avant que la cité ait sa place dans la partie visait sa place d'alors.
+ * Avant qu'il y ait plusieurs grands campements, une bande était (true) ou non du seul.
  */
 function upgradeBand(band: SavedBand, updatedAt: number, city: Point): Band {
   if (band.home) {
+    const encampment: unknown = band.encampment
     return {
       ...band,
       raid: band.raid ?? false,
-      encampment: band.encampment ?? false,
+      encampment: encampment === true ? OLD_ENCAMPMENT : typeof encampment === 'string' ? encampment : null,
       still: band.still ?? false,
       chase: band.chase ?? null,
       goal: band.goal ?? (band.raid ? { ...city } : null),
@@ -404,7 +444,7 @@ function upgradeBand(band: SavedBand, updatedAt: number, city: Point): Band {
     since: updatedAt,
     direction: 1,
     raid: false,
-    encampment: false,
+    encampment: null,
     still: false,
     chase: null,
     goal: null,

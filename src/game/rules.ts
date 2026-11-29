@@ -17,11 +17,7 @@ import {
   SIDE_ATTACK_BONUS,
   CHASE_LEASH,
   CHASE_SPEED,
-  ENCAMPMENT,
-  ENCAMPMENT_BANDS,
-  ENCAMPMENT_GATE,
-  ENCAMPMENT_GATE_FRONT,
-  ENCAMPMENT_TRAPS,
+  ENCAMPMENTS,
   GATE_REACH,
   TRAP_DAMAGE,
   TRAP_RADIUS,
@@ -131,6 +127,9 @@ import {
   type CampId,
   type DragonNature,
   type DragonNatureDef,
+  type EncampmentBandDef,
+  type EncampmentDef,
+  type EncampmentId,
   type Family,
   type HeroDef,
   type HeroId,
@@ -245,8 +244,11 @@ export interface Band {
   direction: number
   /** Un raid : il ne fait pas de ronde, il marche sur la cité. */
   raid: boolean
-  /** Une bande du grand campement : elle revient à chaque repeuplement, et n'occupe aucun repaire de la carte. */
-  encampment: boolean
+  /**
+   * Le grand campement d'une de ses bandes : elle revient à chaque repeuplement, et n'occupe aucun
+   * repaire de la carte. null pour les autres bandes.
+   */
+  encampment: EncampmentId | null
   /** Un chef immobile : il garde sa place, sans faire de ronde. */
   still: boolean
   /** Sa poursuite d'une armée (ou son retour vers sa ronde) ; null quand elle n'a pas quitté sa ronde. */
@@ -256,11 +258,11 @@ export interface Band {
 }
 
 /**
- * Le grand campement : quand il se repeuplera (null : pas de campement, pour les tests), sa porte,
- * et les pièges déjà déclenchés (leur numéro dans ENCAMPMENT_TRAPS).
+ * Un grand campement peuplé : quand il se repeuplera, sa porte, et les pièges déjà déclenchés (leur
+ * numéro dans les `traps` de sa définition).
  */
 export interface EncampmentState {
-  resetAt: number | null
+  resetAt: number
   gateOpen: boolean
   sprung: number[]
 }
@@ -296,8 +298,8 @@ export interface FieldArmy {
   hero: HeroId | null
   /** Le dragon l'accompagne. */
   dragon: boolean
-  /** Elle porte la clef du grand campement, prise à son gardien. */
-  key: boolean
+  /** Les clefs qu'elle porte : celles des grands campements dont elle a vaincu le gardien. */
+  keys: EncampmentId[]
 }
 
 /**
@@ -560,8 +562,11 @@ export interface GameState {
   campsCleared: Partial<Record<CampId, number>>
   /** Le mode d'essai : les troupes du joueur sont bien plus fortes (parties sans compte seulement). */
   trial: boolean
-  /** Le grand campement : son prochain repeuplement, et sa porte. */
-  encampment: EncampmentState
+  /**
+   * Les grands campements peuplés, par leur nom : leur prochain repeuplement, leur porte et leurs
+   * pièges. Les autres (aucun, dans les tests) sont vides, porte fermée.
+   */
+  encampments: Partial<Record<EncampmentId, EncampmentState>>
   /** Les bandes de monstres sur la carte des alentours. */
   bands: Band[]
   /** Quand la prochaine bande apparaîtra, ou null si la carte est pleine. */
@@ -615,7 +620,7 @@ export function newGame(race: RaceId, now: number, seed = now): GameState {
     quests: [],
     campsCleared: {},
     trial: false,
-    encampment: { resetAt: null, gateOpen: false, sprung: [] },
+    encampments: {},
     bands: [],
     nextBandAt: null,
     nextRaidAt: null,
@@ -629,8 +634,9 @@ export function newGame(race: RaceId, now: number, seed = now): GameState {
   // Quelques bandes rôdent déjà, et quelques gisements attendent d'être récoltés.
   for (let i = 0; i < START_BANDS; i++) state = spawnBand(state, now)
   for (let i = 0; i < START_NODES; i++) state = spawnNode(state, now)
-  // Le grand campement est peuplé dès le début.
-  return resetEncampment(state, now)
+  // Les grands campements sont peuplés dès le début.
+  for (const def of ENCAMPMENTS) state = resetEncampment(state, def.id, now)
+  return state
 }
 
 export function emptyResources(): Resources {
@@ -685,6 +691,10 @@ export function getCamp(id: CampId): CampDef {
 
 export function getBandKind(id: BandKindId): BandKindDef {
   return byId(BAND_KINDS, id)
+}
+
+export function getEncampment(id: EncampmentId): EncampmentDef {
+  return byId(ENCAMPMENTS, id)
 }
 
 /** La bande qui porte ce numéro, si elle est toujours sur la carte. */
@@ -1523,24 +1533,28 @@ export function marchDuration(state: GameState, from: Point, to: Point, hero: He
   return Math.round(((route ? routeLength(route) : distance(from, to)) / marchSpeed(state, hero)) * SECOND)
 }
 
-// --- Le relief : les montagnes, et la porte du grand campement ---
+// --- Le relief : les montagnes, et les portes des grands campements ---
 
-// Deux tableaux qui ne changent pas, pour que les détours ne se calculent qu'une fois pour chacun.
-const GATE_OPEN: Polygon[] = MOUNTAINS
-const GATE_CLOSED: Polygon[] = [...MOUNTAINS, ENCAMPMENT_GATE]
-
-/** Au-delà de la porte du grand campement : dans la région d'au-delà, ou le passage qui y mène. */
-function beyondGate(point: Point): boolean {
-  return point.x > ENCAMPMENT.center.x + ENCAMPMENT.radius + ENCAMPMENT.gateDepth / 2
-}
+// Les montagnes et les portes fermées : un tableau par ensemble de portes fermées, gardé, pour que les
+// détours ne se calculent qu'une fois pour chacun.
+const OBSTACLES = new Map<string, Polygon[]>()
+/** Les montagnes et toutes les portes : aucune armée ne peut s'y arrêter. */
+const WALLS: Polygon[] = [...MOUNTAINS, ...ENCAMPMENTS.map((def) => def.gate)]
 
 /**
- * Ce qui barre le chemin d'une armée partie de `from` : les montagnes, et la porte du grand campement
- * tant qu'elle est fermée. Une armée qui se trouve au-delà peut toujours revenir : la porte s'ouvre de
- * ce côté.
+ * Ce qui barre le chemin d'une armée partie de `from` : les montagnes, et les portes des grands
+ * campements tant qu'elles sont fermées. Une armée qui se trouve au-delà d'une porte peut toujours
+ * revenir : la porte s'ouvre de ce côté.
  */
 export function obstaclesFrom(state: GameState, from: Point): Polygon[] {
-  return state.encampment.gateOpen || beyondGate(from) ? GATE_OPEN : GATE_CLOSED
+  const closed = ENCAMPMENTS.filter((def) => !state.encampments[def.id]?.gateOpen && !def.beyond(from))
+  const key = closed.map((def) => def.id).join(' ')
+  let obstacles = OBSTACLES.get(key)
+  if (!obstacles) {
+    obstacles = [...MOUNTAINS, ...closed.map((def) => def.gate)]
+    OBSTACLES.set(key, obstacles)
+  }
+  return obstacles
 }
 
 /** Le chemin de `from` à `to`, qui contourne les montagnes : [from, …détours, to], ou null si rien n'y mène. */
@@ -1566,19 +1580,27 @@ function armyHealthFactor(state: GameState, hero: HeroId | null): number {
   return (1 + techBonus(state, 'health') + heroBonus(state, hero, 'health') + spellBonus(state, 'health')) * trialBoost(state)
 }
 
+/** Le premier piège encore armé (d'un grand campement peuplé) à TRAP_RADIUS du chemin de `from` à `to`. */
+function trapOn(state: GameState, from: Point, to: Point): { encampment: EncampmentId; trap: number } | null {
+  for (const def of ENCAMPMENTS) {
+    const camp = state.encampments[def.id]
+    if (!camp) continue
+    const trap = def.traps.findIndex((point, i) => !camp.sprung.includes(i) && distanceToSegment(point, from, to) <= TRAP_RADIUS)
+    if (trap >= 0) return { encampment: def.id, trap }
+  }
+  return null
+}
+
 /**
- * L'armée qui va de sa position à `to` passe-t-elle sur un piège encore armé du grand campement ? Il se
- * déclenche : ses dégâts se répartissent entre les troupes selon leur nombre (les Armures, le héros et
- * les sorts les protègent), et il reste désarmé jusqu'au repeuplement. Ce que portaient les troupes
+ * L'armée qui va de sa position à `to` passe-t-elle sur un piège encore armé d'un grand campement ? Il
+ * se déclenche : ses dégâts se répartissent entre les troupes selon leur nombre (les Armures, le héros
+ * et les sorts les protègent), et il reste désarmé jusqu'au repeuplement. Ce que portaient les troupes
  * tombées reste sur place. Renvoie la partie, et l'armée, ou null si personne n'a survécu.
  */
 function springTrap(state: GameState, army: FieldArmy, to: Point, at: number): { state: GameState; army: FieldArmy | null } {
-  const { resetAt, sprung } = state.encampment
-  if (resetAt === null) return { state, army }
-  const trap = ENCAMPMENT_TRAPS.findIndex(
-    (point, i) => !sprung.includes(i) && distanceToSegment(point, army.position, to) <= TRAP_RADIUS,
-  )
-  if (trap < 0) return { state, army }
+  const found = trapOn(state, army.position, to)
+  const camp = found && state.encampments[found.encampment]
+  if (!found || !camp) return { state, army }
   const factor = armyHealthFactor(state, army.hero)
   const size = armySize(army.troops)
   const troops = { ...army.troops }
@@ -1614,14 +1636,14 @@ function springTrap(state: GameState, army: FieldArmy, to: Point, at: number): {
   }
   let next: GameState = {
     ...hurt.state,
-    encampment: { ...state.encampment, sprung: [...sprung, trap] },
+    encampments: { ...state.encampments, [found.encampment]: { ...camp, sprung: [...camp.sprung, found.trap] } },
     reports: [report, ...state.reports].slice(0, MAX_REPORTS),
   }
   if (!wiped) return { state: next, army: { ...army, troops, load: fitLoad(army.load, carryCapacity(next, troops, army.hero)) } }
   next = removeArmy(next, army.id)
   if (dragonRests && next.dragon) next = { ...next, dragon: { ...next.dragon, restUntil: at + DRAGON_REST_SECONDS * SECOND } }
-  // Personne pour porter la clef : elle retourne à son gardien.
-  return { state: army.key ? returnKey(next, at) : next, army: null }
+  // Personne pour porter ses clefs : elles retournent à leurs gardiens.
+  return { state: returnKeys(next, army.keys, at), army: null }
 }
 
 /** Ce qu'une armée peut porter : le butin et la récolte. Son héros peut l'augmenter. */
@@ -1687,7 +1709,7 @@ function checkTarget(state: GameState, target: Target, armyId: number | null): C
   const origin = armyId === null ? state.city : getArmy(state, armyId)?.position
   const position = targetPosition(state, target)
   if (origin && position && !routeBetween(state, origin, position)) {
-    return { ok: false, reason: 'Aucun chemin n’y mène : la porte du grand campement est fermée' }
+    return { ok: false, reason: 'Aucun chemin n’y mène : la porte d’un grand campement est fermée' }
   }
   return { ok: true }
 }
@@ -1697,7 +1719,7 @@ function checkTargetKind(state: GameState, target: Target, armyId: number | null
     case 'point': {
       const inside = target.x >= 0 && target.x <= WORLD.width && target.y >= 0 && target.y <= WORLD.height
       if (!inside) return { ok: false, reason: 'Cet endroit est hors de la carte' }
-      if (insideAny(target, GATE_CLOSED)) return { ok: false, reason: 'Aucune armée ne peut franchir ces montagnes' }
+      if (insideAny(target, WALLS)) return { ok: false, reason: 'Aucune armée ne peut franchir ces montagnes' }
       return { ok: true }
     }
     case 'camp':
@@ -1793,7 +1815,7 @@ export function startMarch(
     escaped: [],
     hero,
     dragon,
-    key: false,
+    keys: [],
   }
   return { ...current, troops: home, armies: [...current.armies, army], nextId: current.nextId + 1 }
 }
@@ -1970,19 +1992,21 @@ function worldIsQuiet(state: GameState): boolean {
   if (state.armies.length === 0) return true
   // Un raid en marche peut croiser une armée, même immobile.
   if (state.bands.some((band) => band.raid)) return false
-  const tower = watchtower(state)
-  return state.armies.every((army) => army.status === 'idle' && state.bands.every((band) => !threatens(state, band, army, tower)))
+  const towers = towersByEncampment(state)
+  return state.armies.every((army) => army.status === 'idle' && state.bands.every((band) => !threatens(state, band, army, towers)))
 }
 
 /**
  * Cette bande pourra-t-elle s'en prendre à cette armée qui attend sur place : la voir en passant sur
- * sa ronde, l'atteindre s'il s'agit d'un chef, ou accourir à l'alerte de la tour de guet ? Sinon, rien
- * ne se passera entre elles tant que personne ne donne d'ordre.
+ * sa ronde, l'atteindre s'il s'agit d'un chef, ou accourir à l'alerte de la tour de guet de son
+ * campement (`towers` : les tours qui tiennent, par campement) ? Sinon, rien ne se passera entre elles
+ * tant que personne ne donne d'ordre.
  */
-function threatens(state: GameState, band: Band, army: FieldArmy, tower: Band | undefined): boolean {
+function threatens(state: GameState, band: Band, army: FieldArmy, towers: Map<EncampmentId | null, Band>): boolean {
   if (army.fought.includes(band.id)) return false
   const hunts = canChase(band) && !army.escaped.includes(band.id)
-  if (hunts && band.encampment && tower && towerSees(state, tower, army.position)) return true
+  const tower = band.encampment === null ? undefined : towers.get(band.encampment)
+  if (hunts && tower && towerSees(state, tower, army.position)) return true
   const radius = hunts ? sightRadius(band.level) : aggroRadius(band.level)
   if (band.still) return distance(band.home, army.position) <= radius && inSight(state, band.home, army.position)
   return patrolSees(state, band.home, army.position, radius)
@@ -2067,8 +2091,8 @@ function disband(state: GameState, army: FieldArmy, at: number): GameState {
   const troops = { ...state.troops }
   for (const id of UNIT_IDS) troops[id] += army.troops[id]
   const home = { ...removeArmy(state, army.id), troops, resources: addResources(state.resources, army.load) }
-  // La clef du grand campement ne sert qu'à sa porte : rapportée à la cité, elle retourne à son gardien.
-  return army.key ? returnKey(home, at) : home
+  // La clef d'un grand campement ne sert qu'à sa porte : rapportée à la cité, elle retourne à son gardien.
+  return returnKeys(home, army.keys, at)
 }
 
 /**
@@ -2845,15 +2869,17 @@ function foeFalls(state: GameState, battleId: number, ref: string, at: number): 
       ...next,
       stats: { ...stats, bandsDefeated: stats.bandsDefeated + 1, raidsRepelled: stats.raidsRepelled + (kind.raid ? 1 : 0) },
     }
+    // Le grand campement de la bande, si elle en vient.
+    const encampment = foe.band === null ? null : (getBand(next, foe.band)?.encampment ?? null)
     if (foe.band !== null) next = removeBand(next, foe.band, at)
-    if (kind.kind === 'keeper') {
+    if (kind.kind === 'keeper' && encampment !== null) {
       const bearers = battle.allies.filter((ally) => ally.army !== null)
       const bearer = bearers.reduce<AllyFighter | undefined>(
         (best, ally) => (!best || (foe.damageBy[ally.ref] ?? 0) > (foe.damageBy[best.ref] ?? 0) ? ally : best),
         undefined,
       )
       const army = bearer?.army == null ? undefined : getArmy(next, bearer.army)
-      next = army ? updateArmy(next, { ...army, key: true }) : returnKey(next, at)
+      next = army ? updateArmy(next, { ...army, keys: [...army.keys, encampment] }) : returnKey(next, encampment, at)
     }
   }
   return next
@@ -2894,9 +2920,8 @@ function leave(state: GameState, battleId: number, ref: string, at: number, outc
   next = { ...next, reports: [report, ...next.reports].slice(0, MAX_REPORTS) }
   if (!army) return next
   if (armySize(survivors) === 0) {
-    // Personne pour porter la clef : elle retourne à son gardien.
-    const gone = removeArmy(next, army.id)
-    return army.key ? returnKey(gone, at) : gone
+    // Personne pour porter ses clefs : elles retournent à leurs gardiens.
+    return returnKeys(removeArmy(next, army.id), army.keys, at)
   }
   // Les bandes rencontrées ne l'attaqueront plus d'elles-mêmes.
   const met = ally.met.flatMap((m) => (m.ref.startsWith('band:') ? [Number(m.ref.slice(5))] : []))
@@ -3141,9 +3166,14 @@ export function canChase(band: Band): boolean {
   return !band.raid && !band.still
 }
 
-/** La tour de guet du grand campement, tant qu'elle tient. */
-export function watchtower(state: GameState): Band | undefined {
-  return state.bands.find((band) => band.kind === 'watchtower')
+/** Les tours de guet des grands campements, tant qu'elles tiennent. */
+export function watchtowers(state: GameState): Band[] {
+  return state.bands.filter((band) => band.kind === 'watchtower' && band.encampment !== null)
+}
+
+/** La tour de guet de chaque grand campement, tant qu'elle tient. */
+function towersByEncampment(state: GameState): Map<EncampmentId | null, Band> {
+  return new Map(watchtowers(state).map((tower) => [tower.encampment, tower]))
 }
 
 /** La tour de guet voit-elle cet endroit ? */
@@ -3153,13 +3183,16 @@ function towerSees(state: GameState, tower: Band, point: Point): boolean {
 
 /**
  * Les bandes en patrouille prennent en chasse la plus proche des armées qu'elles voient, même en plein
- * combat (elles rejoignent alors la mêlée) ; et tant que la tour de guet tient, les patrouilles du
- * grand campement accourent vers les armées qu'elle voit. Une bande ne poursuit ni une armée qu'elle a
- * déjà combattue, ni une armée qui l'a semée.
+ * combat (elles rejoignent alors la mêlée) ; et tant que la tour de guet d'un grand campement tient,
+ * les patrouilles de ce campement accourent vers les armées qu'elle voit. Une bande ne poursuit ni une
+ * armée qu'elle a déjà combattue, ni une armée qui l'a semée.
  */
 function spotArmies(state: GameState, at: number): GameState {
-  const tower = watchtower(state)
-  const watched = tower ? state.armies.filter((army) => towerSees(state, tower, army.position)).map((army) => army.id) : []
+  // Les armées que voit la tour de guet de chaque campement.
+  const watched = new Map<EncampmentId | null, number[]>()
+  for (const tower of watchtowers(state)) {
+    watched.set(tower.encampment, state.armies.filter((army) => towerSees(state, tower, army.position)).map((army) => army.id))
+  }
   let next = state
   for (const { id } of state.bands) {
     const band = getBand(next, id)
@@ -3168,7 +3201,7 @@ function spotArmies(state: GameState, at: number): GameState {
     let prey: FieldArmy | undefined
     for (const army of next.armies) {
       if (army.fought.includes(band.id) || army.escaped.includes(band.id)) continue
-      const alerted = band.encampment && watched.includes(army.id)
+      const alerted = band.encampment !== null && (watched.get(band.encampment)?.includes(army.id) ?? false)
       const gap = distance(position, army.position)
       const seen = gap <= sightRadius(band.level) && inSight(next, position, army.position)
       if ((seen || alerted) && (!prey || gap < distance(position, prey.position))) prey = army
@@ -3279,7 +3312,7 @@ function spawnBand(state: GameState, at: number): GameState {
       since: at,
       direction: values[4] < 0.5 ? 1 : -1,
       raid: false,
-      encampment: false,
+      encampment: null,
       still: false,
       chase: null,
       goal: null,
@@ -3292,7 +3325,7 @@ function spawnBand(state: GameState, at: number): GameState {
 
 /** Les bandes qui font leur ronde : les raids ne prennent pas leur place sur la carte. */
 function patrolCount(state: GameState): number {
-  return state.bands.filter((band) => !band.raid && !band.encampment).length
+  return state.bands.filter((band) => !band.raid && band.encampment === null).length
 }
 
 /**
@@ -3304,32 +3337,33 @@ function removeBand(state: GameState, id: number, at: number): GameState {
   return {
     ...state,
     bands: state.bands.filter((other) => other.id !== id),
-    nextBandAt: band?.raid || band?.encampment ? state.nextBandAt : (state.nextBandAt ?? at + BAND_SPAWN_SECONDS * SECOND),
+    nextBandAt:
+      band?.raid || (band && band.encampment !== null) ? state.nextBandAt : (state.nextBandAt ?? at + BAND_SPAWN_SECONDS * SECOND),
   }
 }
 
-// --- Le grand campement ---
+// --- Les grands campements ---
 
 /**
- * Le grand campement se repeuple : ses patrouilles et ses chefs reviennent au complet, à leur place,
- * sa porte se referme, ses pièges sont tendus à nouveau, et la clef retourne à son gardien. Une bande
- * du campement en pleine bataille la finit d'abord (elle garde sa place jusqu'au repeuplement suivant).
+ * Un grand campement se repeuple : ses patrouilles et ses chefs reviennent au complet, à leur place, sa
+ * porte se referme, ses pièges sont tendus à nouveau, et sa clef retourne à son gardien. Une bande du
+ * campement en pleine bataille la finit d'abord (elle garde sa place jusqu'au repeuplement suivant).
  */
-function resetEncampment(state: GameState, at: number): GameState {
-  const fighting = state.bands.filter((band) => band.encampment && bandFighting(state, band.id))
+function resetEncampment(state: GameState, id: EncampmentId, at: number): GameState {
+  const fighting = state.bands.filter((band) => band.encampment === id && bandFighting(state, band.id))
   let next: GameState = {
     ...state,
-    bands: state.bands.filter((band) => !band.encampment || fighting.includes(band)),
-    armies: state.armies.map((army) => (army.key ? { ...army, key: false } : army)),
-    encampment: { resetAt: at + CAMP_RESPAWN_SECONDS * SECOND, gateOpen: false, sprung: [] },
+    bands: state.bands.filter((band) => band.encampment !== id || fighting.includes(band)),
+    armies: state.armies.map((army) => (army.keys.includes(id) ? { ...army, keys: army.keys.filter((key) => key !== id) } : army)),
+    encampments: { ...state.encampments, [id]: { resetAt: at + CAMP_RESPAWN_SECONDS * SECOND, gateOpen: false, sprung: [] } },
   }
-  for (const def of ENCAMPMENT_BANDS) {
-    if (!fighting.some((band) => distance(band.home, def.home) < 1)) next = placeEncampmentBand(next, def, at)
+  for (const def of getEncampment(id).bands) {
+    if (!fighting.some((band) => distance(band.home, def.home) < 1)) next = placeEncampmentBand(next, id, def, at)
   }
   return next
 }
 
-function placeEncampmentBand(state: GameState, def: (typeof ENCAMPMENT_BANDS)[number], at: number): GameState {
+function placeEncampmentBand(state: GameState, id: EncampmentId, def: EncampmentBandDef, at: number): GameState {
   const band: Band = {
     id: state.nextId,
     kind: def.kind,
@@ -3340,7 +3374,7 @@ function placeEncampmentBand(state: GameState, def: (typeof ENCAMPMENT_BANDS)[nu
     since: at,
     direction: 1,
     raid: false,
-    encampment: true,
+    encampment: id,
     still: def.still,
     chase: null,
     goal: null,
@@ -3349,30 +3383,47 @@ function placeEncampmentBand(state: GameState, def: (typeof ENCAMPMENT_BANDS)[nu
 }
 
 /**
- * La clef est perdue (son armée est tombée, ou l'a rapportée à la cité) : elle retourne à son gardien,
- * qui revient la garder. (Sauf si la porte est déjà ouverte, ou une autre armée porte une clef.)
+ * La clef d'un grand campement est perdue (son armée est tombée, ou l'a rapportée à la cité) : elle
+ * retourne à son gardien, qui revient la garder. (Sauf si la porte est déjà ouverte, ou une armée porte
+ * encore cette clef, ou son gardien est là.)
  */
-function returnKey(state: GameState, at: number): GameState {
-  if (state.encampment.resetAt === null || state.encampment.gateOpen) return state
-  if (state.armies.some((army) => army.key) || state.bands.some((band) => band.kind === 'keeper')) return state
-  const keeper = ENCAMPMENT_BANDS.find((def) => def.kind === 'keeper')
-  return keeper ? placeEncampmentBand(state, keeper, at) : state
+function returnKey(state: GameState, id: EncampmentId, at: number): GameState {
+  const camp = state.encampments[id]
+  if (!camp || camp.gateOpen) return state
+  if (state.armies.some((army) => army.keys.includes(id))) return state
+  if (state.bands.some((band) => band.encampment === id && band.kind === 'keeper')) return state
+  const keeper = getEncampment(id).bands.find((def) => def.kind === 'keeper')
+  return keeper ? placeEncampmentBand(state, id, keeper, at) : state
 }
 
-/** L'armée qui porte la clef arrive au seuil de la porte : la porte s'ouvre, jusqu'au prochain repeuplement. */
+/** Les clefs d'une armée qui n'est plus là retournent à leurs gardiens. */
+function returnKeys(state: GameState, keys: EncampmentId[], at: number): GameState {
+  return keys.reduce((next, id) => returnKey(next, id, at), state)
+}
+
+/**
+ * Une armée qui porte la clef d'un grand campement arrive au seuil de sa porte : la porte s'ouvre,
+ * jusqu'au prochain repeuplement, et la clef a servi.
+ */
 function openGate(state: GameState): GameState {
-  const bearer = state.armies.find((army) => army.key && distance(army.position, ENCAMPMENT_GATE_FRONT) <= GATE_REACH)
-  if (!bearer) return state
-  return {
-    ...state,
-    armies: state.armies.map((army) => (army.id === bearer.id ? { ...army, key: false } : army)),
-    encampment: { ...state.encampment, gateOpen: true },
+  let next = state
+  for (const { id: armyId } of state.armies) {
+    for (const id of getArmy(next, armyId)?.keys ?? []) {
+      const army = getArmy(next, armyId)
+      const camp = next.encampments[id]
+      if (!army || !camp || distance(army.position, getEncampment(id).gateFront) > GATE_REACH) continue
+      next = {
+        ...updateArmy(next, { ...army, keys: army.keys.filter((key) => key !== id) }),
+        encampments: { ...next.encampments, [id]: { ...camp, gateOpen: true } },
+      }
+    }
   }
+  return next
 }
 
-/** Le grand campement est-il là, et sa porte ouverte ? (Pour l'affichage et les tests.) */
-export function gateOpen(state: GameState): boolean {
-  return state.encampment.gateOpen
+/** La porte de ce grand campement est-elle ouverte ? (Pour l'affichage et les tests.) */
+export function gateOpen(state: GameState, id: EncampmentId): boolean {
+  return state.encampments[id]?.gateOpen ?? false
 }
 
 // --- Les raids et la défense de la cité ---
@@ -3466,7 +3517,7 @@ function spawnRaid(state: GameState, at: number): GameState {
     since: at,
     direction: 1,
     raid: true,
-    encampment: false,
+    encampment: null,
     still: false,
     chase: null,
     goal: { ...state.city },
@@ -3688,8 +3739,10 @@ function nextEvent(state: GameState): PendingEvent | null {
   if (nextBandAt !== null) events.push({ at: nextBandAt, apply: (s) => spawnBand(s, nextBandAt) })
   if (nextNodeAt !== null) events.push({ at: nextNodeAt, apply: (s) => spawnNode(s, nextNodeAt) })
   if (nextRaidAt !== null) events.push({ at: nextRaidAt, apply: (s) => spawnRaid(s, nextRaidAt) })
-  const resetAt = state.encampment.resetAt
-  if (resetAt !== null) events.push({ at: resetAt, apply: (s) => resetEncampment(s, resetAt) })
+  for (const def of ENCAMPMENTS) {
+    const resetAt = state.encampments[def.id]?.resetAt
+    if (resetAt !== undefined) events.push({ at: resetAt, apply: (s) => resetEncampment(s, def.id, resetAt) })
+  }
   const hatchAt = state.dragon?.stage === 'hatching' ? state.dragon.hatchAt : null
   if (hatchAt !== null) {
     events.push({ at: hatchAt, apply: hatch })

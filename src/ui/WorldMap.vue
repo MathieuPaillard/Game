@@ -2,9 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   CAMPS,
-  ENCAMPMENT,
-  ENCAMPMENT_GATE,
-  ENCAMPMENT_TRAPS,
+  ENCAMPMENTS,
   MOUNTAINS,
   NODE_KINDS,
   PATROL_RADIUS,
@@ -37,7 +35,7 @@ import {
   siegeOf,
   sightRadius,
   targetPosition,
-  watchtower,
+  watchtowers,
   type Band,
   type Battle,
   type GameState,
@@ -67,40 +65,58 @@ import { STATUS_ICONS, fightFx, monstersIcon, shot, type Selection } from './wor
 // aussi tirer une armée du doigt jusqu'à un endroit ou une cible : en relâchant, elle reçoit cet ordre.
 const props = defineProps<{ state: GameState; now: number; selection: Selection | null; cityName: string }>()
 
-/** L'insigne des chefs du grand campement, et de sa tour de guet. */
+/** L'insigne des chefs des grands campements, et de leur tour de guet. */
 const CHIEF_BADGES: Partial<Record<string, string>> = { keeper: '🗝️', eliteGuard: '🛡️', warlord: '👑', watchtower: '👁️' }
 
-// La tour de guet, tant qu'elle tient : ce qu'elle voit.
-const tower = computed(() => watchtower(props.state)?.home ?? null)
-
-// Les pièges du grand campement déjà déclenchés : ils se voient, jusqu'au repeuplement. (Les autres restent cachés.)
-const sprungTraps = computed(() =>
-  props.state.encampment.resetAt === null
-    ? []
-    : props.state.encampment.sprung.flatMap((i) => {
-        const trap = ENCAMPMENT_TRAPS[i]
-        return trap && shown(trap.x, trap.y, 40) ? [{ key: i, ...trap }] : []
-      }),
-)
-
-// Le grand campement se repeuple bientôt : dans combien de temps.
-const encampmentBack = computed(() => {
-  const at = props.state.encampment.resetAt
-  return at === null ? null : Math.max(0, at - props.now)
-})
-
-// Le relief, qui ne change pas : les massifs de la barrière (et le rectangle de chacun), et la porte du
-// grand campement.
+// Le relief, qui ne change pas : les massifs des barrières (et le rectangle de chacun), et la porte de
+// chaque grand campement (avec son milieu, où se pose le cadenas).
 const MASSIFS = MOUNTAINS.map((massif, i) => ({
   key: i,
   points: massif.map((p) => `${p.x},${p.y}`).join(' '),
   bounds: boundsOf(massif),
 }))
-const GATE = ENCAMPMENT_GATE.map((p) => `${p.x},${p.y}`).join(' ')
-const GATE_AT = {
-  x: ENCAMPMENT_GATE.reduce((sum, p) => sum + p.x, 0) / ENCAMPMENT_GATE.length,
-  y: ENCAMPMENT_GATE.reduce((sum, p) => sum + p.y, 0) / ENCAMPMENT_GATE.length,
-}
+const GATES = ENCAMPMENTS.map((def) => ({
+  def,
+  points: def.gate.map((p) => `${p.x},${p.y}`).join(' '),
+  middle: {
+    x: def.gate.reduce((sum, p) => sum + p.x, 0) / def.gate.length,
+    y: def.gate.reduce((sum, p) => sum + p.y, 0) / def.gate.length,
+  },
+}))
+
+/** Les grands campements que montre la carte : leur porte, et dans combien de temps ils se repeuplent (null : vides). */
+const encampments = computed(() =>
+  GATES.filter(({ def }) => shown(def.center.x, def.center.y, def.radius + SPOT_REACH)).map(({ def, points, middle }) => {
+    const camp = props.state.encampments[def.id]
+    return {
+      key: def.id,
+      name: def.name,
+      center: def.center,
+      radius: def.radius,
+      gate: points,
+      middle,
+      open: camp?.gateOpen ?? false,
+      back: camp ? Math.max(0, camp.resetAt - props.now) : null,
+    }
+  }),
+)
+
+// Les tours de guet, tant qu'elles tiennent : ce qu'elles voient.
+const towers = computed(() =>
+  watchtowers(props.state)
+    .filter((tower) => shown(tower.home.x, tower.home.y, WATCH_RADIUS))
+    .map((tower) => ({ key: tower.id, ...tower.home })),
+)
+
+// Les pièges déjà déclenchés des grands campements : ils se voient, jusqu'au repeuplement. (Les autres restent cachés.)
+const sprungTraps = computed(() =>
+  ENCAMPMENTS.flatMap((def) =>
+    (props.state.encampments[def.id]?.sprung ?? []).flatMap((i) => {
+      const trap = def.traps[i]
+      return trap && shown(trap.x, trap.y, 40) ? [{ key: `${def.id}-${i}`, ...trap }] : []
+    }),
+  ),
+)
 const emit = defineEmits<{
   select: [selection: Selection]
   tap: [point: Point]
@@ -452,7 +468,7 @@ const bands = computed(() => {
         hunting,
         // Au grand campement, les cercles se chevauchent tous : on n'en trace le bord que pour la bande
         // choisie, ou celles qui guettent le chemin.
-        faint: band.encampment,
+        faint: band.encampment !== null,
         // Elle avance : sur sa ronde, vers la cité, ou à la poursuite d'une armée (en courant).
         walking: (band.since !== null && band.since <= props.now) || hunting || returning,
         hurry: band.raid || hunting,
@@ -489,7 +505,7 @@ const armies = computed(() =>
       // Attaquée d'au moins trois côtés : son attaque baisse.
       surrounded: fighting ? encircled(fighting.battle, fighting.ally.ref) : false,
       dragon: army.dragon,
-      hasKey: army.key,
+      hasKey: army.keys.length > 0,
     }
   }),
 )
@@ -568,8 +584,15 @@ const battles = computed(() =>
       :ry="marsh.ry"
       class="marsh"
     />
-    <!-- La barrière de montagnes, que rien ne traverse, et le grand campement en son cœur -->
-    <circle :cx="ENCAMPMENT.center.x" :cy="ENCAMPMENT.center.y" :r="ENCAMPMENT.radius" class="cirque" />
+    <!-- Les barrières de montagnes, que rien ne traverse, et les grands campements dans leurs cirques -->
+    <circle
+      v-for="camp in encampments"
+      :key="`cirque-${camp.key}`"
+      :cx="camp.center.x"
+      :cy="camp.center.y"
+      :r="camp.radius"
+      class="cirque"
+    />
     <!-- Les massifs se chevauchent : leur contour d'abord, puis leur roche, pour qu'ils ne fassent qu'un. -->
     <polygon v-for="massif in decor.massifs" :key="`massif-edge-${massif.key}`" :points="massif.points" class="massif-edge" />
     <polygon v-for="massif in decor.massifs" :key="`massif-${massif.key}`" :points="massif.points" class="massif" />
@@ -578,26 +601,23 @@ const battles = computed(() =>
       <polygon :points="mountainLight(peak)" class="rock-light" />
       <polygon :points="mountainSnow(peak)" class="snow" />
     </g>
-    <g
-      class="gate"
-      role="img"
-      :aria-label="state.encampment.gateOpen ? 'Porte du grand campement : ouverte' : 'Porte du grand campement : fermée, il faut sa clef'"
-    >
-      <polygon v-if="!state.encampment.gateOpen" :points="GATE" class="gate-door" />
-      <text class="emoji" font-size="30" :x="GATE_AT.x" :y="GATE_AT.y">{{ state.encampment.gateOpen ? '🔓' : '🔒' }}</text>
-    </g>
-    <!-- Son nom, sur la crête au-dessus du cirque, où rien ne le cache -->
-    <text class="map-label encampment-name" :x="ENCAMPMENT.center.x" :y="ENCAMPMENT.center.y - ENCAMPMENT.radius - 34">
-      {{ ENCAMPMENT.name }}
-    </text>
-    <text
-      v-if="encampmentBack !== null"
-      class="map-sublabel"
-      :x="ENCAMPMENT.center.x"
-      :y="ENCAMPMENT.center.y - ENCAMPMENT.radius - 8"
-    >
-      Se repeuple dans {{ formatClock(encampmentBack) }}
-    </text>
+    <template v-for="camp in encampments" :key="`gate-${camp.key}`">
+      <g
+        class="gate"
+        role="img"
+        :aria-label="camp.open ? `${camp.name} : porte ouverte` : `${camp.name} : porte fermée, il faut sa clef`"
+      >
+        <polygon v-if="!camp.open" :points="camp.gate" class="gate-door" />
+        <text class="emoji" font-size="30" :x="camp.middle.x" :y="camp.middle.y">{{ camp.open ? '🔓' : '🔒' }}</text>
+      </g>
+      <!-- Son nom, sur la crête au-dessus du cirque, où rien ne le cache -->
+      <text class="map-label encampment-name" :x="camp.center.x" :y="camp.center.y - camp.radius - 34">
+        {{ camp.name }}
+      </text>
+      <text v-if="camp.back !== null" class="map-sublabel" :x="camp.center.x" :y="camp.center.y - camp.radius - 8">
+        Se repeuple dans {{ formatClock(camp.back) }}
+      </text>
+    </template>
     <g v-for="camp in roads" :key="`road-${camp.id}`">
       <line :x1="city.x" :y1="city.y" :x2="camp.position.x" :y2="camp.position.y" class="trail-edge" />
       <line :x1="city.x" :y1="city.y" :x2="camp.position.x" :y2="camp.position.y" class="trail" />
@@ -612,8 +632,8 @@ const battles = computed(() =>
       <line x1="-46" y1="-17" x2="46" y2="-17" class="rail" />
       <line x1="-46" y1="17" x2="46" y2="17" class="rail" />
     </g>
-    <!-- Ce que voit la tour de guet du grand campement : les armées qui y entrent mettent ses patrouilles en alerte -->
-    <circle v-if="tower" :cx="tower.x" :cy="tower.y" :r="WATCH_RADIUS" class="watch-zone" />
+    <!-- Ce que voit la tour de guet de chaque grand campement : les armées qui y entrent mettent ses patrouilles en alerte -->
+    <circle v-for="tower in towers" :key="`watch-${tower.key}`" :cx="tower.x" :cy="tower.y" :r="WATCH_RADIUS" class="watch-zone" />
     <!-- Les rondes des bandes, et le chemin des raids jusqu'à la cité -->
     <polygon v-for="band in patrols" :key="`loop-${band.key}`" :points="band.loop" class="patrol" />
     <line

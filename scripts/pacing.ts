@@ -92,7 +92,7 @@ function visit(state: GameState, now: number): GameState {
 }
 
 const start = newGame(race, T0, 1)
-let game: GameState = { ...start, bands: [], nextBandAt: null, nodes: [], nextNodeAt: null, encampment: { resetAt: null, gateOpen: false, sprung: [] } }
+let game: GameState = { ...start, bands: [], nextBandAt: null, nodes: [], nextNodeAt: null, encampments: {} }
 const reached: number[] = []
 const snapshots = new Map<number, Record<BuildingId, number>>()
 console.log(`Race : ${race} · ${years} ans au plus · passages à 8 h, 12 h, 16 h, 20 h et minuit\n`)

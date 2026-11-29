@@ -308,7 +308,7 @@ describe('la partie', () => {
       since: T0,
       direction: 1,
       raid: true,
-      encampment: false,
+      encampment: null,
       still: false,
       chase: null,
       goal: { ...WORLD.city },

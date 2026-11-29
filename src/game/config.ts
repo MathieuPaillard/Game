@@ -1425,7 +1425,7 @@ function barrierMountains(): Point[][] {
 export const MOUNTAINS: Point[][] = barrierMountains()
 
 /** La porte du campement, entre deux massifs : fermée, elle barre le chemin de la région d'au-delà. */
-export const ENCAMPMENT_GATE: Point[] = (() => {
+const ENCAMPMENT_GATE: Point[] = (() => {
   const { center, gate, gateDepth } = ENCAMPMENT
   const outward = (point: Point) => {
     const dx = point.x - center.x
@@ -1941,26 +1941,32 @@ export interface EncampmentBandDef {
   still: boolean
 }
 
-/**
- * Ce que contient le grand campement : cinq patrouilles qui font leur ronde dans le cirque, le gardien
- * de la clef (à l'ouest), la tour de guet (au nord-ouest), et au centre le Seigneur des Crocs, flanqué
- * de deux gardes d'élite. Tout revient toutes les CAMP_RESPAWN_SECONDS.
- */
-export const ENCAMPMENT_BANDS: EncampmentBandDef[] = [
-  { kind: 'crocs', home: { x: 1850, y: 330 }, level: 6, still: false },
-  { kind: 'crocs', home: { x: 2020, y: 360 }, level: 6, still: false },
-  { kind: 'crocs', home: { x: 2060, y: 610 }, level: 6, still: false },
-  { kind: 'crocs', home: { x: 1860, y: 700 }, level: 6, still: false },
-  { kind: 'crocs', home: { x: 1700, y: 600 }, level: 6, still: false },
-  { kind: 'keeper', home: { x: 1690, y: 450 }, level: 6, still: true },
-  { kind: 'eliteGuard', home: { x: 1790, y: 560 }, level: 6, still: true },
-  { kind: 'eliteGuard', home: { x: 2010, y: 560 }, level: 6, still: true },
-  { kind: 'warlord', home: { x: 1900, y: 470 }, level: 7, still: true },
-  { kind: 'watchtower', home: { x: 1725, y: 350 }, level: 6, still: true },
-]
+/** Le nom d'un grand campement : sur la carte commune, celui de son passage. */
+export type EncampmentId = string
 
-/** Le seuil de la porte, dans le cirque : l'armée qui porte la clef l'ouvre en arrivant à GATE_REACH de là. */
-export const ENCAMPMENT_GATE_FRONT: Point = { x: ENCAMPMENT.center.x + ENCAMPMENT.radius - 45, y: ENCAMPMENT.center.y }
+/**
+ * Un grand campement : un cirque dans une barrière de montagnes, fermé par une porte. Son gardien
+ * garde la clef, ses patrouilles et ses chefs y vivent, des pièges sont cachés sur ses passages, et
+ * tout revient toutes les CAMP_RESPAWN_SECONDS. `beyond` dit si un endroit se trouve au-delà de la
+ * porte, du côté où elle mène : une armée qui s'y trouve peut toujours revenir, car la porte s'ouvre
+ * de ce côté.
+ */
+export interface EncampmentDef {
+  id: EncampmentId
+  name: string
+  /** Le cirque : son centre et son rayon. */
+  center: Point
+  radius: number
+  /** La porte, qui barre le chemin tant qu'elle est fermée. */
+  gate: Point[]
+  /** Le seuil de la porte, dans le cirque : l'armée qui porte la clef l'ouvre en arrivant à GATE_REACH de là. */
+  gateFront: Point
+  bands: EncampmentBandDef[]
+  /** Les pièges, cachés : chacun blesse la première armée qui passe à TRAP_RADIUS de lui, puis reste désarmé jusqu'au repeuplement. */
+  traps: Point[]
+  beyond: (point: Point) => boolean
+}
+
 export const GATE_REACH = 60
 
 /**
@@ -1969,19 +1975,44 @@ export const GATE_REACH = 60
  */
 export const WATCH_RADIUS = 260
 
-/**
- * Les pièges du grand campement, cachés sur ses passages : à la sortie du col (presque tous les chemins
- * y passent), sur le chemin du gardien de la clef et de la tour de guet, et devant la porte. Chacun
- * blesse la première armée qui passe à TRAP_RADIUS de lui, puis reste désarmé jusqu'au repeuplement.
- */
-export const ENCAMPMENT_TRAPS: Point[] = [
-  { x: 1668, y: 700 },
-  { x: 1676, y: 600 },
-  { x: 2105, y: 520 },
-]
 export const TRAP_RADIUS = 30
 /** Les dégâts d'un piège, répartis entre les troupes de l'armée selon leur nombre (le dragon s'envole à temps). */
 export const TRAP_DAMAGE = 2000
+
+/** Les grands campements de la carte. */
+export const ENCAMPMENTS: EncampmentDef[] = [
+  {
+    id: 'crocs',
+    name: ENCAMPMENT.name,
+    center: ENCAMPMENT.center,
+    radius: ENCAMPMENT.radius,
+    gate: ENCAMPMENT_GATE,
+    gateFront: { x: ENCAMPMENT.center.x + ENCAMPMENT.radius - 45, y: ENCAMPMENT.center.y },
+    // Cinq patrouilles qui font leur ronde dans le cirque, le gardien de la clef (à l'ouest), la tour
+    // de guet (au nord-ouest), et au centre le Seigneur des Crocs, flanqué de deux gardes d'élite.
+    bands: [
+      { kind: 'crocs', home: { x: 1850, y: 330 }, level: 6, still: false },
+      { kind: 'crocs', home: { x: 2020, y: 360 }, level: 6, still: false },
+      { kind: 'crocs', home: { x: 2060, y: 610 }, level: 6, still: false },
+      { kind: 'crocs', home: { x: 1860, y: 700 }, level: 6, still: false },
+      { kind: 'crocs', home: { x: 1700, y: 600 }, level: 6, still: false },
+      { kind: 'keeper', home: { x: 1690, y: 450 }, level: 6, still: true },
+      { kind: 'eliteGuard', home: { x: 1790, y: 560 }, level: 6, still: true },
+      { kind: 'eliteGuard', home: { x: 2010, y: 560 }, level: 6, still: true },
+      { kind: 'warlord', home: { x: 1900, y: 470 }, level: 7, still: true },
+      { kind: 'watchtower', home: { x: 1725, y: 350 }, level: 6, still: true },
+    ],
+    // À la sortie du col (presque tous les chemins y passent), sur le chemin du gardien de la clef et de
+    // la tour de guet, et devant la porte.
+    traps: [
+      { x: 1668, y: 700 },
+      { x: 1676, y: 600 },
+      { x: 2105, y: 520 },
+    ],
+    // Au-delà de la porte : le passage qui mène à la région d'au-delà, et cette région.
+    beyond: (point) => point.x > ENCAMPMENT.center.x + ENCAMPMENT.radius + ENCAMPMENT.gateDepth / 2,
+  },
+]
 
 export const MAX_BAND_LEVEL = 5
 /**

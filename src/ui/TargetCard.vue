@@ -68,7 +68,7 @@ const ENCAMPMENT_TEXTS: Partial<Record<string, string>> = {
   crocs:
     'Une patrouille du campement des Crocs : elle fait sa ronde dans le cirque, prend en chasse toute armée qu’elle aperçoit, et accourt à l’alerte de la tour de guet.',
   keeper:
-    'Il garde la clef de la porte du campement. Vaincs-le : ton armée emportera la clef, qui ouvre la porte à l’est du cirque, vers la région d’au-delà.',
+    'Il garde la clef de la porte du campement. Vaincs-le : ton armée emportera la clef, qui ouvre la porte du cirque (🔒 sur la carte), vers la région d’au-delà.',
   eliteGuard: 'Un garde d’élite du Seigneur des Crocs : il ne quitte pas sa place, et attaque toute armée qui l’approche.',
   warlord: 'Le Seigneur des Crocs, chef du campement : il tient le centre du cirque, entouré de sa garde.',
   watchtower:
@@ -112,7 +112,9 @@ const info = computed(() => {
       besieging: siegeOf(props.state)?.foes.some((foe) => foe.band === band.id) ?? false,
       // Elle se bat contre une de tes armées : une autre armée peut la prendre à revers.
       fighting: bandFighting(props.state, band.id),
-      encampment: band.encampment,
+      encampment: band.encampment !== null,
+      // Quand son grand campement se repeuplera.
+      resetAt: band.encampment === null ? null : (props.state.encampments[band.encampment]?.resetAt ?? null),
       bandKind: band.kind,
       // Elle a quitté sa ronde : elle poursuit une de tes armées, ou elle y retourne.
       hunting: band.chase !== null && band.chase.army !== null,
@@ -277,9 +279,9 @@ const fieldArmies = computed(() =>
           le mode d’essai du Menu renforce tes troupes.) Gare aussi aux pièges cachés sur les passages du campement :
           la première armée qui passe dessus y laisse des troupes.
         </p>
-        <p v-if="state.encampment.resetAt !== null" class="muted">
-          Le campement se repeuple dans {{ formatDuration(Math.max(0, state.encampment.resetAt - now)) }} : patrouilles
-          et chefs reviennent, ses pièges sont tendus à nouveau, et sa porte se referme.
+        <p v-if="info.resetAt !== null" class="muted">
+          Le campement se repeuple dans {{ formatDuration(Math.max(0, info.resetAt - now)) }} : patrouilles et chefs
+          reviennent, ses pièges sont tendus à nouveau, et sa porte se referme.
         </p>
       </template>
       <template v-else-if="info.kind === 'band'">

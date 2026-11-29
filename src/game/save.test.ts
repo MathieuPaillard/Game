@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DRAGON_NATURES, QUESTS, RAID_CASTLE_LEVEL, RAID_FIRST_SECONDS, START_LEVELS, WORLD } from './config.ts'
+import { DRAGON_NATURES, ENCAMPMENTS, QUESTS, RAID_CASTLE_LEVEL, RAID_FIRST_SECONDS, START_LEVELS, WORLD } from './config.ts'
 import { advance, bandPosition, emptyArmy, emptyTechs, newGame, startMarch } from './rules.ts'
 import { restoreState } from './save.ts'
 
@@ -117,10 +117,48 @@ describe('restoreState', () => {
   })
 
   it('une partie d’avant le grand campement le voit se peupler dès qu’elle avance', () => {
-    const { encampment: _encampment, ...old } = newGame('humans', T0)
+    const { encampments: _encampments, ...old } = newGame('humans', T0)
     const restored = restoreState({ ...old, bands: [] })!
-    expect(restored.encampment).toEqual({ resetAt: T0, gateOpen: false, sprung: [] })
-    expect(advance(restored, T0 + 1000).bands.filter((band) => band.encampment).length).toBeGreaterThan(0)
+    expect(restored.encampments).toEqual(Object.fromEntries(ENCAMPMENTS.map((def) => [def.id, { resetAt: T0, gateOpen: false, sprung: [] }])))
+    expect(advance(restored, T0 + 1000).bands.filter((band) => band.encampment !== null).length).toBeGreaterThan(0)
+  })
+
+  it('une partie d’avant les grands campements nommés garde le sien : ses bandes, sa porte, ses pièges et sa clef', () => {
+    const game = newGame('humans', T0)
+    const crocs = ENCAMPMENTS[0].id
+    const started = startMarch({ ...game, troops: { ...emptyArmy(), warrior: 10 } }, { type: 'point', x: 900, y: 600 }, { ...emptyArmy(), warrior: 10 }, T0)
+    // Avant, un seul campement : `encampment`, des bandes qui en étaient (true) ou non, et une armée qui portait sa clef.
+    const { encampments: _encampments, ...rest } = started
+    const old = {
+      ...rest,
+      encampment: { resetAt: T0 + 5000, gateOpen: true, sprung: [1] },
+      bands: started.bands.map((band) => ({ ...band, encampment: band.encampment !== null })),
+      armies: started.armies.map(({ keys: _keys, ...army }) => ({ ...army, key: true })),
+    }
+    const restored = restoreState(JSON.parse(JSON.stringify(old)))!
+    expect(restored.encampments).toEqual({ [crocs]: { resetAt: T0 + 5000, gateOpen: true, sprung: [1] } })
+    expect(restored.bands).toEqual(started.bands)
+    expect(restored.armies).toEqual(started.armies.map((army) => ({ ...army, keys: [crocs] })))
+    // Une partie sans grand campement (comme dans les tests) n'en a toujours pas.
+    expect(restoreState({ ...old, encampment: { resetAt: null, gateOpen: false, sprung: [] } })!.encampments).toEqual({})
+  })
+
+  it('oublie un grand campement qui n’existe plus : son état, ses bandes et sa clef', () => {
+    const game = newGame('humans', T0)
+    const started = startMarch({ ...game, troops: { ...emptyArmy(), warrior: 10 } }, { type: 'point', x: 900, y: 600 }, { ...emptyArmy(), warrior: 10 }, T0)
+    const gone = 'campement-disparu'
+    const saved = {
+      ...started,
+      encampments: { ...started.encampments, [gone]: { resetAt: T0, gateOpen: false, sprung: [] } },
+      bands: [...started.bands, { ...started.bands[0], id: 999, encampment: gone }],
+      armies: started.armies.map((army) => ({ ...army, keys: [gone] })),
+    }
+    const restored = restoreState(JSON.parse(JSON.stringify(saved)))!
+    expect(restored.encampments).toEqual(started.encampments)
+    expect(restored.bands).toEqual(started.bands)
+    expect(restored.armies[0].keys).toEqual([])
+    // Un grand campement abîmé : la partie ne peut pas être reprise.
+    expect(restoreState({ ...saved, encampments: { [ENCAMPMENTS[0].id]: { resetAt: 'bientôt', gateOpen: false, sprung: [] } } })).toBeNull()
   })
 
   it('oublie une bande sans monstres, qu’une ancienne version laissait parfois sur la carte', () => {
@@ -273,7 +311,7 @@ describe('restoreState', () => {
     }
     const state = restoreState({ ...newGame('orcs', T0), heroes: undefined, armies: [army] })!
     expect(state.heroes).toEqual([])
-    expect(state.armies).toEqual([{ ...army, hero: null, dragon: false, key: false, escaped: [] }])
+    expect(state.armies).toEqual([{ ...army, hero: null, dragon: false, keys: [], escaped: [] }])
   })
 
   it('une cité d’avant les raids attire son premier raid si son Château est assez grand', () => {
