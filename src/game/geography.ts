@@ -1,8 +1,8 @@
 // La géographie de la carte commune : ses zones en anneaux, leurs régions et leurs terrains, les
 // barrières de montagnes et leurs passages (chacun gardé par un grand campement), les places de départ
-// des cités et les lieux à tenir. Tout se calcule à partir des chiffres de config.ts, toujours de la
-// même façon : les coins des montagnes sont arrondis à l'unité, pour que tous les navigateurs et le
-// serveur aient exactement la même carte.
+// des cités et les lieux saints. Tout se calcule à partir des chiffres de config.ts, toujours de la
+// même façon : les coins des montagnes et les places sont arrondis à l'unité, pour que tous les
+// navigateurs et le serveur aient exactement la même carte.
 //
 // Les directions se comptent en tours, vues du centre de la carte : 0 à l'est, 0,25 au sud, 0,5 à
 // l'ouest, 0,75 au nord (dans le sens des aiguilles d'une montre, comme les places autour d'une cible).
@@ -11,15 +11,21 @@ import {
   BARRIERS,
   CIRQUE_SIDES,
   CIRQUE_WALL,
+  GREAT_TEMPLES,
+  GREAT_TEMPLE_RING,
   MAP_SIZE,
-  PLACES,
+  SHRINE_KINDS,
   SHRINE_RING,
-  START_CORNER,
-  START_RING,
+  START_CLEAR,
+  START_INNER,
+  START_JITTER,
+  START_MARGIN,
+  START_SPACING,
+  TEMPLE_RING,
   ZONES,
-  type PlaceDef,
   type Point,
   type RegionDef,
+  type ShrineKindId,
 } from './config.ts'
 import type { Polygon } from './terrain.ts'
 
@@ -195,29 +201,97 @@ function buildBarrier(barrier: number): { passes: Pass[]; mountains: Polygon[] }
   return { passes: built.map((b) => b.pass), mountains: [...segments, ...built.flatMap((b) => b.walls)] }
 }
 
-// --- Les places de départ et les lieux à tenir ---
+// --- Les lieux saints et les places de départ ---
 
-/**
- * Les places de départ des cités : deux par région de la zone extérieure, de part et d'autre de son
- * passage, puis une dans chaque coin de la carte.
- */
-function buildStarts(): Point[] {
-  const regions = ZONES[0].regions.length
-  const ring = Array.from({ length: regions * 2 }, (_, i) => around(MAP_CENTER, START_RING, (i + 0.5) / (regions * 2)))
-  const corners = [1, 3, 5, 7].map((k) => around(MAP_CENTER, START_CORNER, k / 8))
-  return [...ring, ...corners]
-}
-
-/** Un lieu à tenir, à sa place : un sanctuaire au milieu de sa région, l'autel au centre. */
-export interface Place extends PlaceDef {
+/** Un lieu saint, à sa place : il se capture et se défend, et profite à la guilde qui le tient. */
+export interface Place {
+  /** `shrine-1-3` : le sanctuaire de la quatrième région des Marches ; `altar` : l'Autel des Anciens. */
+  id: string
+  kind: ShrineKindId
+  /** Son nom, et celui de sa région : « Sanctuaire · Forêt des Murmures ». */
+  name: string
+  icon: string
+  zone: number
+  region: number
   position: Point
 }
 
+function shrineKind(id: ShrineKindId) {
+  return SHRINE_KINDS.find((kind) => kind.id === id)!
+}
+
+/**
+ * Les lieux saints : un sanctuaire au milieu de chaque région des Marches, un temple au milieu de
+ * chaque région des Terres sauvages, et au Cœur, quatre grands temples autour de l'Autel des Anciens.
+ */
 function buildPlaces(): Place[] {
-  return PLACES.map((place) => {
-    const centre = place.zone === ZONES[ZONES.length - 1].id
-    return { ...place, position: centre ? { ...MAP_CENTER } : around(MAP_CENTER, SHRINE_RING, regionMiddle(place.zone, place.region)) }
-  })
+  const places: Place[] = []
+  const regional = (kind: ShrineKindId, zone: number, ring: number) => {
+    const z = ZONES.find((def) => def.id === zone)!
+    z.regions.forEach((region, k) => {
+      const def = shrineKind(kind)
+      places.push({
+        id: `${kind}-${zone}-${k}`,
+        kind,
+        name: `${def.name} · ${region.name}`,
+        icon: def.icon,
+        zone,
+        region: k,
+        position: around(MAP_CENTER, ring, regionMiddle(zone, k)),
+      })
+    })
+  }
+  regional('shrine', ZONES[0].id, SHRINE_RING)
+  regional('temple', ZONES[1].id, TEMPLE_RING)
+  const heart = ZONES[ZONES.length - 1].id
+  const great = shrineKind('greatTemple')
+  for (let k = 0; k < GREAT_TEMPLES; k++) {
+    places.push({
+      id: `greatTemple-${k}`,
+      kind: 'greatTemple',
+      name: `${great.name} ${['du Levant', 'du Midi', 'du Couchant', 'du Nord'][k] ?? k + 1}`,
+      icon: great.icon,
+      zone: heart,
+      region: 0,
+      position: around(MAP_CENTER, GREAT_TEMPLE_RING, (k + 0.5) / GREAT_TEMPLES),
+    })
+  }
+  const altar = shrineKind('altar')
+  places.push({ id: 'altar', kind: 'altar', name: altar.name, icon: altar.icon, zone: heart, region: 0, position: { ...MAP_CENTER } })
+  return places
+}
+
+/** Un nombre tiré d'une paire d'entiers, entre 0 et 1, toujours le même pour la même paire (sans Math.random). */
+function hashed(a: number, b: number): number {
+  let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b ^ 0xc2b2ae35, 0x27d4eb2f)
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d)
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39)
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296
+}
+
+/**
+ * Les places de départ des cités : un nid d'abeilles sur toute la zone extérieure (une rangée sur deux
+ * décalée d'une demi-place), chaque place un peu déplacée au hasard, sans place trop près du centre, du
+ * bord, de l'entrée d'un grand campement ou d'un lieu saint.
+ */
+function buildStarts(passes: Pass[], places: Place[]): Point[] {
+  const starts: Point[] = []
+  const row = (START_SPACING * Math.sqrt(3)) / 2
+  const far = (point: Point, from: Point) => (point.x - from.x) ** 2 + (point.y - from.y) ** 2 >= START_CLEAR ** 2
+  for (let j = 0; j * row <= MAP_SIZE; j++) {
+    for (let i = 0; i * START_SPACING <= MAP_SIZE; i++) {
+      const point = {
+        x: Math.round(i * START_SPACING + (j % 2) * (START_SPACING / 2) + (hashed(i, j) - 0.5) * 2 * START_JITTER),
+        y: Math.round(j * row + (hashed(j, i) - 0.5) * 2 * START_JITTER),
+      }
+      if (point.x < START_MARGIN || point.y < START_MARGIN) continue
+      if (point.x > MAP_SIZE - START_MARGIN || point.y > MAP_SIZE - START_MARGIN) continue
+      if (radiusOf(point) < START_INNER) continue
+      if (!passes.every((pass) => far(point, pass.entrance)) || !places.every((place) => far(point, place.position))) continue
+      starts.push(point)
+    }
+  }
+  return starts
 }
 
 // --- La carte ---
@@ -231,18 +305,21 @@ export interface Geography {
   passes: Pass[]
   /** Les places de départ des cités. */
   starts: Point[]
+  /** Les lieux saints. */
   places: Place[]
 }
 
 function buildGeography(): Geography {
   const barriers = BARRIERS.map((_, i) => buildBarrier(i))
+  const passes = barriers.flatMap((b) => b.passes)
+  const places = buildPlaces()
   return {
     size: MAP_SIZE,
     center: { ...MAP_CENTER },
     mountains: barriers.flatMap((b) => b.mountains),
-    passes: barriers.flatMap((b) => b.passes),
-    starts: buildStarts(),
-    places: buildPlaces(),
+    passes,
+    starts: buildStarts(passes, places),
+    places,
   }
 }
 
