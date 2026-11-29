@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { DRAGON_NATURES, ENCAMPMENTS, QUESTS, RAID_CASTLE_LEVEL, RAID_FIRST_SECONDS, START_LEVELS, WORLD } from './config.ts'
-import { advance, bandPosition, emptyArmy, emptyTechs, newGame, startMarch, type Foe } from './rules.ts'
+import { DRAGON_NATURES, QUESTS, RAID_CASTLE_LEVEL, RAID_FIRST_SECONDS, START_LEVELS, type CampKindId } from './config.ts'
+import { CAMPS, ENCAMPMENTS, GEOGRAPHY, soloStart } from './geography.ts'
+import { advance, bandPosition, distance, emptyArmy, emptyTechs, newGame, startMarch, type Foe } from './rules.ts'
 import { restoreState } from './save.ts'
 
 const T0 = Date.UTC(2026, 0, 1)
+/** La cité des parties neuves de ces tests. */
+const CITY = newGame('humans', T0).city
+
+/** Le camp de cette sorte le plus proche de cette cité. */
+function campNear(kind: CampKindId): string {
+  return [...CAMPS].filter((camp) => camp.kind === kind).sort((a, b) => distance(a.position, CITY) - distance(b.position, CITY))[0].id
+}
 
 describe('restoreState', () => {
   it('relit telle quelle une partie de la version actuelle', () => {
@@ -51,7 +59,7 @@ describe('restoreState', () => {
 
   it('les Druides d’une partie d’avant les soigneurs deviennent des Arcanistes : son armée ne perd rien', () => {
     const elves = { ...newGame('elves', T0), troops: { ...emptyArmy(), druid: 12, warrior: 3 } }
-    const marched = startMarch(elves, { type: 'camp', camp: 'wolfDen' }, { ...emptyArmy(), druid: 2 }, T0)
+    const marched = startMarch(elves, { type: 'camp', camp: campNear('wolfDen') }, { ...emptyArmy(), druid: 2 }, T0)
     const training = { unit: 'druid', count: 4, startedAt: T0, endsAt: T0 + 1000 }
     // Une partie de ce temps-là ne comptait pas encore d'Arcanistes.
     const text = JSON.stringify({ ...marched, trainings: [training] }).replace(/"arcanist\d?":0,/g, '')
@@ -75,15 +83,41 @@ describe('restoreState', () => {
     expect(restored.techs).toEqual(emptyTechs())
   })
 
-  it('une partie d’avant la place de la cité la retrouve à l’ancienne place, et ses raids la visent', () => {
+  it('une partie des premiers alentours passe sur la carte commune : sa cité y gagne une place, ses armées rentrent, la carte se vide', () => {
+    // Une armée se bat, une autre rentre avec ce qu'elle porte ; la cité est à sa place des premiers alentours.
     const game = newGame('humans', T0)
-    const raid = { ...game.bands[0], raid: true, goal: undefined }
-    const { city: _city, ...old } = { ...game, bands: [raid] }
+    const band = game.bands[0]
+    let fighting = startMarch({ ...game, troops: { ...emptyArmy(), warrior: 60 } }, { type: 'band', band: band.id }, { ...emptyArmy(), warrior: 50 }, T0)
+    for (let t = T0 + 1000; fighting.battles.length === 0 || fighting.battles[0].round < 2; t += 1000) fighting = advance(fighting, t)
+    const survivors = fighting.battles[0].allies[0].health.warrior > 0
+    expect(survivors).toBe(true)
+    const old = {
+      ...fighting,
+      city: { x: 800, y: 620 },
+      armies: [...fighting.armies, { ...fighting.armies[0], id: 77, troops: { ...emptyArmy(), warrior: 10 }, load: { wood: 300 }, order: null, status: 'idle' }],
+      campsCleared: { wolfDen: T0 + 1000 },
+      reports: [{ at: T0, foe: { type: 'camp', camp: 'trollLair' }, sent: {}, lost: {} }],
+    }
     const restored = restoreState(JSON.parse(JSON.stringify(old)))!
-    expect(restored.city).toEqual(WORLD.city)
-    expect(restored.bands[0].goal).toEqual(WORLD.city)
-    // Une bande, elle, ne vise rien.
-    expect(restoreState(JSON.parse(JSON.stringify({ ...game, city: undefined })))!.bands[0].goal).toBeNull()
+    // Sa place : au bord des Marches, tirée de la graine du hasard de la partie.
+    expect(restored.city).toEqual(soloStart(fighting.seed))
+    expect(GEOGRAPHY.starts).toContainEqual(restored.city)
+    // Les armées sont rentrées : celle qui se battait avec ses survivants, l'autre avec ce qu'elle portait.
+    expect(restored.armies).toEqual([])
+    expect(restored.battles).toEqual([])
+    expect(restored.troops.warrior).toBeGreaterThan(10 + 10)
+    expect(restored.troops.warrior).toBeLessThanOrEqual(10 + 50 + 10)
+    expect(restored.resources.wood).toBe(fighting.resources.wood + 300)
+    // La carte s'est vidée : bandes, gisements et camps vides reviendront autour de la nouvelle place.
+    expect(restored).toMatchObject({ bands: [], nodes: [], campsCleared: {}, encampments: {}, nextBandAt: old.updatedAt, nextNodeAt: old.updatedAt })
+    // Ce qu'elle a vécu reste : ses rapports, ses bâtiments.
+    expect(restored.reports[0].foe).toEqual({ type: 'camp', camp: 'trollLair', kind: 'trollLair' })
+    expect(restored.levels).toEqual(game.levels)
+    // Une partie plus ancienne encore, sans place pour sa cité, passe aussi sur la carte commune.
+    const { city: _city, ...older } = game
+    expect(restoreState(JSON.parse(JSON.stringify(older)))!.city).toEqual(soloStart(older.seed))
+    // Une partie de la carte commune garde sa place et sa carte.
+    expect(restoreState(JSON.parse(JSON.stringify(game)))).toEqual(game)
   })
 
   it('un dragon né avant les natures en reçoit une, toujours la même ; un œuf n’en a pas encore', () => {
@@ -116,36 +150,32 @@ describe('restoreState', () => {
     expect(restoreState({ ...old, spellsReadyAt: { mist: 'demain' } })).toBeNull()
   })
 
-  it('une partie d’avant le grand campement le voit se peupler dès qu’elle avance', () => {
+  it('une partie d’avant le grand campement n’en peuple aucun : ils se peupleront quand une armée s’en approchera', () => {
     const { encampments: _encampments, ...old } = newGame('humans', T0)
-    const restored = restoreState({ ...old, bands: [] })!
-    expect(restored.encampments).toEqual(Object.fromEntries(ENCAMPMENTS.map((def) => [def.id, { resetAt: T0, gateOpen: false, sprung: [] }])))
-    expect(advance(restored, T0 + 1000).bands.filter((band) => band.encampment !== null).length).toBeGreaterThan(0)
+    expect(restoreState({ ...old, bands: [] })!.encampments).toEqual({})
   })
 
-  it('une partie d’avant les grands campements nommés garde le sien : ses bandes, sa porte, ses pièges et sa clef', () => {
+  it('une partie d’avant les grands campements nommés oublie le seul qu’elle avait (le campement des Crocs n’existe plus)', () => {
     const game = newGame('humans', T0)
-    const crocs = ENCAMPMENTS[0].id
-    const started = startMarch({ ...game, troops: { ...emptyArmy(), warrior: 10 } }, { type: 'point', x: 900, y: 600 }, { ...emptyArmy(), warrior: 10 }, T0)
+    const started = startMarch({ ...game, troops: { ...emptyArmy(), warrior: 10 } }, { type: 'point', x: CITY.x + 200, y: CITY.y }, { ...emptyArmy(), warrior: 10 }, T0)
+    const crocs = { ...started.bands[0], id: 990 }
     // Avant, un seul campement : `encampment`, des bandes qui en étaient (true) ou non, et une armée qui portait sa clef.
     const { encampments: _encampments, ...rest } = started
     const old = {
       ...rest,
       encampment: { resetAt: T0 + 5000, gateOpen: true, sprung: [1] },
-      bands: started.bands.map((band) => ({ ...band, encampment: band.encampment !== null })),
+      bands: [...started.bands.map((band) => ({ ...band, encampment: false })), { ...crocs, encampment: true }],
       armies: started.armies.map(({ keys: _keys, ...army }) => ({ ...army, key: true })),
     }
     const restored = restoreState(JSON.parse(JSON.stringify(old)))!
-    expect(restored.encampments).toEqual({ [crocs]: { resetAt: T0 + 5000, gateOpen: true, sprung: [1] } })
+    expect(restored.encampments).toEqual({})
     expect(restored.bands).toEqual(started.bands)
-    expect(restored.armies).toEqual(started.armies.map((army) => ({ ...army, keys: [crocs] })))
-    // Une partie sans grand campement (comme dans les tests) n'en a toujours pas.
-    expect(restoreState({ ...old, encampment: { resetAt: null, gateOpen: false, sprung: [] } })!.encampments).toEqual({})
+    expect(restored.armies).toEqual(started.armies.map((army) => ({ ...army, keys: [] })))
   })
 
   it('oublie un grand campement qui n’existe plus : son état, ses bandes et sa clef', () => {
     const game = newGame('humans', T0)
-    const started = startMarch({ ...game, troops: { ...emptyArmy(), warrior: 10 } }, { type: 'point', x: 900, y: 600 }, { ...emptyArmy(), warrior: 10 }, T0)
+    const started = startMarch({ ...game, troops: { ...emptyArmy(), warrior: 10 } }, { type: 'point', x: CITY.x + 200, y: CITY.y }, { ...emptyArmy(), warrior: 10 }, T0)
     const gone = 'campement-disparu'
     const saved = {
       ...started,
@@ -164,7 +194,7 @@ describe('restoreState', () => {
   it('une mêlée et des rapports d’avant les sortes de camps nomment leurs camps par leur sorte', () => {
     // Une armée qui se bat contre le campement gobelin, sur une carte sans bandes.
     const game = { ...newGame('humans', T0), bands: [], nextBandAt: null, encampments: {} }
-    let fighting = startMarch({ ...game, troops: { ...game.troops, warrior: 30 } }, { type: 'camp', camp: 'goblinCamp' }, { ...emptyArmy(), warrior: 30 }, T0)
+    let fighting = startMarch({ ...game, troops: { ...game.troops, warrior: 30 } }, { type: 'camp', camp: campNear('goblinCamp') }, { ...emptyArmy(), warrior: 30 }, T0)
     for (let t = T0 + 1000; fighting.battles.length === 0; t += 1000) fighting = advance(fighting, t)
     const battle = fighting.battles[0]
     // Avant, un camp ne disait que son nom : on enlève sa sorte partout où il est nommé.
@@ -301,11 +331,12 @@ describe('restoreState', () => {
   it('une bataille d’avant les troupes de race continue, sans troupe de race', () => {
     const four = { warrior: 30, archer: 0, rider: 0, mage: 0 }
     const game = newGame('humans', T0)
+    const den = CAMPS.find((camp) => camp.id === campNear('wolfDen'))!
     const battle = {
       id: 9,
       army: 5,
       band: null,
-      foe: { type: 'camp', camp: 'wolfDen' },
+      foe: { type: 'camp', camp: den.id },
       ambush: false,
       startedAt: T0,
       sent: four,
@@ -316,16 +347,16 @@ describe('restoreState', () => {
       starving: false,
       rounds: [],
     }
-    const army = { id: 5, troops: four, position: { x: 560, y: 470 }, order: null, status: 'fighting', load: {}, fought: [] }
+    const army = { id: 5, troops: four, position: den.position, order: null, status: 'fighting', load: {}, fought: [] }
     const state = restoreState({ ...game, armies: [army], battles: [battle] })!
     expect(state.armies[0].troops).toEqual({ ...emptyArmy(), warrior: 30 })
     // Elle devient une mêlée à deux : l'armée face au camp.
-    expect(state.battles[0].allies[0]).toMatchObject({ ref: 'army:5', target: 'camp:wolfDen', health: { ...emptyArmy(), warrior: 1500 } })
+    expect(state.battles[0].allies[0]).toMatchObject({ ref: 'army:5', target: `camp:${den.id}`, health: { ...emptyArmy(), warrior: 1500 } })
     expect(state.battles[0].foes[0]).toMatchObject({
-      ref: 'camp:wolfDen',
-      camp: 'wolfDen',
+      ref: `camp:${den.id}`,
+      camp: den.id,
       target: 'army:5',
-      foe: { type: 'camp', camp: 'wolfDen', kind: 'wolfDen' },
+      foe: { type: 'camp', camp: den.id, kind: 'wolfDen' },
     })
     // La bataille se joue jusqu'au bout, sans valeur absurde.
     const later = advance(state, T0 + 10 * 60_000)
@@ -368,7 +399,7 @@ describe('restoreState', () => {
       id: 9,
       army: 5,
       band: null,
-      foe: { type: 'camp', camp: 'wolfDen' },
+      foe: { type: 'camp', camp: campNear('wolfDen') },
       ambush: false,
       startedAt: T0,
       sent: { warrior: 10 },
@@ -395,6 +426,8 @@ describe('restoreState', () => {
     const old = {
       race: 'humans',
       updatedAt: T0,
+      // (Une cité déjà sur la carte commune : sinon, ses bandes disparaîtraient avec les premiers alentours.)
+      city: CITY,
       bands: [{ id: 3, kind: 'goblins', level: 2, position: { x: 900, y: 200 }, monsters: { goblin: 9 } }],
       reports: [
         {

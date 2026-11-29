@@ -18,6 +18,8 @@ const props = defineProps<{
   spanHeight: number
   /** Nom de la carte, pour les lecteurs d'écran. */
   label: string
+  /** Au plus loin, ce qu'on voit d'un bord à l'autre du cadre, en unités de la carte (sans rien : toute la carte). */
+  widest?: number
 }>()
 const emit = defineEmits<{ tap: [point: Point]; area: [area: Area] }>()
 
@@ -42,9 +44,10 @@ function measure(): boolean {
   return true
 }
 
-/** On peut dézoomer jusqu'à voir la carte entière, pas davantage. */
+/** On peut dézoomer jusqu'à voir la carte entière (ou jusqu'à `widest`), pas davantage. */
 function minScale() {
-  return Math.min(box.width / props.width, box.height / props.height)
+  const whole = Math.min(box.width / props.width, box.height / props.height)
+  return props.widest === undefined ? whole : Math.max(whole, Math.max(box.width, box.height) / props.widest)
 }
 
 function clamp() {

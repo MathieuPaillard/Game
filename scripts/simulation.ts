@@ -11,9 +11,11 @@
 // sur la cité, son armée part l'intercepter. Il couve l'œuf de dragon dès qu'il peut, et emmène le
 // dragon à chaque combat. Un vrai joueur fera mieux, ou moins bien.
 
-import { CAMPS, QUESTS, RACES, RESOURCE_IDS, type BuildingId, type RaceId } from '../src/game/config.ts'
+import { QUESTS, RACES, RESOURCE_IDS, type BuildingId, type CampKindId, type RaceId } from '../src/game/config.ts'
+import { CAMPS } from '../src/game/geography.ts'
 import {
   advance,
+  campEmptyUntil,
   checkDragon,
   checkHatch,
   checkHealing,
@@ -108,12 +110,20 @@ function incomingRaid(state: GameState): Target | null {
   return raid ? { type: 'band', band: raid.id } : null
 }
 
-/** La bande la plus proche qu'une petite armée peut battre, sinon la Tanière de loups. */
+/** Le camp de cette sorte le plus proche de la cité, dont les monstres sont là. */
+function nearestCamp(state: GameState, kind: CampKindId): Target {
+  const camp = CAMPS.filter((c) => c.kind === kind && campEmptyUntil(state, c.id) === null).sort(
+    (a, b) => distance(state.city, a.position) - distance(state.city, b.position),
+  )[0]
+  return { type: 'camp', camp: camp.id }
+}
+
+/** La bande la plus proche qu'une petite armée peut battre, sinon la Tanière de loups la plus proche. */
 function nearestTarget(state: GameState): Target {
   const bands = state.bands
     .filter((band) => !band.raid && band.level <= Math.max(1, state.levels.castle - 1) && band.since !== null)
     .sort((a, b) => distance(state.city, a.home) - distance(state.city, b.home))
-  return bands[0] ? { type: 'band', band: bands[0].id } : { type: 'camp', camp: CAMPS[0].id }
+  return bands[0] ? { type: 'band', band: bands[0].id } : nearestCamp(state, 'wolfDen')
 }
 
 function play(state: GameState, now: number): GameState {
@@ -174,7 +184,7 @@ function play(state: GameState, now: number): GameState {
     const nodes = [...g.nodes].sort((a, b) => distance(g.city, a.position) - distance(g.city, b.position))
     // Un camp à vaincre : l'armée y va, avec assez de guerriers pour avoir ses chances.
     const camp: Target | null =
-      goal?.kind === 'camp' && g.troops.warrior >= 40 * g.levels.castle ? { type: 'camp', camp: goal.camp } : null
+      goal?.kind === 'camp' && g.troops.warrior >= 40 * g.levels.castle ? nearestCamp(g, goal.camp) : null
     const target: Target =
       raid ?? camp ?? (gathering && nodes[0] ? { type: 'node', node: nodes[0].id } : nearestTarget(g))
     const troops = { ...emptyArmy(), warrior: g.troops.warrior }

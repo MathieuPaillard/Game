@@ -1324,119 +1324,14 @@ export const HERO_XP_GROWTH = 1.5
 
 // --- La carte des alentours ---
 
-/** Un point de la carte des alentours, en unités de carte. */
+/** Un point de la carte, en unités de carte. */
 export interface Point {
   x: number
   y: number
 }
 
-/**
- * La carte des alentours : sa taille, et la cité. À l'est, au-delà d'une barrière de montagnes et du
- * grand campement qu'elle abrite, s'étend une région nouvelle.
- */
-export const WORLD: { width: number; height: number; city: Point } = {
-  width: 3000,
-  height: 1200,
-  city: { x: 800, y: 620 },
-}
-
-// --- Le relief : une barrière de montagnes, et le grand campement ---
-
-/**
- * Le grand campement : un cirque au cœur d'une barrière de montagnes infranchissables, qui coupe la
- * carte du nord au sud (de `barrier.west` à `barrier.east`). Le cercle du cirque a `sides` pans,
- * comptés depuis l'est dans le sens des aiguilles d'une montre : le col qui y entre part du pan
- * `entrance` (au sud-ouest, vers la cité), et la porte ferme le pan `gate` (à l'est), qui mène à la
- * région d'au-delà.
- */
-export const ENCAMPMENT = {
-  name: 'Le campement des Crocs',
-  center: { x: 1900, y: 520 },
-  radius: 300,
-  barrier: { west: 1560, east: 2320 },
-  sides: 16,
-  entrance: 6,
-  gate: 0,
-  /** L'épaisseur de la porte, en unités de carte. */
-  gateDepth: 26,
-}
-
-/** Le coin `i` (pas forcément entier) du cercle du cirque. Arrondi : le même sur tous les navigateurs. */
-function cirqueCorner(i: number): Point {
-  const { center, radius, sides } = ENCAMPMENT
-  const angle = ((i - 0.5) * 2 * Math.PI) / sides
-  return { x: Math.round(center.x + radius * Math.cos(angle)), y: Math.round(center.y + radius * Math.sin(angle)) }
-}
-
-/** Les bords de la barrière (au-delà du haut et du bas de la carte, pour qu'on ne puisse pas en faire le tour). */
-const BARRIER_TOP = -60
-const BARRIER_BOTTOM = 1260
-
-/**
- * Le point où le rayon parti du centre du cirque, passant par `point`, sort de la barrière, et le
- * bord par lequel il sort : 0 en haut, 1 à l'est, 2 en bas, 3 à l'ouest.
- */
-function barrierExit(point: Point): { point: Point; side: number } {
-  const { center, barrier } = ENCAMPMENT
-  const dx = point.x - center.x
-  const dy = point.y - center.y
-  const exits = [
-    { t: dy < 0 ? (BARRIER_TOP - center.y) / dy : Infinity, side: 0 },
-    { t: dx > 0 ? (barrier.east - center.x) / dx : Infinity, side: 1 },
-    { t: dy > 0 ? (BARRIER_BOTTOM - center.y) / dy : Infinity, side: 2 },
-    { t: dx < 0 ? (barrier.west - center.x) / dx : Infinity, side: 3 },
-  ]
-  const exit = exits.reduce((a, b) => (b.t < a.t ? b : a))
-  const x = Math.round(center.x + dx * exit.t)
-  const y = Math.round(center.y + dy * exit.t)
-  // Les faces ouest et est de la barrière ne sont pas droites : elles avancent et reculent un peu.
-  const jag = exit.side === 1 || exit.side === 3 ? ((((Math.round(y / 45) % 3) + 3) % 3) - 1) * 16 : 0
-  return { point: { x: x + jag, y }, side: exit.side }
-}
-
-/**
- * Les montagnes de la barrière : un massif pour chaque pan du cirque, du pan jusqu'au bord de la
- * barrière, sauf le col et la porte. Les massifs voisins se chevauchent un peu, pour ne laisser aucune
- * fente entre eux.
- */
-function barrierMountains(): Point[][] {
-  const { sides, entrance, gate, barrier } = ENCAMPMENT
-  // Les coins de la barrière, dans le sens des aiguilles d'une montre : celui qui suit chaque bord.
-  const corners = [
-    { x: barrier.east, y: BARRIER_TOP },
-    { x: barrier.east, y: BARRIER_BOTTOM },
-    { x: barrier.west, y: BARRIER_BOTTOM },
-    { x: barrier.west, y: BARRIER_TOP },
-  ]
-  const mountains: Point[][] = []
-  for (let k = 0; k < sides; k++) {
-    if (k === entrance || k === gate) continue
-    const a = cirqueCorner(k - 0.03)
-    const b = cirqueCorner(k + 1.03)
-    const exitA = barrierExit(a)
-    const exitB = barrierExit(b)
-    const corner = exitA.side === exitB.side ? [] : [corners[exitA.side]]
-    mountains.push([a, b, exitB.point, ...corner, exitA.point])
-  }
-  return mountains
-}
-
-/** Les montagnes qu'aucune armée ne peut traverser. */
-export const MOUNTAINS: Point[][] = barrierMountains()
-
-/** La porte du campement, entre deux massifs : fermée, elle barre le chemin de la région d'au-delà. */
-const ENCAMPMENT_GATE: Point[] = (() => {
-  const { center, gate, gateDepth } = ENCAMPMENT
-  const outward = (point: Point) => {
-    const dx = point.x - center.x
-    const dy = point.y - center.y
-    const length = Math.sqrt(dx * dx + dy * dy)
-    return { x: Math.round(point.x + (dx / length) * gateDepth), y: Math.round(point.y + (dy / length) * gateDepth) }
-  }
-  const a = cirqueCorner(gate - 0.08)
-  const b = cirqueCorner(gate + 1.08)
-  return [a, b, outward(b), outward(a)]
-})()
+// Les alentours de la cité sont la carte commune (sa taille : WORLD, plus bas) : ses montagnes, ses
+// grands campements et ses camps sont calculés par geography.ts.
 
 // --- La carte commune ---
 // Le monde que partageront les joueurs, à l'échelle d'un royaume de Rise of Kingdoms : quelques milliers
@@ -1446,7 +1341,7 @@ const ENCAMPMENT_GATE: Point[] = (() => {
 // clef de son gardien). Chaque zone est partagée en régions, chacune avec son terrain, qui décide des
 // gisements qu'on y trouve. Des lieux saints, dans toutes les zones, se capturent et se défendent : ils
 // profitent à la guilde qui les tient. geography.ts calcule cette carte à partir de ces chiffres,
-// toujours la même. (Elle ne remplace pas encore les alentours : c'est la première étape.)
+// toujours la même. Pour l'instant, chaque joueur y joue seul.
 
 export type TerrainId = 'plains' | 'forest' | 'hills' | 'marsh' | 'ancient'
 
@@ -1523,8 +1418,10 @@ export const ZONES: ZoneDef[] = [
   { id: 3, name: 'Le Cœur du royaume', regions: [{ name: 'Le Cœur du royaume', terrain: 'ancient' }] },
 ]
 
-/** La carte commune est un carré de ce côté, en unités de carte (les alentours d'aujourd'hui font 3 000 sur 1 200). */
+/** La carte commune est un carré de ce côté, en unités de carte (les premiers alentours faisaient 3 000 sur 1 200). */
 export const MAP_SIZE = 16000
+/** La taille de la carte, où marchent les armées. */
+export const WORLD: { width: number; height: number } = { width: MAP_SIZE, height: MAP_SIZE }
 
 /**
  * Les barrières de montagnes entre les zones, de l'extérieur vers le centre : l'anneau qu'elles
@@ -1600,6 +1497,8 @@ export const CAMP_CELL = 600
 /** Ce qui reste libre autour : d'un lieu saint, d'une place de départ (pour un camp), d'un camp (pour une bande ou un gisement). */
 export const PLACE_CLEAR = 300
 export const START_CAMP_CLEAR = 110
+/** Une cité qui joue seule naît à une place sans camp aussi près (leurs dessins se chevaucheraient). */
+export const SOLO_CAMP_CLEAR = 220
 export const CAMP_SPOT_CLEAR = 150
 
 /** Les grands campements de la carte commune : le niveau de leurs bandes, selon leur barrière (leur seigneur en a un de plus). */
@@ -1731,7 +1630,7 @@ export const CAMP_KINDS: CampKindDef[] = [
   },
 ]
 
-/** Le nom d'un camp de la carte. */
+/** Le nom d'un camp de la carte (`camp-12-7` : celui de la case 12, 7 de leur grille). */
 export type CampId = string
 
 /** Un camp de la carte : sa sorte, et sa place. */
@@ -1741,15 +1640,6 @@ export interface CampDef {
   position: Point
 }
 
-/** Les camps des alentours : un de chaque sorte, qui porte le nom de sa sorte. */
-export const CAMPS: CampDef[] = [
-  { id: 'wolfDen', kind: 'wolfDen', position: { x: 560, y: 470 } },
-  { id: 'goblinCamp', kind: 'goblinCamp', position: { x: 1110, y: 430 } },
-  { id: 'hauntedRuins', kind: 'hauntedRuins', position: { x: 1190, y: 870 } },
-  { id: 'trollLair', kind: 'trollLair', position: { x: 360, y: 930 } },
-  // De l'autre côté de la rivière.
-  { id: 'wyvernNest', kind: 'wyvernNest', position: { x: 230, y: 160 } },
-]
 
 /**
  * Un camp vaincu reste vide un moment, puis ses monstres reviennent : toutes les 2 heures pendant
@@ -1808,8 +1698,9 @@ export interface BandKindDef {
   /** Cette sorte de bande n'apparaît qu'à partir de ce niveau. */
   minLevel: number
   /**
-   * Son palier : 1 dès le début ; les suivants viennent avec le Château (BAND_TIER_SHARE). Ses monstres
-   * sont calculés pour qu'une bande de niveau 1 vaille à peu près une bande du palier d'avant de niveau 5.
+   * Son palier : 1 au bord de la carte ; les suivants vivent plus près du centre (le niveau de l'endroit).
+   * Ses monstres sont calculés pour qu'une bande de niveau 1 vaille à peu près une bande du palier
+   * d'avant de niveau 5.
    */
   tier: number
 }
@@ -2026,48 +1917,7 @@ export const TRAP_RADIUS = 30
 /** Les dégâts d'un piège, répartis entre les troupes de l'armée selon leur nombre (le dragon s'envole à temps). */
 export const TRAP_DAMAGE = 2000
 
-/** Les grands campements de la carte. */
-export const ENCAMPMENTS: EncampmentDef[] = [
-  {
-    id: 'crocs',
-    name: ENCAMPMENT.name,
-    barrier: 0,
-    center: ENCAMPMENT.center,
-    radius: ENCAMPMENT.radius,
-    gate: ENCAMPMENT_GATE,
-    gateFront: { x: ENCAMPMENT.center.x + ENCAMPMENT.radius - 45, y: ENCAMPMENT.center.y },
-    // Cinq patrouilles qui font leur ronde dans le cirque, le gardien de la clef (à l'ouest), la tour
-    // de guet (au nord-ouest), et au centre le Seigneur des Crocs, flanqué de deux gardes d'élite.
-    bands: [
-      { kind: 'crocs', home: { x: 1850, y: 330 }, level: 6, still: false },
-      { kind: 'crocs', home: { x: 2020, y: 360 }, level: 6, still: false },
-      { kind: 'crocs', home: { x: 2060, y: 610 }, level: 6, still: false },
-      { kind: 'crocs', home: { x: 1860, y: 700 }, level: 6, still: false },
-      { kind: 'crocs', home: { x: 1700, y: 600 }, level: 6, still: false },
-      { kind: 'keeper', home: { x: 1690, y: 450 }, level: 6, still: true },
-      { kind: 'eliteGuard', home: { x: 1790, y: 560 }, level: 6, still: true },
-      { kind: 'eliteGuard', home: { x: 2010, y: 560 }, level: 6, still: true },
-      { kind: 'warlord', home: { x: 1900, y: 470 }, level: 7, still: true },
-      { kind: 'watchtower', home: { x: 1725, y: 350 }, level: 6, still: true },
-    ],
-    // À la sortie du col (presque tous les chemins y passent), sur le chemin du gardien de la clef et de
-    // la tour de guet, et devant la porte.
-    traps: [
-      { x: 1668, y: 700 },
-      { x: 1676, y: 600 },
-      { x: 2105, y: 520 },
-    ],
-    // Au-delà de la porte : le passage qui mène à la région d'au-delà, et cette région.
-    beyond: (point) => point.x > ENCAMPMENT.center.x + ENCAMPMENT.radius + ENCAMPMENT.gateDepth / 2,
-  },
-]
-
 export const MAX_BAND_LEVEL = 5
-/**
- * Au-delà du premier palier du Château, la moitié des nouvelles bandes est de son palier (le palier
- * II à partir du Château 11, le III à partir du 21…) ; les autres sont du palier d'avant.
- */
-export const BAND_TIER_SHARE = 0.5
 /**
  * Un palier vaut quatre niveaux de bande : une bande du palier II de niveau 1 vaut à peu près une
  * bande du palier I de niveau 5. Le joueur voit donc ce niveau-là (5 pour elle), de 1 à 21.
@@ -2075,14 +1925,21 @@ export const BAND_TIER_SHARE = 0.5
 export const BAND_TIER_LEVELS = 4
 export const BAND_GROWTH = 1.45
 export const BAND_LOOT_GROWTH = 1.6
-/** Le niveau d'une bande dépend de sa distance à la cité : niveau 1 jusqu'à 335, puis un de plus tous les 135. */
-export const BAND_LEVEL_START = 200
-export const BAND_LEVEL_RING = 135
-/** Une bande sur quatre a un niveau de plus que ne le voudrait sa distance. */
+/** Une bande sur quatre a un niveau de plus que ne le voudrait sa place (sans dépasser le plus fort de sa zone). */
 export const BAND_LEVEL_UP_CHANCE = 0.25
-/** Rayon de la zone d'aggro d'une bande de niveau 1, et ce que chaque niveau y ajoute. */
+/**
+ * Rayon de la zone d'aggro d'une bande de niveau 1, et ce que chaque niveau y ajoute, jusqu'à ce
+ * niveau : au-delà, elle ne grandit plus (un cirque de grand campement reste traversable).
+ */
 export const BAND_AGGRO_RADIUS = 55
 export const BAND_AGGRO_PER_LEVEL = 12
+export const BAND_AGGRO_MAX_LEVEL = 7
+/** Aucun repaire ni gisement n'apparaît aussi près de la cité. */
+export const CITY_SPOT_CLEAR = 250
+/** La moitié des gisements d'une région donnent la ressource de son terrain ; les autres, n'importe laquelle. */
+export const TERRAIN_NODE_SHARE = 0.5
+/** Un gisement gagne un niveau tous les trois niveaux des monstres de l'endroit (du niveau 1 au bord de la carte au 7 au centre). */
+export const NODE_LEVEL_SPAN = 3
 /** Les bandes présentes au début de la partie, et le maximum sur la carte. */
 export const START_BANDS = 4
 export const MAX_BANDS = 8
@@ -2114,39 +1971,6 @@ export const CHASE_SPEED = 11
 /** Une bande renonce à sa poursuite quand elle s'éloigne autant de son repaire : l'armée l'a semée. */
 export const CHASE_LEASH = 220
 
-/** Les endroits où une bande peut installer son repaire, du plus près au plus loin de la cité. */
-export const BAND_SPOTS: Point[] = [
-  { x: 800, y: 380 },
-  { x: 590, y: 760 },
-  { x: 1020, y: 750 },
-  { x: 1040, y: 560 },
-  { x: 520, y: 600 },
-  { x: 760, y: 880 },
-  { x: 930, y: 210 },
-  { x: 640, y: 230 },
-  { x: 1260, y: 600 },
-  { x: 360, y: 760 },
-  { x: 900, y: 1060 },
-  { x: 450, y: 360 },
-  { x: 330, y: 470 },
-  { x: 1350, y: 470 },
-  { x: 1150, y: 1090 },
-  { x: 1100, y: 100 },
-  { x: 200, y: 560 },
-  { x: 740, y: 1110 },
-  { x: 1440, y: 330 },
-  { x: 1460, y: 760 },
-  { x: 300, y: 1120 },
-  { x: 220, y: 200 },
-  { x: 1450, y: 1090 },
-  { x: 110, y: 110 },
-  { x: 1450, y: 110 },
-  // La région d'au-delà du grand campement.
-  { x: 2560, y: 420 },
-  { x: 2800, y: 220 },
-  { x: 2700, y: 840 },
-  { x: 2480, y: 1010 },
-]
 
 // --- Les créatures légendaires : le dragon ---
 // Un œuf de dragon se gagne par une quête. Couvé dans l'Aire du dragon, il éclôt. Le dragon grandit
@@ -2270,15 +2094,6 @@ export const RAID_SIZE = 1.5
  * (à partir de RAID_CASTLE_LEVEL) ; aux suivants, d'un tous les RAID_LEVEL_EVERY niveaux du Château.
  */
 export const RAID_LEVEL_EVERY = 2
-/** D'où partent les raids : des points au bord de la carte. */
-export const RAID_GATES: Point[] = [
-  { x: 60, y: 70 },
-  { x: 800, y: 30 },
-  { x: 1500, y: 80 },
-  { x: 1500, y: 1130 },
-  { x: 800, y: 1170 },
-  { x: 60, y: 1140 },
-]
 
 /** Chaque niveau de Remparts ajoute ce nombre de gardes, qui défendent la cité à chaque siège. */
 export const WALL_GUARDS_PER_LEVEL = 8
@@ -2336,31 +2151,6 @@ export const MAX_NODES = 10
 /** Un gisement épuisé est remplacé : un nouveau apparaît toutes les 60 secondes, tant qu'il reste de la place. */
 export const NODE_SPAWN_SECONDS = 60
 
-/** Les endroits où un gisement peut apparaître. Leur niveau dépend aussi de la distance à la cité. */
-export const NODE_SPOTS: Point[] = [
-  { x: 680, y: 400 },
-  { x: 980, y: 470 },
-  { x: 900, y: 830 },
-  { x: 600, y: 900 },
-  { x: 420, y: 650 },
-  { x: 1180, y: 700 },
-  { x: 580, y: 1010 },
-  { x: 780, y: 150 },
-  { x: 1010, y: 1120 },
-  { x: 520, y: 130 },
-  { x: 270, y: 380 },
-  { x: 1390, y: 620 },
-  { x: 1000, y: 120 },
-  { x: 120, y: 720 },
-  { x: 1330, y: 1060 },
-  { x: 1510, y: 480 },
-  // La région d'au-delà du grand campement.
-  { x: 2470, y: 260 },
-  { x: 2620, y: 650 },
-  { x: 2870, y: 440 },
-  { x: 2560, y: 940 },
-  { x: 2860, y: 980 },
-]
 
 /** Nombre de rapports de bataille conservés. */
 export const MAX_REPORTS = 8
@@ -2571,7 +2361,7 @@ export const QUESTS: QuestDef[] = [
     id: 'dragonEgg',
     name: 'La légende du dragon',
     description:
-      'Les anciens parlent d’un œuf de dragon, gardé par les vouivres. Va le chercher au Nid de la vouivre, de l’autre côté de la rivière.',
+      'Les anciens parlent d’un œuf de dragon, gardé par les vouivres. Va le chercher dans un Nid de la vouivre, plus loin du bord de la carte.',
     goal: { kind: 'camp', camp: 'wyvernNest', count: 1 },
     reward: { gold: 1000, mana: 800 },
     gift: 'dragonEgg',

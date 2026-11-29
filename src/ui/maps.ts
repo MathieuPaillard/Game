@@ -1,7 +1,8 @@
 // Les cartes du jeu : où se trouvent les bâtiments de la cité et les camps des alentours,
 // et le décor (forêts, montagnes, rivière…). Ce sont des choix d'affichage, pas des règles.
 
-import { BAND_SPOTS, CAMPS, ENCAMPMENT, MOUNTAINS, NODE_SPOTS, WORLD, type BuildingId, type Point } from '../game/config'
+import { WORLD, type BuildingId, type Point } from '../game/config'
+import { MOUNTAINS } from '../game/geography'
 import { inside } from '../game/terrain'
 
 export type { Point }
@@ -154,65 +155,56 @@ export const CITY_DECOR = {
 }
 
 // --- Les alentours ---
-// La cité, les camps et les endroits où rôdent les bandes sont des règles du jeu (config.ts) :
-// le serveur en a besoin pour savoir où marchent les armées. Ici, seulement le décor.
+// La carte commune (geography.ts) : ses barrières de montagnes, ses grands campements et ses camps
+// sont des règles du jeu, car le serveur en a besoin pour savoir où marchent les armées. Ici, seulement
+// le décor. La carte se centre sur la cité, dont la place est dans la partie.
 
-export const WORLD_MAP = { width: WORLD.width, height: WORLD.height, center: WORLD.city }
+export const WORLD_MAP = { width: WORLD.width, height: WORLD.height }
 
-export const WORLD_DECOR = {
-  river: 'M 660 0 C 620 120 540 210 430 250 S 170 330 0 370',
-  /** Le pont du chemin qui mène au Nid de la vouivre, là où il franchit la rivière (et son angle, en degrés). */
-  bridge: { x: 368, y: 271, angle: 38.9 },
-  patches: patches(23, 30, WORLD.width, WORLD.height),
-  lake: { cx: 1360, cy: 190, rx: 150, ry: 80 },
-  marshes: [
-    { cx: 1320, cy: 940, rx: 140, ry: 60 },
-    { cx: 1140, cy: 1010, rx: 100, ry: 45 },
-    { cx: 1400, cy: 820, rx: 80, ry: 35 },
-  ],
-  mountains: [
-    { x: 1010, y: 330, w: 150, h: 95 },
-    { x: 1250, y: 390, w: 170, h: 110 },
-    { x: 1180, y: 300, w: 130, h: 80 },
-    { x: 190, y: 900, w: 260, h: 210 },
-    { x: 440, y: 1080, w: 240, h: 180 },
-    { x: 150, y: 1130, w: 220, h: 160 },
-    { x: 600, y: 1190, w: 200, h: 130 },
-  ] as Mountain[],
-  trees: [
-    ...scatter(3, 45, 330, 280, 420, 330),
-    ...scatter(5, 30, 40, 40, 420, 230),
-    ...scatter(9, 20, 900, 700, 260, 180),
-    // La région d'au-delà du grand campement.
-    ...scatter(11, 45, ENCAMPMENT.barrier.east + 40, 40, WORLD.width - ENCAMPMENT.barrier.east - 80, WORLD.height - 80),
-  ]
-    .filter(farFrom([WORLD.city, ...CAMPS.map((camp) => camp.position)], 110))
-    .filter(farFrom(BAND_SPOTS, 60))
-    .filter(farFrom(NODE_SPOTS, 50))
-    .sort((a, b) => a.y - b.y),
-  /** Les sommets dessinés sur la barrière de montagnes infranchissable. */
-  peaks: barrierPeaks(),
-}
+/** Une tache de terrain pour cette surface (en unités de la carte au carré), partout sur la carte. */
+const PATCH_AREA = 60_000
+
+/** Les sommets des barrières, en quinconce : une rangée tous les PEAK_ROW, un sommet tous les PEAK_STEP. */
+const PEAK_ROW = 62
+const PEAK_STEP = 80
 
 /**
- * Les sommets de la barrière : en quinconce, partout où le massif les porte entièrement (leur base et
- * leur pointe), du plus haut au plus bas pour que ceux de devant cachent ceux de derrière.
+ * Les sommets des barrières : en quinconce sur toute la carte, partout où les massifs les portent
+ * entièrement (leur base et leur pointe), du plus haut au plus bas pour que ceux de devant cachent
+ * ceux de derrière. On ne cherche que dans le rectangle de chaque massif.
  */
 function barrierPeaks(): Mountain[] {
-  const inMassif = (point: Point) => MOUNTAINS.some((massif) => inside(point, massif))
+  const bounds = MOUNTAINS.map(boundsOf)
+  const inMassif = (point: Point) => MOUNTAINS.some((massif, i) => inArea(bounds[i], point.x, point.y) && inside(point, massif))
   const peaks: Mountain[] = []
-  let i = 0
-  for (let row = 0, y = 20; y <= WORLD.height + 60; row++, y += 62) {
-    for (let x = ENCAMPMENT.barrier.west + 20 + (row % 2) * 40; x <= ENCAMPMENT.barrier.east; x += 80) {
-      const peak = { x, y, w: 96 + (i % 3) * 14, h: 70 + (i % 4) * 9 }
-      i++
-      const corners = [
-        { x: peak.x - peak.w / 2 + 8, y: peak.y },
-        { x: peak.x + peak.w / 2 - 8, y: peak.y },
-        { x: peak.x, y: peak.y - peak.h + 12 },
-      ]
-      if (corners.every(inMassif)) peaks.push(peak)
+  const tried = new Set<number>()
+  for (const box of bounds) {
+    const firstRow = Math.max(0, Math.ceil((box.top - 20) / PEAK_ROW))
+    for (let row = firstRow; 20 + row * PEAK_ROW <= box.bottom; row++) {
+      const y = 20 + row * PEAK_ROW
+      const shift = (row % 2) * 40
+      const firstCol = Math.max(0, Math.ceil((box.left - 20 - shift) / PEAK_STEP))
+      for (let col = firstCol; 20 + shift + col * PEAK_STEP <= box.right; col++) {
+        // Deux massifs se chevauchent : un même sommet ne s'essaie qu'une fois.
+        const key = row * 1000 + col
+        if (tried.has(key)) continue
+        tried.add(key)
+        const n = row * 7 + col
+        const peak = { x: 20 + shift + col * PEAK_STEP, y, w: 96 + (n % 3) * 14, h: 70 + (n % 4) * 9 }
+        const corners = [
+          { x: peak.x - peak.w / 2 + 8, y: peak.y },
+          { x: peak.x + peak.w / 2 - 8, y: peak.y },
+          { x: peak.x, y: peak.y - peak.h + 12 },
+        ]
+        if (corners.every(inMassif)) peaks.push(peak)
+      }
     }
   }
-  return peaks
+  return peaks.sort((a, b) => a.y - b.y || a.x - b.x)
+}
+
+export const WORLD_DECOR = {
+  patches: patches(23, Math.round((WORLD.width * WORLD.height) / PATCH_AREA), WORLD.width, WORLD.height),
+  /** Les sommets dessinés sur les barrières de montagnes infranchissables. */
+  peaks: barrierPeaks(),
 }

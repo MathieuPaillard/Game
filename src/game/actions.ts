@@ -3,7 +3,6 @@
 
 import {
   BUILDINGS,
-  CAMPS,
   HEROES,
   QUESTS,
   SPELLS,
@@ -17,6 +16,7 @@ import {
   type TechId,
   type UnitId,
 } from './config.ts'
+import { CAMPS } from './geography.ts'
 import {
   advance,
   castSpell,

@@ -1,14 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import {
-  CAMPS,
-  ENCAMPMENTS,
-  MOUNTAINS,
-  NODE_KINDS,
-  PATROL_RADIUS,
-  WATCH_RADIUS,
-  type CampId,
-} from '../game/config'
+import { CITY_ACTIVITY_RADIUS, NODE_KINDS, PATROL_RADIUS, WATCH_RADIUS, type CampId } from '../game/config'
+import { CAMPS, ENCAMPMENTS, MOUNTAINS } from '../game/geography'
 import {
   aggroRadius,
   armyBattle,
@@ -140,25 +133,27 @@ function shown(x: number, y: number, reach = SPOT_REACH): boolean {
   return area.value !== null && inArea(area.value, x, y, reach)
 }
 
-// Le décor : chaque élément garde sa clef (et chaque arbre son espèce) quand on n'en dessine qu'une partie.
+// Le décor : chaque élément garde sa clef quand on n'en dessine qu'une partie.
 const PATCHES = WORLD_DECOR.patches
-const MARSHES = WORLD_DECOR.marshes.map((marsh, i) => ({ key: i, ...marsh }))
 const PEAKS = WORLD_DECOR.peaks.map((peak, i) => ({ key: i, ...peak }))
-const HILLS = WORLD_DECOR.mountains.map((mountain, i) => ({ key: i, ...mountain }))
-const TREES = WORLD_DECOR.trees.map((tree, i) => ({ key: i, ...tree, icon: i % 3 === 0 ? '🌳' : '🌲' }))
+
+/** Au plus loin, la carte des alentours montre cette largeur (en unités de la carte). */
+const WIDEST = 6000
 
 const decor = computed(() => ({
   patches: PATCHES.filter((patch) => shown(patch.cx, patch.cy, Math.max(patch.rx, patch.ry))),
-  marshes: MARSHES.filter((marsh) => shown(marsh.cx, marsh.cy, Math.max(marsh.rx, marsh.ry))),
   massifs: MASSIFS.filter((massif) => area.value !== null && overlaps(area.value, massif.bounds)),
   peaks: PEAKS.filter((peak) => shown(peak.x, peak.y, Math.max(peak.w, peak.h))),
-  hills: HILLS.filter((hill) => shown(hill.x, hill.y, Math.max(hill.w, hill.h))),
-  trees: TREES.filter((tree) => shown(tree.x, tree.y, 60)),
 }))
 
-/** Les chemins de la cité aux camps, quand ils passent sur la carte. */
+/** Les chemins de la cité aux camps de ses alentours, quand ils passent sur la carte. */
 const roads = computed(() =>
-  CAMPS.filter((camp) => area.value !== null && overlaps(area.value, boundsOf([city.value, camp.position]))),
+  CAMPS.filter(
+    (camp) =>
+      distance(camp.position, city.value) <= CITY_ACTIVITY_RADIUS &&
+      area.value !== null &&
+      overlaps(area.value, boundsOf([city.value, camp.position])),
+  ),
 )
 
 const CITY_TARGET: Target = { type: 'city' }
@@ -557,9 +552,10 @@ const battles = computed(() =>
     ref="viewport"
     :width="WORLD_MAP.width"
     :height="WORLD_MAP.height"
-    :center="WORLD_MAP.center"
+    :center="city"
     :span="900"
     :span-height="560"
+    :widest="WIDEST"
     label="Carte des alentours"
     @tap="onTap"
     @area="area = $event"
@@ -567,25 +563,6 @@ const battles = computed(() =>
     <!-- Le décor (seulement ce que montre la carte) -->
     <MapGround id="world" :width="WORLD_MAP.width" :height="WORLD_MAP.height" :patches="decor.patches" />
     <ellipse :cx="city.x" :cy="city.y" rx="260" ry="190" class="meadow" />
-    <path :d="WORLD_DECOR.river" class="river" />
-    <path :d="WORLD_DECOR.river" class="river-light" />
-    <ellipse v-bind="WORLD_DECOR.lake" class="water" />
-    <ellipse
-      :cx="WORLD_DECOR.lake.cx - 20"
-      :cy="WORLD_DECOR.lake.cy - 12"
-      :rx="WORLD_DECOR.lake.rx * 0.6"
-      :ry="WORLD_DECOR.lake.ry * 0.45"
-      class="water-shine"
-    />
-    <ellipse
-      v-for="marsh in decor.marshes"
-      :key="`marsh-${marsh.key}`"
-      :cx="marsh.cx"
-      :cy="marsh.cy"
-      :rx="marsh.rx"
-      :ry="marsh.ry"
-      class="marsh"
-    />
     <!-- Les barrières de montagnes, que rien ne traverse, et les grands campements dans leurs cirques -->
     <circle
       v-for="camp in encampments"
@@ -624,16 +601,6 @@ const battles = computed(() =>
       <line :x1="city.x" :y1="city.y" :x2="camp.position.x" :y2="camp.position.y" class="trail-edge" />
       <line :x1="city.x" :y1="city.y" :x2="camp.position.x" :y2="camp.position.y" class="trail" />
     </g>
-    <!-- Le pont de bois sur la rivière, vers le Nid de la vouivre -->
-    <g
-      :transform="`translate(${WORLD_DECOR.bridge.x} ${WORLD_DECOR.bridge.y}) rotate(${WORLD_DECOR.bridge.angle})`"
-      aria-hidden="true"
-    >
-      <rect x="-46" y="-17" width="92" height="34" rx="5" class="bridge" />
-      <line v-for="plank in 7" :key="`plank-${plank}`" :x1="-46 + plank * 11.5" y1="-17" :x2="-46 + plank * 11.5" y2="17" class="plank" />
-      <line x1="-46" y1="-17" x2="46" y2="-17" class="rail" />
-      <line x1="-46" y1="17" x2="46" y2="17" class="rail" />
-    </g>
     <!-- Ce que voit la tour de guet de chaque grand campement : les armées qui y entrent mettent ses patrouilles en alerte -->
     <circle v-for="tower in towers" :key="`watch-${tower.key}`" :cx="tower.x" :cy="tower.y" :r="WATCH_RADIUS" class="watch-zone" />
     <!-- Les rondes des bandes, et le chemin des raids jusqu'à la cité -->
@@ -647,16 +614,6 @@ const battles = computed(() =>
       :y2="city.y"
       class="raid-path"
     />
-    <g v-for="mountain in decor.hills" :key="`mountain-${mountain.key}`" aria-hidden="true">
-      <ellipse :cx="mountain.x + 10" :cy="mountain.y" :rx="mountain.w * 0.55" :ry="12" class="shade" />
-      <polygon :points="mountainPoints(mountain)" class="rock" />
-      <polygon :points="mountainLight(mountain)" class="rock-light" />
-      <polygon :points="mountainSnow(mountain)" class="snow" />
-    </g>
-    <g v-for="tree in decor.trees" :key="`tree-${tree.key}`" aria-hidden="true">
-      <ellipse :cx="tree.x + 5" :cy="tree.y + 20 * tree.size" :rx="16 * tree.size" :ry="6 * tree.size" class="shade" />
-      <text :x="tree.x" :y="tree.y" :font-size="44 * tree.size" class="emoji">{{ tree.icon }}</text>
-    </g>
 
     <!-- Le chemin : de l'armée vers son but, ou de la cité vers la cible choisie -->
     <polyline v-if="routeLine" :points="routeLine.points" class="route" :class="{ aiming: aim, blocked: routeLine.blocked }" />
@@ -921,14 +878,6 @@ const battles = computed(() =>
 </template>
 
 <style scoped>
-.water {
-  fill: var(--map-water);
-}
-
-.marsh {
-  fill: var(--map-marsh);
-}
-
 .trail {
   stroke: var(--map-road);
   stroke-width: 8;
@@ -952,44 +901,12 @@ const battles = computed(() =>
   opacity: 0.85;
 }
 
-/* Le pont de bois, ses planches et ses rambardes. */
-.bridge {
-  fill: #7a5a3a;
-}
-
-.plank {
-  stroke: #5b4029;
-  stroke-width: 2;
-}
-
-.rail {
-  stroke: #4a3220;
-  stroke-width: 5;
-  stroke-linecap: round;
-}
-
 /* Les chemins de terre, avec leurs bas-côtés. */
 .trail-edge {
   stroke: var(--map-road-edge);
   stroke-width: 14;
   stroke-linecap: round;
   opacity: 0.45;
-}
-
-/* Le reflet du ciel sur le lac, qui miroite doucement. */
-.water-shine {
-  fill: var(--map-water-light);
-  opacity: 0.25;
-  animation: shimmer 5s ease-in-out infinite alternate;
-}
-
-@keyframes shimmer {
-  from {
-    opacity: 0.12;
-  }
-  to {
-    opacity: 0.32;
-  }
 }
 
 /* Un feu de camp qui vacille. */

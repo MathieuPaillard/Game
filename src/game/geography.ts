@@ -27,6 +27,7 @@ import {
   RAID_GATE_DISTANCE,
   SHRINE_KINDS,
   SHRINE_RING,
+  SOLO_CAMP_CLEAR,
   START_CAMP_CLEAR,
   START_CLEAR,
   START_INNER,
@@ -335,6 +336,11 @@ function outerEdge(z: number, point: Point): number {
   return (MAP_SIZE / 2) * (radius / far)
 }
 
+/** Les niveaux des monstres de la zone d'un point : le plus faible et le plus fort. */
+export function levelRange(point: Point): [number, number] {
+  return ZONE_LEVELS[levelZone(point)]
+}
+
 /**
  * Le niveau des monstres à cet endroit, tel que le voit le joueur : dans chaque zone (ZONE_LEVELS), du
  * plus faible au bord extérieur au plus fort près de sa barrière, en parts égales du chemin entre les
@@ -366,6 +372,16 @@ const BAND_CLEAR = 80
 const NODE_CLEAR = 50
 
 /**
+ * Une montagne peut-elle se trouver à moins de `clearance` de ce point ? Les montagnes ne sont que les
+ * barrières et les murs des cirques de leurs passages : loin de leur anneau, il n'y en a aucune.
+ */
+function nearBarrier(point: Point, clearance: number): boolean {
+  const radius = radiusOf(point)
+  const reach = (barrier: (typeof BARRIERS)[number]) => barrier.cirque + CIRQUE_WALL + clearance
+  return BARRIERS.some((barrier) => radius > barrier.inner - reach(barrier) && radius < barrier.outer + reach(barrier))
+}
+
+/**
  * Une terre libre, où poser un repaire, un gisement ou un camp : sur la carte, sans montagne à moins de
  * `clearance`, hors des cirques des grands campements et de leurs murs, et loin des lieux saints.
  */
@@ -373,6 +389,8 @@ function freeLand(point: Point, clearance: number, land: Land): boolean {
   if (point.x < clearance || point.y < clearance || point.x > MAP_SIZE - clearance || point.y > MAP_SIZE - clearance) return false
   if (land.passes.some((pass) => gap(point, pass.center) < pass.radius + CIRQUE_WALL + clearance)) return false
   if (land.places.some((place) => gap(point, place.position) < PLACE_CLEAR)) return false
+  // Loin des barrières, inutile de chercher les montagnes une à une.
+  if (!nearBarrier(point, clearance)) return true
   if (insideAny(point, land.mountains)) return false
   return AROUND.every((d) => !insideAny({ x: point.x + d.x * clearance, y: point.y + d.y * clearance }, land.mountains))
 }
@@ -524,6 +542,13 @@ function buildGeography(): Geography {
 /** La carte commune, calculée une fois. */
 export const GEOGRAPHY: Geography = buildGeography()
 
+/** Les montagnes qu'aucune armée ne traverse. */
+export const MOUNTAINS: Polygon[] = GEOGRAPHY.mountains
+/** Les grands campements, un par passage. */
+export const ENCAMPMENTS: EncampmentDef[] = GEOGRAPHY.encampments
+/** Les camps de monstres. */
+export const CAMPS: CampDef[] = GEOGRAPHY.camps
+
 // --- Ce que le jeu demande à la carte ---
 
 /** Les camps, par case de leur grille. */
@@ -600,10 +625,12 @@ export function raidGatesAround(city: Point): Point[] {
   return [{ ...city }]
 }
 
-/** Les places de départ du bord des Marches, où les monstres sont les plus faibles. */
-const EDGE_STARTS = GEOGRAPHY.starts.filter((start) => levelOf(start) === 1)
+/** Les places de départ du bord des Marches, où les monstres sont les plus faibles, sans camp tout près. */
+const EDGE_STARTS = GEOGRAPHY.starts.filter(
+  (start) => levelOf(start) === 1 && GEOGRAPHY.camps.every((camp) => gap(camp.position, start) >= SOLO_CAMP_CLEAR),
+)
 
-/** La place d'une cité qui joue seule : une place du bord des Marches, tirée de la graine de sa partie. */
+/** La place d'une cité qui joue seule : une place du bord des Marches (sans camp tout près), tirée de la graine de sa partie. */
 export function soloStart(seed: number): Point {
   return { ...EDGE_STARTS[Math.floor(hashed(seed | 0, 11) * EDGE_STARTS.length)] }
 }

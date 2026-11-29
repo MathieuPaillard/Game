@@ -2,10 +2,8 @@
 // version plus ancienne du jeu qui l'a enregistrée.
 
 import {
-  CAMPS,
   CAMP_KINDS,
   DRAGON_NATURES,
-  ENCAMPMENTS,
   QUESTS,
   RACES,
   RAID_CASTLE_LEVEL,
@@ -13,7 +11,6 @@ import {
   START_LEVELS,
   UNIT_IDS,
   WALL_GUARD,
-  WORLD,
   WORLD_TICK_SECONDS,
   type Army,
   type CampId,
@@ -24,8 +21,10 @@ import {
   type RaceId,
   type Resources,
 } from './config.ts'
+import { CAMPS, ENCAMPMENTS, GEOGRAPHY, soloStart } from './geography.ts'
 import {
   addResources,
+  allySurvivors,
   armySize,
   emptyArmy,
   emptyResources,
@@ -117,6 +116,49 @@ type SavedState = Partial<Omit<GameState, 'reports' | 'bands' | 'battles' | 'arm
 
 const TICK = WORLD_TICK_SECONDS * 1000
 
+/** La place de la cité sur les premiers alentours, avant qu'elle ait sa place dans la partie. */
+const OLD_CITY: Point = { x: 800, y: 620 }
+
+/** Les places de départ de la carte commune, pour reconnaître une partie qui s'y joue déjà. */
+const STARTS = new Set(GEOGRAPHY.starts.map((start) => `${start.x},${start.y}`))
+
+/**
+ * Avant la carte commune, la partie se jouait sur les premiers alentours (sa cité n'est pas sur une
+ * place de départ) : la cité gagne une place au bord des Marches (tirée de la graine du hasard de la
+ * partie), les armées rentrent avec leurs survivants et ce qu'elles portaient, les batailles cessent, et
+ * la carte se vide de ses monstres et de ses gisements, qui reviendront autour de la nouvelle place. Le
+ * reste ne change pas : les bâtiments, les troupes, les héros, le dragon, les rapports, les objectifs.
+ */
+function onSharedMap(state: GameState): GameState {
+  if (STARTS.has(`${state.city.x},${state.city.y}`)) return state
+  // Les survivants de chaque armée en pleine bataille.
+  const survivors = new Map<number, Army>()
+  for (const battle of state.battles) {
+    for (const ally of battle.allies) if (ally.army !== null) survivors.set(ally.army, allySurvivors(ally).troops)
+  }
+  const troops = { ...state.troops }
+  let resources = state.resources
+  for (const army of state.armies) {
+    const back = survivors.get(army.id) ?? army.troops
+    for (const id of UNIT_IDS) troops[id] += back[id]
+    resources = addResources(resources, army.load)
+  }
+  return {
+    ...state,
+    city: soloStart(state.seed),
+    troops,
+    resources,
+    armies: [],
+    battles: [],
+    bands: [],
+    nodes: [],
+    nextBandAt: state.updatedAt,
+    nextNodeAt: state.updatedAt,
+    encampments: {},
+    campsCleared: {},
+  }
+}
+
 /**
  * Avant les natures, un dragon né n'en avait pas : il en reçoit une, toujours la même pour une même
  * partie (d'après sa graine du hasard). Un œuf n'en a pas encore, et une nature inconnue est remplacée.
@@ -207,7 +249,7 @@ export function restoreState(saved: unknown): GameState | null {
     const restored: GameState = {
       race: state.race,
       // Avant que la cité ait sa place dans la partie, elle était toujours au même endroit.
-      city: state.city ?? { ...WORLD.city },
+      city: state.city ?? { ...OLD_CITY },
       resources,
       levels,
       constructions: state.constructions ?? (state.construction ? [state.construction] : []),
@@ -251,7 +293,7 @@ export function restoreState(saved: unknown): GameState | null {
       // Une bande sans monstres (une ancienne version en laissait parfois) n'a plus rien à faire sur la carte,
       // ni une bande d'un grand campement qui n'existe plus.
       bands: (state.bands ?? [])
-        .map((band) => upgradeBand(band, state.updatedAt, state.city ?? WORLD.city))
+        .map((band) => upgradeBand(band, state.updatedAt, state.city ?? OLD_CITY))
         .filter((band) => hasMonsters(band) && (band.encampment === null || isEncampment(band.encampment))),
       // Avant les bandes et les gisements, la carte était vide : ils arrivent peu à peu.
       nextBandAt: state.nextBandAt === undefined ? state.updatedAt : state.nextBandAt,
@@ -270,7 +312,8 @@ export function restoreState(saved: unknown): GameState | null {
       tickedAt: state.tickedAt ?? Math.floor(state.updatedAt / TICK) * TICK,
       updatedAt: state.updatedAt,
     }
-    return isSound(restored) ? restored : null
+    const shared = onSharedMap(restored)
+    return isSound(shared) ? shared : null
   } catch {
     // Une partie abîmée (un champ qui n'a pas la bonne forme) : on ne peut pas la relire.
     return null
@@ -403,7 +446,7 @@ function isEncampment(id: unknown): id is EncampmentId {
 /**
  * Les grands campements peuplés, parmi ceux de la carte. Avant qu'il y en ait plusieurs, la partie
  * n'en avait qu'un, peut-être aucun ; avant ses pièges, aucun n'était déclenché ; et avant le grand
- * campement, ils se peuplent tous dès que la partie avance.
+ * campement, aucun n'est peuplé : ils le seront quand une armée s'en approchera.
  */
 function restoreEncampments(state: SavedState): Partial<Record<EncampmentId, EncampmentState>> {
   const saved = state.encampments
@@ -413,7 +456,7 @@ function restoreEncampments(state: SavedState): Partial<Record<EncampmentId, Enc
     )
   }
   const old = state.encampment
-  if (!old) return Object.fromEntries(ENCAMPMENTS.map((def) => [def.id, { resetAt: state.updatedAt, gateOpen: false, sprung: [] }]))
+  if (!old) return {}
   if (old.resetAt === null || !isEncampment(OLD_ENCAMPMENT)) return {}
   return { [OLD_ENCAMPMENT]: { resetAt: old.resetAt, gateOpen: old.gateOpen ?? false, sprung: old.sprung ?? [] } }
 }

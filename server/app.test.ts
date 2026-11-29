@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { RAID_GATES, RAID_SPEED, RESOURCE_IDS, WORLD, type BuildingId } from '../src/game/config.ts'
+import { RAID_SPEED, RESOURCE_IDS, type BuildingId } from '../src/game/config.ts'
+import { CAMPS, raidGatesAround } from '../src/game/geography.ts'
 import {
   distance,
   emptyArmy,
@@ -66,6 +67,12 @@ function richGame(levels: Partial<Record<BuildingId, number>> = {}): GameState {
   for (const id of RESOURCE_IDS) resources[id] = 1e9
   return { ...game, resources, levels: { ...game.levels, ...levels } }
 }
+
+/** La tanière de loups la plus proche de la cité d'une nouvelle partie. */
+const DEN = (() => {
+  const city = newGame('humans', T0).city
+  return [...CAMPS].filter((camp) => camp.kind === 'wolfDen').sort((a, b) => distance(a.position, city) - distance(b.position, city))[0].id
+})()
 
 describe('les comptes', () => {
   it('crée un compte, puis s’y connecte', async () => {
@@ -285,7 +292,7 @@ describe('la partie', () => {
       { id: 'ysolde', level: 1, xp: 0, skills: {} },
     ])
     expect((await act({ type: 'skill', hero: 'ysolde', skill: 'rally' })).data.game.heroes[0].skills).toEqual({ rally: 1 })
-    const march = { type: 'march', target: { type: 'camp', camp: 'wolfDen' }, troops: { warrior: 10 }, hero: 'ysolde' }
+    const march = { type: 'march', target: { type: 'camp', camp: DEN }, troops: { warrior: 10 }, hero: 'ysolde' }
     const sent = await act(march)
     expect(sent.data.ok).toBe(true)
     expect(sent.data.game.armies[0].hero).toBe('ysolde')
@@ -297,25 +304,25 @@ describe('la partie', () => {
     const server = testServer()
     const token = await server.register()
     // Un raid à une seconde des portes, assez fort pour que le siège dure un moment.
-    const home = RAID_GATES[0]
+    const game = richGame({ castle: 4, walls: 2 })
+    const home = raidGatesAround(game.city)[0]
     const raid: Band = {
       id: 900,
       kind: 'trolls',
       level: 2,
       home,
       monsters: { troll: 72 },
-      phase: distance(home, WORLD.city) - RAID_SPEED,
+      phase: distance(home, game.city) - RAID_SPEED,
       since: T0,
       direction: 1,
       raid: true,
       encampment: null,
       still: false,
       chase: null,
-      goal: { ...WORLD.city },
+      goal: { ...game.city },
     }
-    const game = richGame({ castle: 4, walls: 2 })
     server.giveGame('Arthur', { ...game, bands: [raid], nextBandAt: null, troops: { ...emptyArmy(), warrior: 400 } })
-    const march = { type: 'march', target: { type: 'camp', camp: 'wolfDen' }, troops: { warrior: 10 } }
+    const march = { type: 'march', target: { type: 'camp', camp: DEN }, troops: { warrior: 10 } }
 
     server.wait(5000)
     const besieged = await server.call('POST', '/api/game/actions', { token, body: march })

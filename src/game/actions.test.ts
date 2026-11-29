@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseAction, performAction, type Action } from './actions.ts'
 import { RESOURCE_IDS, type Army, type BuildingId } from './config.ts'
+import { CAMPS } from './geography.ts'
 import {
   claimQuest,
   emptyArmy,
@@ -19,6 +20,10 @@ import {
 } from './rules.ts'
 
 const T0 = Date.UTC(2026, 0, 1)
+/** Un camp de la carte : le plus proche de la cité des parties de ces tests. */
+const CITY = newGame('humans', T0).city
+const gap = (point: { x: number; y: number }) => Math.sqrt((point.x - CITY.x) ** 2 + (point.y - CITY.y) ** 2)
+const DEN = [...CAMPS].sort((a, b) => gap(a.position) - gap(b.position))[0].id
 
 /** Une partie aux ressources illimitées, pour tester sans dépendre de l'équilibrage. */
 function richGame(levels: Partial<Record<BuildingId, number>> = {}, troops: Partial<Army> = {}): GameState {
@@ -57,13 +62,13 @@ describe('parseAction', () => {
       { type: 'train', unit: 'warrior3', count: 4 },
       { type: 'research', tech: 'rank2' },
       { type: 'research', tech: 'forge4' },
-      { type: 'march', target: { type: 'camp', camp: 'wolfDen' }, troops: army({ warrior: 5, paladin5: 1 }) },
-      { type: 'march', target: { type: 'camp', camp: 'wolfDen' }, troops: army({ warrior: 5 }) },
+      { type: 'march', target: { type: 'camp', camp: DEN }, troops: army({ warrior: 5, paladin5: 1 }) },
+      { type: 'march', target: { type: 'camp', camp: DEN }, troops: army({ warrior: 5 }) },
       { type: 'march', target: { type: 'band', band: 3 }, troops: army({ archer: 2 }) },
       { type: 'march', target: { type: 'node', node: 4 }, troops: army({ rider: 6 }) },
       { type: 'march', target: { type: 'point', x: 120.5, y: 900 }, troops: army({ mage: 1 }) },
-      { type: 'march', target: { type: 'camp', camp: 'wolfDen' }, troops: army({ warrior: 5 }), hero: 'ysolde' },
-      { type: 'march', target: { type: 'camp', camp: 'wyvernNest' }, troops: army({ warrior: 5 }), dragon: true },
+      { type: 'march', target: { type: 'camp', camp: DEN }, troops: army({ warrior: 5 }), hero: 'ysolde' },
+      { type: 'march', target: { type: 'camp', camp: CAMPS[CAMPS.length - 1].id }, troops: army({ warrior: 5 }), dragon: true },
       { type: 'hatch' },
       { type: 'recruit', hero: 'durgan' },
       { type: 'skill', hero: 'thalia', skill: 'lightning' },
@@ -79,7 +84,7 @@ describe('parseAction', () => {
   })
 
   it('une armée sans héros peut le dire avec null', () => {
-    const target = { type: 'camp', camp: 'wolfDen' }
+    const target = { type: 'camp', camp: DEN }
     expect(parseAction({ type: 'march', target, troops: { warrior: 1 }, hero: null })).toEqual({
       type: 'march',
       target,
@@ -88,7 +93,7 @@ describe('parseAction', () => {
   })
 
   it('une armée sans dragon peut le dire avec false', () => {
-    const target = { type: 'camp', camp: 'wolfDen' }
+    const target = { type: 'camp', camp: DEN }
     expect(parseAction({ type: 'march', target, troops: { warrior: 1 }, dragon: false })).toEqual({
       type: 'march',
       target,
@@ -117,9 +122,9 @@ describe('parseAction', () => {
       { type: 'train', unit: 'archer', count: -1 },
       { type: 'train', unit: 'archer', count: '10' },
       { type: 'train', unit: 'archer', count: 1e12 },
-      { type: 'attack', target: { type: 'camp', camp: 'wolfDen' }, troops: { warrior: 1 } },
-      { type: 'march', camp: 'wolfDen', troops: { warrior: 1 } },
-      { type: 'march', target: 'wolfDen', troops: { warrior: 1 } },
+      { type: 'attack', target: { type: 'camp', camp: DEN }, troops: { warrior: 1 } },
+      { type: 'march', camp: DEN, troops: { warrior: 1 } },
+      { type: 'march', target: DEN, troops: { warrior: 1 } },
       { type: 'march', target: { type: 'camp', camp: 'nowhere' }, troops: { warrior: 1 } },
       { type: 'march', target: { type: 'band', band: -1 }, troops: { warrior: 1 } },
       { type: 'march', target: { type: 'band', band: 1.5 }, troops: { warrior: 1 } },
@@ -127,12 +132,12 @@ describe('parseAction', () => {
       { type: 'march', target: { type: 'point', x: -1, y: 10 }, troops: { warrior: 1 } },
       { type: 'march', target: { type: 'point', x: 10, y: 99999 }, troops: { warrior: 1 } },
       { type: 'march', target: { type: 'point', x: '10', y: 10 }, troops: { warrior: 1 } },
-      { type: 'march', target: { type: 'camp', camp: 'wolfDen' }, troops: [1, 2] },
-      { type: 'march', target: { type: 'camp', camp: 'wolfDen' }, troops: { warrior: 1, dragon: 1 } },
-      { type: 'march', target: { type: 'camp', camp: 'wolfDen' }, troops: { warrior: 1 }, hero: 'merlin' },
-      { type: 'march', target: { type: 'camp', camp: 'wolfDen' }, troops: { warrior: 1 }, hero: 3 },
-      { type: 'march', target: { type: 'camp', camp: 'wolfDen' }, troops: { warrior: 1 }, dragon: 'oui' },
-      { type: 'march', target: { type: 'camp', camp: 'wolfDen' }, troops: { warrior: 1 }, dragon: 1 },
+      { type: 'march', target: { type: 'camp', camp: DEN }, troops: [1, 2] },
+      { type: 'march', target: { type: 'camp', camp: DEN }, troops: { warrior: 1, dragon: 1 } },
+      { type: 'march', target: { type: 'camp', camp: DEN }, troops: { warrior: 1 }, hero: 'merlin' },
+      { type: 'march', target: { type: 'camp', camp: DEN }, troops: { warrior: 1 }, hero: 3 },
+      { type: 'march', target: { type: 'camp', camp: DEN }, troops: { warrior: 1 }, dragon: 'oui' },
+      { type: 'march', target: { type: 'camp', camp: DEN }, troops: { warrior: 1 }, dragon: 1 },
       { type: 'recruit', hero: 'merlin' },
       { type: 'recruit' },
       { type: 'skill', hero: 'ysolde', skill: 'lightning' },
@@ -174,7 +179,7 @@ describe('performAction', () => {
       state: startTraining(game, 'mage', 4, t),
     })
     const troops = army({ warrior: 6 })
-    const target = { type: 'camp', camp: 'wolfDen' } as const
+    const target = { type: 'camp', camp: DEN } as const
     const marched = startMarch(game, target, troops, t)
     expect(performAction(game, { type: 'march', target, troops }, t)).toEqual({ ok: true, state: marched })
     const id = marched.armies[0].id
