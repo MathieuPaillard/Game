@@ -1,21 +1,33 @@
 // La géographie de la carte commune : ses zones en anneaux, leurs régions et leurs terrains, les
 // barrières de montagnes et leurs passages (chacun gardé par un grand campement), les places de départ
-// des cités et les lieux saints. Tout se calcule à partir des chiffres de config.ts, toujours de la
-// même façon : les coins des montagnes et les places sont arrondis à l'unité, pour que tous les
-// navigateurs et le serveur aient exactement la même carte.
+// des cités et les lieux saints ; et ce qui la peuple : la force des monstres selon l'endroit, les
+// repaires des bandes, les places des gisements, les camps, les grands campements et les points d'où
+// partent les raids. Tout se calcule à partir des chiffres de config.ts, toujours de la même façon :
+// les coins des montagnes et les places sont arrondis à l'unité, pour que tous les navigateurs et le
+// serveur aient exactement la même carte.
 //
 // Les directions se comptent en tours, vues du centre de la carte : 0 à l'est, 0,25 au sud, 0,5 à
 // l'ouest, 0,75 au nord (dans le sens des aiguilles d'une montre, comme les places autour d'une cible).
 
 import {
+  BAND_CELL,
   BARRIERS,
+  CAMP_CELL,
+  CAMP_KINDS,
+  CAMP_SPOT_CLEAR,
   CIRQUE_SIDES,
   CIRQUE_WALL,
+  ENCAMPMENT_LEVELS,
   GREAT_TEMPLES,
   GREAT_TEMPLE_RING,
   MAP_SIZE,
+  NODE_CELL,
+  PLACE_CLEAR,
+  RAID_GATE_DIRECTIONS,
+  RAID_GATE_DISTANCE,
   SHRINE_KINDS,
   SHRINE_RING,
+  START_CAMP_CLEAR,
   START_CLEAR,
   START_INNER,
   START_JITTER,
@@ -23,11 +35,15 @@ import {
   START_SPACING,
   TEMPLE_RING,
   ZONES,
+  ZONE_LEVELS,
+  type BandKindId,
+  type CampDef,
+  type EncampmentDef,
   type Point,
   type RegionDef,
   type ShrineKindId,
 } from './config.ts'
-import type { Polygon } from './terrain.ts'
+import { clear, insideAny, type Polygon } from './terrain.ts'
 
 /** Le centre de la carte. */
 export const MAP_CENTER: Point = { x: MAP_SIZE / 2, y: MAP_SIZE / 2 }
@@ -53,11 +69,16 @@ function arc(center: Point, radius: number, from: number, to: number, step = ARC
   return Array.from({ length: count + 1 }, (_, i) => around(center, radius, from + ((to - from) * i) / count))
 }
 
-/** La distance au centre de la carte (Math.sqrt : le même résultat partout). */
-export function radiusOf(point: Point): number {
-  const dx = point.x - MAP_CENTER.x
-  const dy = point.y - MAP_CENTER.y
+/** La distance entre deux points (Math.sqrt : le même résultat partout). */
+function gap(a: Point, b: Point): number {
+  const dx = a.x - b.x
+  const dy = a.y - b.y
   return Math.sqrt(dx * dx + dy * dy)
+}
+
+/** La distance au centre de la carte. */
+export function radiusOf(point: Point): number {
+  return gap(point, MAP_CENTER)
 }
 
 // --- Les zones et leurs régions ---
@@ -294,6 +315,175 @@ function buildStarts(passes: Pass[], places: Place[]): Point[] {
   return starts
 }
 
+// --- La force des monstres, selon l'endroit ---
+
+/** La zone d'un point (0 : les Marches), pour la force des monstres : l'anneau d'une barrière compte avec la zone qui l'entoure. */
+function levelZone(point: Point): number {
+  const radius = radiusOf(point)
+  const z = BARRIERS.findIndex((barrier) => radius > barrier.inner)
+  return z < 0 ? BARRIERS.length : z
+}
+
+/**
+ * Le bord extérieur d'une zone, dans la direction d'un point : pour les Marches, le bord de la carte
+ * (plus loin dans les coins), pour les autres, la barrière qui les entoure.
+ */
+function outerEdge(z: number, point: Point): number {
+  if (z > 0) return BARRIERS[z - 1].inner
+  const radius = radiusOf(point)
+  const far = Math.max(Math.abs(point.x - MAP_CENTER.x), Math.abs(point.y - MAP_CENTER.y))
+  return (MAP_SIZE / 2) * (radius / far)
+}
+
+/**
+ * Le niveau des monstres à cet endroit, tel que le voit le joueur : dans chaque zone (ZONE_LEVELS), du
+ * plus faible au bord extérieur au plus fort près de sa barrière, en parts égales du chemin entre les
+ * deux, dans toutes les directions (les coins des Marches sont simplement plus étirés).
+ */
+export function levelOf(point: Point): number {
+  const z = levelZone(point)
+  const [min, max] = ZONE_LEVELS[z]
+  const inner = z < BARRIERS.length ? BARRIERS[z].outer : 0
+  const outer = outerEdge(z, point)
+  const ring = (outer - inner) / (max - min + 1)
+  return Math.min(max, Math.max(min, min + Math.floor((outer - radiusOf(point)) / ring)))
+}
+
+// --- Les terres libres : repaires, gisements et camps ---
+
+/** Ce qu'il faut savoir de la carte pour y poser quelque chose. */
+interface Land {
+  mountains: Polygon[]
+  passes: Pass[]
+  places: Place[]
+}
+
+/** Huit directions, pour voir si une montagne est trop près d'un point. */
+const AROUND: Point[] = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => ({ x: Math.cos((k * TURN) / 8), y: Math.sin((k * TURN) / 8) }))
+
+/** Ce qui reste libre autour d'un repaire de bande (sa ronde, et un peu plus) et d'un gisement. */
+const BAND_CLEAR = 80
+const NODE_CLEAR = 50
+
+/**
+ * Une terre libre, où poser un repaire, un gisement ou un camp : sur la carte, sans montagne à moins de
+ * `clearance`, hors des cirques des grands campements et de leurs murs, et loin des lieux saints.
+ */
+function freeLand(point: Point, clearance: number, land: Land): boolean {
+  if (point.x < clearance || point.y < clearance || point.x > MAP_SIZE - clearance || point.y > MAP_SIZE - clearance) return false
+  if (land.passes.some((pass) => gap(point, pass.center) < pass.radius + CIRQUE_WALL + clearance)) return false
+  if (land.places.some((place) => gap(point, place.position) < PLACE_CLEAR)) return false
+  if (insideAny(point, land.mountains)) return false
+  return AROUND.every((d) => !insideAny({ x: point.x + d.x * clearance, y: point.y + d.y * clearance }, land.mountains))
+}
+
+/** Un point de la case (i, j) d'une grille de `cell` de côté, un peu déplacé, toujours le même (`salt` distingue les grilles). */
+function cellPoint(salt: number, cell: number, i: number, j: number): Point {
+  return {
+    x: Math.round((i + 0.15 + 0.7 * hashed(i * 64 + salt, j)) * cell),
+    y: Math.round((j + 0.15 + 0.7 * hashed(j * 64 + salt, i + 4096 * salt)) * cell),
+  }
+}
+
+/** Le plus haut niveau des camps : au-delà, une terre a des camps de ce niveau. */
+const TOP_CAMP = Math.max(...CAMP_KINDS.map((kind) => kind.level))
+
+/**
+ * Les camps de monstres : un par case d'une grille de CAMP_CELL, dans les Marches, sur une terre libre,
+ * loin des places de départ (où se dresseront les cités), de la sorte qui correspond au niveau de
+ * l'endroit (du niveau 1 au bord de la carte au niveau 5, plus près de la barrière). On essaie
+ * quelques points par case ; une case où rien ne convient n'a pas de camp. (Les camps des zones plus
+ * profondes viendront avec leurs monstres.)
+ */
+function buildCamps(land: Land, starts: Point[]): CampDef[] {
+  // Les places de départ, rangées par case de leur nid d'abeilles, pour ne regarder que les plus proches.
+  const cellOf = (point: Point) => `${Math.floor(point.x / START_SPACING)},${Math.floor(point.y / START_SPACING)}`
+  const byCell = new Map<string, Point[]>()
+  for (const start of starts) byCell.set(cellOf(start), [...(byCell.get(cellOf(start)) ?? []), start])
+  const nearStart = (point: Point) => {
+    const i = Math.floor(point.x / START_SPACING)
+    const j = Math.floor(point.y / START_SPACING)
+    for (let dj = -1; dj <= 1; dj++) {
+      for (let di = -1; di <= 1; di++) {
+        if ((byCell.get(`${i + di},${j + dj}`) ?? []).some((start) => gap(point, start) < START_CAMP_CLEAR)) return true
+      }
+    }
+    return false
+  }
+  const camps: CampDef[] = []
+  const cells = Math.ceil(MAP_SIZE / CAMP_CELL)
+  for (let j = 0; j < cells; j++) {
+    for (let i = 0; i < cells; i++) {
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const point = cellPoint(3 + attempt, CAMP_CELL, i, j)
+        if (levelZone(point) !== 0 || !freeLand(point, CAMP_SPOT_CLEAR, land) || nearStart(point)) continue
+        const level = Math.min(TOP_CAMP, levelOf(point))
+        const kind = CAMP_KINDS.find((def) => def.level === level) ?? CAMP_KINDS[0]
+        camps.push({ id: `camp-${i}-${j}`, kind: kind.id, position: point })
+        break
+      }
+    }
+  }
+  return camps
+}
+
+// --- Les grands campements des passages ---
+
+/**
+ * Comment un grand campement occupe son cirque, en parts de son rayon : `u` vers la porte (de −1,
+ * l'entrée, à 1, la porte), `v` sur le côté. Cinq patrouilles font leur ronde ; le gardien de la clef
+ * se tient sur un flanc, la tour de guet sur l'autre, d'où elle voit l'entrée ; au milieu, le seigneur
+ * et ses deux gardes barrent le chemin de la porte.
+ */
+const CIRQUE_LAYOUT: { kind: BandKindId; u: number; v: number; still: boolean }[] = [
+  { kind: 'crocs', u: -0.55, v: 0, still: false },
+  { kind: 'crocs', u: -0.1, v: 0.62, still: false },
+  { kind: 'crocs', u: -0.1, v: -0.62, still: false },
+  { kind: 'crocs', u: 0.45, v: 0.45, still: false },
+  { kind: 'crocs', u: 0.45, v: -0.45, still: false },
+  { kind: 'keeper', u: -0.35, v: 0.42, still: true },
+  { kind: 'watchtower', u: -0.4, v: -0.45, still: true },
+  { kind: 'eliteGuard', u: 0.15, v: 0.3, still: true },
+  { kind: 'eliteGuard', u: 0.15, v: -0.3, still: true },
+  { kind: 'warlord', u: 0.2, v: 0, still: true },
+]
+
+/** Les pièges : juste après l'entrée, sur le chemin du gardien de la clef, et devant la porte. */
+const CIRQUE_TRAPS: { u: number; v: number }[] = [
+  { u: -0.78, v: 0 },
+  { u: -0.6, v: 0.3 },
+  { u: 0.7, v: 0 },
+]
+
+/**
+ * Le grand campement d'un passage : il porte le nom de la région où s'ouvre son entrée. Ses bandes ont
+ * le niveau de sa barrière (ENCAMPMENT_LEVELS), son seigneur un de plus. Au-delà de sa porte, il y a la
+ * zone suivante (hors du cirque) : une armée qui s'y trouve peut toujours revenir.
+ */
+function buildEncampment(pass: Pass): EncampmentDef {
+  // Vers la porte (u), et sur le côté (v), un quart de tour plus loin.
+  const ux = Math.cos((pass.angle + 0.5) * TURN)
+  const uy = Math.sin((pass.angle + 0.5) * TURN)
+  const at = (u: number, v: number): Point => ({
+    x: Math.round(pass.center.x + pass.radius * (u * ux - v * uy)),
+    y: Math.round(pass.center.y + pass.radius * (u * uy + v * ux)),
+  })
+  const level = ENCAMPMENT_LEVELS[pass.barrier]
+  const inner = BARRIERS[pass.barrier].inner
+  return {
+    id: pass.id,
+    name: `Grand campement · ${regionAt(pass.entrance)?.region.name ?? pass.id}`,
+    barrier: pass.barrier,
+    center: pass.center,
+    radius: pass.radius,
+    gate: pass.gate,
+    gateFront: pass.gateFront,
+    bands: CIRQUE_LAYOUT.map(({ kind, u, v, still }) => ({ kind, home: at(u, v), level: kind === 'warlord' ? level + 1 : level, still })),
+    traps: CIRQUE_TRAPS.map(({ u, v }) => at(u, v)),
+    beyond: (point) => radiusOf(point) < inner && gap(point, pass.center) > pass.radius,
+  }
+}
+
 // --- La carte ---
 
 export interface Geography {
@@ -307,21 +497,113 @@ export interface Geography {
   starts: Point[]
   /** Les lieux saints. */
   places: Place[]
+  /** Les camps de monstres. */
+  camps: CampDef[]
+  /** Le grand campement de chaque passage, dans le même ordre. */
+  encampments: EncampmentDef[]
 }
 
 function buildGeography(): Geography {
   const barriers = BARRIERS.map((_, i) => buildBarrier(i))
   const passes = barriers.flatMap((b) => b.passes)
   const places = buildPlaces()
+  const mountains = barriers.flatMap((b) => b.mountains)
+  const starts = buildStarts(passes, places)
   return {
     size: MAP_SIZE,
     center: { ...MAP_CENTER },
-    mountains: barriers.flatMap((b) => b.mountains),
+    mountains,
     passes,
-    starts: buildStarts(passes, places),
+    starts,
     places,
+    camps: buildCamps({ mountains, passes, places }, starts),
+    encampments: passes.map(buildEncampment),
   }
 }
 
 /** La carte commune, calculée une fois. */
 export const GEOGRAPHY: Geography = buildGeography()
+
+// --- Ce que le jeu demande à la carte ---
+
+/** Les camps, par case de leur grille. */
+const CAMPS_BY_CELL = new Map(GEOGRAPHY.camps.map((camp) => [camp.id, camp]))
+
+/** Un camp est-il trop près (à moins de CAMP_SPOT_CLEAR) pour y poser un repaire ou un gisement ? */
+function nearCamp(point: Point): boolean {
+  const i = Math.floor(point.x / CAMP_CELL)
+  const j = Math.floor(point.y / CAMP_CELL)
+  for (let dj = -1; dj <= 1; dj++) {
+    for (let di = -1; di <= 1; di++) {
+      const camp = CAMPS_BY_CELL.get(`camp-${i + di}-${j + dj}`)
+      if (camp && gap(point, camp.position) < CAMP_SPOT_CLEAR) return true
+    }
+  }
+  return false
+}
+
+/** Les points d'une grille (un par case) à moins de `radius` de `center`, sur une terre libre, rangée par rangée. */
+function gridSpots(salt: number, cell: number, clearance: number, center: Point, radius: number): Point[] {
+  const spots: Point[] = []
+  for (let j = Math.floor((center.y - radius) / cell); j <= Math.floor((center.y + radius) / cell); j++) {
+    for (let i = Math.floor((center.x - radius) / cell); i <= Math.floor((center.x + radius) / cell); i++) {
+      const point = cellPoint(salt, cell, i, j)
+      if (gap(point, center) <= radius && freeLand(point, clearance, GEOGRAPHY) && !nearCamp(point)) spots.push(point)
+    }
+  }
+  return spots
+}
+
+/** Les repaires où une bande peut s'installer, à moins de `radius` de `center` (sa ronde y tient sans toucher de montagne). */
+export function bandSpotsNear(center: Point, radius: number): Point[] {
+  return gridSpots(1, BAND_CELL, BAND_CLEAR, center, radius)
+}
+
+/** Les places où un gisement peut apparaître, à moins de `radius` de `center`. */
+export function nodeSpotsNear(center: Point, radius: number): Point[] {
+  return gridSpots(2, NODE_CELL, NODE_CLEAR, center, radius)
+}
+
+/**
+ * De quel côté des barrières se trouve un point : 0 dans les Marches (avec les cirques de la première
+ * barrière, ouverts vers elles), 1 dans les Terres sauvages (avec ceux de la seconde), 2 au Cœur. Aller
+ * vers un côté plus profond demande une porte ouverte dans chaque barrière à franchir ; on revient
+ * toujours vers l'extérieur.
+ */
+export function sideOf(point: Point): number {
+  const pass = GEOGRAPHY.passes.find((p) => gap(point, p.center) <= p.radius)
+  return pass ? pass.barrier : levelZone(point)
+}
+
+/** Les montagnes et toutes les portes : rien ne doit séparer un raid de la cité qu'il vise. */
+const WALLS: Polygon[] = [...GEOGRAPHY.mountains, ...GEOGRAPHY.passes.map((pass) => pass.gate)]
+
+/**
+ * Les points d'où partent les raids qui visent une cité : tout autour d'elle, à RAID_GATE_DISTANCE,
+ * dans RAID_GATE_DIRECTIONS directions, sur la carte et sans montagne ni porte entre eux et la cité (un
+ * raid marche droit sur elle). Une cité serrée contre une barrière en a moins ; si aucun ne convient,
+ * on les cherche plus près.
+ */
+export function raidGatesAround(city: Point): Point[] {
+  for (const reach of [RAID_GATE_DISTANCE, RAID_GATE_DISTANCE / 2, RAID_GATE_DISTANCE / 4]) {
+    const gates = Array.from({ length: RAID_GATE_DIRECTIONS }, (_, k) => around(city, reach, k / RAID_GATE_DIRECTIONS)).filter(
+      (gate) =>
+        gate.x >= 60 &&
+        gate.y >= 60 &&
+        gate.x <= MAP_SIZE - 60 &&
+        gate.y <= MAP_SIZE - 60 &&
+        !insideAny(gate, WALLS) &&
+        clear(gate, city, WALLS),
+    )
+    if (gates.length > 0) return gates
+  }
+  return [{ ...city }]
+}
+
+/** Les places de départ du bord des Marches, où les monstres sont les plus faibles. */
+const EDGE_STARTS = GEOGRAPHY.starts.filter((start) => levelOf(start) === 1)
+
+/** La place d'une cité qui joue seule : une place du bord des Marches, tirée de la graine de sa partie. */
+export function soloStart(seed: number): Point {
+  return { ...EDGE_STARTS[Math.floor(hashed(seed | 0, 11) * EDGE_STARTS.length)] }
+}

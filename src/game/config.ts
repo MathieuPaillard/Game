@@ -1578,6 +1578,37 @@ export const TEMPLE_RING = 3500
 export const GREAT_TEMPLE_RING = 1200
 export const GREAT_TEMPLES = 4
 
+/**
+ * La force des monstres selon la zone, des Marches au Cœur (le niveau que voit le joueur). Dans chaque
+ * zone, les plus faibles vivent au bord extérieur (pour les Marches, le bord de la carte), les plus
+ * forts près de sa barrière.
+ */
+export const ZONE_LEVELS: [number, number][] = [
+  [1, 8],
+  [9, 15],
+  [16, 21],
+]
+
+/**
+ * Les repaires possibles des bandes et les places des gisements : un par case de ces grilles, un peu
+ * déplacé (toujours le même), sur une terre libre. Les camps de monstres : un par case de leur grille,
+ * dans les Marches seulement pour l'instant, de la sorte qui correspond au niveau de l'endroit.
+ */
+export const BAND_CELL = 200
+export const NODE_CELL = 240
+export const CAMP_CELL = 600
+/** Ce qui reste libre autour : d'un lieu saint, d'une place de départ (pour un camp), d'un camp (pour une bande ou un gisement). */
+export const PLACE_CLEAR = 300
+export const START_CAMP_CLEAR = 110
+export const CAMP_SPOT_CLEAR = 150
+
+/** Les grands campements de la carte commune : le niveau de leurs bandes, selon leur barrière (leur seigneur en a un de plus). */
+export const ENCAMPMENT_LEVELS = [8, 15]
+
+/** Les raids partent de points autour de la cité qu'ils visent, à cette distance, d'où rien ne les sépare d'elle. */
+export const RAID_GATE_DISTANCE = 900
+export const RAID_GATE_DIRECTIONS = 12
+
 /** Vitesse de marche des armées, en unités de carte par seconde (Marche forcée l'augmente). */
 export const MARCH_SPEED = 10
 /** Tant que des armées sont dehors, le monde avance par pas d'une seconde. */
@@ -1968,6 +1999,8 @@ export type EncampmentId = string
 export interface EncampmentDef {
   id: EncampmentId
   name: string
+  /** La barrière qu'il permet de franchir (0 : celle qui entoure la zone extérieure). */
+  barrier: number
   /** Le cirque : son centre et son rayon. */
   center: Point
   radius: number
@@ -1998,6 +2031,7 @@ export const ENCAMPMENTS: EncampmentDef[] = [
   {
     id: 'crocs',
     name: ENCAMPMENT.name,
+    barrier: 0,
     center: ENCAMPMENT.center,
     radius: ENCAMPMENT.radius,
     gate: ENCAMPMENT_GATE,

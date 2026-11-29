@@ -1,10 +1,34 @@
 import { describe, expect, it } from 'vitest'
-import { BARRIERS, GREAT_TEMPLES, MAP_SIZE, START_CLEAR, START_INNER, ZONES } from './config.ts'
-import { GEOGRAPHY, MAP_CENTER, radiusOf, regionAt, zoneAt } from './geography.ts'
-import { findRoute, insideAny } from './terrain.ts'
+import {
+  BARRIERS,
+  CAMP_KINDS,
+  CAMP_SPOT_CLEAR,
+  ENCAMPMENT_LEVELS,
+  GREAT_TEMPLES,
+  MAP_SIZE,
+  START_CAMP_CLEAR,
+  START_CLEAR,
+  START_INNER,
+  ZONES,
+  ZONE_LEVELS,
+} from './config.ts'
+import {
+  GEOGRAPHY,
+  MAP_CENTER,
+  bandSpotsNear,
+  levelOf,
+  nodeSpotsNear,
+  radiusOf,
+  raidGatesAround,
+  regionAt,
+  sideOf,
+  soloStart,
+  zoneAt,
+} from './geography.ts'
+import { clear, findRoute, insideAny } from './terrain.ts'
 
 const BOUNDS = { width: MAP_SIZE, height: MAP_SIZE }
-const { mountains, passes, starts, places } = GEOGRAPHY
+const { mountains, passes, starts, places, camps, encampments } = GEOGRAPHY
 const gates = passes.map((pass) => pass.gate)
 /** Les montagnes et toutes les portes, fermées. */
 const closed = [...mountains, ...gates]
@@ -99,5 +123,102 @@ describe('la carte commune', () => {
       expect(starts.every((start) => distance(start, place.position) >= START_CLEAR)).toBe(true)
     }
     expect(places.find((place) => place.kind === 'altar')?.position).toEqual(MAP_CENTER)
+  })
+
+  it('la force des monstres monte zone par zone, du bord extérieur de chacune jusqu’à sa barrière', () => {
+    // Le long de rayons, vers le centre : jamais plus faible en avançant, du niveau 1 au bord de la carte au 21 au centre.
+    for (const turns of [0, 0.125, 0.3, 0.625]) {
+      const edge = Math.min(MAP_SIZE / 2 / Math.abs(Math.cos(turns * 2 * Math.PI)), MAP_SIZE / 2 / Math.abs(Math.sin(turns * 2 * Math.PI)))
+      let last = 0
+      for (let radius = edge - 20; radius >= 0; radius -= 25) {
+        const level = levelOf(at(radius, turns))
+        expect(level).toBeGreaterThanOrEqual(last)
+        last = level
+      }
+      expect(levelOf(at(edge - 20, turns))).toBe(1)
+    }
+    expect(levelOf(MAP_CENTER)).toBe(ZONE_LEVELS[2][1])
+    // Chaque zone a ses niveaux : le plus fort près de sa barrière, le plus faible de la suivante juste derrière.
+    expect(levelOf(at(BARRIERS[0].outer + 10, 0.3))).toBe(ZONE_LEVELS[0][1])
+    expect(levelOf(at(BARRIERS[0].inner - 10, 0.3))).toBe(ZONE_LEVELS[1][0])
+    expect(levelOf(at(BARRIERS[1].outer + 10, 0.3))).toBe(ZONE_LEVELS[1][1])
+    expect(levelOf(at(BARRIERS[1].inner - 10, 0.3))).toBe(ZONE_LEVELS[2][0])
+  })
+
+  it('les camps : dans les Marches, sur des terres libres, loin des places de départ, de la sorte du niveau de l’endroit', () => {
+    expect(camps.length).toBeGreaterThan(200)
+    expect(new Set(camps.map((camp) => camp.id)).size).toBe(camps.length)
+    for (const camp of camps) {
+      expect(zoneAt(camp.position)).toBe(ZONES[0].id)
+      expect(insideAny(camp.position, closed)).toBe(false)
+      const kind = CAMP_KINDS.find((def) => def.id === camp.kind)!
+      expect(kind.level).toBe(Math.min(5, levelOf(camp.position)))
+      expect(starts.every((start) => distance(start, camp.position) >= START_CAMP_CLEAR)).toBe(true)
+      expect(places.every((place) => distance(place.position, camp.position) > 250)).toBe(true)
+    }
+    // Chaque sorte de camp a sa place sur la carte.
+    for (const kind of CAMP_KINDS) expect(camps.some((camp) => camp.kind === kind.id)).toBe(true)
+  })
+
+  it('chaque passage a son grand campement : ses bandes et ses pièges dans son cirque, et au-delà de sa porte, la zone suivante', () => {
+    expect(encampments.map((def) => def.id)).toEqual(passes.map((pass) => pass.id))
+    expect(new Set(encampments.map((def) => def.name)).size).toBe(encampments.length)
+    passes.forEach((pass, i) => {
+      const def = encampments[i]
+      expect(def).toMatchObject({ barrier: pass.barrier, center: pass.center, radius: pass.radius, gate: pass.gate, gateFront: pass.gateFront })
+      for (const band of def.bands) {
+        // Une patrouille fait sa ronde sans sortir du cirque.
+        expect(distance(band.home, pass.center)).toBeLessThan(pass.radius - (band.still ? 0 : 60))
+        expect(band.level).toBe(ENCAMPMENT_LEVELS[pass.barrier] + (band.kind === 'warlord' ? 1 : 0))
+      }
+      expect(def.bands.filter((band) => band.kind === 'keeper')).toHaveLength(1)
+      for (const trap of def.traps) expect(distance(trap, pass.center)).toBeLessThan(pass.radius)
+      // L'entrée et le cirque sont de ce côté-ci de la porte ; la zone suivante, au-delà.
+      expect(def.beyond(pass.entrance)).toBe(false)
+      expect(def.beyond(pass.center)).toBe(false)
+      expect(def.beyond(pass.gateFront)).toBe(false)
+      const past = at(radiusOf(pass.center) - pass.radius - 120, pass.angle)
+      expect(def.beyond(past)).toBe(true)
+      expect(sideOf(past)).toBe(pass.barrier + 1)
+      expect(sideOf(pass.center)).toBe(pass.barrier)
+      expect(sideOf(pass.entrance)).toBe(pass.barrier)
+    })
+  })
+
+  it('les repaires des bandes et les places des gisements : sur des terres libres, loin des camps, toujours les mêmes', () => {
+    const city = soloStart(7)
+    const bands = bandSpotsNear(city, 1000)
+    const nodes = nodeSpotsNear(city, 1000)
+    expect(bands.length).toBeGreaterThan(20)
+    expect(nodes.length).toBeGreaterThan(15)
+    expect(bandSpotsNear(city, 1000)).toEqual(bands)
+    for (const spot of [...bands, ...nodes]) {
+      expect(distance(spot, city)).toBeLessThanOrEqual(1000)
+      expect(insideAny(spot, closed)).toBe(false)
+      expect(camps.every((camp) => distance(camp.position, spot) >= CAMP_SPOT_CLEAR)).toBe(true)
+    }
+    // Près d'un cirque, aucun repaire dedans : il n'appartient qu'à son grand campement.
+    const pass = passes[5]
+    expect(bandSpotsNear(pass.center, 600).every((spot) => distance(spot, pass.center) > pass.radius)).toBe(true)
+  })
+
+  it('les raids partent autour de la cité, sans montagne ni porte entre eux et elle', () => {
+    for (const start of starts.filter((_, i) => i % 41 === 0)) {
+      const gates = raidGatesAround(start)
+      expect(gates.length).toBeGreaterThan(0)
+      for (const gate of gates) {
+        expect(insideAny(gate, closed)).toBe(false)
+        expect(clear(gate, start, closed)).toBe(true)
+      }
+    }
+  })
+
+  it('une cité qui joue seule naît au bord des Marches, à une place tirée de sa graine', () => {
+    const city = soloStart(42)
+    expect(soloStart(42)).toEqual(city)
+    expect(starts).toContainEqual(city)
+    expect(levelOf(city)).toBe(1)
+    const seen = new Set([1, 2, 3, 4, 5, 6, 7, 8].map((seed) => JSON.stringify(soloStart(seed))))
+    expect(seen.size).toBeGreaterThan(4)
   })
 })
