@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DRAGON_NATURES, QUESTS, RAID_CASTLE_LEVEL, RAID_FIRST_SECONDS, START_LEVELS } from './config.ts'
+import { DRAGON_NATURES, QUESTS, RAID_CASTLE_LEVEL, RAID_FIRST_SECONDS, START_LEVELS, WORLD } from './config.ts'
 import { advance, bandPosition, emptyArmy, emptyTechs, newGame, startMarch } from './rules.ts'
 import { restoreState } from './save.ts'
 
@@ -73,6 +73,17 @@ describe('restoreState', () => {
     const restored = restoreState(JSON.parse(text))!
     expect(restored.troops).toEqual({ ...emptyArmy(), warrior: 7, paladin: 2 })
     expect(restored.techs).toEqual(emptyTechs())
+  })
+
+  it('une partie d’avant la place de la cité la retrouve à l’ancienne place, et ses raids la visent', () => {
+    const game = newGame('humans', T0)
+    const raid = { ...game.bands[0], raid: true, goal: undefined }
+    const { city: _city, ...old } = { ...game, bands: [raid] }
+    const restored = restoreState(JSON.parse(JSON.stringify(old)))!
+    expect(restored.city).toEqual(WORLD.city)
+    expect(restored.bands[0].goal).toEqual(WORLD.city)
+    // Une bande, elle, ne vise rien.
+    expect(restoreState(JSON.parse(JSON.stringify({ ...game, city: undefined })))!.bands[0].goal).toBeNull()
   })
 
   it('un dragon né avant les natures en reçoit une, toujours la même ; un œuf n’en a pas encore', () => {

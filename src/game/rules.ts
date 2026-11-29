@@ -251,6 +251,8 @@ export interface Band {
   still: boolean
   /** Sa poursuite d'une armée (ou son retour vers sa ronde) ; null quand elle n'a pas quitté sa ronde. */
   chase: Chase | null
+  /** Pour un raid : la cité qu'il vient piller (il marche droit sur elle) ; null pour une bande. */
+  goal: Point | null
 }
 
 /**
@@ -519,6 +521,8 @@ export interface Stats {
 /** Tout ce qu'il faut savoir sur une partie. Les heures sont en millisecondes (comme Date.now()). */
 export interface GameState {
   race: RaceId
+  /** La place de la cité sur la carte des alentours. */
+  city: Point
   resources: Resources
   levels: Record<BuildingId, number>
   /** Les chantiers en cours : un seul au début, deux plus tard (maxConstructions). */
@@ -590,6 +594,7 @@ const ROUND = BATTLE_ROUND_SECONDS * SECOND
 export function newGame(race: RaceId, now: number, seed = now): GameState {
   let state: GameState = {
     race,
+    city: { ...WORLD.city },
     resources: { ...START_RESOURCES },
     levels: { ...START_LEVELS },
     constructions: [],
@@ -1548,7 +1553,7 @@ export function routeBetween(state: GameState, from: Point, to: Point): Point[] 
  * que là, pour ne pas occuper la carte au-delà d'une porte fermée.
  */
 function reachableFromCity(state: GameState, spots: Point[]): Point[] {
-  return spots.filter((spot) => routeBetween(state, WORLD.city, spot) !== null)
+  return spots.filter((spot) => routeBetween(state, state.city, spot) !== null)
 }
 
 /** Peut-on voir (et donc attaquer) de `a` à `b`, sans montagne entre les deux ? */
@@ -1649,7 +1654,7 @@ export function targetPosition(state: GameState, target: Target, at = state.upda
     case 'node':
       return getNode(state, target.node)?.position ?? null
     case 'city':
-      return WORLD.city
+      return { ...state.city }
   }
 }
 
@@ -1679,7 +1684,7 @@ function checkTarget(state: GameState, target: Target, armyId: number | null): C
   const kind = checkTargetKind(state, target, armyId)
   if (!kind.ok || target.type === 'city') return kind
   // Encore faut-il qu'un chemin y mène, depuis la cité ou depuis là où se trouve l'armée.
-  const origin = armyId === null ? WORLD.city : getArmy(state, armyId)?.position
+  const origin = armyId === null ? state.city : getArmy(state, armyId)?.position
   const position = targetPosition(state, target)
   if (origin && position && !routeBetween(state, origin, position)) {
     return { ok: false, reason: 'Aucun chemin n’y mène : la porte du grand campement est fermée' }
@@ -1780,7 +1785,7 @@ export function startMarch(
   const army: FieldArmy = {
     id: current.nextId,
     troops: { ...troops },
-    position: { ...WORLD.city },
+    position: { ...current.city },
     order: { ...target },
     status: 'marching',
     load: {},
@@ -2194,13 +2199,13 @@ function targetRef(target: Target): string | null {
 /** Où se tient un combattant sur la carte. */
 export function fighterPosition(state: GameState, ref: string, at = state.updatedAt): Point {
   const [kind, id] = ref.split(':')
-  if (kind === 'army') return getArmy(state, Number(id))?.position ?? WORLD.city
+  if (kind === 'army') return getArmy(state, Number(id))?.position ?? state.city
   if (kind === 'band') {
     const band = getBand(state, Number(id))
-    return band ? bandPosition(band, at) : WORLD.city
+    return band ? bandPosition(band, at) : state.city
   }
   if (kind === 'camp') return getCamp(id as CampId).position
-  return WORLD.city
+  return state.city
 }
 
 /** D'où arrive un assaillant : là où il est, sauf un raid aux portes de la cité, qui arrive de son point de départ. */
@@ -3014,8 +3019,8 @@ function switchTarget(state: GameState, battle: Battle, ally: AllyFighter, foe: 
 // --- Les bandes de monstres ---
 
 /** Le niveau d'une bande ou d'un gisement à cet endroit, d'après sa distance à la cité. */
-export function levelAt(point: Point): number {
-  const level = 1 + Math.floor(Math.max(0, distance(WORLD.city, point) - BAND_LEVEL_START) / BAND_LEVEL_RING)
+export function levelAt(state: GameState, point: Point): number {
+  const level = 1 + Math.floor(Math.max(0, distance(state.city, point) - BAND_LEVEL_START) / BAND_LEVEL_RING)
   return Math.min(MAX_BAND_LEVEL, level)
 }
 
@@ -3106,7 +3111,7 @@ export function bandPosition(band: Band, at: number): Point {
   if (band.still) return { ...band.home }
   if (band.raid) {
     const length = raidLength(band)
-    return along(band.home, WORLD.city, length === 0 ? 1 : bandPhase(band, at) / length)
+    return along(band.home, band.goal ?? band.home, length === 0 ? 1 : bandPhase(band, at) / length)
   }
   const loop = patrolLoop(band.home)
   let rest = bandPhase(band, at)
@@ -3251,7 +3256,7 @@ function draws(seed: number, count: number): { values: number[]; seed: number } 
 function spawnBand(state: GameState, at: number): GameState {
   const free = reachableFromCity(state, BAND_SPOTS).filter((spot) => {
     if (state.bands.some((band) => distance(band.home, spot) < 1)) return false
-    const radius = sightRadius(Math.min(MAX_BAND_LEVEL, levelAt(spot) + 1))
+    const radius = sightRadius(Math.min(MAX_BAND_LEVEL, levelAt(state, spot) + 1))
     return state.armies.every((army) => patrolDistance(spot, army.position) > radius)
   })
   let next = state
@@ -3260,7 +3265,7 @@ function spawnBand(state: GameState, at: number): GameState {
     const tier = castleTier(state)
     const { values, seed } = draws(state.seed, tier > 1 ? 6 : 5)
     const home = free[Math.floor(values[0] * free.length)]
-    const level = Math.min(MAX_BAND_LEVEL, levelAt(home) + (values[1] < BAND_LEVEL_UP_CHANCE ? 1 : 0))
+    const level = Math.min(MAX_BAND_LEVEL, levelAt(state, home) + (values[1] < BAND_LEVEL_UP_CHANCE ? 1 : 0))
     const bandTier = tier > 1 && values[5] >= BAND_TIER_SHARE ? tier - 1 : tier
     const kinds = BAND_KINDS.filter((kind) => kind.tier === bandTier && kind.minLevel <= level)
     const kind = kinds[Math.floor(values[2] * kinds.length)].id
@@ -3277,6 +3282,7 @@ function spawnBand(state: GameState, at: number): GameState {
       encampment: false,
       still: false,
       chase: null,
+      goal: null,
     }
     next = { ...state, bands: [...state.bands, band], seed, nextId: state.nextId + 1 }
   }
@@ -3337,6 +3343,7 @@ function placeEncampmentBand(state: GameState, def: (typeof ENCAMPMENT_BANDS)[nu
     encampment: true,
     still: def.still,
     chase: null,
+    goal: null,
   }
   return { ...state, bands: [...state.bands, band], nextId: state.nextId + 1 }
 }
@@ -3418,9 +3425,9 @@ export function siegeOf(state: GameState): Battle | undefined {
   return state.battles.find((battle) => battle.allies.some((ally) => ally.ref === CITY_REF))
 }
 
-/** La longueur du chemin d'un raid, de son point de départ à la cité. */
+/** La longueur du chemin d'un raid, de son point de départ à la cité qu'il vise. */
 function raidLength(band: Band): number {
-  return distance(band.home, WORLD.city)
+  return distance(band.home, band.goal ?? band.home)
 }
 
 /** Quand un raid atteindra la cité s'il n'est pas arrêté en chemin (null : il se bat). */
@@ -3462,6 +3469,7 @@ function spawnRaid(state: GameState, at: number): GameState {
     encampment: false,
     still: false,
     chase: null,
+    goal: { ...state.city },
   }
   return {
     ...state,
@@ -3567,7 +3575,7 @@ function spawnNode(state: GameState, at: number): GameState {
     const { values, seed } = draws(state.seed, 2)
     const position = free[Math.floor(values[0] * free.length)]
     const resource = RESOURCE_IDS[Math.floor(values[1] * RESOURCE_IDS.length)]
-    const level = levelAt(position)
+    const level = levelAt(state, position)
     const node: ResourceNode = {
       id: state.nextId,
       resource,

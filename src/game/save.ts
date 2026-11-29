@@ -10,10 +10,12 @@ import {
   START_LEVELS,
   UNIT_IDS,
   WALL_GUARD,
+  WORLD,
   WORLD_TICK_SECONDS,
   type Army,
   type CampId,
   type MonsterId,
+  type Point,
   type RaceId,
   type Resources,
 } from './config.ts'
@@ -185,6 +187,8 @@ export function restoreState(saved: unknown): GameState | null {
     const levels = { ...START_LEVELS, ...state.levels }
     const restored: GameState = {
       race: state.race,
+      // Avant que la cité ait sa place dans la partie, elle était toujours au même endroit.
+      city: state.city ?? { ...WORLD.city },
       resources,
       levels,
       constructions: state.constructions ?? (state.construction ? [state.construction] : []),
@@ -225,7 +229,7 @@ export function restoreState(saved: unknown): GameState | null {
         ? { ...state.encampment, sprung: state.encampment.sprung ?? [] }
         : { resetAt: state.updatedAt, gateOpen: false, sprung: [] },
       // Une bande sans monstres (une ancienne version en laissait parfois) n'a plus rien à faire sur la carte.
-      bands: (state.bands ?? []).map((band) => upgradeBand(band, state.updatedAt)).filter(hasMonsters),
+      bands: (state.bands ?? []).map((band) => upgradeBand(band, state.updatedAt, state.city ?? WORLD.city)).filter(hasMonsters),
       // Avant les bandes et les gisements, la carte était vide : ils arrivent peu à peu.
       nextBandAt: state.nextBandAt === undefined ? state.updatedAt : state.nextBandAt,
       // Avant les raids, personne n'attaquait la cité : si son Château est déjà assez grand, un premier
@@ -266,6 +270,7 @@ function isSound(state: GameState): boolean {
   const dragon = state.dragon
   return (
     [state.updatedAt, state.tickedAt, state.seed, state.nextId].every(finite) &&
+    isPoint(state.city) &&
     [state.nextBandAt, state.nextNodeAt, state.nextRaidAt].every(finiteOrNull) &&
     [state.resources, state.levels, state.techs, state.troops, state.wounded, state.campsCleared, state.spellsReadyAt].every(isCounts) &&
     (state.healing === null || (isCounts(state.healing.troops) && finite(state.healing.startedAt))) &&
@@ -311,7 +316,8 @@ function isSound(state: GameState): boolean {
         isPoint(band.home) &&
         finite(band.phase) &&
         finiteOrNull(band.since) &&
-        (band.chase === null || (isObject(band.chase) && isPoint(band.chase.position) && finiteOrNull(band.chase.army))),
+        (band.chase === null || (isObject(band.chase) && isPoint(band.chase.position) && finiteOrNull(band.chase.army))) &&
+        (band.goal === null || isPoint(band.goal)),
     ) &&
     state.nodes.every((node) => isObject(node) && finite(node.id) && isPoint(node.position) && finite(node.remaining)) &&
     (dragon === null || (isObject(dragon) && finite(dragon.xp) && finiteOrNull(dragon.hatchAt) && finiteOrNull(dragon.restUntil)))
@@ -375,9 +381,9 @@ function hasMonsters(band: Band): boolean {
 /**
  * Une bande d'avant les patrouilles se met à faire sa ronde autour de l'endroit où elle était.
  * Avant les raids, toutes les bandes faisaient des rondes ; et avant les poursuites, aucune ne
- * poursuivait personne.
+ * poursuivait personne. Un raid d'avant que la cité ait sa place dans la partie visait sa place d'alors.
  */
-function upgradeBand(band: SavedBand, updatedAt: number): Band {
+function upgradeBand(band: SavedBand, updatedAt: number, city: Point): Band {
   if (band.home) {
     return {
       ...band,
@@ -385,6 +391,7 @@ function upgradeBand(band: SavedBand, updatedAt: number): Band {
       encampment: band.encampment ?? false,
       still: band.still ?? false,
       chase: band.chase ?? null,
+      goal: band.goal ?? (band.raid ? { ...city } : null),
     } as Band
   }
   return {
@@ -400,6 +407,7 @@ function upgradeBand(band: SavedBand, updatedAt: number): Band {
     encampment: false,
     still: false,
     chase: null,
+    goal: null,
   }
 }
 

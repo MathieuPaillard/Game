@@ -9,7 +9,6 @@ import {
   SIDE_ATTACK_BONUS,
   STARVATION_ATTACK_MALUS,
   UNIT_IDS,
-  WORLD,
   type Army,
   type HeroId,
   type MonsterId,
@@ -166,7 +165,7 @@ const withDragon = ref(!gathering.value && checkDragon(props.state).ok)
 const takeDragon = computed(() => withDragon.value && dragon.value?.ok === true)
 
 const position = computed(() => targetPosition(props.state, props.target))
-const march = computed(() => (position.value ? marchDuration(props.state, WORLD.city, position.value, hero.value) : 0))
+const march = computed(() => (position.value ? marchDuration(props.state, props.state.city, position.value, hero.value) : 0))
 const foes = computed(() =>
   (Object.entries(info.value?.monsters ?? {}) as [MonsterId, number][])
     .filter(([, count]) => count > 0)
@@ -180,7 +179,7 @@ const loot = computed(() =>
 )
 // Les bandes (et les raids) près du chemin depuis la cité.
 const dangers = computed(() =>
-  position.value ? bandsNearPath(props.state, WORLD.city, position.value, props.target).map(bandName) : [],
+  position.value ? bandsNearPath(props.state, props.state.city, position.value, props.target).map(bandName) : [],
 )
 
 const available = computed(() => UNIT_IDS.filter((id) => props.state.troops[id] > 0))

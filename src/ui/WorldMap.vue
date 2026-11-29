@@ -8,7 +8,6 @@ import {
   MOUNTAINS,
   NODE_KINDS,
   WATCH_RADIUS,
-  WORLD,
   type CampId,
 } from '../game/config'
 import {
@@ -89,7 +88,8 @@ const emit = defineEmits<{
   command: [army: number, target: Target]
 }>()
 
-const city = WORLD.city
+/** La place de la cité, sur la carte. */
+const city = computed(() => props.state.city)
 const CITY_TARGET: Target = { type: 'city' }
 const viewport = ref<InstanceType<typeof MapViewport> | null>(null)
 
@@ -99,12 +99,13 @@ const GATE_DISTANCE = 130
 /** Où dessiner une bande : là où elle est ; un raid aux portes, devant la cité, du côté d'où il vient. */
 function drawnPosition(band: Band, at: number): Point {
   const position = bandPosition(band, at)
-  if (!band.raid || distance(position, city) >= GATE_DISTANCE) return position
-  const length = distance(band.home, city)
+  const home = city.value
+  if (!band.raid || distance(position, home) >= GATE_DISTANCE) return position
+  const length = distance(band.home, home)
   if (length === 0) return position
   return {
-    x: city.x + ((band.home.x - city.x) / length) * GATE_DISTANCE,
-    y: city.y + ((band.home.y - city.y) / length) * GATE_DISTANCE,
+    x: home.x + ((band.home.x - home.x) / length) * GATE_DISTANCE,
+    y: home.y + ((band.home.y - home.y) / length) * GATE_DISTANCE,
   }
 }
 
@@ -259,7 +260,7 @@ const route = computed<{ from: Point; to: Point; target: Target | null } | null>
     return to ? { from: army.position, to, target: army.order } : null
   }
   const to = targetPosition(props.state, selection.target, props.now)
-  return to ? { from: city, to, target: selection.target } : null
+  return to ? { from: city.value, to, target: selection.target } : null
 })
 
 // Le chemin suivi, montagnes contournées ; tout droit en rouge quand aucun chemin n'y mène.

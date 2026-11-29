@@ -311,6 +311,7 @@ describe('la partie', () => {
       encampment: false,
       still: false,
       chase: null,
+      goal: { ...WORLD.city },
     }
     const game = richGame({ castle: 4, walls: 2 })
     server.giveGame('Arthur', { ...game, bands: [raid], nextBandAt: null, troops: { ...emptyArmy(), warrior: 400 } })

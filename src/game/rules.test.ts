@@ -305,6 +305,7 @@ function withBand(
     encampment: false,
     still: false,
     chase: null,
+    goal: null,
   }
   return { game: { ...game, bands: [...game.bands, band], nextId: game.nextId + 1 }, id: band.id }
 }
@@ -327,13 +328,14 @@ function withRaid(
     level,
     home,
     monsters,
-    phase: left === undefined ? 0 : distance(home, WORLD.city) - left,
+    phase: left === undefined ? 0 : distance(home, game.city) - left,
     since: game.updatedAt,
     direction: 1,
     raid: true,
     encampment: false,
     still: false,
     chase: null,
+    goal: { ...game.city },
   }
   return { game: { ...game, bands: [...game.bands, band], nextId: game.nextId + 1 }, id: band.id }
 }
@@ -1222,13 +1224,32 @@ describe('les batailles', () => {
   })
 })
 
+describe('la place de la cité', () => {
+  it('la cité peut être ailleurs : les armées en partent et y rentrent, et les raids la visent', () => {
+    const city = { x: WORLD.city.x + 300, y: WORLD.city.y + 100 }
+    const game: GameState = { ...richGame({ castle: RAID_CASTLE_LEVEL }, { warrior: 10 }), city, nextRaidAt: T0 + 1000 }
+    const point = { x: city.x + 200, y: city.y }
+    const marched = startMarch(game, toPoint(point), army({ warrior: 10 }), T0)
+    expect(marched.armies[0].position).toEqual(city)
+    const raided = advance(marched, T0 + 1000)
+    const raid = raided.bands.find((band) => band.raid)!
+    expect(raid.goal).toEqual(city)
+    expect(bandPosition(raid, raidArrival(raid)!)).toEqual(city)
+    // L'armée rentre à la cité, là où elle est.
+    const idle = runUntil(raided, (s) => s.armies[0]?.status === 'idle')
+    const home = runUntil(orderArmy(idle, idle.armies[0].id, CITY_TARGET, idle.updatedAt), (s) => s.armies.length === 0)
+    expect(home.troops.warrior).toBeGreaterThanOrEqual(10)
+    expect(levelAt(game, city)).toBe(1)
+  })
+})
+
 describe('les bandes de monstres', () => {
   it('une nouvelle partie commence avec quelques bandes, puis la carte se remplit', () => {
     const game = newGame('humans', T0)
     expect(patrols(game)).toHaveLength(START_BANDS)
     for (const band of patrols(game)) {
       expect(BAND_SPOTS).toContainEqual(band.home)
-      const base = levelAt(band.home)
+      const base = levelAt(game, band.home)
       expect([base, Math.min(MAX_BAND_LEVEL, base + 1)]).toContain(band.level)
       expect(getBandKind(band.kind).minLevel).toBeLessThanOrEqual(band.level)
       expect(band.monsters).toEqual(bandMonsters(band.kind, band.level))
@@ -1250,9 +1271,10 @@ describe('les bandes de monstres', () => {
   })
 
   it('plus une bande est loin de la cité, plus elle est forte, et plus sa zone d’aggro est grande', () => {
-    const spots = [...BAND_SPOTS].sort((a, b) => distance(WORLD.city, a) - distance(WORLD.city, b))
-    expect(levelAt(spots[0])).toBe(1)
-    for (let i = 1; i < spots.length; i++) expect(levelAt(spots[i])).toBeGreaterThanOrEqual(levelAt(spots[i - 1]))
+    const game = newGame('humans', T0)
+    const spots = [...BAND_SPOTS].sort((a, b) => distance(game.city, a) - distance(game.city, b))
+    expect(levelAt(game, spots[0])).toBe(1)
+    for (let i = 1; i < spots.length; i++) expect(levelAt(game, spots[i])).toBeGreaterThanOrEqual(levelAt(game, spots[i - 1]))
     for (let level = 2; level <= MAX_BAND_LEVEL; level++) {
       expect(aggroRadius(level)).toBeGreaterThan(aggroRadius(level - 1))
       for (const kind of BAND_KINDS) {
@@ -1262,9 +1284,10 @@ describe('les bandes de monstres', () => {
   })
 
   it('aucune ronde ne passe assez près de la cité pour voir les armées qui en sortent', () => {
+    const game = newGame('humans', T0)
     for (const spot of BAND_SPOTS) {
-      const radius = sightRadius(Math.min(MAX_BAND_LEVEL, levelAt(spot) + 1))
-      expect(patrolDistance(spot, WORLD.city)).toBeGreaterThan(radius + 60)
+      const radius = sightRadius(Math.min(MAX_BAND_LEVEL, levelAt(game, spot) + 1))
+      expect(patrolDistance(spot, game.city)).toBeGreaterThan(radius + 60)
     }
   })
 
@@ -1372,7 +1395,7 @@ describe('les gisements de ressources', () => {
     expect(game.nodes).toHaveLength(START_NODES)
     for (const node of game.nodes) {
       expect(NODE_SPOTS).toContainEqual(node.position)
-      expect(node.level).toBe(levelAt(node.position))
+      expect(node.level).toBe(levelAt(game, node.position))
       expect(node.remaining).toBe(nodeAmount(node.resource, node.level))
     }
     const full = advance(game, T0 + (MAX_NODES - START_NODES) * NODE_SPAWN_SECONDS * 1000)
