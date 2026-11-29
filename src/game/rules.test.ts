@@ -27,6 +27,10 @@ import {
   HERO_MAX_LEVEL,
   MAX_BAND_LEVEL,
   MAX_BANDS,
+  ACTIVITY_MARGIN,
+  ARMY_ACTIVITY_RADIUS,
+  ARMY_BANDS,
+  CITY_ACTIVITY_RADIUS,
   MAX_LEVEL,
   MAX_NODES,
   MAX_RANK,
@@ -251,6 +255,11 @@ function richGame(levels: Partial<Record<BuildingId, number>> = {}, troops: Part
 
 function army(troops: Partial<Army>): Army {
   return { ...emptyArmy(), ...troops }
+}
+
+/** La même partie, où plus rien n'apparaît (une armée qui sort relance les apparitions : on les coupe à nouveau). */
+function quiet(game: GameState): GameState {
+  return { ...game, nextBandAt: null, nextNodeAt: null }
 }
 
 /** Les bandes de la carte, sans celles du grand campement. */
@@ -1262,6 +1271,77 @@ describe('la place de la cité', () => {
   })
 })
 
+describe('les zones d’activité', () => {
+  // La cité au bord ouest de la carte : l'est des alentours est loin d'elle.
+  const west = { x: 100, y: 600 }
+  const atWest = (game: GameState): GameState => ({ ...game, city: { ...west } })
+  /** Une armée qui attend loin de la cité, à l'est. */
+  const far = { x: 1300, y: 800 }
+
+  it('une bande loin de la cité et de toute armée disparaît, sauf celle qu’une armée vise', () => {
+    // Une bande près de la cité, loin du chemin de l'armée (qu'elle n'attaque pas).
+    const near = withBand(atWest(richGame({}, { warrior: 10 })), { x: 250, y: 950 }, { wolf: 2 })
+    const lost = withBand(near.game, { x: 1450, y: 760 }, { wolf: 2 })
+    const aimed = withBand(lost.game, { x: 1450, y: 330 }, { wolf: 2 })
+    expect(distance(west, { x: 1450, y: 760 })).toBeGreaterThan(CITY_ACTIVITY_RADIUS + ACTIVITY_MARGIN)
+    const start = startMarch(aimed.game, toBand(aimed.id), army({ warrior: 10 }), T0)
+    const later = advance(start, start.nextBandAt!)
+    const ids = later.bands.map((band) => band.id)
+    expect(ids).toContain(near.id)
+    expect(ids).toContain(aimed.id)
+    expect(ids).not.toContain(lost.id)
+  })
+
+  it('un gisement loin de la cité et de toute armée disparaît, sauf celui qu’une armée récolte', () => {
+    const game = atWest(richGame({}, { warrior: 10 }))
+    const node = (id: number, position: Point): ResourceNode => ({ id, resource: 'wood', level: 1, position, remaining: 1000 })
+    const nodes = [node(900, { x: 300, y: 700 }), node(901, { x: 1390, y: 620 }), node(902, { x: 1510, y: 480 })]
+    const start = startMarch({ ...game, nodes }, toNode(902), army({ warrior: 10 }), T0)
+    const later = advance(start, start.nextNodeAt!)
+    const ids = later.nodes.map((n) => n.id)
+    expect(ids).toEqual(expect.arrayContaining([900, 902]))
+    expect(ids).not.toContain(901)
+  })
+
+  it('autour d’une armée partie loin de la cité, des bandes et des gisements apparaissent', () => {
+    const start = placeArmy(startMarch(atWest(richGame({}, { warrior: 10 })), toPoint({ x: 300, y: 600 }), army({ warrior: 10 }), T0), far)
+    expect(distance(west, far)).toBeGreaterThan(CITY_ACTIVITY_RADIUS)
+    const later = advance(start, Math.max(start.nextBandAt!, start.nextNodeAt!))
+    // La zone de l'armée, encore vide, passe avant celle de la cité.
+    expect(later.bands).toHaveLength(1)
+    expect(distance(later.bands[0].home, far)).toBeLessThanOrEqual(ARMY_ACTIVITY_RADIUS)
+    expect(later.nodes).toHaveLength(1)
+    expect(distance(later.nodes[0].position, far)).toBeLessThanOrEqual(ARMY_ACTIVITY_RADIUS)
+    // Elle n'en accueille pas plus que sa part : les suivantes viennent aussi autour de la cité.
+    const fuller = advance(later, T0 + 12 * BAND_SPAWN_SECONDS * 1000)
+    const around = (point: Point) => fuller.bands.filter((band) => distance(band.home, point) <= ARMY_ACTIVITY_RADIUS).length
+    expect(around(far)).toBeLessThanOrEqual(ARMY_BANDS)
+    expect(fuller.bands.filter((band) => distance(band.home, west) <= CITY_ACTIVITY_RADIUS).length).toBeGreaterThan(0)
+  })
+
+  it('tant qu’une armée est dehors, les apparitions continuent ; elle rentrée et la cité comble, plus rien n’est prévu', () => {
+    const game = newGame('humans', T0)
+    const full = advance(game, T0 + (MAX_BANDS - START_BANDS) * BAND_SPAWN_SECONDS * 1000)
+    expect(full.nextBandAt).toBeNull()
+    const out = startMarch({ ...full, troops: army({ warrior: 10 }) }, toPoint(nearCity(150)), army({ warrior: 10 }), full.updatedAt)
+    expect(out.nextBandAt).not.toBeNull()
+    const waiting = advance(out, out.nextBandAt!)
+    expect(waiting.nextBandAt).toBe(out.nextBandAt! + BAND_SPAWN_SECONDS * 1000)
+    const home = runUntil(orderArmy(waiting, waiting.armies[0].id, CITY_TARGET, waiting.updatedAt), (s) => s.armies.length === 0)
+    expect(advance(home, home.nextBandAt!).nextBandAt).toBeNull()
+  })
+
+  it('donne le même résultat d’un coup ou seconde par seconde, quand une armée s’éloigne', () => {
+    const start = startMarch(atWest(richGame({}, { warrior: 300 })), toPoint({ x: 1450, y: 600 }), army({ warrior: 300 }), T0)
+    const end = T0 + 6 * 60_000
+    let stepped = start
+    for (let t = T0 + 1000; t <= end; t += 1000) stepped = advance(stepped, t)
+    const jumped = advance(start, end)
+    expectSameGame(jumped, stepped)
+    expect(jumped.bands.length).toBeGreaterThan(0)
+  })
+})
+
 describe('les bandes de monstres', () => {
   it('une nouvelle partie commence avec quelques bandes, puis la carte se remplit', () => {
     const game = newGame('humans', T0)
@@ -1355,11 +1435,14 @@ describe('les bandes de monstres', () => {
 
   it('une armée envoyée contre une bande la poursuit, l’attaque, et une autre bande viendra', () => {
     const { game, id } = withBand(richGame({}, { warrior: 500 }), nearCity(400), { goblin: 3 }, 2, 'goblins')
-    const won = runUntil(startMarch(game, toBand(id), army({ warrior: 500 }), T0), (s) => s.reports.length > 0)
+    expect(game.nextBandAt).toBeNull()
+    const start = startMarch(game, toBand(id), army({ warrior: 500 }), T0)
+    // La carte n'attendait plus de bande ; l'armée qui sort peut s'éloigner : les apparitions reprennent.
+    expect(start.nextBandAt).toBe(T0 + BAND_SPAWN_SECONDS * 1000)
+    const won = runUntil(start, (s) => s.reports.length > 0)
     expect(won.reports[0]).toMatchObject({ ambush: false, outcome: 'victory', loot: bandLoot('goblins', 2) })
     expect(won.bands).toEqual([])
-    // La carte n'attendait plus de bande : une autre est en chemin.
-    expect(won.nextBandAt).toBe(won.reports[0].at + BAND_SPAWN_SECONDS * 1000)
+    // Une autre bande est en chemin.
     expect(advance(won, won.nextBandAt!).bands).toHaveLength(1)
   })
 
@@ -1670,7 +1753,8 @@ describe('les raids et la défense de la cité', () => {
 
   it('une armée peut intercepter un raid avant qu’il n’atteigne la cité', () => {
     const { game, id } = withRaid(richGame({}, { warrior: 500 }), { goblin: 3 }, undefined, 2, 'goblins')
-    const won = runUntil(startMarch(game, toBand(id), army({ warrior: 500 }), T0), (s) => s.reports.length > 0)
+    const start = startMarch(game, toBand(id), army({ warrior: 500 }), T0)
+    const won = runUntil(start, (s) => s.reports.length > 0)
     const loot = raidLoot('goblins', 2)
     expect(won.reports[0]).toMatchObject({ outcome: 'victory', ambush: false, siege: null, loot })
     expect(won.reports[0].foe).toEqual({ type: 'band', kind: 'goblins', level: 2, raid: true })
@@ -1678,7 +1762,8 @@ describe('les raids et la défense de la cité', () => {
     expect(distance(won.armies[0].position, WORLD.city)).toBeGreaterThan(200)
     expect(won.armies[0].load).toEqual(loot)
     expect(won.bands).toEqual([])
-    expect(won.nextBandAt).toBeNull()
+    // Un raid ne libère aucun repaire : sa défaite ne fait venir aucune bande de plus.
+    expect(won.nextBandAt).toBe(start.nextBandAt)
     // Un raid arrêté en chemin est un raid repoussé.
     expect(won.stats).toMatchObject({ victories: 1, bandsDefeated: 1, raidsRepelled: 1 })
     const quest = QUESTS.find((q) => q.goal.kind === 'raids')!
@@ -2860,7 +2945,7 @@ describe('le relief', () => {
   })
 
   it('une armée qui se trouve au-delà de la porte peut toujours rentrer', () => {
-    const start = startMarch(richGame({}, { warrior: 10 }), toPoint(nearCity(100)), army({ warrior: 10 }), T0)
+    const start = quiet(startMarch(richGame({}, { warrior: 10 }), toPoint(nearCity(100)), army({ warrior: 10 }), T0))
     const away: GameState = { ...start, armies: [{ ...start.armies[0], position: beyond, order: null, status: 'idle' }] }
     expect(checkOrder(away, away.armies[0].id, CITY_TARGET)).toEqual({ ok: true })
     const home = runUntil(orderArmy(away, away.armies[0].id, CITY_TARGET, T0), (s) => s.armies.length === 0, 3 * HOUR)

@@ -28,8 +28,13 @@ import {
   BAND_LEVEL_START,
   BAND_LEVEL_UP_CHANCE,
   BAND_LOOT_GROWTH,
+  ACTIVITY_MARGIN,
+  ARMY_ACTIVITY_RADIUS,
+  ARMY_BANDS,
+  ARMY_NODES,
   BAND_SPAWN_SECONDS,
   BAND_SPOTS,
+  CITY_ACTIVITY_RADIUS,
   BAND_TIER_LEVELS,
   BAND_TIER_SHARE,
   BARRACKS_SPEED_PER_LEVEL,
@@ -1576,12 +1581,50 @@ export function routeBetween(state: GameState, from: Point, to: Point): Point[] 
   return findRoute(from, to, obstaclesFrom(state, from), WORLD)
 }
 
+// --- Les zones d'activité : là où apparaissent bandes et gisements ---
+
+/** Une partie de la carte autour du joueur, et ce qu'elle peut accueillir de bandes et de gisements. */
+interface ActivityArea {
+  center: Point
+  radius: number
+  bands: number
+  nodes: number
+}
+
 /**
- * Les endroits qu'une armée partie de la cité peut atteindre : bandes et gisements ne s'installent
- * que là, pour ne pas occuper la carte au-delà d'une porte fermée.
+ * Les zones d'activité : autour de la cité, et autour de chaque armée sortie qui s'en est éloignée.
+ * Bandes et gisements n'apparaissent que là, et disparaissent quand plus aucune ne les entoure.
  */
-function reachableFromCity(state: GameState, spots: Point[]): Point[] {
-  return spots.filter((spot) => routeBetween(state, state.city, spot) !== null)
+function activityAreas(state: GameState): ActivityArea[] {
+  const city: ActivityArea = { center: state.city, radius: CITY_ACTIVITY_RADIUS, bands: MAX_BANDS, nodes: MAX_NODES }
+  const far = state.armies.filter((army) => distance(army.position, state.city) > CITY_ACTIVITY_RADIUS)
+  return [city, ...far.map((army) => ({ center: army.position, radius: ARMY_ACTIVITY_RADIUS, bands: ARMY_BANDS, nodes: ARMY_NODES }))]
+}
+
+/** Cet endroit est-il dans une zone d'activité (à `margin` près) ? */
+function inActivity(areas: ActivityArea[], point: Point, margin = 0): boolean {
+  return areas.some((area) => distance(area.center, point) <= area.radius + margin)
+}
+
+/**
+ * Les endroits de cette zone où peut apparaître une bande ou un gisement : à sa portée, et qu'une armée
+ * partie de son centre peut atteindre (pour ne pas occuper la carte au-delà d'une porte fermée).
+ */
+function spotsIn(state: GameState, area: ActivityArea, spots: Point[]): Point[] {
+  return spots.filter((spot) => distance(spot, area.center) <= area.radius && routeBetween(state, area.center, spot) !== null)
+}
+
+/**
+ * Les zones qui ont encore de la place, de la plus vide à la plus remplie (en proportion de ce qu'elles
+ * peuvent accueillir, `cap`), les armées avant la cité à égalité : une armée qui explore croise vite des
+ * monstres. `count` dit ce qu'une zone accueille déjà.
+ */
+function byRoom(areas: ActivityArea[], count: (area: ActivityArea) => number, cap: (area: ActivityArea) => number): ActivityArea[] {
+  return areas
+    .map((area, i) => ({ area, i, room: (cap(area) - count(area)) / cap(area) }))
+    .filter((entry) => entry.room > 0)
+    .sort((a, b) => b.room - a.room || b.i - a.i)
+    .map((entry) => entry.area)
 }
 
 /** Peut-on voir (et donc attaquer) de `a` à `b`, sans montagne entre les deux ? */
@@ -1831,7 +1874,15 @@ export function startMarch(
     dragon,
     keys: [],
   }
-  return { ...current, troops: home, armies: [...current.armies, army], nextId: current.nextId + 1 }
+  return {
+    ...current,
+    troops: home,
+    armies: [...current.armies, army],
+    nextId: current.nextId + 1,
+    // L'armée peut s'éloigner : bandes et gisements viendront aussi autour d'elle.
+    nextBandAt: current.nextBandAt ?? now + BAND_SPAWN_SECONDS * SECOND,
+    nextNodeAt: current.nextNodeAt ?? now + NODE_SPAWN_SECONDS * SECOND,
+  }
 }
 
 /**
@@ -3294,30 +3345,66 @@ function draws(seed: number, count: number): { values: number[]; seed: number } 
   return { values, seed: current }
 }
 
+/** Les bandes qui font leur ronde dans cette zone d'activité. */
+function patrolsIn(state: GameState, area: ActivityArea): number {
+  return state.bands.filter((band) => isPatrol(band) && distance(band.home, area.center) <= area.radius).length
+}
+
+/** Une bande de la carte, qui fait sa ronde : ni un raid, ni une bande d'un grand campement. */
+function isPatrol(band: Band): boolean {
+  return !band.raid && band.encampment === null
+}
+
 /**
- * Une nouvelle bande s'installe sur un repaire libre, tiré au sort. Son niveau dépend de sa distance
- * à la cité (parfois un de plus), son palier du Château (celui du Château pour la moitié d'entre elles,
- * BAND_TIER_SHARE, celui d'avant pour les autres), et sa sorte est tirée parmi celles de ce palier et
- * de ce niveau. Elle ne s'installe jamais assez près d'une armée pour l'attaquer aussitôt.
+ * Les bandes trop loin du joueur disparaissent : celles qui font leur ronde hors de toute zone
+ * d'activité (d'au moins ACTIVITY_MARGIN), sans se battre, ni poursuivre une armée, ni être visées.
+ */
+function despawnBands(state: GameState, areas: ActivityArea[]): GameState {
+  const gone = state.bands.filter(
+    (band) =>
+      isPatrol(band) &&
+      band.chase === null &&
+      !inActivity(areas, band.home, ACTIVITY_MARGIN) &&
+      !bandFighting(state, band.id) &&
+      !state.armies.some((army) => army.order?.type === 'band' && army.order.band === band.id),
+  )
+  return gone.length === 0 ? state : { ...state, bands: state.bands.filter((band) => !gone.includes(band)) }
+}
+
+/**
+ * Une nouvelle bande s'installe sur un repaire libre, tiré au sort, dans la zone d'activité qui a le
+ * plus de place (d'abord, celles qui se sont trop éloignées du joueur disparaissent). Son niveau
+ * dépend de sa distance à la cité (parfois un de plus), son palier du Château (celui du Château pour la
+ * moitié d'entre elles, BAND_TIER_SHARE, celui d'avant pour les autres), et sa sorte est tirée parmi
+ * celles de ce palier et de ce niveau. Elle ne s'installe jamais assez près d'une armée pour l'attaquer
+ * aussitôt. Tant qu'une zone a de la place, ou qu'une armée est dehors (elle peut s'éloigner), une
+ * autre viendra plus tard.
  */
 function spawnBand(state: GameState, at: number): GameState {
-  const free = reachableFromCity(state, BAND_SPOTS).filter((spot) => {
-    if (state.bands.some((band) => distance(band.home, spot) < 1)) return false
-    const radius = sightRadius(Math.min(MAX_BAND_LEVEL, levelAt(state, spot) + 1))
-    return state.armies.every((army) => patrolDistance(spot, army.position) > radius)
-  })
-  let next = state
-  if (free.length > 0 && patrolCount(state) < MAX_BANDS) {
+  const areas = activityAreas(state)
+  let next = despawnBands(state, areas)
+  const current = next
+  const freeIn = (area: ActivityArea) =>
+    spotsIn(current, area, BAND_SPOTS).filter((spot) => {
+      if (current.bands.some((band) => distance(band.home, spot) < 1)) return false
+      const radius = sightRadius(Math.min(MAX_BAND_LEVEL, levelAt(current, spot) + 1))
+      return current.armies.every((army) => patrolDistance(spot, army.position) > radius)
+    })
+  const free =
+    byRoom(areas, (area) => patrolsIn(current, area), (area) => area.bands)
+      .map(freeIn)
+      .find((spots) => spots.length > 0) ?? []
+  if (free.length > 0) {
     // Au-delà du premier palier, un tirage de plus : le palier de la bande (celui du Château, ou celui d'avant).
-    const tier = castleTier(state)
-    const { values, seed } = draws(state.seed, tier > 1 ? 6 : 5)
+    const tier = castleTier(current)
+    const { values, seed } = draws(current.seed, tier > 1 ? 6 : 5)
     const home = free[Math.floor(values[0] * free.length)]
-    const level = Math.min(MAX_BAND_LEVEL, levelAt(state, home) + (values[1] < BAND_LEVEL_UP_CHANCE ? 1 : 0))
+    const level = Math.min(MAX_BAND_LEVEL, levelAt(current, home) + (values[1] < BAND_LEVEL_UP_CHANCE ? 1 : 0))
     const bandTier = tier > 1 && values[5] >= BAND_TIER_SHARE ? tier - 1 : tier
     const kinds = BAND_KINDS.filter((kind) => kind.tier === bandTier && kind.minLevel <= level)
     const kind = kinds[Math.floor(values[2] * kinds.length)].id
     const band: Band = {
-      id: state.nextId,
+      id: current.nextId,
       kind,
       level,
       home: { ...home },
@@ -3331,29 +3418,23 @@ function spawnBand(state: GameState, at: number): GameState {
       chase: null,
       goal: null,
     }
-    next = { ...state, bands: [...state.bands, band], seed, nextId: state.nextId + 1 }
+    next = { ...current, bands: [...current.bands, band], seed, nextId: current.nextId + 1 }
   }
-  // Tant qu'il reste de la place, une autre bande viendra plus tard.
-  return { ...next, nextBandAt: patrolCount(next) < MAX_BANDS ? at + BAND_SPAWN_SECONDS * SECOND : null }
-}
-
-/** Les bandes qui font leur ronde : les raids ne prennent pas leur place sur la carte. */
-function patrolCount(state: GameState): number {
-  return state.bands.filter((band) => !band.raid && band.encampment === null).length
+  const room = areas.some((area) => area.bands > patrolsIn(next, area))
+  return { ...next, nextBandAt: room || next.armies.length > 0 ? at + BAND_SPAWN_SECONDS * SECOND : null }
 }
 
 /**
- * Une bande vaincue disparaît. Si la carte était pleine, une autre bande viendra prendre sa place
- * (un raid, lui, ne libère aucun repaire).
+ * Une bande vaincue disparaît. Si les zones d'activité étaient pleines, une autre bande viendra prendre
+ * sa place, BAND_SPAWN_SECONDS plus tard (un raid, ou une bande d'un grand campement, ne libère aucun
+ * repaire).
  */
 function removeBand(state: GameState, id: number, at: number): GameState {
   const band = getBand(state, id)
-  return {
-    ...state,
-    bands: state.bands.filter((other) => other.id !== id),
-    nextBandAt:
-      band?.raid || (band && band.encampment !== null) ? state.nextBandAt : (state.nextBandAt ?? at + BAND_SPAWN_SECONDS * SECOND),
-  }
+  const rest = { ...state, bands: state.bands.filter((other) => other.id !== id) }
+  if (!band || !isPatrol(band)) return rest
+  const full = activityAreas(state).every((area) => patrolsIn(state, area) >= area.bands)
+  return { ...rest, nextBandAt: full || state.nextBandAt === null ? at + BAND_SPAWN_SECONDS * SECOND : state.nextBandAt }
 }
 
 // --- Les grands campements ---
@@ -3632,37 +3713,67 @@ export function nodeAmount(resource: ResourceId, level: number): number {
   return Math.round(NODE_KINDS[resource].amount * NODE_GROWTH ** (level - 1))
 }
 
-/** Un nouveau gisement apparaît sur un endroit libre, tiré au sort, avec une ressource tirée au sort. */
+/** Les gisements de cette zone d'activité. */
+function nodesIn(state: GameState, area: ActivityArea): number {
+  return state.nodes.filter((node) => distance(node.position, area.center) <= area.radius).length
+}
+
+/**
+ * Les gisements trop loin du joueur disparaissent : ceux qui se trouvent hors de toute zone d'activité
+ * (d'au moins ACTIVITY_MARGIN), sans qu'aucune armée ne les récolte ou ne s'y rende.
+ */
+function despawnNodes(state: GameState, areas: ActivityArea[]): GameState {
+  const gone = state.nodes.filter((node) => !inActivity(areas, node.position, ACTIVITY_MARGIN) && !nodeGatherer(state, node.id))
+  return gone.length === 0 ? state : { ...state, nodes: state.nodes.filter((node) => !gone.includes(node)) }
+}
+
+/**
+ * Un nouveau gisement apparaît sur un endroit libre, tiré au sort, avec une ressource tirée au sort,
+ * dans la zone d'activité qui a le plus de place (d'abord, ceux qui se sont trop éloignés du joueur
+ * disparaissent). Tant qu'une zone a de la place, ou qu'une armée est dehors, un autre viendra plus tard.
+ */
 function spawnNode(state: GameState, at: number): GameState {
-  const free = reachableFromCity(state, NODE_SPOTS).filter((spot) => !state.nodes.some((node) => distance(node.position, spot) < 1))
-  let next = state
-  if (free.length > 0 && state.nodes.length < MAX_NODES) {
-    const { values, seed } = draws(state.seed, 2)
+  const areas = activityAreas(state)
+  let next = despawnNodes(state, areas)
+  const current = next
+  const freeIn = (area: ActivityArea) =>
+    spotsIn(current, area, NODE_SPOTS).filter((spot) => !current.nodes.some((node) => distance(node.position, spot) < 1))
+  const free =
+    byRoom(areas, (area) => nodesIn(current, area), (area) => area.nodes)
+      .map(freeIn)
+      .find((spots) => spots.length > 0) ?? []
+  if (free.length > 0) {
+    const { values, seed } = draws(current.seed, 2)
     const position = free[Math.floor(values[0] * free.length)]
     const resource = RESOURCE_IDS[Math.floor(values[1] * RESOURCE_IDS.length)]
-    const level = levelAt(state, position)
+    const level = levelAt(current, position)
     const node: ResourceNode = {
-      id: state.nextId,
+      id: current.nextId,
       resource,
       level,
       position: { ...position },
       remaining: nodeAmount(resource, level),
     }
-    next = { ...state, nodes: [...state.nodes, node], seed, nextId: state.nextId + 1 }
+    next = { ...current, nodes: [...current.nodes, node], seed, nextId: current.nextId + 1 }
   }
-  return { ...next, nextNodeAt: next.nodes.length < MAX_NODES ? at + NODE_SPAWN_SECONDS * SECOND : null }
+  const room = areas.some((area) => area.nodes > nodesIn(next, area))
+  return { ...next, nextNodeAt: room || next.armies.length > 0 ? at + NODE_SPAWN_SECONDS * SECOND : null }
 }
 
 function updateNode(state: GameState, node: ResourceNode): GameState {
   return { ...state, nodes: state.nodes.map((n) => (n.id === node.id ? node : n)) }
 }
 
-/** Un gisement épuisé disparaît, et un autre viendra le remplacer. */
+/**
+ * Un gisement épuisé disparaît, et un autre viendra le remplacer (NODE_SPAWN_SECONDS plus tard, si les
+ * zones d'activité étaient pleines).
+ */
 function removeNode(state: GameState, id: number, at: number): GameState {
+  const full = activityAreas(state).every((area) => nodesIn(state, area) >= area.nodes)
   return {
     ...state,
     nodes: state.nodes.filter((node) => node.id !== id),
-    nextNodeAt: state.nextNodeAt ?? at + NODE_SPAWN_SECONDS * SECOND,
+    nextNodeAt: full || state.nextNodeAt === null ? at + NODE_SPAWN_SECONDS * SECOND : state.nextNodeAt,
   }
 }
 

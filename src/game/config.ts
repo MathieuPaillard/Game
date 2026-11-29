@@ -2054,6 +2054,18 @@ export const START_BANDS = 4
 export const MAX_BANDS = 8
 /** Tant qu'il reste de la place, une nouvelle bande apparaît toutes les 90 secondes. */
 export const BAND_SPAWN_SECONDS = 90
+/**
+ * Les bandes et les gisements n'apparaissent qu'autour du joueur : dans ce rayon autour de sa cité, et
+ * dans celui-ci autour de chacune de ses armées qui s'en est éloignée (au-delà du premier rayon), qui
+ * fait venir jusqu'à ARMY_BANDS bandes et ARMY_NODES gisements de plus. Plus loin que ces rayons, d'au
+ * moins ACTIVITY_MARGIN, bandes et gisements disparaissent : la carte ne garde que ce qui entoure le
+ * joueur. (La zone de la cité couvre tous les repaires et tous les gisements des alentours.)
+ */
+export const CITY_ACTIVITY_RADIUS = 1000
+export const ARMY_ACTIVITY_RADIUS = 500
+export const ACTIVITY_MARGIN = 200
+export const ARMY_BANDS = 3
+export const ARMY_NODES = 2
 /** Une bande fait des rondes autour de son repaire, sur une boucle de ce rayon, à cette vitesse (par seconde). */
 export const PATROL_RADIUS = 60
 export const PATROL_SPEED = 4
