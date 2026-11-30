@@ -475,7 +475,7 @@ export type TechEffect =
   | { kind: 'load'; perLevel: number }
   /** Récolte plus rapide sur les gisements. */
   | { kind: 'gather'; perLevel: number }
-  /** Soins en plus pour les soigneurs, à chaque manche. */
+  /** Soins en plus pour les soigneurs, à chaque sort. */
   | { kind: 'heal'; perLevel: number }
   /** Gardes en plus sur les Remparts. */
   | { kind: 'guards'; perLevel: number }
@@ -820,20 +820,48 @@ export interface UnitDef {
   /** Ressources qu'une troupe peut porter : le butin et la récolte rapportés à la cité. */
   load: number
   /**
-   * Un soigneur : la vie qu'il rend à son armée à chaque manche, avant les Armures, le héros et les
-   * sorts (qui la grandissent comme la vie des troupes). Il se bat à peine.
+   * Un soigneur : la vie qu'il rend à son armée quand il lance son sort, avant les Armures, le héros et
+   * les sorts (qui la grandissent comme la vie des troupes). Il se bat à peine.
    */
   heal?: number
+  /**
+   * Un lanceur de sorts (les soigneurs, les Mages, les Arcanistes) : ce que coûte son sort, en points de
+   * mana (il en a MANA_MAX au plein). Un soigneur ne soigne qu'en lançant son sort ; un mage frappe de
+   * toute son attaque en le lançant, et de son bâton sinon (STAFF_ATTACK).
+   */
+  spellCost?: number
 }
 
 /** Une troupe de base : son rang I, et les noms de ses rangs II à V. */
 type LineDef = Omit<UnitDef, 'id' | 'line' | 'rank'> & { id: LineId; rankNames: [string, string, string, string] }
 
+// --- Le mana des lanceurs de sorts ---
+// Les soigneurs, les Mages, les Arcanistes et les monstres qui lancent des sorts ont des points de mana.
+// À chaque manche où il en a assez, un lanceur lance son sort (et le paie) ; sinon il reprend son
+// souffle. Il en récupère un peu à chaque manche, et, hors combat, il se repose : deux batailles
+// d'affilée épuisent ses réserves.
+
+/** Les points de mana d'un lanceur de sorts au plein. */
+export const MANA_MAX = 100
+/**
+ * En bataille, un lanceur de sorts récupère ces points de mana à chaque manche (qu'il ait lancé son sort
+ * ou non) : bien moins qu'un sort, si bien que sa réserve du début compte beaucoup.
+ */
+export const MANA_PER_ROUND = 5
+/** Hors combat, il se repose : parti de zéro, il retrouve tout son mana en 20 minutes. */
+export const MANA_REFILL_SECONDS = 20 * 60
+/** Le sort d'un soigneur : frais, il soigne trois manches de suite, puis environ une manche sur six. */
+export const HEAL_SPELL_COST = 30
+/** Le sort d'un mage, ou d'un monstre qui lance des sorts : frais, il en lance six de suite, puis un toutes les quatre manches. */
+export const ATTACK_SPELL_COST = 20
+/** À court de mana, un mage (ou un monstre lanceur de sorts) frappe de son bâton : cette part de son attaque (0.25 = un quart). */
+export const STAFF_ATTACK = 0.25
+
 // Les forces et faiblesses forment un cycle :
 // Guerriers > Cavaliers > Archers > Mages > Guerriers.
 /**
  * Les soigneurs de chaque race (Prêtres, Chamans, Druides, Runistes) ont les mêmes chiffres : ils se
- * battent à peine, mais rendent de la vie à leur armée à chaque manche (voir UnitDef.heal).
+ * battent à peine, mais rendent de la vie à leur armée quand ils lancent leur sort (voir UnitDef.heal).
  */
 const HEALER: Omit<LineDef, 'id' | 'name' | 'rankNames' | 'icon' | 'description' | 'race'> = {
   family: 'mage',
@@ -845,7 +873,8 @@ const HEALER: Omit<LineDef, 'id' | 'name' | 'rankNames' | 'icon' | 'description'
   barracksLevel: 3,
   upkeepPerHour: 6,
   load: 10,
-  heal: 3,
+  heal: 4,
+  spellCost: HEAL_SPELL_COST,
 }
 
 const LINES: LineDef[] = [
@@ -902,9 +931,9 @@ const LINES: LineDef[] = [
     name: 'Mages',
     rankNames: ['Invocateurs', 'Sorciers des braises', 'Mages de guerre', 'Maîtres des arcanes'],
     icon: '🧙',
-    description: 'Fragiles, mais leurs sorts traversent les armures.',
+    description: 'Fragiles, mais leurs sorts traversent les armures. À court de mana, ils frappent de leur bâton.',
     family: 'mage',
-    attack: 24,
+    attack: 36,
     health: 25,
     strongAgainst: 'warrior',
     cost: { food: 30, gold: 10, mana: 20 },
@@ -912,6 +941,7 @@ const LINES: LineDef[] = [
     barracksLevel: 3,
     upkeepPerHour: 6,
     load: 10,
+    spellCost: ATTACK_SPELL_COST,
   },
   // Les troupes propres à chaque race : plus fortes que celles de leur famille, mais plus chères.
   {
@@ -982,7 +1012,7 @@ const LINES: LineDef[] = [
     description: 'Des mages elfes qui tissent la lumière en traits brûlants : ils brisent les rangs des guerriers.',
     family: 'mage',
     race: 'elves',
-    attack: 36,
+    attack: 54,
     health: 45,
     strongAgainst: 'warrior',
     cost: { food: 45, wood: 20, gold: 15, mana: 35 },
@@ -990,6 +1020,7 @@ const LINES: LineDef[] = [
     barracksLevel: 4,
     upkeepPerHour: 8,
     load: 10,
+    spellCost: ATTACK_SPELL_COST,
   },
   {
     id: 'priest',
@@ -1576,13 +1607,21 @@ export interface MonsterDef {
   xp: number
   /** Le palier où il apparaît : 1 dès le début, puis un de plus tous les RANK_STEP niveaux du Château. */
   tier: number
+  /**
+   * Un monstre qui lance des sorts : ce que coûte son sort, comme pour les mages (voir UnitDef.spellCost).
+   * À court de mana, il ne frappe qu'à STAFF_ATTACK de son attaque.
+   */
+  spellCost?: number
 }
+
+/** Ce qu'ont en commun les monstres qui lancent des sorts. */
+const SPELLCASTER = { family: 'mage', spellCost: ATTACK_SPELL_COST } as const
 
 export const MONSTERS: MonsterDef[] = [
   { id: 'wolf', name: 'Loups', icon: '🐺', family: 'rider', attack: 12, health: 40, xp: 5, tier: 1 },
   { id: 'goblin', name: 'Gobelins', icon: '👺', family: 'warrior', attack: 8, health: 35, xp: 4, tier: 1 },
   { id: 'skeleton', name: 'Squelettes archers', icon: '💀', family: 'archer', attack: 11, health: 25, xp: 4, tier: 1 },
-  { id: 'shaman', name: 'Chamans', icon: '🔥', family: 'mage', attack: 18, health: 20, xp: 6, tier: 1 },
+  { id: 'shaman', name: 'Chamans', icon: '🔥', ...SPELLCASTER, attack: 27, health: 20, xp: 6, tier: 1 },
   { id: 'troll', name: 'Trolls', icon: '👹', family: 'warrior', attack: 40, health: 400, xp: 30, tier: 1 },
   // Les monstres de la fin de partie : des sangliers énormes, qui chargent comme des cavaliers, et
   // les vouivres, des serpents ailés des vieilles légendes, dont le venin agit comme une magie.
@@ -1591,19 +1630,19 @@ export const MONSTERS: MonsterDef[] = [
   // Les monstres du palier II (Château 11 à 20) : deux fois plus forts environ, comme les troupes d'un rang de plus.
   { id: 'bear', name: 'Ours des cavernes', icon: '🐻', family: 'rider', attack: 40, health: 220, xp: 21, tier: 2 },
   { id: 'spider', name: 'Araignées géantes', icon: '🕷️', family: 'archer', attack: 30, health: 90, xp: 12, tier: 2 },
-  { id: 'wraith', name: 'Spectres', icon: '👻', family: 'mage', attack: 60, health: 80, xp: 16, tier: 2 },
+  { id: 'wraith', name: 'Spectres', icon: '👻', ...SPELLCASTER, attack: 90, health: 80, xp: 16, tier: 2 },
   // Le palier III (Château 21 à 30).
   { id: 'golem', name: 'Golems de pierre', icon: '🗿', family: 'warrior', attack: 80, health: 800, xp: 58, tier: 3 },
   { id: 'harpy', name: 'Harpies', icon: '🦅', family: 'archer', attack: 60, health: 180, xp: 24, tier: 3 },
-  { id: 'lich', name: 'Liches', icon: '☠️', family: 'mage', attack: 120, health: 160, xp: 32, tier: 3 },
+  { id: 'lich', name: 'Liches', icon: '☠️', ...SPELLCASTER, attack: 180, health: 160, xp: 32, tier: 3 },
   // Le palier IV (Château 31 à 40).
   { id: 'mammoth', name: 'Mammouths de guerre', icon: '🦣', family: 'rider', attack: 160, health: 880, xp: 86, tier: 4 },
   { id: 'scorpion', name: 'Scorpions géants', icon: '🦂', family: 'archer', attack: 120, health: 360, xp: 48, tier: 4 },
-  { id: 'vampire', name: 'Seigneurs vampires', icon: '🧛', family: 'mage', attack: 240, health: 320, xp: 64, tier: 4 },
+  { id: 'vampire', name: 'Seigneurs vampires', icon: '🧛', ...SPELLCASTER, attack: 360, health: 320, xp: 64, tier: 4 },
   // Le palier V (Château 41 à 50).
   { id: 'behemoth', name: 'Béhémoths', icon: '🦖', family: 'warrior', attack: 320, health: 3200, xp: 230, tier: 5 },
   { id: 'chimera', name: 'Chimères', icon: '🦁', family: 'rider', attack: 320, health: 1760, xp: 172, tier: 5 },
-  { id: 'demon', name: 'Démons des abîmes', icon: '😈', family: 'mage', attack: 480, health: 640, xp: 127, tier: 5 },
+  { id: 'demon', name: 'Démons des abîmes', icon: '😈', ...SPELLCASTER, attack: 720, health: 640, xp: 127, tier: 5 },
 ]
 
 export type CampKindId = 'wolfDen' | 'goblinCamp' | 'hauntedRuins' | 'trollLair' | 'wyvernNest'

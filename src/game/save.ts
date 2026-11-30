@@ -45,6 +45,7 @@ import {
   type FoeFighter,
   type Foe,
   type GameState,
+  type ManaPool,
   type Monsters,
   type Siege,
   type Training,
@@ -88,8 +89,11 @@ interface OldBattle {
 /** Un rapport d'une version plus ancienne : il nommait un camp, et disait seulement victoire ou non. */
 type SavedReport = Partial<Omit<BattleReport, 'foe' | 'foes'>> & { foe?: SavedFoe; foes?: SavedFoe[]; camp?: CampId; victory?: boolean }
 
-/** Une armée enregistrée : avant qu'il y ait plusieurs grands campements, elle portait ou non la clef du seul. */
-type SavedArmy = Omit<FieldArmy, 'keys'> & { keys?: EncampmentId[]; key?: boolean }
+/**
+ * Une armée enregistrée : avant qu'il y ait plusieurs grands campements, elle portait ou non la clef du
+ * seul ; et avant le mana, elle n'en avait pas.
+ */
+type SavedArmy = Omit<FieldArmy, 'keys' | 'mana'> & { keys?: EncampmentId[]; key?: boolean; mana?: ManaPool }
 
 /** Le seul grand campement d'avant qu'il y en ait plusieurs. */
 const OLD_ENCAMPMENT: EncampmentId = 'crocs'
@@ -275,6 +279,8 @@ export function restoreState(saved: unknown): GameState | null {
       // Avant les sorts qui se rechargent, chaque sort pouvait être relancé dès sa fin.
       spellsReadyAt: state.spellsReadyAt ?? {},
       troops,
+      // Avant le mana, les lanceurs de sorts lançaient leur sort à chaque manche : ils sont au plein.
+      garrisonMana: restoreMana(state.garrisonMana, state.updatedAt),
       // Avant l'hôpital, personne n'était blessé : les troupes tombées mouraient.
       wounded: { ...emptyArmy(), ...state.wounded },
       healing: state.healing ? { ...state.healing, troops: { ...emptyArmy(), ...state.healing.troops } } : null,
@@ -293,6 +299,7 @@ export function restoreState(saved: unknown): GameState | null {
         // portait ou non celle du seul. Et avant les poursuites, aucune bande n'avait été semée.
         keys: (army.keys ?? (key ? [OLD_ENCAMPMENT] : [])).filter(isEncampment),
         escaped: army.escaped ?? [],
+        mana: restoreMana(army.mana, state.updatedAt),
       })),
       battles: (state.battles ?? []).map(upgradeBattle),
       reports: (state.reports ?? [])
@@ -355,6 +362,7 @@ function isSound(state: GameState): boolean {
     isPoint(state.city) &&
     [state.nextBandAt, state.nextNodeAt, state.nextRaidAt].every(finiteOrNull) &&
     [state.resources, state.levels, state.techs, state.troops, state.wounded, state.campsCleared, state.spellsReadyAt].every(isCounts) &&
+    isPool(state.garrisonMana) &&
     (state.healing === null || (isCounts(state.healing.troops) && finite(state.healing.startedAt))) &&
     typeof state.trial === 'boolean' &&
     isObject(state.encampments) &&
@@ -373,7 +381,8 @@ function isSound(state: GameState): boolean {
         isCounts(army.load) &&
         Array.isArray(army.fought) &&
         Array.isArray(army.escaped) &&
-        Array.isArray(army.keys),
+        Array.isArray(army.keys) &&
+        isPool(army.mana),
     ) &&
     state.battles.every(
       (battle) =>
@@ -385,14 +394,14 @@ function isSound(state: GameState): boolean {
           (ally) =>
             typeof ally.ref === 'string' &&
             [ally.start, ally.slot, ally.healthFactor].every(finite) &&
-            [ally.sent, ally.health].every(isCounts) &&
+            [ally.sent, ally.health, ally.mana].every(isCounts) &&
             Array.isArray(ally.rounds),
         ) &&
         battle.foes.every(
           (foe) =>
             typeof foe.ref === 'string' &&
             [foe.start, foe.slot].every(finite) &&
-            [foe.enemies, foe.health].every(isCounts) &&
+            [foe.enemies, foe.health, foe.mana].every(isCounts) &&
             // Un camp en pleine bataille est sur la carte, et sa sorte connue (pour son butin).
             (foe.camp === null || CAMPS.some((camp) => camp.id === foe.camp)) &&
             (foe.foe.type !== 'camp' || isCampKind(foe.foe.kind)),
@@ -406,11 +415,22 @@ function isSound(state: GameState): boolean {
         finite(band.phase) &&
         finiteOrNull(band.since) &&
         (band.chase === null || (isObject(band.chase) && isPoint(band.chase.position) && finiteOrNull(band.chase.army))) &&
-        (band.goal === null || isPoint(band.goal)),
+        (band.goal === null || isPoint(band.goal)) &&
+        isPool(band.mana),
     ) &&
     state.nodes.every((node) => isObject(node) && finite(node.id) && isPoint(node.position) && finite(node.remaining)) &&
     (dragon === null || (isObject(dragon) && finite(dragon.xp) && finiteOrNull(dragon.hatchAt) && finiteOrNull(dragon.restUntil)))
   )
+}
+
+/** Le mana de lanceurs de sorts enregistré ; avant le mana, ils étaient tous au plein. */
+function restoreMana<K extends string>(pool: ManaPool<K> | undefined, updatedAt: number): ManaPool<K> {
+  return isObject(pool) ? { points: { ...pool.points }, at: pool.at } : { points: {}, at: updatedAt }
+}
+
+/** Le mana de lanceurs de sorts : des points, comptés à une heure. */
+function isPool(value: unknown): boolean {
+  return isObject(value) && finite(value.at) && isCounts(value.points)
 }
 
 /** Un nombre utilisable : ni « pas un nombre », ni l'infini. */
@@ -494,7 +514,8 @@ function hasMonsters(band: Band): boolean {
  * Une bande d'avant les patrouilles se met à faire sa ronde autour de l'endroit où elle était.
  * Avant les raids, toutes les bandes faisaient des rondes ; et avant les poursuites, aucune ne
  * poursuivait personne. Un raid d'avant que la cité ait sa place dans la partie visait sa place d'alors.
- * Avant qu'il y ait plusieurs grands campements, une bande était (true) ou non du seul.
+ * Avant qu'il y ait plusieurs grands campements, une bande était (true) ou non du seul. Avant le mana,
+ * ses lanceurs de sorts sont au plein.
  */
 function upgradeBand(band: SavedBand, updatedAt: number, city: Point): Band {
   if (band.home) {
@@ -506,6 +527,7 @@ function upgradeBand(band: SavedBand, updatedAt: number, city: Point): Band {
       still: band.still ?? false,
       chase: band.chase ?? null,
       goal: band.goal ?? (band.raid ? { ...city } : null),
+      mana: restoreMana(band.mana, updatedAt),
     } as Band
   }
   return {
@@ -522,13 +544,15 @@ function upgradeBand(band: SavedBand, updatedAt: number, city: Point): Band {
     still: false,
     chase: null,
     goal: null,
+    mana: { points: {}, at: updatedAt },
   }
 }
 
 /**
  * Une bataille d'avant les mêlées devient une mêlée à deux : l'armée (ou la cité) et son adversaire,
  * face à face. Celles d'avant les raids se livraient dehors, et celles d'avant le dragon, sans lui.
- * Une mêlée récente garde tout, et les troupes ajoutées depuis y comptent zéro.
+ * Une mêlée récente garde tout, et les troupes ajoutées depuis y comptent zéro ; dans une mêlée d'avant
+ * le mana, les lanceurs de sorts sont au plein.
  */
 function upgradeBattle(battle: Battle | OldBattle): Battle {
   if ('allies' in battle) {
@@ -538,10 +562,11 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
         ...ally,
         sent: { ...emptyArmy(), ...ally.sent },
         health: { ...emptyArmy(), ...ally.health },
+        mana: ally.mana ?? {},
         met: (ally.met ?? []).map((met) => ({ ...met, foe: upgradeFoe(met.foe) })),
         loot: ally.loot ?? {},
       })),
-      foes: battle.foes.map((foe) => ({ ...foe, foe: upgradeFoe(foe.foe), damageBy: foe.damageBy ?? {} })),
+      foes: battle.foes.map((foe) => ({ ...foe, foe: upgradeFoe(foe.foe), mana: foe.mana ?? {}, damageBy: foe.damageBy ?? {} })),
     }
   }
   const allyRef = battle.army === null ? 'city' : `army:${battle.army}`
@@ -570,6 +595,7 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
     ambush: battle.ambush ?? false,
     siege,
     dragon,
+    mana: {},
     rounds,
     met: [{ ref: foeRef, foe: upgradeFoe(battle.foe), monsters: battle.enemies }],
     loot: {},
@@ -589,6 +615,7 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
     foe: upgradeFoe(battle.foe),
     enemies: battle.enemies,
     health: battle.foeHealth,
+    mana: {},
     damageBy: { [allyRef]: rounds.reduce((sum, round) => sum + round.dealt, 0) },
   }
   return { id: battle.id, startedAt: battle.startedAt, round: rounds.length, allies: [ally], foes: [foe] }

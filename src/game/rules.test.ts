@@ -33,6 +33,9 @@ import {
   ARMY_ACTIVITY_RADIUS,
   ARMY_BANDS,
   CITY_ACTIVITY_RADIUS,
+  MANA_MAX,
+  MANA_PER_ROUND,
+  MANA_REFILL_SECONDS,
   MAX_LEVEL,
   MAX_NODES,
   MAX_RANK,
@@ -62,6 +65,7 @@ import {
   SIEGE_WAIT_SECONDS,
   SKILL_MAX_LEVEL,
   SPELLS,
+  STAFF_ATTACK,
   START_BANDS,
   START_LEVELS,
   START_NODES,
@@ -141,6 +145,7 @@ import {
   emptyTechs,
   finishNow,
   freeBeds,
+  fullMana,
   hospitalBeds,
   startHealing,
   netPerHour,
@@ -164,6 +169,7 @@ import {
   bandTierLevel,
   nodeLevelAt,
   loadSize,
+  manaAt,
   marchDuration,
   marchSpeed,
   maxArmies,
@@ -213,6 +219,7 @@ import {
   maxLevelOf,
   xpToNextLevel,
   type Band,
+  type BattleRound,
   type GameState,
   type Hero,
   type Monsters,
@@ -390,6 +397,7 @@ function withBand(
     still: false,
     chase: null,
     goal: null,
+    mana: fullMana(game.updatedAt),
   }
   return { game: { ...game, bands: [...game.bands, band], nextId: game.nextId + 1 }, id: band.id }
 }
@@ -420,6 +428,7 @@ function withRaid(
     still: false,
     chase: null,
     goal: { ...game.city },
+    mana: fullMana(game.updatedAt),
   }
   return { game: { ...game, bands: [...game.bands, band], nextId: game.nextId + 1 }, id: band.id }
 }
@@ -459,6 +468,27 @@ function expectSameGame(a: GameState, b: GameState) {
   expect({ ...a, resources: null }).toEqual({ ...b, resources: null })
   for (const id of RESOURCE_IDS) {
     expect(Math.abs(a.resources[id] - b.resources[id])).toBeLessThanOrEqual(1e-12 * Math.max(1, Math.abs(b.resources[id])))
+  }
+}
+
+/**
+ * Dans la première mêlée, chaque groupe encore debout n'a plus qu'un souffle de vie : les deux camps
+ * tomberont ensemble à la manche suivante, quels que soient les chiffres des troupes et des monstres.
+ */
+function lastBreath(game: GameState): GameState {
+  const [battle, ...others] = game.battles
+  const faint = <T extends Partial<Record<string, number>>>(health: T): T =>
+    Object.fromEntries(Object.entries(health).map(([id, hp]) => [id, (hp ?? 0) > 0 ? 1 : 0])) as T
+  return {
+    ...game,
+    battles: [
+      {
+        ...battle,
+        allies: battle.allies.map((ally) => ({ ...ally, health: faint(ally.health) })),
+        foes: battle.foes.map((foe) => ({ ...foe, health: faint(foe.health) })),
+      },
+      ...others,
+    ],
   }
 }
 
@@ -1068,17 +1098,20 @@ describe('les batailles', () => {
   })
 
   it('quand les deux camps tombent dans la même manche, la bande est vaincue, mais personne ne rapporte le butin', () => {
-    const { game, id } = withBand(richGame({}, { archer: 2 }), nearCity(300), { shaman: 3 }, 1, 'goblins')
-    const end = runUntil(startMarch(game, toBand(id), army({ archer: 2 }), T0), (s) => s.reports.length > 0)
-    expect(end.reports[0]).toMatchObject({ outcome: 'victory', loot: {}, lost: { archer: 2 }, enemyLost: { shaman: 3 } })
+    const { game, id } = withBand(richGame({}, { archer: 2 }), nearCity(300), { goblin: 3 }, 1, 'goblins')
+    const fighting = runUntil(quiet(startMarch(game, toBand(id), army({ archer: 2 }), T0)), (s) => s.battles.length > 0)
+    const end = runUntil(lastBreath(fighting), (s) => s.reports.length > 0)
+    expect(end.reports[0]).toMatchObject({ outcome: 'victory', loot: {}, lost: { archer: 2 }, enemyLost: { goblin: 1 } })
     expect(end.bands).toEqual([])
     expect(end.armies).toEqual([])
     expect(end.stats).toMatchObject({ victories: 1, bandsDefeated: 1 })
   })
 
   it('un siège où les deux camps tombent ensemble repousse le raid', () => {
-    const { game } = withRaid(richGame({ walls: 0 }, { archer: 2 }), { shaman: 3 }, RAID_SPEED, 1, 'goblins')
-    const end = runUntil(advance(game, raidArrival(game.bands[0])!), (s) => s.reports.length > 0)
+    const { game } = withRaid(richGame({ walls: 0 }, { archer: 2 }), { goblin: 3 }, RAID_SPEED, 1, 'goblins')
+    const besieged = advance(game, raidArrival(game.bands[0])!)
+    expect(siegeOf(besieged)).toBeDefined()
+    const end = runUntil(lastBreath(besieged), (s) => s.reports.length > 0)
     expect(end.reports[0]).toMatchObject({ outcome: 'victory', lost: { archer: 2 }, siege: { plunder: {} } })
     expect(end.stats.raidsRepelled).toBe(1)
     expect(end.bands).toEqual([])
@@ -2712,7 +2745,7 @@ describe('les soigneurs', () => {
     expect(studied.healed! / plain.healed!).toBeCloseTo(1 + 3 * herbs.perLevel, 1)
   })
 
-  it('à chaque manche, ils rendent de la vie à leur armée, sans dépasser ce qu’elle a perdu', () => {
+  it('en lançant leur sort, ils rendent de la vie à leur armée, sans dépasser ce qu’elle a perdu', () => {
     // Une petite bande : ses coups, répartis sur toute l'armée, ne font tomber personne.
     const ally = firstRound({ warrior: 50, priest: 10 }, { troll: 10 })
     expect(allySurvivors(ally).troops).toEqual(army({ warrior: 50, priest: 10 }))
@@ -2755,6 +2788,165 @@ describe('les soigneurs', () => {
     expectSameGame(advance(start, end), step)
     const rounds = [...(allyIn(step)?.rounds ?? []), ...(step.reports[0]?.rounds ?? [])]
     expect(rounds.some((round) => (round.healed ?? 0) > 0)).toBe(true)
+  })
+})
+
+describe('le mana des lanceurs de sorts', () => {
+  /**
+   * Les manches où un lanceur de sorts frais lance son sort, s'il le peut à chaque manche : il le paie,
+   * puis récupère MANA_PER_ROUND (la règle, écrite pas à pas).
+   */
+  function castPattern(cost: number, rounds: number, mana = MANA_MAX): boolean[] {
+    return Array.from({ length: rounds }, () => {
+      const cast = mana >= cost
+      mana = Math.min(MANA_MAX, mana - (cast ? cost : 0) + MANA_PER_ROUND)
+      return cast
+    })
+  }
+
+  /** Une armée qui attaque une bande, jusqu'au début de la mêlée (aucune manche jouée). */
+  function untilBattle(troops: Partial<Army>, monsters: Monsters, level = 2, kind: BandKindId = 'trolls') {
+    const { game, id } = withBand(richGame({}, troops), nearCity(300), monsters, level, kind)
+    return { game: runUntil(quiet(startMarch(game, toBand(id), army(troops), T0)), (s) => s.battles.length > 0), band: id }
+  }
+
+  /** La première manche de la mêlée, après avoir changé le mana de ses deux premiers combattants. */
+  function firstRoundWith(game: GameState, allyMana: Partial<Army>, foeMana: Monsters = {}) {
+    const [battle] = game.battles
+    const allies = [{ ...battle.allies[0], mana: allyMana }, ...battle.allies.slice(1)]
+    const foes = [{ ...battle.foes[0], mana: foeMana }, ...battle.foes.slice(1)]
+    const next = runUntil({ ...game, battles: [{ ...battle, allies, foes }] }, (s) => (allyIn(s)?.rounds.length ?? 0) > 0)
+    return allyIn(next)!.rounds[0]
+  }
+
+  it('les soigneurs, les Mages, les Arcanistes et certains monstres lancent des sorts, à tous les rangs', () => {
+    for (const line of ['priest', 'orcShaman', 'druid', 'runist', 'mage', 'arcanist'] as const) {
+      expect(UNITS.filter((unit) => unit.line === line).every((unit) => unit.spellCost !== undefined)).toBe(true)
+    }
+    expect(UNITS.filter((unit) => unit.line === 'warrior').every((unit) => unit.spellCost === undefined)).toBe(true)
+    expect(getMonster('shaman').spellCost).toBeDefined()
+    expect(getMonster('wolf').spellCost).toBeUndefined()
+  })
+
+  it('un soigneur ne soigne qu’en lançant son sort, qu’il paie : à court de mana, il attend', () => {
+    // Une grande armée encaisse des coups à chaque manche, sans perdre ses Prêtres.
+    const troops = { warrior: 400, priest: 10 }
+    const { game, id } = withBand(richGame({}, troops), nearCity(300), { troll: 40 }, 2, 'trolls')
+    const ally = allyIn(runUntil(startMarch(game, toBand(id), army(troops), T0), (s) => (allyIn(s)?.rounds.length ?? 0) >= 8))!
+    const pattern = castPattern(getUnit('priest').spellCost!, 8)
+    expect(pattern).toContain(false)
+    const rounds = ally.rounds.slice(0, 8)
+    expect(rounds.map((round) => (round.healed ?? 0) > 0)).toEqual(pattern)
+    // Le journal dit quand ils lancent leur sort, et quand ils sont à court de mana.
+    expect(rounds.map((round) => round.spells?.includes('priest') ?? false)).toEqual(pattern)
+    expect(rounds.map((round) => round.drained?.includes('priest') ?? false)).toEqual(pattern.map((cast) => !cast))
+  })
+
+  it('un soigneur ne gaspille pas son sort quand personne n’est blessé', () => {
+    // Un loup qui ne frappe personne à la première manche : il attend sa place.
+    const { game } = untilBattle({ warrior: 50, priest: 10 }, { wolf: 1 }, 1, 'wolves')
+    const [battle] = game.battles
+    const foes = [{ ...battle.foes[0], target: null }]
+    const ally = allyIn(runUntil({ ...game, battles: [{ ...battle, foes }] }, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!
+    expect(ally.rounds[0].taken).toBe(0)
+    expect(ally.rounds[0].healed).toBeUndefined()
+    expect(ally.rounds[0].spells).toBeUndefined()
+    expect(ally.mana.priest ?? MANA_MAX).toBe(MANA_MAX)
+  })
+
+  it('à court de mana, un mage frappe de son bâton', () => {
+    const { game } = untilBattle({ mage: 40 }, { troll: 40 })
+    const spell = firstRoundWith(game, { mage: MANA_MAX })
+    const staff = firstRoundWith(game, { mage: 0 })
+    expect(staff.dealt / spell.dealt).toBeCloseTo(STAFF_ATTACK, 2)
+    expect(spell.spells).toEqual(['mage'])
+    expect(staff.drained).toEqual(['mage'])
+  })
+
+  it('les monstres qui lancent des sorts aussi', () => {
+    const { game } = untilBattle({ warrior: 400 }, { shaman: 80 }, 1, 'goblins')
+    const spell = firstRoundWith(game, {}, { shaman: MANA_MAX })
+    const staff = firstRoundWith(game, {}, { shaman: 0 })
+    expect(staff.taken / spell.taken).toBeCloseTo(STAFF_ATTACK, 1)
+  })
+
+  it('deux batailles d’affilée épuisent les lanceurs ; hors combat, leur mana remonte', () => {
+    const troops = { warrior: 400, priest: 10 }
+    const first = withBand(richGame({}, troops), nearCity(300), { troll: 10 }, 2, 'trolls')
+    const second = withBand(first.game, nearCity(-300), { troll: 10 }, 2, 'trolls')
+    const won = runUntil(quiet(startMarch(second.game, toBand(first.id), army(troops), T0)), (s) => s.reports.length > 0)
+    // L'armée garde le mana qui reste à ses Prêtres.
+    const pool = won.armies[0].mana
+    const left = manaAt(pool, 'priest', won.updatedAt)
+    expect(left).toBeLessThan(MANA_MAX)
+    // Aussitôt, elle repart à l'attaque : ses Prêtres soignent moins souvent qu'à la première bataille.
+    const again = runUntil(quiet(orderArmy(won, won.armies[0].id, toBand(second.id), won.updatedAt)), (s) => s.reports.length > 1)
+    const heals = (rounds: BattleRound[]) => rounds.slice(0, 3).filter((round) => (round.healed ?? 0) > 0).length
+    expect(heals(again.reports[0].rounds)).toBeLessThan(heals(won.reports[0].rounds))
+    // Hors combat, le mana remonte peu à peu, jusqu'au plein.
+    const quarter = (MANA_REFILL_SECONDS * 1000) / 4
+    expect(manaAt(pool, 'priest', won.updatedAt + quarter)).toBeCloseTo(Math.min(MANA_MAX, left + MANA_MAX / 4))
+    expect(manaAt(pool, 'priest', won.updatedAt + MANA_REFILL_SECONDS * 1000)).toBe(MANA_MAX)
+  })
+
+  it('une bande garde le mana qu’elle a dépensé, et le retrouve pendant sa ronde', () => {
+    const { game, band } = untilBattle({ warrior: 400 }, { shaman: 20, goblin: 100 }, 1, 'goblins')
+    const fighting = runUntil(game, (s) => (allyIn(s)?.rounds.length ?? 0) >= 3)
+    const fled = orderArmy(fighting, fighting.armies[0].id, CITY_TARGET, fighting.updatedAt)
+    const pool = fled.bands.find((b) => b.id === band)!.mana
+    expect(pool.at).toBe(fled.updatedAt)
+    expect(manaAt(pool, 'shaman', pool.at)).toBeLessThan(MANA_MAX)
+    expect(manaAt(pool, 'shaman', pool.at + MANA_REFILL_SECONDS * 1000)).toBe(MANA_MAX)
+  })
+
+  it('une armée part avec le mana de la garnison, et le partage avec elle en rentrant', () => {
+    const tired = { ...richGame({}, { mage: 20 }), garrisonMana: { points: { mage: 30 }, at: T0 } }
+    const out = startMarch(tired, toPoint(nearCity(100)), army({ mage: 10 }), T0)
+    expect(manaAt(out.armies[0].mana, 'mage', T0)).toBe(30)
+    // Ses Mages s'épuisent dehors (on les vide), puis elle rentre.
+    const there = runUntil(out, (s) => s.armies[0].status === 'idle')
+    const drained = { ...there, armies: [{ ...there.armies[0], mana: { points: { mage: 0 }, at: there.updatedAt } }] }
+    const home = runUntil(orderArmy(drained, there.armies[0].id, CITY_TARGET, there.updatedAt), (s) => s.armies.length === 0)
+    const at = home.garrisonMana.at
+    const expected = (manaAt(tired.garrisonMana, 'mage', at) + manaAt(drained.armies[0].mana, 'mage', at)) / 2
+    expect(manaAt(home.garrisonMana, 'mage', at)).toBeCloseTo(expected)
+  })
+
+  it('les troupes entraînées ou soignées arrivent au plein de leur mana', () => {
+    const tired = { ...richGame({ castle: 10, barracks: 10 }, { mage: 10 }), garrisonMana: { points: { mage: 0 }, at: T0 } }
+    const training = startTraining(tired, 'mage', 10, T0)
+    const at = training.trainings[0].endsAt
+    const trained = advance(training, at)
+    expect(manaAt(trained.garrisonMana, 'mage', at)).toBeCloseTo((manaAt(tired.garrisonMana, 'mage', at) + MANA_MAX) / 2)
+    const hurt = { ...withHospital(tired, 5), wounded: army({ mage: 10 }) }
+    const healing = startHealing(hurt, army({ mage: 10 }), T0)
+    const end = healing.healing!.endsAt
+    const healed = advance(healing, end)
+    expect(manaAt(healed.garrisonMana, 'mage', end)).toBeCloseTo((manaAt(tired.garrisonMana, 'mage', end) + MANA_MAX) / 2)
+  })
+
+  it('pendant un siège, les défenseurs dépensent leur mana, et le gardent ensuite', () => {
+    const { game } = withRaid(richGame({}, { warrior: 400, mage: 20 }), { troll: 30 }, RAID_SPEED, 2, 'trolls')
+    const end = runUntil(game, (s) => s.reports.length > 0)
+    expect(end.reports[0].siege).not.toBeNull()
+    expect(end.reports[0].rounds[0].spells).toContain('mage')
+    expect(manaAt(end.garrisonMana, 'mage', end.updatedAt)).toBeLessThan(MANA_MAX)
+  })
+
+  it('donne le même résultat d’un coup ou seconde par seconde, d’une bataille à l’autre', () => {
+    const troops = { warrior: 300, priest: 10, mage: 20 }
+    const first = withBand(richGame({}, troops), nearCity(300), { goblin: 60, shaman: 15 }, 1, 'goblins')
+    const second = withBand(first.game, nearCity(-300), { goblin: 60, shaman: 15 }, 1, 'goblins')
+    const start = quiet(startMarch(second.game, toBand(first.id), army(troops), T0))
+    const order = T0 + 2 * 60_000
+    const end = T0 + 5 * 60_000
+    let step = start
+    for (let t = T0 + 1000; t <= order; t += 1000) step = advance(step, t)
+    step = orderArmy(step, step.armies[0].id, toBand(second.id), order)
+    for (let t = order + 1000; t <= end; t += 1000) step = advance(step, t)
+    const jump = advance(orderArmy(advance(start, order), start.armies[0].id, toBand(second.id), order), end)
+    expectSameGame(jump, step)
+    expect(step.reports.length).toBe(2)
   })
 })
 

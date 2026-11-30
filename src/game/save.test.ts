@@ -41,8 +41,21 @@ describe('restoreState', () => {
       { ...game, bands: [{ ...band, since: undefined }] },
       { ...game, nextRaidAt: 'bientôt' },
       { ...game, dragon: { stage: 'grown', hatchAt: null, xp: 'beaucoup', restUntil: null } },
+      { ...game, garrisonMana: { points: { mage: 'vide' }, at: T0 } },
+      { ...game, bands: [{ ...band, mana: { points: {}, at: 'plus tard' } }] },
     ]
     for (const saved of broken) expect(restoreState(JSON.parse(JSON.stringify(saved)))).toBeNull()
+  })
+
+  it('relit le mana des lanceurs de sorts ; avant le mana, ils sont tous au plein', () => {
+    const game = newGame('humans', T0)
+    const tired = { ...game, garrisonMana: { points: { mage: 35, priest: 12.5 }, at: T0 + 1000 } }
+    expect(restoreState(JSON.parse(JSON.stringify(tired)))!.garrisonMana).toEqual(tired.garrisonMana)
+    const { garrisonMana: _mana, ...old } = game
+    const bands = game.bands.map(({ mana: _band, ...band }) => band)
+    const restored = restoreState({ ...old, bands })!
+    expect(restored.garrisonMana).toEqual({ points: {}, at: T0 })
+    expect(restored.bands.every((band) => Object.keys(band.mana.points).length === 0)).toBe(true)
   })
 
   it('compte comme réclamé un objectif ajouté plus tard au milieu de la chaîne', () => {
@@ -395,7 +408,8 @@ describe('restoreState', () => {
     }
     const state = restoreState({ ...newGame('orcs', T0), heroes: undefined, armies: [army] })!
     expect(state.heroes).toEqual([])
-    expect(state.armies).toEqual([{ ...army, hero: null, dragon: false, keys: [], escaped: [] }])
+    // Et avant le mana, ses lanceurs de sorts étaient au plein.
+    expect(state.armies).toEqual([{ ...army, hero: null, dragon: false, keys: [], escaped: [], mana: { points: {}, at: T0 } }])
   })
 
   it('une cité d’avant les raids attire son premier raid si son Château est assez grand', () => {

@@ -86,6 +86,9 @@ import {
   MAX_NODES,
   MAX_RANK,
   MAX_REPORTS,
+  MANA_MAX,
+  MANA_PER_ROUND,
+  MANA_REFILL_SECONDS,
   MONSTERS,
   NODE_GROWTH,
   NODE_KINDS,
@@ -115,6 +118,7 @@ import {
   SIEGE_WAIT_SECONDS,
   SKILL_MAX_LEVEL,
   SPELLS,
+  STAFF_ATTACK,
   START_BANDS,
   START_LEVELS,
   START_NODES,
@@ -211,6 +215,16 @@ export interface ActiveSpell {
 /** Des monstres : un nombre pour chaque sorte. */
 export type Monsters = Partial<Record<MonsterId, number>>
 
+/**
+ * Le mana des lanceurs de sorts d'un groupe (la garnison, une armée, une bande) : les points de chacun,
+ * pour chaque sorte de lanceurs (tous ceux d'une sorte en ont autant), comptés à l'instant `at`. Hors
+ * combat, ils remontent avec le temps (voir manaAt) ; une sorte qui n'y figure pas est au plein.
+ */
+export interface ManaPool<K extends string = UnitId> {
+  points: Partial<Record<K, number>>
+  at: number
+}
+
 /** Ce qu'une armée peut viser : un endroit de la carte, un camp, une bande, un gisement, ou la cité. */
 export type Target =
   | { type: 'point'; x: number; y: number }
@@ -271,6 +285,8 @@ export interface Band {
   chase: Chase | null
   /** Pour un raid : la cité qu'il vient piller (il marche droit sur elle) ; null pour une bande. */
   goal: Point | null
+  /** Le mana de ses monstres qui lancent des sorts : une bande qui vient de se battre l'a épuisé. */
+  mana: ManaPool<MonsterId>
 }
 
 /**
@@ -316,6 +332,8 @@ export interface FieldArmy {
   dragon: boolean
   /** Les clefs qu'elle porte : celles des grands campements dont elle a vaincu le gardien. */
   keys: EncampmentId[]
+  /** Le mana de ses lanceurs de sorts : il s'épuise dans les batailles, et remonte hors combat. */
+  mana: ManaPool
 }
 
 /**
@@ -383,6 +401,9 @@ export interface BattleRound {
   /** La vie que ses soigneurs ont rendue à ses troupes pendant la manche, et les tombés qu'ils ont relevés. */
   healed?: number
   raised?: Partial<Army>
+  /** Ses lanceurs de sorts qui ont lancé leur sort à cette manche, et ceux qui étaient à court de mana. */
+  spells?: UnitId[]
+  drained?: UnitId[]
 }
 
 /** Le dragon dans une bataille : son attaque, sa vie au début de la bataille et ce qu'il en reste. */
@@ -439,6 +460,8 @@ export interface AllyFighter extends FighterBase {
   siege: Siege | null
   /** Le dragon se bat avec elle ; null s'il n'est pas là. */
   dragon: BattleDragon | null
+  /** Les points de mana de chacun de ses lanceurs de sorts, par sorte (une sorte absente est au plein). */
+  mana: Partial<Record<UnitId, number>>
   /** Son journal, manche par manche. */
   rounds: BattleRound[]
   /** Les adversaires rencontrés, dans l'ordre, avec leurs monstres à la rencontre. */
@@ -455,6 +478,8 @@ export interface FoeFighter extends FighterBase {
   /** Les monstres en entrant dans la mêlée, et les points de vie qui restent à chaque sorte. */
   enemies: Monsters
   health: Monsters
+  /** Les points de mana de chacun de ses monstres qui lancent des sorts, par sorte (une sorte absente est au plein). */
+  mana: Monsters
   /** Les dégâts reçus de chacun de tes combattants (par nom) : son butin se partage d'après eux. */
   damageBy: Record<string, number>
   /** La dernière manche où le cône d'un dragon l'a touché (pour l'animation). */
@@ -554,6 +579,8 @@ export interface GameState {
   spellsReadyAt: Partial<Record<SpellId, number>>
   /** Troupes présentes dans la cité. Celles qui sont sorties sont dans `armies`. */
   troops: Army
+  /** Le mana des lanceurs de sorts de la garnison : il remonte pendant qu'ils se reposent dans la cité. */
+  garrisonMana: ManaPool
   /** Les blessés qui attendent à l'hôpital qu'on les soigne : ils ne mangent pas et ne se battent pas. */
   wounded: Army
   /** Les blessés en soins, un seul groupe à la fois ; null si personne n'est soigné. */
@@ -625,6 +652,7 @@ export function newGame(race: RaceId, now: number, seed = now): GameState {
     spells: [],
     spellsReadyAt: {},
     troops: emptyArmy(),
+    garrisonMana: fullMana(now),
     wounded: emptyArmy(),
     healing: null,
     trainings: [],
@@ -1172,6 +1200,117 @@ export function startHealing(state: GameState, troops: Army, now: number): GameS
     wounded,
     healing: { troops: { ...troops }, startedAt: now, endsAt: now + healingDuration(current, troops) },
   }
+}
+
+// --- Le mana des lanceurs de sorts ---
+
+/** Les troupes qui lancent des sorts : les soigneurs, les Mages et les Arcanistes, à tous leurs rangs. */
+export const CASTER_IDS: UnitId[] = UNITS.filter((unit) => unit.spellCost !== undefined).map((unit) => unit.id)
+/** Les monstres qui lancent des sorts. */
+const MONSTER_CASTERS: MonsterId[] = MONSTERS.filter((monster) => monster.spellCost !== undefined).map((monster) => monster.id)
+
+/** Un groupe dont tous les lanceurs de sorts sont au plein, à l'instant `at`. */
+export function fullMana<K extends string = UnitId>(at: number): ManaPool<K> {
+  return { points: {}, at }
+}
+
+/**
+ * Les points de mana de chaque lanceur de sorts de cette sorte, à l'instant `at` : hors combat, ils
+ * remontent d'eux-mêmes (MANA_MAX en MANA_REFILL_SECONDS), sans dépasser le plein.
+ */
+export function manaAt<K extends string>(pool: ManaPool<K>, id: K, at: number): number {
+  const points = pool.points[id]
+  if (points === undefined) return MANA_MAX
+  const rested = (MANA_MAX * Math.max(0, at - pool.at)) / (MANA_REFILL_SECONDS * SECOND)
+  return Math.min(MANA_MAX, points + rested)
+}
+
+/** Le mana de ces sortes de lanceurs seulement (pour les survivants d'une mêlée). */
+function keepMana<K extends string>(mana: Partial<Record<K, number>>, ids: K[]): Partial<Record<K, number>> {
+  const kept: Partial<Record<K, number>> = {}
+  for (const id of ids) {
+    const value = mana[id]
+    if (value !== undefined) kept[id] = value
+  }
+  return kept
+}
+
+/** Le mana de ces sortes de lanceurs à l'instant `at` (celles qui sont au plein n'y figurent pas). */
+function manaNow<K extends string>(pool: ManaPool<K>, ids: K[], at: number): Partial<Record<K, number>> {
+  const points: Partial<Record<K, number>> = {}
+  for (const id of ids) {
+    const value = manaAt(pool, id, at)
+    if (value < MANA_MAX) points[id] = value
+  }
+  return points
+}
+
+/** Les lanceurs de sorts présents dans ces troupes. */
+function castersIn(troops: Army): UnitId[] {
+  return CASTER_IDS.filter((id) => troops[id] > 0)
+}
+
+/** Les monstres lanceurs de sorts présents parmi ces monstres. */
+function monsterCastersIn(monsters: Monsters): MonsterId[] {
+  return MONSTER_CASTERS.filter((id) => (monsters[id] ?? 0) > 0)
+}
+
+/**
+ * Deux groupes de troupes réunis (une armée qui rentre à la cité, des troupes entraînées ou soignées
+ * qui rejoignent la garnison) : les lanceurs de chaque sorte se partagent leur mana, selon leurs nombres.
+ */
+function mergeMana(a: ManaPool, aTroops: Army, b: ManaPool, bTroops: Army, at: number): ManaPool {
+  const points: Partial<Record<UnitId, number>> = {}
+  for (const id of CASTER_IDS) {
+    const count = aTroops[id] + bTroops[id]
+    if (count <= 0) continue
+    const value = (aTroops[id] * manaAt(a, id, at) + bTroops[id] * manaAt(b, id, at)) / count
+    if (value < MANA_MAX) points[id] = value
+  }
+  return { points, at }
+}
+
+/** Des troupes fraîches (entraînées, ou soignées à l'hôpital) rejoignent la garnison, leur mana au plein. */
+function joinGarrison(state: GameState, troops: Army, at: number): GameState {
+  return {
+    ...state,
+    troops: addArmies(state.troops, troops),
+    garrisonMana: mergeMana(state.garrisonMana, state.troops, fullMana(at), troops, at),
+  }
+}
+
+/** Ce lanceur de sorts a-t-il assez de mana pour lancer son sort ? (Faux pour une troupe qui n'en lance pas.) */
+function canCast(spellCost: number | undefined, mana: number | undefined): boolean {
+  return spellCost !== undefined && (mana ?? MANA_MAX) >= spellCost - 1e-9
+}
+
+/**
+ * La part de son attaque que porte une troupe à cette manche : un mage (ou un monstre) à court de mana
+ * frappe de son bâton (STAFF_ATTACK) ; les autres frappent de toute leur force, les soigneurs compris
+ * (leur sort soigne, il ne frappe pas).
+ */
+function spellPower(def: { heal?: number; spellCost?: number }, mana: number | undefined): number {
+  if (def.spellCost === undefined || def.heal !== undefined) return 1
+  return canCast(def.spellCost, mana) ? 1 : STAFF_ATTACK
+}
+
+/**
+ * Le mana d'un combattant après une manche : ceux qui ont lancé leur sort (`cast`) le paient, puis tous
+ * les lanceurs présents (`present`) récupèrent MANA_PER_ROUND, sans dépasser le plein.
+ */
+function manaAfterRound<K extends string>(
+  mana: Partial<Record<K, number>>,
+  present: K[],
+  cast: K[],
+  cost: (id: K) => number,
+): Partial<Record<K, number>> {
+  const next: Partial<Record<K, number>> = {}
+  for (const id of present) {
+    const before = mana[id] ?? MANA_MAX
+    const after = Math.min(MANA_MAX, before - (cast.includes(id) ? cost(id) : 0) + MANA_PER_ROUND)
+    if (after < MANA_MAX) next[id] = after
+  }
+  return next
 }
 
 // --- Les sorts de la Tour des mages ---
@@ -1904,6 +2043,8 @@ export function startMarch(
     hero,
     dragon,
     keys: [],
+    // Ses lanceurs de sorts partent avec le mana qu'ils avaient dans la cité.
+    mana: { points: manaNow(current.garrisonMana, castersIn(troops), now), at: now },
   }
   return {
     ...current,
@@ -2184,11 +2325,17 @@ function arrive(state: GameState, id: number, at: number): GameState {
   }
 }
 
-/** L'armée rentre : ses troupes retrouvent la cité, et ce qu'elle porte rejoint les réserves. */
+/**
+ * L'armée rentre : ses troupes retrouvent la cité (ses lanceurs de sorts partagent leur mana avec ceux
+ * de la garnison), et ce qu'elle porte rejoint les réserves.
+ */
 function disband(state: GameState, army: FieldArmy, at: number): GameState {
-  const troops = { ...state.troops }
-  for (const id of UNIT_IDS) troops[id] += army.troops[id]
-  const home = { ...removeArmy(state, army.id), troops, resources: addResources(state.resources, army.load) }
+  const home = {
+    ...removeArmy(state, army.id),
+    troops: addArmies(state.troops, army.troops),
+    garrisonMana: mergeMana(state.garrisonMana, state.troops, army.mana, army.troops, at),
+    resources: addResources(state.resources, army.load),
+  }
   // La clef d'un grand campement ne sert qu'à sa porte : rapportée à la cité, elle retourne à son gardien.
   return returnKeys(home, army.keys, at)
 }
@@ -2474,6 +2621,7 @@ function armyFighter(state: GameState, army: FieldArmy, at: number, ambush: bool
     ambush,
     siege: null,
     dragon: army.dragon && state.dragon ? battleDragon(state, healthFactor) : null,
+    mana: manaNow(army.mana, castersIn(army.troops), at),
     rounds: [],
     met: [],
     loot: {},
@@ -2508,6 +2656,7 @@ function cityFighter(state: GameState, at: number): AllyFighter {
     ambush: false,
     siege: { guards, guardHealth: guards * WALL_GUARD.health },
     dragon: dragonAtHome(state, at) ? battleDragon(state, healthFactor, true) : null,
+    mana: manaNow(state.garrisonMana, castersIn(state.troops), at),
     rounds: [],
     met: [],
     loot: {},
@@ -2515,7 +2664,8 @@ function cityFighter(state: GameState, at: number): AllyFighter {
   return { ...fighter, start: fighterHealth(fighter).now }
 }
 
-function monsterFighter(ref: string, foe: Foe, monsters: Monsters, at: number): FoeFighter {
+/** Des monstres qui entrent dans la mêlée, avec le mana de leurs lanceurs de sorts (au plein, pour un camp). */
+function monsterFighter(ref: string, foe: Foe, monsters: Monsters, at: number, mana = fullMana<MonsterId>(at)): FoeFighter {
   const enemies = standing(monsters)
   const health = monsterHealth(enemies)
   return {
@@ -2530,6 +2680,7 @@ function monsterFighter(ref: string, foe: Foe, monsters: Monsters, at: number): 
     foe,
     enemies,
     health,
+    mana: manaNow(mana, monsterCastersIn(enemies), at),
     damageBy: {},
   }
 }
@@ -2544,7 +2695,7 @@ function newFighter(state: GameState, ref: string, at: number, ambush: boolean):
   }
   if (kind === 'band') {
     const band = getBand(state, Number(id))
-    return band && monsterFighter(ref, bandFoe(band), band.monsters, at)
+    return band && monsterFighter(ref, bandFoe(band), band.monsters, at, band.mana)
   }
   const camp = getCamp(id)
   return monsterFighter(ref, { type: 'camp', camp: camp.id, kind: camp.kind }, getCampKind(camp.kind).defenders, at)
@@ -2660,8 +2811,9 @@ function addMonsters(groups: Monsters[]): Monsters {
 
 /**
  * Les groupes d'un combattant de ton camp, avec leurs forces du moment (la Forge, les compétences du
- * héros, les sorts et la faim comptent à chaque manche), et la vie qui leur reste. Pendant un siège,
- * les gardes des Remparts forment un groupe de plus, après les troupes ; puis vient le dragon.
+ * héros, les sorts et la faim comptent à chaque manche, et les mages à court de mana frappent de leur
+ * bâton), et la vie qui leur reste. Pendant un siège, les gardes des Remparts forment un groupe de plus,
+ * après les troupes ; puis vient le dragon.
  */
 function allyStacks(state: GameState, ally: AllyFighter): { stacks: Stack[]; health: number[] } {
   const hero = ally.army === null ? null : (getArmy(state, ally.army)?.hero ?? null)
@@ -2669,7 +2821,7 @@ function allyStacks(state: GameState, ally: AllyFighter): { stacks: Stack[]; hea
   const attackBonus = techBonus(state, 'attack') + heroBonus(state, hero, 'attack') + spellBonus(state, 'attack')
   const stacks: Stack[] = UNIT_IDS.map((id) => {
     const unit = getUnit(id)
-    const factor = (1 + attackBonus + heroBonus(state, hero, 'familyAttack', unit.family)) * hunger
+    const factor = (1 + attackBonus + heroBonus(state, hero, 'familyAttack', unit.family)) * hunger * spellPower(unit, ally.mana[id])
     return { family: unit.family, attack: unit.attack * factor, health: unit.health * ally.healthFactor, count: 0 }
   })
   const health = UNIT_IDS.map((id) => ally.health[id])
@@ -2685,21 +2837,33 @@ function allyStacks(state: GameState, ally: AllyFighter): { stacks: Stack[]; hea
 }
 
 /**
- * Les soigneurs d'un des tiens encore debout après les coups de la manche (`standing` : ceux qui
- * tombent ne soignent plus) rendent de la vie à ses troupes (pas aux gardes des Remparts ni au
- * dragon) : chaque groupe en reçoit selon ce qu'il a perdu depuis son entrée dans la mêlée, sans
- * dépasser sa vie du début. Ceux qui étaient tombés peuvent se relever. Change `health` (la vie de
- * chaque groupe après les coups), et renvoie la vie rendue.
+ * Quand ses troupes ont perdu de la vie, les soigneurs d'un des tiens encore debout après les coups
+ * de la manche (`standing` : ceux qui tombent ne soignent plus), et qui ont assez de mana, lancent leur
+ * sort : ils rendent de la vie à ses troupes (pas aux gardes des Remparts ni au dragon). Chaque groupe
+ * en reçoit selon ce qu'il a perdu depuis son entrée dans la mêlée, sans dépasser sa vie du début.
+ * Ceux qui étaient tombés peuvent se relever. Change `health` (la vie de chaque groupe après les
+ * coups), et renvoie la vie rendue, et les soigneurs qui ont lancé leur sort.
  */
-function healTroops(ally: AllyFighter, standing: number[], health: number[], boost: number): number {
-  const power = UNIT_IDS.reduce((sum, id, i) => sum + standing[i] * (getUnit(id).heal ?? 0), 0) * ally.healthFactor * boost
-  if (power <= 0) return 0
-  const missing = UNIT_IDS.map((id, i) => Math.max(0, ally.sent[id] * getUnit(id).health * ally.healthFactor - health[i]))
+function healTroops(
+  ally: AllyFighter,
+  standing: number[],
+  health: number[],
+  boost: number,
+): { healed: number; casters: UnitId[] } {
+  // UNITS est rangée comme UNIT_IDS : UNITS[i] est la troupe UNIT_IDS[i].
+  const missing = UNIT_IDS.map((id, i) => Math.max(0, ally.sent[id] * UNITS[i].health * ally.healthFactor - health[i]))
   const wanted = total(missing)
-  if (wanted <= 0) return 0
+  const casters = UNIT_IDS.filter(
+    (id, i) => standing[i] > 0 && UNITS[i].heal !== undefined && canCast(UNITS[i].spellCost, ally.mana[id]),
+  )
+  if (wanted <= 0 || casters.length === 0) return { healed: 0, casters: [] }
+  const power =
+    UNIT_IDS.reduce((sum, id, i) => (casters.includes(id) ? sum + standing[i] * (UNITS[i].heal ?? 0) : sum), 0) *
+    ally.healthFactor *
+    boost
   const share = Math.min(1, power / wanted)
   UNIT_IDS.forEach((_, i) => (health[i] += missing[i] * share))
-  return Math.min(power, wanted)
+  return { healed: Math.min(power, wanted), casters }
 }
 
 /** Le dragon de ce combattant crache-t-il son cône de flammes à cette manche ? Toutes les DRAGON_BREATH_EVERY manches de son combat. */
@@ -2723,16 +2887,32 @@ function coneTargets(state: GameState, battle: Battle, ally: AllyFighter, at: nu
   return target ? [target, ...nearest] : nearest
 }
 
-/** Les groupes d'un combattant monstre, et la vie qui leur reste. */
+/** Les groupes d'un combattant monstre (ceux qui lancent des sorts frappent moins fort à court de mana), et la vie qui leur reste. */
 function foeStacks(foe: FoeFighter): { stacks: Stack[]; health: number[] } {
   const ids = Object.keys(foe.enemies) as MonsterId[]
   return {
     stacks: ids.map((id) => {
       const monster = getMonster(id)
-      return { family: monster.family, attack: monster.attack, health: monster.health, count: 0 }
+      return { family: monster.family, attack: monster.attack * spellPower(monster, foe.mana[id]), health: monster.health, count: 0 }
     }),
     health: ids.map((id) => foe.health[id] ?? 0),
   }
+}
+
+/**
+ * Les lanceurs de sorts de ces groupes qui lancent leur sort pour frapper à cette manche : ceux qui
+ * sont debout, ont assez de mana, et dont le combattant frappe une cible (pas les soigneurs : leur
+ * sort soigne). `ids` donne la sorte de chaque groupe.
+ */
+function strikingCasters<K extends string>(
+  ids: K[],
+  defs: { heal?: number; spellCost?: number }[],
+  mana: Partial<Record<K, number>>,
+  standing: number[],
+  strikes: boolean,
+): K[] {
+  if (!strikes) return []
+  return ids.filter((id, i) => standing[i] > 0 && defs[i].heal === undefined && canCast(defs[i].spellCost, mana[id]))
 }
 
 /**
@@ -2818,13 +2998,17 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
 
   // Les monstres reçoivent leurs coups ; ceux qu'ils perdent sont comptés à ceux des tiens qui les ont frappés.
   const kills = new Map<string, Monsters>()
-  const foes = battle.foes.map((foe) => {
+  const foes = battle.foes.map((spent) => {
+    const group = groups.get(spent.ref)!
+    const ids = Object.keys(spent.enemies) as MonsterId[]
+    const before = counts(group.stacks, group.health)
+    // Ses lanceurs de sorts qui ont frappé de leur sort le paient ; tous récupèrent un peu de mana.
+    const cast = strikingCasters(ids, ids.map(getMonster), spent.mana, before, fighterOf(battle, spent.target) !== undefined)
+    const mana = manaAfterRound(spent.mana, monsterCastersIn(spent.enemies), cast, (id) => getMonster(id).spellCost ?? 0)
+    const foe = { ...spent, mana }
     const damage = hits.get(foe.ref)
     if (!damage) return { ...foe, taken: 0 }
-    const group = groups.get(foe.ref)!
-    const ids = Object.keys(foe.enemies) as MonsterId[]
     const after = group.health.map((hp, i) => Math.max(0, hp - damage[i]))
-    const before = counts(group.stacks, group.health)
     const left = counts(group.stacks, after)
     const strikers = strikes.filter((s) => s.to === foe.ref)
     ids.forEach((id, i) => {
@@ -2852,8 +3036,8 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     const after = group.health.map((hp, i) => Math.max(0, hp - damage[i]))
     const before = counts(group.stacks, group.health)
     const struck = counts(group.stacks, after)
-    // Ses soigneurs encore debout rendent de la vie à ses troupes : des tombés se relèvent.
-    const healed = healTroops(ally, struck, after, 1 + techBonus(state, 'heal'))
+    // Ses soigneurs encore debout, s'ils ont assez de mana, rendent de la vie à ses troupes : des tombés se relèvent.
+    const { healed, casters: healers } = healTroops(ally, struck, after, 1 + techBonus(state, 'heal'))
     const left = counts(group.stacks, after)
     const health = emptyArmy()
     const lost: Partial<Army> = {}
@@ -2863,6 +3047,11 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
       if (before[i] > struck[i]) lost[id] = before[i] - struck[i]
       if (left[i] > struck[i]) raised[id] = left[i] - struck[i]
     })
+    // Ses lanceurs de sorts qui ont frappé de leur sort, ou soigné, le paient ; tous récupèrent un peu de mana.
+    const strikers = strikingCasters(UNIT_IDS, UNITS, ally.mana, before, fighterOf(battle, ally.target) !== undefined)
+    const spells = UNIT_IDS.filter((id) => strikers.includes(id) || healers.includes(id))
+    const mana = manaAfterRound(ally.mana, castersIn(ally.sent), spells, (id) => getUnit(id).spellCost ?? 0)
+    const drained = CASTER_IDS.filter((id) => before[UNIT_IDS.indexOf(id)] > 0 && !canCast(getUnit(id).spellCost, ally.mana[id]))
     const played: BattleRound = {
       dealt: Math.round(strikes.find((s) => s.from === ally.ref)?.damage ?? 0),
       taken: Math.round(total(damage)),
@@ -2873,6 +3062,8 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     if (breath) played.breath = { foes: breath.foes.length, damage: Math.round(breath.damage) }
     if (Math.round(healed) > 0) played.healed = Math.round(healed)
     if (Object.keys(raised).length > 0) played.raised = raised
+    if (spells.length > 0) played.spells = spells
+    if (drained.length > 0) played.drained = drained
     let index = UNIT_IDS.length
     let siege = ally.siege
     if (siege) {
@@ -2890,7 +3081,7 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     const attackers = battle.foes.filter((foe) => foe.target === ally.ref).length
     if (attackers > 1) played.attackers = attackers
     if (encircled(battle, ally.ref)) played.encircled = true
-    return { ...ally, health, siege, dragon, taken: total(damage), rounds: [...ally.rounds, played] }
+    return { ...ally, health, siege, dragon, mana, taken: total(damage), rounds: [...ally.rounds, played] }
   })
 
   return settleRound(updateBattle(state, { ...battle, round: battle.round + 1, allies, foes }), battleId, at)
@@ -3026,7 +3217,9 @@ function leave(state: GameState, battleId: number, ref: string, at: number, outc
   const fought = [...army.fought, ...met.filter((id) => !army.fought.includes(id))]
   // Blessé, le dragon quitte l'armée pour regagner son aire.
   const dragon = army.dragon && !withDragon.gain?.wounded
-  const after: FieldArmy = { ...army, troops: survivors, load: mergeLoot(army.load, loot), fought, dragon }
+  // Ses lanceurs de sorts gardent le mana qui leur reste : il remontera hors combat.
+  const mana: ManaPool = { points: keepMana(ally.mana, castersIn(survivors)), at }
+  const after: FieldArmy = { ...army, troops: survivors, load: mergeLoot(army.load, loot), fought, dragon, mana }
   const resume = ally.ambush && army.order !== null
   return updateArmy(next, resume ? { ...after, status: 'marching' } : { ...after, status: 'idle', order: null })
 }
@@ -3079,9 +3272,13 @@ function closeBattle(state: GameState, battleId: number, at: number): GameState 
     const band = foe.band === null ? undefined : getBand(next, foe.band)
     if (!band) continue
     const monsters = foeSurvivors(foe)
+    // Ses lanceurs de sorts gardent le mana qui leur reste : il remontera pendant sa ronde.
+    const mana: ManaPool<MonsterId> = { points: keepMana(foe.mana, monsterCastersIn(monsters)), at }
     next = updateBand(
       next,
-      band.chase ? { ...band, monsters, chase: { army: null, position: band.chase.position } } : { ...band, monsters, since: at },
+      band.chase
+        ? { ...band, monsters, mana, chase: { army: null, position: band.chase.position } }
+        : { ...band, monsters, mana, since: at },
     )
   }
   return next
@@ -3477,6 +3674,7 @@ function spawnBand(state: GameState, at: number): GameState {
       still: false,
       chase: null,
       goal: null,
+      mana: fullMana(at),
     }
     next = { ...current, bands: [...current.bands, band], seed, nextId: current.nextId + 1 }
   }
@@ -3533,6 +3731,7 @@ function placeEncampmentBand(state: GameState, id: EncampmentId, def: Encampment
     still: def.still,
     chase: null,
     goal: null,
+    mana: fullMana(at),
   }
   return { ...state, bands: [...state.bands, band], nextId: state.nextId + 1 }
 }
@@ -3678,6 +3877,7 @@ function spawnRaid(state: GameState, at: number): GameState {
     still: false,
     chase: null,
     goal: { ...state.city },
+    mana: fullMana(at),
   }
   return {
     ...state,
@@ -3740,10 +3940,15 @@ function leaveCity(state: GameState, battle: Battle, ally: AllyFighter, at: numb
   const { troops: survivors, guards: guardsLeft } = allySurvivors(ally)
   const lost = emptyArmy()
   const troops = { ...state.troops }
+  // Les troupes arrivées dans la cité pendant le siège (entraînées, soignées, ou rentrées) ne se sont pas battues.
+  const others = emptyArmy()
   for (const id of UNIT_IDS) {
     lost[id] = ally.sent[id] - survivors[id]
     troops[id] = Math.max(0, troops[id] - lost[id])
+    others[id] = Math.max(0, state.troops[id] - ally.sent[id])
   }
+  // Les défenseurs gardent le mana qui leur reste, et le partagent avec ceux qui ne se sont pas battus.
+  const garrisonMana = mergeMana({ points: ally.mana, at }, survivors, state.garrisonMana, others, at)
   const hurt = woundFallen(state, lost)
   const enemyLost = addMonsters(ally.rounds.map((round) => round.enemyLost))
   const plunder = outcome === 'defeat' ? plunderOf(state, addMonsters(battle.foes.map(foeSurvivors))) : {}
@@ -3754,6 +3959,7 @@ function leaveCity(state: GameState, battle: Battle, ally: AllyFighter, at: numb
   let next: GameState = {
     ...withDragon.state,
     troops,
+    garrisonMana,
     wounded: hurt.state.wounded,
     resources: addResources(addResources(state.resources, ally.loot), plunder, -1),
     reports: [report, ...state.reports].slice(0, MAX_REPORTS),
@@ -3913,15 +4119,14 @@ function nextEvent(state: GameState): PendingEvent | null {
     events.push({
       at: training.endsAt,
       apply: (s) => ({
-        ...s,
-        troops: { ...s.troops, [training.unit]: s.troops[training.unit] + training.count },
+        ...joinGarrison(s, { ...emptyArmy(), [training.unit]: training.count }, training.endsAt),
         trainings: s.trainings.filter((t) => t.unit !== training.unit),
       }),
     })
   }
   const healing = state.healing
   if (healing) {
-    events.push({ at: healing.endsAt, apply: (s) => ({ ...s, troops: addArmies(s.troops, healing.troops), healing: null }) })
+    events.push({ at: healing.endsAt, apply: (s) => ({ ...joinGarrison(s, healing.troops, healing.endsAt), healing: null }) })
   }
   if (nextBandAt !== null) events.push({ at: nextBandAt, apply: (s) => spawnBand(s, nextBandAt) })
   if (nextNodeAt !== null) events.push({ at: nextNodeAt, apply: (s) => spawnNode(s, nextNodeAt) })
