@@ -120,6 +120,23 @@ describe('restoreState', () => {
     expect(restoreState(JSON.parse(JSON.stringify(game)))).toEqual(game)
   })
 
+  it('quand la carte change et qu’un camp disparaît, la partie qui s’y battait garde sa place : ses armées rentrent', () => {
+    const game = newGame('humans', T0)
+    const camp = [...CAMPS].sort(
+      (a, b) => Math.hypot(a.position.x - game.city.x, a.position.y - game.city.y) - Math.hypot(b.position.x - game.city.x, b.position.y - game.city.y),
+    )[0]
+    let fighting = startMarch({ ...game, troops: { ...emptyArmy(), warrior: 60 } }, { type: 'camp', camp: camp.id }, { ...emptyArmy(), warrior: 50 }, T0)
+    for (let t = T0 + 1000; fighting.battles.length === 0 || fighting.battles[0].round < 1; t += 1000) fighting = advance(fighting, t)
+    // Le camp n'est plus sur la carte (elle a changé depuis).
+    const lost = JSON.parse(JSON.stringify(fighting).split(`"${camp.id}"`).join('"camp-999-999"'))
+    const restored = restoreState(lost)!
+    expect(restored).not.toBeNull()
+    expect(restored.city).toEqual(game.city)
+    expect(restored.armies).toEqual([])
+    expect(restored.battles).toEqual([])
+    expect(restored.troops.warrior).toBeGreaterThan(10)
+  })
+
   it('un dragon né avant les natures en reçoit une, toujours la même ; un œuf n’en a pas encore', () => {
     const game = newGame('humans', T0)
     const grown = { stage: 'grown', hatchAt: null, xp: 0, restUntil: null }

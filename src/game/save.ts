@@ -130,7 +130,8 @@ const STARTS = new Set(GEOGRAPHY.starts.map((start) => `${start.x},${start.y}`))
  * reste ne change pas : les bâtiments, les troupes, les héros, le dragon, les rapports, les objectifs.
  */
 function onSharedMap(state: GameState): GameState {
-  if (STARTS.has(`${state.city.x},${state.city.y}`)) return state
+  const placed = STARTS.has(`${state.city.x},${state.city.y}`)
+  if (placed && !onLostCamp(state)) return state
   // Les survivants de chaque armée en pleine bataille.
   const survivors = new Map<number, Army>()
   for (const battle of state.battles) {
@@ -145,7 +146,7 @@ function onSharedMap(state: GameState): GameState {
   }
   return {
     ...state,
-    city: soloStart(state.seed),
+    city: placed ? state.city : soloStart(state.seed),
     troops,
     resources,
     armies: [],
@@ -157,6 +158,21 @@ function onSharedMap(state: GameState): GameState {
     encampments: {},
     campsCleared: {},
   }
+}
+
+/** Les camps de la carte, par leur nom. */
+const CAMP_IDS = new Set<string>(CAMPS.map((camp) => camp.id))
+
+/**
+ * La carte a-t-elle changé au point qu'un camp où se bat la partie, ou que vise l'une de ses armées,
+ * n'existe plus ? Ses armées rentrent alors, comme pour une partie des premiers alentours, et la carte
+ * se remplit à nouveau autour de la cité, qui garde sa place (si c'en est toujours une).
+ */
+function onLostCamp(state: GameState): boolean {
+  return (
+    state.battles.some((battle) => battle.foes.some((foe) => foe.camp !== null && !CAMP_IDS.has(foe.camp))) ||
+    state.armies.some((army) => army.order?.type === 'camp' && !CAMP_IDS.has(army.order.camp))
+  )
 }
 
 /**
