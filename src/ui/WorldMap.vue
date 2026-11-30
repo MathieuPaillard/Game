@@ -40,7 +40,6 @@ import MapGround from './MapGround.vue'
 import MapViewport from './MapViewport.vue'
 import { formatClock, formatDuration, formatShort } from './format'
 import {
-  REGION_LIMITS,
   REGION_SHAPES,
   WORLD_DECOR,
   WORLD_MAP,
@@ -633,32 +632,26 @@ const battles = computed(() =>
         <rect width="18" height="18" class="crop-ground" />
         <line x1="0" y1="9" x2="18" y2="9" class="crop-line" />
       </pattern>
+      <!-- Les régions des Marches vont au-delà du bord : la carte les coupe -->
+      <clipPath id="world-map-clip">
+        <rect :width="WORLD_MAP.width" :height="WORLD_MAP.height" />
+      </clipPath>
     </defs>
     <!-- Le décor (seulement ce que montre la carte), et le sol de chaque région, de la couleur de son terrain -->
     <MapGround id="world" :width="WORLD_MAP.width" :height="WORLD_MAP.height" :patches="decor.patches">
       <template #terrain>
-        <polygon
-          v-for="region in REGION_SHAPES"
-          :key="`region-${region.key}`"
-          :points="region.points"
-          class="region"
-          :class="region.terrain"
-        />
+        <g clip-path="url(#world-map-clip)">
+          <polygon
+            v-for="region in REGION_SHAPES"
+            :key="`region-${region.key}`"
+            :points="region.points"
+            class="region"
+            :class="region.terrain"
+          />
+        </g>
       </template>
     </MapGround>
     <ellipse :cx="city.x" :cy="city.y" rx="260" ry="190" class="meadow" />
-    <!-- Les limites des régions, vues d'assez loin -->
-    <template v-if="lod !== 'near'">
-      <line
-        v-for="limit in REGION_LIMITS"
-        :key="`limit-${limit.key}`"
-        :x1="limit.from.x"
-        :y1="limit.from.y"
-        :x2="limit.to.x"
-        :y2="limit.to.y"
-        class="region-limit"
-      />
-    </template>
     <!-- Les champs des plaines, les mares des marais, les buttes des collines, les pierres levées des terres anciennes -->
     <rect
       v-for="crop in decor.crops"
@@ -699,13 +692,16 @@ const battles = computed(() =>
       :r="camp.radius"
       class="cirque"
     />
-    <!-- Les massifs se chevauchent : leur contour d'abord, puis leur roche, pour qu'ils ne fassent qu'un. -->
-    <polygon v-for="massif in decor.massifs" :key="`massif-edge-${massif.key}`" :points="massif.points" class="massif-edge" />
-    <polygon v-for="massif in decor.massifs" :key="`massif-${massif.key}`" :points="massif.points" class="massif" />
-    <g v-for="peak in decor.peaks" :key="`peak-${peak.key}`" aria-hidden="true">
-      <polygon :points="mountainPoints(peak)" class="rock" />
-      <polygon :points="mountainLight(peak)" class="rock-light" />
-      <polygon :points="mountainSnow(peak)" class="snow" />
+    <!-- Les massifs se chevauchent : leur contour d'abord, puis leur roche, pour qu'ils ne fassent qu'un.
+         Les crêtes des Marches dépassent du bord de la carte, qui les coupe. -->
+    <g clip-path="url(#world-map-clip)">
+      <polygon v-for="massif in decor.massifs" :key="`massif-edge-${massif.key}`" :points="massif.points" class="massif-edge" />
+      <polygon v-for="massif in decor.massifs" :key="`massif-${massif.key}`" :points="massif.points" class="massif" />
+      <g v-for="peak in decor.peaks" :key="`peak-${peak.key}`" aria-hidden="true">
+        <polygon :points="mountainPoints(peak)" class="rock" />
+        <polygon :points="mountainLight(peak)" class="rock-light" />
+        <polygon :points="mountainSnow(peak)" class="snow" />
+      </g>
     </g>
     <template v-for="camp in encampments" :key="`gate-${camp.key}`">
       <g
@@ -1097,15 +1093,6 @@ const battles = computed(() =>
 .region.ancient {
   fill: var(--map-ancient);
   opacity: 0.4;
-}
-
-/* Les limites des régions : un trait fin, de la même épaisseur à l'écran quel que soit le zoom. */
-.region-limit {
-  stroke: var(--parchment);
-  stroke-width: 1.5px;
-  stroke-dasharray: 6 6;
-  vector-effect: non-scaling-stroke;
-  opacity: 0.3;
 }
 
 /*

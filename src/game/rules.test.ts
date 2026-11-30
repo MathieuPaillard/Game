@@ -1909,8 +1909,11 @@ describe('les raids et la défense de la cité', () => {
       troops: army({ warrior: 60, archer: 30 }),
       nextRaidAt: T0 + 20_000,
     }
-    // Une armée attend dehors, sur le chemin possible d'un raid ; une autre part en intercepter un.
-    start = startMarch(start, toPoint(onRoad(raidGatesAround(start.city)[1], 0.5)), army({ warrior: 10 }), T0)
+    // Une armée attend dehors, sur le chemin possible d'un raid (à mi-chemin d'une porte des raids, que rien
+    // ne sépare de la cité) ; une autre part en intercepter un.
+    const gate = raidGatesAround(start.city)[1]
+    const halfway = { x: Math.round((start.city.x + gate.x) / 2), y: Math.round((start.city.y + gate.y) / 2) }
+    start = startMarch(start, toPoint(halfway), army({ warrior: 10 }), T0)
     start = advance(start, T0 + 20_000)
     expect(start.bands.filter((band) => band.raid)).toHaveLength(1)
     start = startMarch(start, toBand(start.bands.find((band) => band.raid)!.id), army({ warrior: 20 }), T0 + 20_000)

@@ -1437,6 +1437,39 @@ export const CIRQUE_WALL = 140
 export const CIRQUE_SIDES = 10
 
 /**
+ * Les barrières sont des chaînes sinueuses : de chaque côté, leur bord s'écarte du milieu de l'anneau
+ * selon une somme de vagues (le nombre de vagues sur un tour de la barrière, et leur hauteur), sans
+ * jamais s'en approcher à moins de BARRIER_MIN_REACH (la chaîne reste fermée) ni s'en éloigner de plus de
+ * BARRIER_MAX_REACH. Près d'un passage, le bord revient doucement à l'anneau, sur BARRIER_TAPER (en tours),
+ * pour s'appuyer sur le mur du cirque.
+ */
+export const BARRIER_WAVES: { counts: number[]; heights: number[] }[] = [
+  { counts: [7, 17, 41], heights: [100, 55, 25] },
+  { counts: [4, 9, 19], heights: [90, 50, 22] },
+]
+export const BARRIER_BASE_REACH = 170
+export const BARRIER_MIN_REACH = 80
+export const BARRIER_MAX_REACH = 360
+export const BARRIER_TAPER = 0.012
+
+/**
+ * Entre deux régions voisines d'une même zone, une crête de montagnes, de la barrière qui borde la zone
+ * vers l'extérieur : sa ligne de faîte serpente (RIDGE_SWAY : jusqu'où elle s'écarte de la limite, selon
+ * la zone ; RIDGE_WAVES : la longueur de ses vagues), son épaisseur varie autour de 2 × RIDGE_HALF_WIDTH,
+ * et des cols la coupent (RIDGE_COLS par crête, selon la zone, chacun large de COL_WIDTH) : on y passe
+ * librement. La ligne de faîte compte un point tous les RIDGE_STEP.
+ */
+export const RIDGE_SWAY = [260, 180]
+export const RIDGE_WAVES = [2300, 950]
+export const RIDGE_HALF_WIDTH = 90
+export const RIDGE_WIDTH_WAVE = 25
+export const RIDGE_COLS = [3, 2]
+export const COL_WIDTH = 300
+export const RIDGE_STEP = 100
+/** Aucune cité ne naît aussi près d'une montagne. */
+export const START_MOUNTAIN_CLEAR = 150
+
+/**
  * Les places de départ des cités : un nid d'abeilles sur toute la zone extérieure, une place tous les
  * START_SPACING (un peu décalée, START_JITTER au plus, pour ne pas faire de lignes droites). Aucune
  * place plus près du centre que START_INNER, ni à moins de START_MARGIN du bord, ni à moins de

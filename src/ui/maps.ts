@@ -17,10 +17,9 @@ import {
   GEOGRAPHY,
   MAP_CENTER,
   MOUNTAINS,
-  nearBarrier,
   regionAt,
 } from '../game/geography'
-import { inside, insideAny } from '../game/terrain'
+import { insideAny } from '../game/terrain'
 
 export type { Point }
 
@@ -192,7 +191,7 @@ const PEAK_STEP = 80
  */
 function barrierPeaks(): Mountain[] {
   const bounds = MOUNTAINS.map(boundsOf)
-  const inMassif = (point: Point) => MOUNTAINS.some((massif, i) => inArea(bounds[i], point.x, point.y) && inside(point, massif))
+  const inMassif = (point: Point) => insideAny(point, MOUNTAINS)
   const peaks: Mountain[] = []
   const tried = new Set<number>()
   for (const box of bounds) {
@@ -245,25 +244,19 @@ function arcPoints(radius: number, from: number, to: number): Point[] {
   return Array.from({ length: steps + 1 }, (_, i) => fromCenter(radius, from + ((to - from) * i) / steps))
 }
 
-/** Où sort de la carte (un carré autour de son centre) la ligne partie du centre dans cette direction. */
-function edgePoint(turn: number): Point {
-  const cos = Math.cos(turn * TURN)
-  const sin = Math.sin(turn * TURN)
-  const reach = WORLD.width / 2 / Math.max(Math.abs(cos), Math.abs(sin))
-  return { x: Math.round(MAP_CENTER.x + reach * cos), y: Math.round(MAP_CENTER.y + reach * sin) }
+/** Plus loin du centre que les coins de la carte : les régions des Marches y vont, et le bord de la carte les coupe. */
+const BEYOND_EDGE = Math.ceil((WORLD.width / 2) * Math.SQRT2) + 600
+
+/** Le milieu d'une barrière, que sa chaîne couvre toujours : c'est là que se touchent deux zones. */
+function barrierMiddle(barrier: number): number {
+  return (BARRIERS[barrier].inner + BARRIERS[barrier].outer) / 2
 }
 
-/** Le bord de la carte, de la direction `from` à `to` (en tours) : où il commence, ses coins entre les deux, où il finit. */
-function edgePoints(from: number, to: number): Point[] {
-  const corners = [1 / 8, 3 / 8, 5 / 8, 7 / 8].filter((corner) => corner > from && corner < to)
-  return [edgePoint(from), ...corners.map(edgePoint), edgePoint(to)]
-}
-
-/** Les rayons qui bornent une zone : sa barrière intérieure, et sa barrière extérieure (les Marches vont jusqu'au bord). */
+/** Les rayons qui bornent une zone : le milieu de sa barrière intérieure, et celui de sa barrière extérieure (les Marches vont au-delà du bord). */
 function zoneRadii(z: number): { inner: number; outer: number } {
   return {
-    inner: z < BARRIERS.length ? BARRIERS[z].outer : 0,
-    outer: z === 0 ? WORLD.width / 2 : BARRIERS[z - 1].inner,
+    inner: z < BARRIERS.length ? barrierMiddle(z) : 0,
+    outer: z === 0 ? BEYOND_EDGE : barrierMiddle(z - 1),
   }
 }
 
@@ -288,15 +281,27 @@ function labelOf(zone: number, region: number, inner: number, outer: number, mid
   return place ? { ...place.position } : fromCenter((inner + outer) / 2, middle)
 }
 
+/**
+ * Chaque région : de la crête qui la borde d'un côté à celle qui la borde de l'autre (leurs lignes de
+ * faîte, qui disent à quelle région appartient un endroit), entre les milieux des barrières de sa
+ * zone ; les Marches vont au-delà du bord de la carte, qui les coupe. Le Cœur est un disque.
+ */
 export const REGION_SHAPES: RegionShape[] = ZONES.flatMap((zone, z) => {
   const { inner, outer } = zoneRadii(z)
   const count = zone.regions.length
+  const ridges = GEOGRAPHY.ridges.filter((ridge) => ridge.zone === z).sort((a, b) => a.limit - b.limit)
   return zone.regions.map((region, k) => {
     const from = k / count
     const to = (k + 1) / count
-    // Une part d'anneau, coupée au bord de la carte pour les Marches ; le Cœur, un disque.
-    const outside = z === 0 ? edgePoints(from, to) : arcPoints(outer, from, to)
-    const points = count === 1 ? arcPoints(outer, 0, 1).slice(1) : [...outside, ...arcPoints(inner, from, to).reverse()]
+    const points =
+      count === 1
+        ? arcPoints(outer, 0, 1).slice(1)
+        : [
+            ...ridges[k].line,
+            ...arcPoints(outer, from, to),
+            ...[...ridges[(k + 1) % count].line].reverse(),
+            ...arcPoints(inner, from, to).reverse(),
+          ]
     return {
       key: `${zone.id}-${k}`,
       name: region.name,
@@ -306,19 +311,6 @@ export const REGION_SHAPES: RegionShape[] = ZONES.flatMap((zone, z) => {
       label: labelOf(zone.id, k, inner, outer, (from + to) / 2),
     }
   })
-})
-
-/** Les limites entre les régions d'une même zone : des traits du bord intérieur de la zone à son bord extérieur. */
-export const REGION_LIMITS: { key: string; from: Point; to: Point }[] = ZONES.flatMap((zone, z) => {
-  const { inner, outer } = zoneRadii(z)
-  const count = zone.regions.length
-  return count === 1
-    ? []
-    : zone.regions.map((_, k) => ({
-        key: `${zone.id}-${k}`,
-        from: fromCenter(inner, k / count),
-        to: z === 0 ? edgePoint(k / count) : fromCenter(outer, k / count),
-      }))
 })
 
 /** Le décor de la grande carte se calcule par cases carrées de ce côté, la première fois qu'on les regarde. */
@@ -377,11 +369,9 @@ function nearCamp(point: Point, reach: number): boolean {
  */
 function clearFor(point: Point, reach: number): boolean {
   if (point.x < reach || point.y < reach || point.x > WORLD.width - reach || point.y > WORLD.height - reach) return false
-  if (nearBarrier(point, reach + 20)) {
-    const edges = [point, { x: point.x - reach, y: point.y }, { x: point.x + reach, y: point.y }, { x: point.x, y: point.y - reach }, { x: point.x, y: point.y + reach }]
-    if (edges.some((edge) => insideAny(edge, MOUNTAINS))) return false
-    if (ENCAMPMENTS.some((def) => gap(point, def.center) < def.radius + CIRQUE_WALL + reach)) return false
-  }
+  const edges = [point, { x: point.x - reach, y: point.y }, { x: point.x + reach, y: point.y }, { x: point.x, y: point.y - reach }, { x: point.x, y: point.y + reach }]
+  if (edges.some((edge) => insideAny(edge, MOUNTAINS))) return false
+  if (ENCAMPMENTS.some((def) => gap(point, def.center) < def.radius + CIRQUE_WALL + reach)) return false
   if (GEOGRAPHY.places.some((place) => gap(point, place.position) < PLACE_DECOR_CLEAR + reach)) return false
   return !nearCamp(point, CAMP_DECOR_CLEAR + reach)
 }
@@ -407,8 +397,8 @@ function buildDecorCell(i: number, j: number): DecorItem[] {
   const add = (item: Omit<DecorItem, 'key'>) => items.push({ ...item, key: `${i}-${j}-${items.length}` })
   /** Cet élément est-il là ? Selon le terrain de l'endroit (et un tirage). */
   const present = (kind: keyof typeof DECOR_CHANCES, point: Point, roll: number) => {
-    const terrain = regionAt(point)?.region.terrain
-    return terrain !== undefined && roll < (DECOR_CHANCES[kind][terrain] ?? 0) ? terrain : null
+    const terrain = regionAt(point).region.terrain
+    return roll < (DECOR_CHANCES[kind][terrain] ?? 0) ? terrain : null
   }
 
   // Les bosquets : nombreux en forêt, rares ailleurs ; de près, leurs arbres un à un.

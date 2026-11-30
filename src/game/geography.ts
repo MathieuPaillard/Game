@@ -12,11 +12,17 @@
 import {
   BAND_CELL,
   BARRIERS,
+  BARRIER_BASE_REACH,
+  BARRIER_MAX_REACH,
+  BARRIER_MIN_REACH,
+  BARRIER_TAPER,
+  BARRIER_WAVES,
   CAMP_CELL,
   CAMP_KINDS,
   CAMP_SPOT_CLEAR,
   CIRQUE_SIDES,
   CIRQUE_WALL,
+  COL_WIDTH,
   ENCAMPMENT_LEVELS,
   GREAT_TEMPLES,
   GREAT_TEMPLE_RING,
@@ -25,6 +31,12 @@ import {
   PLACE_CLEAR,
   RAID_GATE_DIRECTIONS,
   RAID_GATE_DISTANCE,
+  RIDGE_COLS,
+  RIDGE_HALF_WIDTH,
+  RIDGE_STEP,
+  RIDGE_SWAY,
+  RIDGE_WAVES,
+  RIDGE_WIDTH_WAVE,
   SHRINE_KINDS,
   SHRINE_RING,
   SOLO_CAMP_CLEAR,
@@ -33,6 +45,7 @@ import {
   START_INNER,
   START_JITTER,
   START_MARGIN,
+  START_MOUNTAIN_CLEAR,
   START_SPACING,
   TEMPLE_RING,
   ZONES,
@@ -84,47 +97,48 @@ export function radiusOf(point: Point): number {
 
 // --- Les zones et leurs régions ---
 
-/** Les rayons qui bornent une zone (la zone extérieure va jusqu'au bord de la carte). */
+/** Le rayon du milieu d'une barrière : sa chaîne de montagnes le couvre toujours. */
+function middleOf(barrier: number): number {
+  return (BARRIERS[barrier].inner + BARRIERS[barrier].outer) / 2
+}
+
+/** Les rayons qui bornent une zone (la zone extérieure va jusqu'au bord de la carte) : les milieux de ses barrières. */
 export function zoneBounds(zone: number): { inner: number; outer: number } {
   const i = ZONES.findIndex((z) => z.id === zone)
   return {
-    inner: i < BARRIERS.length ? BARRIERS[i].outer : 0,
-    outer: i === 0 ? Infinity : BARRIERS[i - 1].inner,
+    inner: i < BARRIERS.length ? middleOf(i) : 0,
+    outer: i === 0 ? Infinity : middleOf(i - 1),
   }
-}
-
-/** La zone d'un point (1 pour les Marches… jusqu'au Cœur), ou null dans l'anneau d'une barrière. */
-export function zoneAt(point: Point): number | null {
-  const radius = radiusOf(point)
-  for (const zone of ZONES) {
-    const { inner, outer } = zoneBounds(zone.id)
-    if (radius >= inner && radius <= outer) return zone.id
-  }
-  return null
 }
 
 /**
- * Les limites des régions d'une zone : un point (arrondi) dans la direction où commence chacune. On
- * compare un point à ces limites sans trigonométrie (de quel côté de chaque limite il se trouve), pour
- * que tout le monde le range dans la même région.
+ * La zone d'un point (1 pour les Marches… jusqu'au Cœur) : la chaîne de montagnes d'une barrière
+ * couvre toujours le milieu de son anneau, si bien qu'une terre libre se trouve d'un côté ou de l'autre.
  */
-const LIMITS: Point[][] = ZONES.map((zone) =>
-  zone.regions.map((_, k) => around(MAP_CENTER, 1000, k / zone.regions.length)),
-)
+export function zoneAt(point: Point): number {
+  const radius = radiusOf(point)
+  const z = BARRIERS.findIndex((_, b) => radius > middleOf(b))
+  return ZONES[z < 0 ? BARRIERS.length : z].id
+}
 
 /** De quel côté de la direction du centre vers `limit` se trouve `point` : positif dans le sens des aiguilles d'une montre. */
 function turnFrom(limit: Point, point: Point): number {
   return (limit.x - MAP_CENTER.x) * (point.y - MAP_CENTER.y) - (limit.y - MAP_CENTER.y) * (point.x - MAP_CENTER.x)
 }
 
-/** La région d'un point dans sa zone (son numéro et sa définition), ou null dans une barrière. */
-export function regionAt(point: Point): { zone: number; index: number; region: RegionDef } | null {
+/**
+ * La région d'un point dans sa zone (son numéro et sa définition). Deux régions voisines sont séparées
+ * par la ligne de faîte d'une crête (`Ridge.line`) : on compare le point au point de chaque ligne qui
+ * est à la même distance du centre que lui (de quel côté il se trouve, sans trigonométrie, pour que
+ * tout le monde le range dans la même région).
+ */
+export function regionAt(point: Point): { zone: number; index: number; region: RegionDef } {
   const zone = zoneAt(point)
-  if (zone === null) return null
   const z = ZONES.findIndex((def) => def.id === zone)
   const regions = ZONES[z].regions
   if (regions.length === 1) return { zone, index: 0, region: regions[0] }
-  const limits = LIMITS[z]
+  const radius = radiusOf(point)
+  const limits = RIDGES_BY_ZONE[z].map((ridge) => crestAt(ridge, radius))
   // Une région fait au plus un demi-tour : le point est après sa limite, et pas encore après la suivante.
   for (let k = 0; k < regions.length; k++) {
     const next = limits[(k + 1) % regions.length]
@@ -159,11 +173,6 @@ export interface Pass {
   gate: Polygon
   /** Dans le cirque, devant la porte : l'armée qui porte la clef l'ouvre en arrivant là. */
   gateFront: Point
-}
-
-/** Le rayon du milieu d'une barrière. */
-function middleOf(barrier: number): number {
-  return (BARRIERS[barrier].inner + BARRIERS[barrier].outer) / 2
 }
 
 /** La direction d'un passage : au milieu de chaque part égale de sa barrière. */
@@ -204,24 +213,183 @@ function buildPass(barrier: number, index: number): { pass: Pass; walls: Polygon
   return { pass, walls }
 }
 
+/** L'écart laissé de part et d'autre d'un passage, en tours : jusqu'au milieu du mur de son cirque. */
+function passGap(barrier: number): number {
+  return (BARRIERS[barrier].cirque + CIRQUE_WALL / 2) / (TURN * middleOf(barrier))
+}
+
+/** Une somme de vagues (des sinus) le long d'un tour, aux décalages tirés de `seed` : la même partout. */
+function waves(seed: number, turn: number, counts: number[], heights: number[]): number {
+  let sum = 0
+  counts.forEach((count, k) => {
+    sum += heights[k] * Math.sin(TURN * (count * turn + hashed(seed, k + 1)))
+  })
+  return sum
+}
+
 /**
- * Une barrière : un anneau de montagnes, coupé à chaque passage, où se dresse le cirque d'un grand
- * campement. Chaque morceau d'anneau s'arrête dans le mur d'un cirque, pour que la barrière reste
- * fermée ailleurs qu'à ses portes.
+ * Jusqu'où le bord d'une barrière s'écarte du milieu de son anneau, dans cette direction (en tours), du
+ * côté extérieur (`outward`) ou intérieur : une chaîne sinueuse, plus ou moins épaisse, qui revient à
+ * l'anneau près des passages pour s'appuyer sur le mur de leur cirque.
+ */
+function barrierReach(barrier: number, outward: boolean, turn: number): number {
+  const { counts, heights } = BARRIER_WAVES[barrier]
+  const wavy = BARRIER_BASE_REACH + waves(97 + 2 * barrier + (outward ? 1 : 0), turn, counts, heights)
+  const reach = Math.min(BARRIER_MAX_REACH, Math.max(BARRIER_MIN_REACH, wavy))
+  const ring = (BARRIERS[barrier].outer - BARRIERS[barrier].inner) / 2
+  // La distance au passage le plus proche (en tours) : les passages sont au milieu de chaque part de l'anneau.
+  const count = BARRIERS[barrier].passes
+  const part = (((turn * count) % 1) + 1) % 1
+  const fromPass = Math.abs(part - 0.5) / count
+  const t = Math.min(1, Math.max(0, (fromPass - passGap(barrier)) / BARRIER_TAPER))
+  return ring + (reach - ring) * t * t * (3 - 2 * t)
+}
+
+/** Les morceaux d'anneau d'une barrière sont tracés par segments droits d'au plus ce morceau de tour (1,25°). */
+const RING_STEP = 1 / 288
+
+/**
+ * Une barrière : une chaîne de montagnes sinueuse autour du centre, coupée à chaque passage, où se
+ * dresse le cirque d'un grand campement. Chaque morceau de chaîne s'arrête dans le mur d'un cirque,
+ * pour que la barrière reste fermée ailleurs qu'à ses portes.
  */
 function buildBarrier(barrier: number): { passes: Pass[]; mountains: Polygon[] } {
-  const { inner, outer, passes: count, cirque } = BARRIERS[barrier]
+  const count = BARRIERS[barrier].passes
+  const middle = middleOf(barrier)
   const built = Array.from({ length: count }, (_, i) => buildPass(barrier, i))
-  // L'écart laissé de part et d'autre d'un passage, en tours : jusqu'au milieu du mur de son cirque.
-  const gap = (cirque + CIRQUE_WALL / 2) / (TURN * middleOf(barrier))
+  const gap = passGap(barrier)
   const segments: Polygon[] = []
   for (let i = 0; i < count; i++) {
     const from = passAngle(barrier, i) + gap
     const to = passAngle(barrier, i + 1) - gap
-    segments.push([...arc(MAP_CENTER, outer, from, to), ...arc(MAP_CENTER, inner, from, to).reverse()])
+    const steps = Math.max(1, Math.ceil((to - from) / RING_STEP))
+    const outside: Point[] = []
+    const inside: Point[] = []
+    for (let s = 0; s <= steps; s++) {
+      const turn = from + ((to - from) * s) / steps
+      outside.push(around(MAP_CENTER, middle + barrierReach(barrier, true, turn), turn))
+      inside.push(around(MAP_CENTER, middle - barrierReach(barrier, false, turn), turn))
+    }
+    segments.push([...outside, ...inside.reverse()])
   }
   return { passes: built.map((b) => b.pass), mountains: [...segments, ...built.flatMap((b) => b.walls)] }
 }
+
+// --- Les crêtes entre les régions ---
+
+/** Une crête entre deux régions voisines d'une zone : sa ligne de faîte, et ses cols. */
+export interface Ridge {
+  /** Le numéro de sa zone (0 : les Marches), et la limite qu'elle tient : entre la région `limit − 1` et la région `limit`. */
+  zone: number
+  limit: number
+  /** Sa ligne de faîte, de la barrière qui borde sa zone vers l'extérieur, et la distance au centre de chacun de ses points. */
+  line: Point[]
+  radii: number[]
+  /** Le milieu de chacun de ses cols, où l'on passe librement. */
+  cols: Point[]
+}
+
+/** Le point de la ligne de faîte qui est à cette distance du centre (au bout de la ligne, au-delà). */
+function crestAt(ridge: Ridge, radius: number): Point {
+  const { line, radii } = ridge
+  const last = line.length - 1
+  if (radius <= radii[0]) return line[0]
+  if (radius >= radii[last]) return line[last]
+  let lo = 0
+  let hi = last
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1
+    if (radii[mid] <= radius) lo = mid
+    else hi = mid
+  }
+  const t = (radius - radii[lo]) / (radii[hi] - radii[lo])
+  return { x: line[lo].x + (line[hi].x - line[lo].x) * t, y: line[lo].y + (line[hi].y - line[lo].y) * t }
+}
+
+/** Où sont les cols d'une crête, en parts de sa longueur à pied (de la barrière au bout de la zone), selon la zone. */
+const COL_PLACES = [
+  [0.22, 0.52, 0.8],
+  [0.35, 0.72],
+]
+
+/**
+ * La crête de la limite `k` d'une zone (`z` : 0 pour les Marches) : sa ligne de faîte part du milieu de
+ * la barrière qui borde la zone et serpente vers l'extérieur, jusqu'au-delà du bord de la carte pour les
+ * Marches, jusqu'au milieu de la barrière suivante pour les autres zones ; ses montagnes l'entourent,
+ * plus ou moins épaisses, sauf à ses cols. Chacune serpente à sa façon (ses vagues sont tirées de son numéro).
+ */
+function buildRidge(z: number, k: number): { ridge: Ridge; mountains: Polygon[] } {
+  const angle = k / ZONES[z].regions.length
+  const start = middleOf(z)
+  const cos = Math.cos(angle * TURN)
+  const sin = Math.sin(angle * TURN)
+  // Le bout de la zone, dans cette direction : le bord de la carte, ou le milieu de la barrière suivante.
+  const edge = z === 0 ? MAP_SIZE / 2 / Math.max(Math.abs(cos), Math.abs(sin)) : middleOf(z - 1)
+  const end = z === 0 ? edge + 300 : edge
+  const seed = 1000 + 100 * z + k
+  const [a, b, c] = [hashed(seed, 1), hashed(seed, 2), hashed(seed, 3)]
+  const wave = RIDGE_WAVES[z]
+  const steps = Math.ceil((end - start) / RIDGE_STEP)
+  const line: Point[] = []
+  const halves: number[] = []
+  for (let i = 0; i <= steps; i++) {
+    const r = start + ((end - start) * i) / steps
+    // Elle quitte la barrière tout droit, puis serpente de plus en plus.
+    const grow = Math.min(1, (r - start) / 600)
+    const sway = RIDGE_SWAY[z] * grow * (0.75 * Math.sin(TURN * (r / wave + a)) + 0.25 * Math.sin(TURN * (r / (0.6 * wave) + b)))
+    line.push(around(MAP_CENTER, r, angle + sway / (TURN * r)))
+    halves.push(RIDGE_HALF_WIDTH + RIDGE_WIDTH_WAVE * Math.sin(TURN * (r / 700 + c)))
+  }
+  const radii = line.map(radiusOf)
+  const ridge: Ridge = { zone: z, limit: k, line, radii, cols: [] }
+  // Les cols : à quelques endroits de la partie où l'on marche (hors de la barrière, et sur la carte).
+  const walkFrom = start + BARRIER_MAX_REACH
+  const walkTo = z === 0 ? edge : edge - BARRIER_MAX_REACH
+  const cols = COL_PLACES[z]
+    .slice(0, RIDGE_COLS[z])
+    .map((place, i) => walkFrom + (walkTo - walkFrom) * (place + (hashed(seed, 10 + i) - 0.5) * 0.1))
+  ridge.cols = cols.map((r) => roundPoint(crestAt(ridge, r)))
+  // Les morceaux de crête, d'un col à l'autre. Du côté d'un col, un morceau finit en pointe : le col
+  // s'évase, et ses deux pointes restent à COL_WIDTH l'une de l'autre.
+  const bounds = [start, ...cols.flatMap((r) => [r - COL_WIDTH / 2, r + COL_WIDTH / 2]), end]
+  const tip = RIDGE_HALF_WIDTH
+  const mountains: Polygon[] = []
+  for (let p = 0; p < bounds.length; p += 2) {
+    const [lo, hi] = [bounds[p], bounds[p + 1]]
+    const tipLo = p > 0 ? tip : 0
+    const tipHi = p + 2 < bounds.length ? tip : 0
+    const [from, to] = [lo + tipLo, hi - tipHi]
+    const crest = [crestAt(ridge, from), ...line.filter((_, i) => radii[i] > from && radii[i] < to), crestAt(ridge, to)]
+    const width = (point: Point) => halves[Math.min(halves.length - 1, Math.max(0, Math.round((radiusOf(point) - start) / ((end - start) / steps))))]
+    const left: Point[] = []
+    const right: Point[] = []
+    crest.forEach((point, i) => {
+      const before = crest[Math.max(0, i - 1)]
+      const after = crest[Math.min(crest.length - 1, i + 1)]
+      const dx = after.x - before.x
+      const dy = after.y - before.y
+      const norm = Math.sqrt(dx * dx + dy * dy) || 1
+      const half = width(point)
+      left.push(roundPoint({ x: point.x - (dy / norm) * half, y: point.y + (dx / norm) * half }))
+      right.push(roundPoint({ x: point.x + (dy / norm) * half, y: point.y - (dx / norm) * half }))
+    })
+    const tips = (radius: number, used: number) => (used > 0 ? [roundPoint(crestAt(ridge, radius))] : [])
+    mountains.push([...tips(lo, tipLo), ...left, ...tips(hi, tipHi), ...right.reverse()])
+  }
+  return { ridge, mountains }
+}
+
+/** Un point arrondi à l'unité : tout le monde a la même carte. */
+function roundPoint(point: Point): Point {
+  return { x: Math.round(point.x), y: Math.round(point.y) }
+}
+
+/** Les crêtes de chaque zone qui compte plusieurs régions, et leurs montagnes. */
+const RIDGE_SET = ZONES.map((zone, z) =>
+  zone.regions.length > 1 && z < BARRIERS.length ? zone.regions.map((_, k) => buildRidge(z, k)) : [],
+)
+/** Les crêtes de chaque zone, dans l'ordre de leurs limites. */
+const RIDGES_BY_ZONE: Ridge[][] = RIDGE_SET.map((built) => built.map((b) => b.ridge))
 
 // --- Les lieux saints et les places de départ ---
 
@@ -296,7 +464,7 @@ function hashed(a: number, b: number): number {
  * décalée d'une demi-place), chaque place un peu déplacée au hasard, sans place trop près du centre, du
  * bord, de l'entrée d'un grand campement ou d'un lieu saint.
  */
-function buildStarts(passes: Pass[], places: Place[]): Point[] {
+function buildStarts(passes: Pass[], places: Place[], mountains: Polygon[]): Point[] {
   const starts: Point[] = []
   const row = (START_SPACING * Math.sqrt(3)) / 2
   const far = (point: Point, from: Point) => (point.x - from.x) ** 2 + (point.y - from.y) ** 2 >= START_CLEAR ** 2
@@ -310,6 +478,7 @@ function buildStarts(passes: Pass[], places: Place[]): Point[] {
       if (point.x > MAP_SIZE - START_MARGIN || point.y > MAP_SIZE - START_MARGIN) continue
       if (radiusOf(point) < START_INNER) continue
       if (!passes.every((pass) => far(point, pass.entrance)) || !places.every((place) => far(point, place.position))) continue
+      if (!clearOfMountains(point, START_MOUNTAIN_CLEAR, mountains)) continue
       starts.push(point)
     }
   }
@@ -318,10 +487,10 @@ function buildStarts(passes: Pass[], places: Place[]): Point[] {
 
 // --- La force des monstres, selon l'endroit ---
 
-/** La zone d'un point (0 : les Marches), pour la force des monstres : l'anneau d'une barrière compte avec la zone qui l'entoure. */
+/** Le numéro de la zone d'un point (0 : les Marches), de part et d'autre du milieu de chaque barrière. */
 function levelZone(point: Point): number {
   const radius = radiusOf(point)
-  const z = BARRIERS.findIndex((barrier) => radius > barrier.inner)
+  const z = BARRIERS.findIndex((_, b) => radius > middleOf(b))
   return z < 0 ? BARRIERS.length : z
 }
 
@@ -371,14 +540,10 @@ const AROUND: Point[] = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => ({ x: Math.cos((k * 
 const BAND_CLEAR = 80
 const NODE_CLEAR = 50
 
-/**
- * Une montagne peut-elle se trouver à moins de `clearance` de ce point ? Les montagnes ne sont que les
- * barrières et les murs des cirques de leurs passages : loin de leur anneau, il n'y en a aucune.
- */
-export function nearBarrier(point: Point, clearance: number): boolean {
-  const radius = radiusOf(point)
-  const reach = (barrier: (typeof BARRIERS)[number]) => barrier.cirque + CIRQUE_WALL + clearance
-  return BARRIERS.some((barrier) => radius > barrier.inner - reach(barrier) && radius < barrier.outer + reach(barrier))
+/** Aucune montagne à moins de `clearance` de ce point (ni dessus, ni dans huit directions autour) ? */
+function clearOfMountains(point: Point, clearance: number, mountains: Polygon[]): boolean {
+  if (insideAny(point, mountains)) return false
+  return AROUND.every((d) => !insideAny({ x: point.x + d.x * clearance, y: point.y + d.y * clearance }, mountains))
 }
 
 /**
@@ -389,10 +554,7 @@ function freeLand(point: Point, clearance: number, land: Land): boolean {
   if (point.x < clearance || point.y < clearance || point.x > MAP_SIZE - clearance || point.y > MAP_SIZE - clearance) return false
   if (land.passes.some((pass) => gap(point, pass.center) < pass.radius + CIRQUE_WALL + clearance)) return false
   if (land.places.some((place) => gap(point, place.position) < PLACE_CLEAR)) return false
-  // Loin des barrières, inutile de chercher les montagnes une à une.
-  if (!nearBarrier(point, clearance)) return true
-  if (insideAny(point, land.mountains)) return false
-  return AROUND.every((d) => !insideAny({ x: point.x + d.x * clearance, y: point.y + d.y * clearance }, land.mountains))
+  return clearOfMountains(point, clearance, land.mountains)
 }
 
 /** Un point de la case (i, j) d'une grille de `cell` de côté, un peu déplacé, toujours le même (`salt` distingue les grilles). */
@@ -487,7 +649,7 @@ function buildEncampment(pass: Pass): EncampmentDef {
     y: Math.round(pass.center.y + pass.radius * (u * uy + v * ux)),
   })
   const level = ENCAMPMENT_LEVELS[pass.barrier]
-  const inner = BARRIERS[pass.barrier].inner
+  const middle = middleOf(pass.barrier)
   return {
     id: pass.id,
     name: `Grand campement · ${regionAt(pass.entrance)?.region.name ?? pass.id}`,
@@ -498,7 +660,7 @@ function buildEncampment(pass: Pass): EncampmentDef {
     gateFront: pass.gateFront,
     bands: CIRQUE_LAYOUT.map(({ kind, u, v, still }) => ({ kind, home: at(u, v), level: kind === 'warlord' ? level + 1 : level, still })),
     traps: CIRQUE_TRAPS.map(({ u, v }) => at(u, v)),
-    beyond: (point) => radiusOf(point) < inner && gap(point, pass.center) > pass.radius,
+    beyond: (point) => radiusOf(point) < middle && gap(point, pass.center) > pass.radius,
   }
 }
 
@@ -507,8 +669,10 @@ function buildEncampment(pass: Pass): EncampmentDef {
 export interface Geography {
   size: number
   center: Point
-  /** Les montagnes : les anneaux des barrières et les murs des cirques. */
+  /** Les montagnes : les chaînes des barrières, les murs des cirques, et les crêtes entre les régions. */
   mountains: Polygon[]
+  /** Les crêtes entre les régions voisines d'une même zone. */
+  ridges: Ridge[]
   /** Les passages, de la barrière extérieure à l'intérieure. */
   passes: Pass[]
   /** Les places de départ des cités. */
@@ -525,12 +689,13 @@ function buildGeography(): Geography {
   const barriers = BARRIERS.map((_, i) => buildBarrier(i))
   const passes = barriers.flatMap((b) => b.passes)
   const places = buildPlaces()
-  const mountains = barriers.flatMap((b) => b.mountains)
-  const starts = buildStarts(passes, places)
+  const mountains = [...barriers.flatMap((b) => b.mountains), ...RIDGE_SET.flat().flatMap((b) => b.mountains)]
+  const starts = buildStarts(passes, places, mountains)
   return {
     size: MAP_SIZE,
     center: { ...MAP_CENTER },
     mountains,
+    ridges: RIDGES_BY_ZONE.flat(),
     passes,
     starts,
     places,

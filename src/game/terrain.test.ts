@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clear, findRoute, inside, routeLength, walk, type Polygon } from './terrain.ts'
+import { clear, findRoute, inside, insideAny, routeLength, walk, type Polygon } from './terrain.ts'
 
 /** Un rectangle, de (x1, y1) à (x2, y2). */
 function rect(x1: number, y1: number, x2: number, y2: number): Polygon {
@@ -72,6 +72,33 @@ describe('le relief', () => {
     const barrier = rect(100, -50, 140, 350)
     expect(findRoute({ x: 0, y: 150 }, { x: 300, y: 150 }, [barrier], { width: 400, height: 300 })).toBeNull()
     expect(findRoute({ x: 0, y: 150 }, { x: 300, y: 150 }, [barrier])).not.toBeNull()
+  })
+
+  it('avec beaucoup de montagnes (rangées par cases), répond comme en les regardant toutes', () => {
+    // Une forêt de piliers, assez nombreux pour que la grille serve.
+    const pillars: Polygon[] = []
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 6; j++) pillars.push(rect(200 + i * 700, 150 + j * 900, 260 + i * 700, 700 + j * 900))
+    const alone = (polygons: Polygon[]) => polygons.map((polygon) => [polygon])
+    let seed = 7
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    for (let n = 0; n < 300; n++) {
+      const a = { x: random() * 6000, y: random() * 6000 }
+      const b = { x: random() * 6000, y: random() * 6000 }
+      expect(clear(a, b, pillars)).toBe(alone(pillars).every((one) => clear(a, b, one)))
+      expect(insideAny(a, pillars)).toBe(pillars.some((pillar) => inside(a, pillar)))
+    }
+    // Le chemin entre les piliers ne traverse aucun d'eux.
+    const route = findRoute({ x: 0, y: 400 }, { x: 5900, y: 5000 }, pillars)!
+    expect(routeIsClear(route, pillars)).toBe(true)
+  })
+
+  it('une porte fermée barre son passage sans servir de coin à contourner', () => {
+    const walls = [rect(100, 100, 300, 120), rect(100, 280, 300, 300), rect(100, 100, 120, 300)]
+    const door = rect(280, 100, 300, 300)
+    const from = { x: 500, y: 200 }
+    const to = { x: 200, y: 200 }
+    expect(findRoute(from, to, walls, undefined, [door])).toBeNull()
+    expect(findRoute(from, to, walls, undefined, [])).not.toBeNull()
   })
 
   it('avance le long d’un chemin coudé', () => {

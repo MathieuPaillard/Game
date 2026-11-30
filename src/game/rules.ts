@@ -1563,11 +1563,24 @@ export function marchDuration(state: GameState, from: Point, to: Point, hero: He
 
 // --- Le relief : les montagnes, et les portes des grands campements ---
 
-// Les montagnes et les portes fermées : un tableau par ensemble de portes fermées, gardé, pour que les
-// détours ne se calculent qu'une fois pour chacun.
-const OBSTACLES = new Map<string, Polygon[]>()
+// Les montagnes et les portes fermées : un tableau par ensemble de portes fermées, gardé (les montagnes y
+// sont rangées par cases une fois pour toutes), et les portes fermées seules, pour les chemins.
+const OBSTACLES = new Map<string, { obstacles: Polygon[]; gates: Polygon[] }>()
 /** Les montagnes et toutes les portes : aucune armée ne peut s'y arrêter. */
 const WALLS: Polygon[] = [...MOUNTAINS, ...ENCAMPMENTS.map((def) => def.gate)]
+
+/** Les portes fermées pour une armée partie de `from` (une armée au-delà d'une porte peut toujours revenir : elle s'ouvre de ce côté). */
+function closedFrom(state: GameState, from: Point): { obstacles: Polygon[]; gates: Polygon[] } {
+  const closed = ENCAMPMENTS.filter((def) => !state.encampments[def.id]?.gateOpen && !def.beyond(from))
+  const key = closed.map((def) => def.id).join(' ')
+  let set = OBSTACLES.get(key)
+  if (!set) {
+    const gates = closed.map((def) => def.gate)
+    set = { obstacles: [...MOUNTAINS, ...gates], gates }
+    OBSTACLES.set(key, set)
+  }
+  return set
+}
 
 /**
  * Ce qui barre le chemin d'une armée partie de `from` : les montagnes, et les portes des grands
@@ -1575,19 +1588,16 @@ const WALLS: Polygon[] = [...MOUNTAINS, ...ENCAMPMENTS.map((def) => def.gate)]
  * revenir : la porte s'ouvre de ce côté.
  */
 export function obstaclesFrom(state: GameState, from: Point): Polygon[] {
-  const closed = ENCAMPMENTS.filter((def) => !state.encampments[def.id]?.gateOpen && !def.beyond(from))
-  const key = closed.map((def) => def.id).join(' ')
-  let obstacles = OBSTACLES.get(key)
-  if (!obstacles) {
-    obstacles = [...MOUNTAINS, ...closed.map((def) => def.gate)]
-    OBSTACLES.set(key, obstacles)
-  }
-  return obstacles
+  return closedFrom(state, from).obstacles
 }
 
-/** Le chemin de `from` à `to`, qui contourne les montagnes : [from, …détours, to], ou null si rien n'y mène. */
+/**
+ * Le chemin de `from` à `to`, qui contourne les montagnes : [from, …détours, to], ou null si rien n'y
+ * mène. Les détours passent par les coins des montagnes, calculés une fois pour toutes ; les portes
+ * fermées barrent seulement les passages qu'elles ferment.
+ */
 export function routeBetween(state: GameState, from: Point, to: Point): Point[] | null {
-  return findRoute(from, to, obstaclesFrom(state, from), WORLD)
+  return findRoute(from, to, MOUNTAINS, WORLD, closedFrom(state, from).gates)
 }
 
 // --- Les zones d'activité : là où apparaissent bandes et gisements ---

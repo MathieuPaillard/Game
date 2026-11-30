@@ -3,12 +3,15 @@ import {
   BARRIERS,
   CAMP_KINDS,
   CAMP_SPOT_CLEAR,
+  COL_WIDTH,
   ENCAMPMENT_LEVELS,
   GREAT_TEMPLES,
   MAP_SIZE,
   START_CAMP_CLEAR,
   START_CLEAR,
   START_INNER,
+  RIDGE_COLS,
+  START_MOUNTAIN_CLEAR,
   ZONES,
   ZONE_LEVELS,
 } from './config.ts'
@@ -25,7 +28,7 @@ import {
   soloStart,
   zoneAt,
 } from './geography.ts'
-import { clear, findRoute, insideAny } from './terrain.ts'
+import { clear, findRoute, insideAny, routeLength } from './terrain.ts'
 
 const BOUNDS = { width: MAP_SIZE, height: MAP_SIZE }
 const { mountains, passes, starts, places, camps, encampments } = GEOGRAPHY
@@ -48,7 +51,8 @@ describe('la carte commune', () => {
     for (const polygon of closed) {
       for (const point of polygon) {
         expect(Number.isInteger(point.x) && Number.isInteger(point.y)).toBe(true)
-        expect(point.x >= 0 && point.x <= MAP_SIZE && point.y >= 0 && point.y <= MAP_SIZE).toBe(true)
+        // Les crêtes des Marches dépassent un peu du bord : on ne peut pas en faire le tour par là.
+        expect(point.x >= -600 && point.x <= MAP_SIZE + 600 && point.y >= -600 && point.y <= MAP_SIZE + 600).toBe(true)
       }
     }
   })
@@ -56,8 +60,17 @@ describe('la carte commune', () => {
   it('ses zones forment des anneaux autour du centre, chacune partagée en régions', () => {
     expect(zoneAt(MAP_CENTER)).toBe(ZONES[ZONES.length - 1].id)
     expect(zoneAt({ x: 10, y: 10 })).toBe(ZONES[0].id)
-    // L'anneau d'une barrière n'appartient à aucune zone.
-    expect(zoneAt(at((BARRIERS[0].inner + BARRIERS[0].outer) / 2, 0.3))).toBeNull()
+    // La chaîne d'une barrière couvre toujours le milieu de son anneau : on est d'un côté ou de l'autre.
+    const middle = (BARRIERS[0].inner + BARRIERS[0].outer) / 2
+    expect(zoneAt(at(middle + 1, 0.3))).toBe(ZONES[0].id)
+    expect(zoneAt(at(middle - 1, 0.3))).toBe(ZONES[1].id)
+    for (let turns = 0; turns < 1; turns += 1 / 720) {
+      for (const [b, barrier] of BARRIERS.entries()) {
+        const point = at((barrier.inner + barrier.outer) / 2, turns)
+        const inCirque = GEOGRAPHY.passes.some((pass) => pass.barrier === b && Math.hypot(point.x - pass.center.x, point.y - pass.center.y) < pass.radius + 150)
+        if (!inCirque) expect(insideAny(point, mountains)).toBe(true)
+      }
+    }
     // Chaque région de chaque zone se trouve à sa place, dans l'ordre (dans le sens des aiguilles d'une montre).
     const middles: Record<number, number> = { 1: 6500, 2: 3500, 3: 1000 }
     for (const zone of ZONES) {
@@ -85,6 +98,49 @@ describe('la carte commune', () => {
     // Chaque région des Marches en accueille beaucoup.
     for (let k = 0; k < ZONES[0].regions.length; k++) {
       expect(starts.filter((start) => regionAt(start)?.index === k).length).toBeGreaterThan(50)
+    }
+  })
+
+  it('entre deux régions voisines, une crête de montagnes, que l’on franchit par ses cols', () => {
+    // Une crête par limite, dans chaque zone qui compte plusieurs régions.
+    const limits = ZONES.slice(0, BARRIERS.length).reduce((sum, zone) => sum + (zone.regions.length > 1 ? zone.regions.length : 0), 0)
+    expect(GEOGRAPHY.ridges).toHaveLength(limits)
+    for (const ridge of GEOGRAPHY.ridges) {
+      const count = ZONES[ridge.zone].regions.length
+      expect(ridge.cols).toHaveLength(RIDGE_COLS[ridge.zone])
+      // Ses cols sont libres.
+      for (const col of ridge.cols) expect(insideAny(col, closed)).toBe(false)
+      // Ailleurs, sa crête barre le chemin : un trait droit d'une région à la voisine la heurte, et le
+      // chemin passe par un col.
+      const onMap = (p: { x: number; y: number }) => p.x > 300 && p.y > 300 && p.x < MAP_SIZE - 300 && p.y < MAP_SIZE - 300
+      // De part et d'autre d'un point de la crête : dans le sens des aiguilles d'une montre (vers la région
+      // `limit`), et à l'opposé, sur des terres libres, loin des cols.
+      const across = (crest: { x: number; y: number }) => {
+        const r = radiusOf(crest)
+        const along = { x: -(crest.y - MAP_CENTER.y) / r, y: (crest.x - MAP_CENTER.x) / r }
+        return {
+          after: { x: Math.round(crest.x + 400 * along.x), y: Math.round(crest.y + 400 * along.y) },
+          before: { x: Math.round(crest.x - 400 * along.x), y: Math.round(crest.y - 400 * along.y) },
+        }
+      }
+      const crest = ridge.line.find((point) => {
+        const { before, after } = across(point)
+        return (
+          ridge.cols.every((col) => distance(point, col) > COL_WIDTH / 2 + 250) &&
+          insideAny(point, mountains) &&
+          [before, after].every((p) => onMap(p) && !insideAny(p, closed))
+        )
+      })!
+      expect(crest).toBeDefined()
+      const { before, after } = across(crest)
+      expect(regionAt(after).index).toBe(ridge.limit)
+      expect(regionAt(before).index).toBe((ridge.limit - 1 + count) % count)
+      expect(clear(before, after, closed)).toBe(false)
+      const route = findRoute(before, after, mountains, BOUNDS, gates)
+      expect(route).not.toBeNull()
+      expect(routeLength(route!)).toBeGreaterThan(distance(before, after) + 50)
+      // Il passe par l'un de ses cols.
+      expect(ridge.cols.some((col) => route!.some((point) => distance(point, col) < COL_WIDTH))).toBe(true)
     }
   })
 
