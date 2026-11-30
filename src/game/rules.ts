@@ -2,7 +2,7 @@
 // Chaque fonction reçoit l'état de la partie (et l'heure) et renvoie un résultat sans rien modifier.
 // Le navigateur et le serveur utilisent exactement ces mêmes règles.
 
-import { counts, roundCap, strike, total, type Stack } from './battle.ts'
+import { counts, roundCap, statsOf, strike, total, type Stack, type StrikeResult } from './battle.ts'
 import {
   CAMPS,
   ENCAMPMENTS,
@@ -195,6 +195,15 @@ import {
   type UnitId,
   GUILD_TECHS,
   type GuildTechId,
+  DRAGON_STATS,
+  MORALE_ENCIRCLED,
+  MORALE_LOSS,
+  MORALE_MAX,
+  MORALE_REGAIN,
+  MORALE_SHAKEN,
+  MORALE_SHAKEN_MALUS,
+  POISON_ROUNDS,
+  type CombatStats,
 } from './config.ts'
 
 // --- L'état de la partie ---
@@ -489,6 +498,23 @@ export interface BattleRound {
   /** Ses lanceurs de sorts qui ont lancé leur sort à cette manche, et ceux qui étaient à court de mana. */
   spells?: UnitId[]
   drained?: UnitId[]
+  /** Ses coups critiques, et les coups des monstres que ses troupes ont esquivés. */
+  crits?: number
+  evaded?: number
+  /** Les points de vie que le poison lui a ôtés pendant la manche. */
+  poisoned?: number
+  /** Son moral à la fin de la manche (une armée ; la cité n'en a pas besoin). */
+  morale?: number
+  /** Démoralisés, des adversaires qu'elle combattait s'enfuient à la fin de la manche. */
+  fled?: number
+  /** À bout de moral, c'est elle qui fuit. */
+  routed?: true
+}
+
+/** Le poison qui ronge un combattant : ce qu'il lui ôte encore à chaque manche, et pendant combien de manches. */
+export interface Poison {
+  damage: number
+  rounds: number
 }
 
 /** Le dragon dans une bataille : son attaque, sa vie au début de la bataille et ce qu'il en reste. */
@@ -526,6 +552,10 @@ export interface FighterBase {
   start: number
   /** Les dégâts reçus à la dernière manche, pour l'animation. */
   taken: number
+  /** Son moral, de 0 à MORALE_MAX : ébranlé, il frappe moins fort ; à zéro, il fuit. */
+  morale: number
+  /** À bout de moral, il fuit à la fin de la manche. */
+  routed?: true
 }
 
 /** Ton camp, dans une mêlée : une de tes armées, ou la cité qui se défend (pendant un siège). */
@@ -553,6 +583,8 @@ export interface AllyFighter extends FighterBase {
   met: { ref: string; foe: Foe; monsters: Monsters }[]
   /** Sa part du butin des adversaires tombés, qu'elle emportera en quittant la mêlée. */
   loot: Partial<Resources>
+  /** Le poison qui la ronge, ou null. */
+  poison: Poison | null
 }
 
 /** L'autre camp : une bande de monstres (ou un raid), ou les défenseurs d'un camp. */
@@ -571,6 +603,10 @@ export interface FoeFighter extends FighterBase {
   burned?: number
   /** La manche où il frappe moins fort, touché par un cône de Givre à la manche d'avant. */
   chilled?: number
+  /** À la dernière manche : ses coups critiques, les coups qu'il a esquivés, et la vie que ses monstres ont regagnée. */
+  crits: number
+  evaded: number
+  regen: number
 }
 
 /** Une bataille en cours : une mêlée, avec une manche toutes les BATTLE_ROUND_SECONDS, jusqu'à ce qu'un camp tombe. */
@@ -630,6 +666,8 @@ export interface BattleReport {
   siege: SiegeReport | null
   /** Le dragon s'est battu : l'expérience gagnée, et s'il a été blessé ; null s'il n'était pas là. */
   dragon: DragonGain | null
+  /** À bout de moral, l'armée a fui : elle est rentrée à la cité avec ses survivants. */
+  routed?: true
 }
 
 /** Ce que le joueur a accompli depuis le début de la partie : les quêtes en tiennent compte. */
@@ -2895,6 +2933,8 @@ function armyFighter(state: GameState, army: FieldArmy, at: number, ambush: bool
     rounds: [],
     met: [],
     loot: {},
+    morale: MORALE_MAX,
+    poison: null,
   }
   return { ...fighter, start: fighterHealth(fighter).now }
 }
@@ -2930,6 +2970,8 @@ function cityFighter(state: GameState, at: number): AllyFighter {
     rounds: [],
     met: [],
     loot: {},
+    morale: MORALE_MAX,
+    poison: null,
   }
   return { ...fighter, start: fighterHealth(fighter).now }
 }
@@ -2952,6 +2994,10 @@ function monsterFighter(ref: string, foe: Foe, monsters: Monsters, at: number, m
     health,
     mana: manaNow(mana, monsterCastersIn(enemies), at),
     damageBy: {},
+    morale: MORALE_MAX,
+    crits: 0,
+    evaded: 0,
+    regen: 0,
   }
 }
 
@@ -3095,18 +3141,39 @@ function allyStacks(state: GameState, ally: AllyFighter): { stacks: Stack[]; hea
   const stacks: Stack[] = UNIT_IDS.map((id) => {
     const unit = getUnit(id)
     const factor = (1 + attackBonus + heroBonus(state, hero, 'familyAttack', unit.family)) * hunger * spellPower(unit, ally.mana[id])
-    return { family: unit.family, attack: unit.attack * factor, health: unit.health * ally.healthFactor, count: 0 }
+    return {
+      family: unit.family,
+      attack: unit.attack * factor,
+      health: unit.health * ally.healthFactor,
+      count: 0,
+      stats: fightingStats(unit, ally.mana[id]),
+    }
   })
   const health = UNIT_IDS.map((id) => ally.health[id])
   if (ally.siege) {
-    stacks.push({ ...WALL_GUARD, count: 0 })
+    stacks.push({ family: WALL_GUARD.family, attack: WALL_GUARD.attack, health: WALL_GUARD.health, count: 0, stats: statsOf(WALL_GUARD) })
     health.push(ally.siege.guardHealth)
   }
   if (ally.dragon) {
-    stacks.push({ family: DRAGON_FAMILY, attack: ally.dragon.attack * (1 + attackBonus) * hunger, health: ally.dragon.start, count: 0 })
+    stacks.push({
+      family: DRAGON_FAMILY,
+      attack: ally.dragon.attack * (1 + attackBonus) * hunger,
+      health: ally.dragon.start,
+      count: 0,
+      stats: statsOf({ family: DRAGON_FAMILY, stats: DRAGON_STATS }),
+    })
     health.push(ally.dragon.health)
   }
   return { stacks, health }
+}
+
+/**
+ * Les caractéristiques d'une troupe ou d'un monstre au combat (celles de sa famille, sauf les siennes) :
+ * un lanceur de sorts à court de mana frappe de son bâton, et ce coup n'a rien de magique.
+ */
+function fightingStats(def: { family: Family; stats?: Partial<CombatStats>; spellCost?: number }, points: number | undefined): CombatStats {
+  const stats = statsOf(def)
+  return def.spellCost !== undefined && !canCast(def.spellCost, points) ? { ...stats, magic: false } : stats
 }
 
 /**
@@ -3166,10 +3233,40 @@ function foeStacks(foe: FoeFighter): { stacks: Stack[]; health: number[] } {
   return {
     stacks: ids.map((id) => {
       const monster = getMonster(id)
-      return { family: monster.family, attack: monster.attack * spellPower(monster, foe.mana[id]), health: monster.health, count: 0 }
+      return {
+        family: monster.family,
+        attack: monster.attack * spellPower(monster, foe.mana[id]),
+        health: monster.health,
+        count: 0,
+        stats: fightingStats(monster, foe.mana[id]),
+      }
     }),
     health: ids.map((id) => foe.health[id] ?? 0),
   }
+}
+
+/**
+ * Ce combattant fuit-il quand son moral tombe à zéro ? Pas la cité, ni un camp (qui défend son repaire),
+ * ni un chef d'un grand campement, ni des monstres qui ne connaissent pas la peur.
+ */
+function fearless(state: GameState, fighter: AllyFighter | FoeFighter): boolean {
+  if (isAlly(fighter)) return fighter.army === null
+  if (fighter.camp !== null) return true
+  const band = fighter.band === null ? undefined : getBand(state, fighter.band)
+  if (band?.still) return true
+  const standing = (Object.keys(fighter.health) as MonsterId[]).filter((id) => (fighter.health[id] ?? 0) > 1e-9)
+  return standing.length > 0 && standing.every((id) => getMonster(id).stats?.fearless === true)
+}
+
+/**
+ * Le moral d'un combattant après une manche : ses pertes de la manche (une part de sa vie du début)
+ * l'entament, l'encerclement aussi ; une manche sans pertes lui en rend un peu. Sans peur, il reste au plein.
+ */
+function moraleAfter(morale: number, lostShare: number, surrounded: boolean, brave: boolean): number {
+  if (brave) return MORALE_MAX
+  let next = morale - Math.max(0, lostShare) * MORALE_LOSS - (surrounded ? MORALE_ENCIRCLED : 0)
+  if (lostShare <= 1e-9 && !surrounded) next += MORALE_REGAIN
+  return Math.min(MORALE_MAX, Math.max(0, next))
 }
 
 /**
@@ -3209,10 +3306,15 @@ function apportion(amount: number, weights: number[]): number[] {
 }
 
 /**
- * Une manche : chaque combattant frappe sa cible, tous en même temps, avec le bonus de sa place (de
- * côté, de dos) et le malus d'un combattant encerclé. Chaque assaillant ne peut ôter à sa cible qu'une
- * part de sa vie du début (roundCap) : face à un seul adversaire, une bataille dure au moins
- * MIN_BATTLE_ROUNDS manches ; face à plusieurs, elle va bien plus vite. Puis on relève ceux qui sont tombés.
+ * Une manche. Elle se joue en trois temps, des plus rapides aux plus lents (CombatStats.speed) : dans
+ * chaque temps, les groupes de cette vitesse frappent la cible de leur combattant, tous ensemble, avec le
+ * bonus de leur place (de côté, de dos), le malus de l'encerclement et du moral ébranlé ; ceux qu'un
+ * temps plus rapide a abattus ne frappent plus. Le hasard décide des coups qui portent, de ceux qu'on
+ * esquive et des critiques (sa clef : la graine de la partie, la bataille, la manche, le combattant).
+ * Chaque assaillant ne peut ôter à sa cible qu'une part de sa vie du début (roundCap) : face à un seul
+ * adversaire, une bataille dure au moins MIN_BATTLE_ROUNDS manches ; face à plusieurs, bien plus vite.
+ * À la fin de la manche, le poison ronge, les monstres qui le peuvent se régénèrent, les soigneurs
+ * soignent, le moral de chacun bouge, puis on relève ceux qui sont tombés (et ceux qui fuient).
  */
 function playRound(state: GameState, battleId: number, at: number): GameState {
   const battle = getBattle(state, battleId)
@@ -3220,54 +3322,85 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
   const groups = new Map<string, { stacks: Stack[]; health: number[] }>()
   for (const ally of battle.allies) groups.set(ally.ref, allyStacks(state, ally))
   for (const foe of battle.foes) groups.set(foe.ref, foeStacks(foe))
+  // La vie de chaque groupe au fil de la manche : chaque temps frappe d'après ce qu'a laissé le précédent.
+  const current = new Map<string, number[]>()
+  for (const [ref, group] of groups) current.set(ref, [...group.health])
 
   const round = battle.round + 1
   const nature = dragonNature(state)
   // Les dragons qui crachent leur cône de flammes à cette manche : ils ne mordent pas.
   const breathing = new Set(battle.allies.filter(breathes).map((ally) => ally.ref))
-
-  // Les coups, calculés d'après la vie de chacun au début de la manche.
+  // Ce que chacun a infligé à chacun (une entrée par coup porté, pour les pertes et le butin).
+  const strikes: { from: string; to: string; damage: number; breath: boolean }[] = []
   const hits = new Map<string, number[]>()
-  const strikes: { from: string; to: string; damage: number }[] = []
-  const hit = (to: FighterBase, damage: number[]) =>
-    hits.set(to.ref, (hits.get(to.ref) ?? damage.map(() => 0)).map((sum, i) => sum + damage[i]))
-  for (const fighter of [...battle.allies, ...battle.foes]) {
-    const target = fighterOf(battle, fighter.target)
-    if (!target) continue
-    const from = groups.get(fighter.ref)!
-    const to = groups.get(target.ref)!
+  const crits = new Map<string, number>()
+  const evaded = new Map<string, number>()
+  const poisoned = new Map<string, number>()
+  const add = (map: Map<string, number>, ref: string, amount: number) => map.set(ref, (map.get(ref) ?? 0) + amount)
+  const dealtTo = (from: string, to: string, breath: boolean) =>
+    strikes.reduce((sum, s) => (s.from === from && s.to === to && s.breath === breath ? sum + s.damage : sum), 0)
+
+  // Le facteur des coups d'un combattant : sa place, l'encerclement, le gel d'un cône de Givre, le moral.
+  const factorOf = (fighter: AllyFighter | FoeFighter) => {
     let factor =
       (1 + flankBonus(relativeSlot(battle, fighter))) * (encircled(battle, fighter.ref) ? 1 - ENCIRCLED_ATTACK_MALUS : 1)
-    // Touché par un cône de Givre à la manche d'avant, un monstre frappe moins fort.
     if ('foe' in fighter && fighter.chilled === round) factor *= 1 - (nature?.chill ?? 0)
-    // Le dragon qui crache son cône ne mord pas : c'est le dernier groupe de son camp.
-    const bite = breathing.has(fighter.ref) ? from.stacks.length - 1 : -1
-    const boosted = from.stacks.map((stack, i) => ({ ...stack, attack: i === bite ? 0 : stack.attack * factor }))
-    const damage = strike(boosted, from.health, to.stacks, to.health, roundCap(target.start))
-    hit(target, damage)
-    strikes.push({ from: fighter.ref, to: target.ref, damage: total(damage) })
+    if (fighter.morale < MORALE_SHAKEN) factor *= 1 - MORALE_SHAKEN_MALUS
+    return factor
   }
 
-  // Le cône de flammes : il touche la cible de l'armée, puis les adversaires les plus proches. Chaque
-  // adversaire touché ne perd qu'une part de sa vie, comme sous les coups d'un assaillant de plus.
   const breaths = new Map<string, { foes: string[]; damage: number }>()
-  for (const ally of battle.allies) {
-    if (!breathing.has(ally.ref)) continue
-    const from = groups.get(ally.ref)!
-    const last = from.stacks.length - 1
-    const flames: Stack = { ...from.stacks[last], attack: from.stacks[last].attack * DRAGON_BREATH_POWER * (nature?.breath ?? 1) }
-    const burned = coneTargets(state, battle, ally, at, DRAGON_BREATH_TARGETS + (nature?.extraTargets ?? 0))
-    let dealt = 0
-    for (const foe of burned) {
-      const to = groups.get(foe.ref)!
-      const damage = strike([flames], [from.health[last]], to.stacks, to.health, roundCap(foe.start))
-      hit(foe, damage)
-      strikes.push({ from: ally.ref, to: foe.ref, damage: total(damage) })
-      dealt += total(damage)
+  for (const speed of [3, 2, 1]) {
+    const blows: { from: string; to: string; result: StrikeResult; breath: boolean }[] = []
+    for (const fighter of [...battle.allies, ...battle.foes]) {
+      const target = fighterOf(battle, fighter.target)
+      if (!target) continue
+      const from = groups.get(fighter.ref)!
+      const factor = factorOf(fighter)
+      // Le dragon qui crache son cône ne mord pas : c'est le dernier groupe de son camp.
+      const bite = breathing.has(fighter.ref) ? from.stacks.length - 1 : -1
+      const striking = from.stacks.map((stack, i) => ({
+        ...stack,
+        attack: i === bite || (stack.stats?.speed ?? 2) !== speed ? 0 : stack.attack * factor,
+      }))
+      if (striking.every((stack) => stack.attack <= 0)) continue
+      const cap = Math.max(0, roundCap(target.start) - dealtTo(fighter.ref, target.ref, false))
+      const luck = [state.seed, battle.id, round, fighter.ref, speed]
+      const result = strike(striking, current.get(fighter.ref)!, groups.get(target.ref)!.stacks, current.get(target.ref)!, cap, luck)
+      blows.push({ from: fighter.ref, to: target.ref, result, breath: false })
     }
-    breaths.set(ally.ref, { foes: burned.map((foe) => foe.ref), damage: dealt })
+    // Le cône de flammes, au temps du dragon : il touche la cible de l'armée, puis les adversaires les
+    // plus proches. Chaque adversaire touché ne perd qu'une part de sa vie, comme sous les coups d'un assaillant de plus.
+    for (const ally of battle.allies) {
+      if (!breathing.has(ally.ref)) continue
+      const from = groups.get(ally.ref)!
+      const last = from.stacks.length - 1
+      if ((from.stacks[last].stats?.speed ?? 2) !== speed) continue
+      const flames: Stack = { ...from.stacks[last], attack: from.stacks[last].attack * DRAGON_BREATH_POWER * (nature?.breath ?? 1) }
+      const burned = coneTargets(state, battle, ally, at, DRAGON_BREATH_TARGETS + (nature?.extraTargets ?? 0))
+      let dealt = 0
+      for (const foe of burned) {
+        const luck = [state.seed, battle.id, round, ally.ref, 'souffle', foe.ref]
+        const result = strike([flames], [current.get(ally.ref)![last]], groups.get(foe.ref)!.stacks, current.get(foe.ref)!, roundCap(foe.start), luck)
+        blows.push({ from: ally.ref, to: foe.ref, result, breath: true })
+        dealt += total(result.damage)
+      }
+      breaths.set(ally.ref, { foes: burned.map((foe) => foe.ref), damage: dealt })
+    }
+    // Les coups de ce temps portent tous ensemble.
+    for (const { from, to, result, breath } of blows) {
+      const health = current.get(to)!
+      result.damage.forEach((damage, i) => (health[i] = Math.max(0, health[i] - damage)))
+      hits.set(to, (hits.get(to) ?? result.damage.map(() => 0)).map((sum, i) => sum + result.damage[i]))
+      strikes.push({ from, to, damage: total(result.damage), breath })
+      add(crits, from, result.crits)
+      add(evaded, to, result.dodged)
+      if (result.poison > 0) add(poisoned, to, result.poison)
+    }
   }
   const burned = new Set([...breaths.values()].flatMap((breath) => breath.foes))
+  // Ceux qui fuient à la fin de la manche, et ce que chacun des tiens combattait (pour son journal).
+  const fleeing = new Set<string>()
 
   // Les monstres reçoivent leurs coups ; ceux qu'ils perdent sont comptés à ceux des tiens qui les ont frappés.
   const kills = new Map<string, Monsters>()
@@ -3278,36 +3411,79 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     // Ses lanceurs de sorts qui ont frappé de leur sort le paient ; tous récupèrent un peu de mana.
     const cast = strikingCasters(ids, ids.map(getMonster), spent.mana, before, fighterOf(battle, spent.target) !== undefined)
     const mana = manaAfterRound(spent.mana, monsterCastersIn(spent.enemies), cast, (id) => getMonster(id).spellCost ?? 0)
-    const foe = { ...spent, mana }
-    const damage = hits.get(foe.ref)
-    if (!damage) return { ...foe, taken: 0 }
-    const after = group.health.map((hp, i) => Math.max(0, hp - damage[i]))
-    const left = counts(group.stacks, after)
-    const strikers = strikes.filter((s) => s.to === foe.ref)
+    const after = current.get(spent.ref)!
+    const struck = counts(group.stacks, after)
+    const strikers = strikes.filter((s) => s.to === spent.ref)
     ids.forEach((id, i) => {
-      apportion(before[i] - left[i], strikers.map((s) => s.damage)).forEach((count, k) => {
+      apportion(before[i] - struck[i], strikers.map((s) => s.damage)).forEach((count, k) => {
         if (count === 0) return
         const tally = { ...(kills.get(strikers[k].from) ?? {}) }
         tally[id] = (tally[id] ?? 0) + count
         kills.set(strikers[k].from, tally)
       })
     })
-    const damageBy = { ...foe.damageBy }
+    // Les monstres qui se régénèrent (les trolls) : chacun de ceux qui sont encore debout retrouve une part
+    // de sa vie (sans dépasser la vie du groupe au début de la mêlée) ; moins ils sont, moins ils en regagnent.
+    let regen = 0
+    ids.forEach((id, i) => {
+      const rate = getMonster(id).stats?.regen ?? 0
+      if (rate <= 0 || after[i] <= 1e-9) return
+      const each = getMonster(id).health
+      const living = Math.ceil(after[i] / each - 1e-9)
+      const full = (spent.enemies[id] ?? 0) * each
+      const gained = Math.min(full - after[i], rate * living * each)
+      if (gained > 0) {
+        after[i] += gained
+        regen += gained
+      }
+    })
+    const damageBy = { ...spent.damageBy }
     for (const s of strikers) damageBy[s.from] = (damageBy[s.from] ?? 0) + s.damage
     const health: Monsters = {}
     ids.forEach((id, i) => (health[id] = after[i]))
-    if (!burned.has(foe.ref)) return { ...foe, health, taken: total(damage), damageBy }
+    const taken = total(hits.get(spent.ref) ?? [])
+    const lostShare = spent.start > 0 ? (total(group.health) - total(after)) / spent.start : 0
+    const updated: FoeFighter = {
+      ...spent,
+      mana,
+      health,
+      taken,
+      damageBy,
+      crits: Math.round(crits.get(spent.ref) ?? 0),
+      evaded: Math.round(evaded.get(spent.ref) ?? 0),
+      regen: Math.round(regen),
+    }
+    const brave = fearless(state, updated)
+    updated.morale = moraleAfter(spent.morale, lostShare, encircled(battle, spent.ref), brave)
+    if (!brave && updated.morale <= 0 && sumOf(foeSurvivors(updated)) > 0) {
+      updated.routed = true
+      fleeing.add(spent.ref)
+    }
+    if (!burned.has(spent.ref)) return updated
     // Touché par le cône : il brûle, et un dragon de Givre l'affaiblit pour la manche suivante.
-    const chilled = (nature?.chill ?? 0) > 0 ? round + 1 : foe.chilled
-    return { ...foe, health, taken: total(damage), damageBy, burned: round, chilled }
+    const chilled = (nature?.chill ?? 0) > 0 ? round + 1 : spent.chilled
+    return { ...updated, burned: round, chilled }
   })
 
   // Les tiens reçoivent les leurs, et chacun note la manche dans son journal.
   const allies = battle.allies.map((ally) => {
     const group = groups.get(ally.ref)!
-    const damage = hits.get(ally.ref) ?? group.stacks.map(() => 0)
-    const after = group.health.map((hp, i) => Math.max(0, hp - damage[i]))
+    const after = current.get(ally.ref)!
     const before = counts(group.stacks, group.health)
+    // Le poison des manches d'avant ronge ses troupes (pas les gardes ni le dragon), selon leur nombre.
+    let poisonDamage = 0
+    if (ally.poison) {
+      const troops = UNIT_IDS.map((_, i) => (after[i] > 1e-9 ? before[i] : 0))
+      const people = total(troops)
+      if (people > 0) {
+        UNIT_IDS.forEach((_, i) => {
+          const share = (ally.poison!.damage * troops[i]) / people
+          const bite = Math.min(after[i], share)
+          after[i] -= bite
+          poisonDamage += bite
+        })
+      }
+    }
     const struck = counts(group.stacks, after)
     // Ses soigneurs encore debout, s'ils ont assez de mana, rendent de la vie à ses troupes : des tombés se relèvent.
     const { healed, casters: healers } = healTroops(ally, struck, after, 1 + techBonus(state, 'heal'))
@@ -3325,9 +3501,10 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     const spells = UNIT_IDS.filter((id) => strikers.includes(id) || healers.includes(id))
     const mana = manaAfterRound(ally.mana, castersIn(ally.sent), spells, (id) => getUnit(id).spellCost ?? 0)
     const drained = CASTER_IDS.filter((id) => before[UNIT_IDS.indexOf(id)] > 0 && !canCast(getUnit(id).spellCost, ally.mana[id]))
+    const taken = total(hits.get(ally.ref) ?? []) + poisonDamage
     const played: BattleRound = {
-      dealt: Math.round(strikes.find((s) => s.from === ally.ref)?.damage ?? 0),
-      taken: Math.round(total(damage)),
+      dealt: Math.round(strikes.reduce((sum, s) => (s.from === ally.ref && !s.breath ? sum + s.damage : sum), 0)),
+      taken: Math.round(taken),
       lost,
       enemyLost: kills.get(ally.ref) ?? {},
     }
@@ -3337,6 +3514,11 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     if (Object.keys(raised).length > 0) played.raised = raised
     if (spells.length > 0) played.spells = spells
     if (drained.length > 0) played.drained = drained
+    const critical = Math.round(crits.get(ally.ref) ?? 0)
+    if (critical > 0) played.crits = critical
+    const dodged = Math.round(evaded.get(ally.ref) ?? 0)
+    if (dodged > 0) played.evaded = dodged
+    if (Math.round(poisonDamage) > 0) played.poisoned = Math.round(poisonDamage)
     let index = UNIT_IDS.length
     let siege = ally.siege
     if (siege) {
@@ -3353,23 +3535,44 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     if (flank !== 'front') played.flank = flank
     const attackers = battle.foes.filter((foe) => foe.target === ally.ref).length
     if (attackers > 1) played.attackers = attackers
-    if (encircled(battle, ally.ref)) played.encircled = true
-    return { ...ally, health, siege, dragon, mana, taken: total(damage), rounds: [...ally.rounds, played] }
+    const surrounded = encircled(battle, ally.ref)
+    if (surrounded) played.encircled = true
+    // Les adversaires qu'elle combattait (sa cible, et ceux qui la frappaient) et qui s'enfuient.
+    const fought = battle.foes.filter((foe) => fleeing.has(foe.ref) && (foe.ref === ally.target || foe.target === ally.ref))
+    if (fought.length > 0) played.fled = fought.length
+    // Le poison des coups de cette manche agira aux suivantes ; celui d'avant s'épuise.
+    const fresh = poisoned.get(ally.ref) ?? 0
+    const lasting = ally.poison && ally.poison.rounds > 1 ? { damage: ally.poison.damage, rounds: ally.poison.rounds - 1 } : null
+    const poison =
+      fresh > 1e-9 ? { damage: Math.max(fresh, lasting?.damage ?? 0), rounds: POISON_ROUNDS } : lasting
+    const next: AllyFighter = { ...ally, health, siege, dragon, mana, taken, poison, rounds: [...ally.rounds, played] }
+    // Le moral d'une armée (la cité n'en manque jamais) : ses pertes de la manche, soins compris, et l'encerclement.
+    if (ally.army !== null) {
+      const lostShare = ally.start > 0 ? (total(group.health) - total(after)) / ally.start : 0
+      next.morale = moraleAfter(ally.morale, lostShare, surrounded, false)
+      played.morale = Math.round(next.morale)
+      if (next.morale <= 0 && !allyFallen(next)) {
+        played.routed = true
+        next.routed = true
+      }
+    }
+    return next
   })
 
   return settleRound(updateBattle(state, { ...battle, round: battle.round + 1, allies, foes }), battleId, at)
 }
 
 /**
- * Après une manche : les monstres tombés quittent la mêlée (leur butin se partage), puis les tiens.
- * Quand tous les monstres sont tombés, c'est une victoire pour tous les tiens, même ceux qui tombent
- * dans la même manche. Au-delà de MAX_BATTLE_ROUNDS, chacun repart sans vainqueur. Sinon, ceux dont
- * la cible est tombée en choisissent une autre.
+ * Après une manche : les monstres tombés quittent la mêlée (leur butin se partage), et ceux qui fuient
+ * aussi (c'est comme s'ils étaient vaincus), puis les tiens. Quand tous les monstres sont tombés ou ont
+ * fui, c'est une victoire pour tous les tiens, même ceux qui tombent ou fuient dans la même manche. Une
+ * armée à bout de moral se retire. Au-delà de MAX_BATTLE_ROUNDS, chacun repart sans vainqueur. Sinon,
+ * ceux dont la cible est partie en choisissent une autre.
  */
 function settleRound(state: GameState, battleId: number, at: number): GameState {
   const battle = getBattle(state, battleId)
   if (!battle) return state
-  const fallen = battle.foes.filter((foe) => sumOf(foeSurvivors(foe)) === 0)
+  const fallen = battle.foes.filter((foe) => foe.routed || sumOf(foeSurvivors(foe)) === 0)
   let next = state
   for (const foe of fallen) next = foeFalls(next, battleId, foe.ref, at)
   if (fallen.length === battle.foes.length) {
@@ -3382,6 +3585,10 @@ function settleRound(state: GameState, battleId: number, at: number): GameState 
     next = leave(next, battleId, ally.ref, at, 'defeat')
     // La cité est tombée : le siège est fini.
     if (!getBattle(next, battleId)) return next
+  }
+  // Les armées à bout de moral fuient : elles rentrent à la cité avec leurs survivants.
+  for (const ally of battle.allies) {
+    if (ally.routed && !allyFallen(ally)) next = leave(next, battleId, ally.ref, at, 'retreat')
   }
   const current = getBattle(next, battleId)
   if (!current) return next
@@ -3504,6 +3711,8 @@ function leave(state: GameState, battleId: number, ref: string, at: number, outc
   // Ses lanceurs de sorts gardent le mana qui leur reste : il remontera hors combat.
   const mana: ManaPool = { points: keepMana(ally.mana, castersIn(survivors)), at }
   const after: FieldArmy = { ...army, troops: survivors, load: mergeLoot(army.load, loot), fought, dragon, mana }
+  // En déroute, elle rentre à la cité.
+  if (ally.routed) return updateArmy(next, { ...after, status: 'marching', order: { type: 'city' } })
   const resume = ally.ambush && army.order !== null
   return updateArmy(next, resume ? { ...after, status: 'marching' } : { ...after, status: 'idle', order: null })
 }
@@ -3541,6 +3750,7 @@ function allyReport(
     hero,
     siege,
     dragon,
+    ...(ally.routed && outcome === 'retreat' ? { routed: true as const } : {}),
   }
 }
 

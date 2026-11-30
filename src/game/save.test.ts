@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { DRAGON_NATURES, QUESTS, RAID_CASTLE_LEVEL, RAID_FIRST_SECONDS, START_LEVELS, type CampKindId } from './config.ts'
+import {
+  MORALE_MAX, DRAGON_NATURES, QUESTS, RAID_CASTLE_LEVEL, RAID_FIRST_SECONDS, START_LEVELS, type CampKindId } from './config.ts'
 import { CAMPS, ENCAMPMENTS, GEOGRAPHY, soloStart } from './geography.ts'
 import { advance, bandPosition, distance, emptyArmy, emptyTechs, newGame, startMarch, type Foe } from './rules.ts'
 import { assaultAfter } from './events.ts'
@@ -285,6 +286,31 @@ describe('restoreState', () => {
     const restored = restoreState(JSON.parse(JSON.stringify(old)))!
     expect(restored.battles).toEqual([battle])
     expect(restored.reports.map((report) => report.foes)).toEqual([[{ type: 'camp', camp: 'wolfDen', kind: 'wolfDen' }]])
+  })
+
+  it('une mêlée d’avant le moral : chacun l’a au plein, sans poison', () => {
+    const game = { ...newGame('humans', T0), bands: [], nextBandAt: null, encampments: {} }
+    let fighting = startMarch({ ...game, troops: { ...game.troops, warrior: 30 } }, { type: 'camp', camp: campNear('goblinCamp') }, { ...emptyArmy(), warrior: 30 }, T0)
+    for (let t = T0 + 1000; fighting.battles.length === 0; t += 1000) fighting = advance(fighting, t)
+    const battle = fighting.battles[0]
+    const old = {
+      ...fighting,
+      battles: [
+        {
+          ...battle,
+          allies: battle.allies.map(({ morale: _m, poison: _p, ...ally }) => ally),
+          foes: battle.foes.map(({ morale: _m, crits: _c, evaded: _e, regen: _r, ...foe }) => foe),
+        },
+      ],
+    }
+    const restored = restoreState(JSON.parse(JSON.stringify(old)))!
+    expect(restored.battles).toEqual([battle])
+    expect(restored.battles[0].allies[0]).toMatchObject({ morale: MORALE_MAX, poison: null })
+    expect(restored.battles[0].foes[0]).toMatchObject({ morale: MORALE_MAX, crits: 0, evaded: 0, regen: 0 })
+    // Un moral ou un poison abîmés : la partie n'est pas reprise.
+    const broken = (ally: object) => ({ ...fighting, battles: [{ ...battle, allies: [{ ...battle.allies[0], ...ally }] }] })
+    expect(restoreState(JSON.parse(JSON.stringify(broken({ morale: 'haut' }))))).toBeNull()
+    expect(restoreState(JSON.parse(JSON.stringify(broken({ poison: { damage: 'beaucoup', rounds: 2 } }))))).toBeNull()
   })
 
   it('oublie une bande sans monstres, qu’une ancienne version laissait parfois sur la carte', () => {

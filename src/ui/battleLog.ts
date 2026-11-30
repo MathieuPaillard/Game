@@ -5,6 +5,7 @@ import {
   COUNTER_BONUS,
   DRAGON_FAMILY,
   ENCIRCLED_ATTACK_MALUS,
+  MORALE_MAX,
   REAR_ATTACK_BONUS,
   SIDE_ATTACK_BONUS,
   UNIT_IDS,
@@ -33,10 +34,19 @@ const SIEGE_OUTCOME_NAMES: Record<Outcome, string> = {
   draw: 'Siège sans vainqueur',
 }
 
-/** Le titre d'un rapport : « Victoire », « Défaite »… ou, pour un siège, « Raid repoussé », « Cité pillée »… (et « Piège ».) */
+/**
+ * Le titre d'un rapport : « Victoire », « Défaite »… ou, pour un siège, « Raid repoussé », « Cité pillée »…
+ * (et « Piège », et « Déroute » pour une armée qui a fui, à bout de moral).
+ */
 export function reportTitle(report: BattleReport): string {
   if (report.foe.type === 'trap') return 'Piège'
+  if (report.routed) return 'Déroute'
   return (report.siege ? SIEGE_OUTCOME_NAMES : OUTCOME_NAMES)[report.outcome]
+}
+
+/** « 3 coups critiques », « 1 coup esquivé » : un nombre et son nom, accordé. */
+function counted(count: number, one: string, many: string): string {
+  return `${formatAmount(count)} ${count > 1 ? many : one}`
 }
 
 /** Une sorte de bande et son niveau (tel que le voit le joueur, palier compris) : « Meute de loups (niv. 2) ». */
@@ -184,6 +194,20 @@ export function describeBattle(report: BattleReport): BattleStory {
       ? ` Encerclée, ton armée frappe moins fort (−${Math.round(ENCIRCLED_ATTACK_MALUS * 100)} %).`
       : ''
     const dragonFell = round.dragonFell ? ' Blessé, le dragon quitte le combat.' : ''
+    // Le hasard des coups, le poison, le moral, et ceux qui fuient.
+    const luck = [
+      round.crits ? `💥 ${counted(round.crits, 'coup critique', 'coups critiques')} pour tes troupes` : '',
+      round.evaded ? `💨 ${counted(round.evaded, 'coup esquivé', 'coups esquivés')} par tes troupes` : '',
+    ].filter((text) => text !== '')
+    const chance = luck.length ? ` ${luck.join(', ')}.` : ''
+    const poisoned = round.poisoned ? ` ☠️ Le poison ronge ton armée : ${formatAmount(round.poisoned)} points de vie.` : ''
+    const morale = round.morale !== undefined && round.morale < MORALE_MAX ? ` Moral : ${round.morale}.` : ''
+    const fled = round.fled
+      ? round.fled > 1
+        ? ` 🏳️ Démoralisés, ${round.fled} groupes de monstres s’enfuient !`
+        : ' 🏳️ Démoralisés, les monstres s’enfuient !'
+      : ''
+    const routed = round.routed ? ' 🏳️ À bout de moral, ton armée fuit vers la cité.' : ''
     const breath = round.breath
       ? ` 🔥 Le dragon crache un cône de flammes : ${round.breath.foes} adversaire${round.breath.foes > 1 ? 's' : ''} touché${round.breath.foes > 1 ? 's' : ''}, ${formatAmount(round.breath.damage)} dégâts.`
       : ''
@@ -191,7 +215,8 @@ export function describeBattle(report: BattleReport): BattleStory {
       title: `Manche ${i + 1}`,
       text:
         `${side} ${formatAmount(round.dealt)} dégâts${flank}${dealt}.${spellsText(round)}${breath} ` +
-        `${strikers} infligent ${formatAmount(round.taken)} dégâts${taken}.${healing}${encircled}${dragonFell}`,
+        `${strikers} infligent ${formatAmount(round.taken)} dégâts${taken}.${chance}${poisoned}${healing}${encircled}` +
+        `${dragonFell}${morale}${fled}${routed}`,
     }
   })
 
@@ -208,13 +233,17 @@ export function describeBattle(report: BattleReport): BattleStory {
         draw: `Après ${length}, le raid renonce et repart sans rien emporter.`,
       }
     : {
-        victory: UNIT_IDS.some((id) => report.sent[id] > report.lost[id])
-          ? `Victoire en ${length}.`
-          : `Victoire en ${length}, mais aucun de tes soldats n’a survécu pour rapporter le butin.`,
+        victory: !UNIT_IDS.some((id) => report.sent[id] > report.lost[id])
+          ? `Victoire en ${length}, mais aucun de tes soldats n’a survécu pour rapporter le butin.`
+          : report.rounds.some((round) => round.fled)
+            ? `Victoire en ${length} : démoralisés, les monstres ont fui.`
+            : `Victoire en ${length}.`,
         defeat: report.dragon
           ? `Défaite en ${length} : ton escorte a été anéantie, et le dragon ne se bat jamais seul.`
           : `Défaite en ${length} : ton armée a été anéantie.`,
-        retreat: `Après ${length}, tu as ordonné la retraite.`,
+        retreat: report.routed
+          ? `Après ${length}, à bout de moral, ton armée a fui vers la cité avec ses survivants.`
+          : `Après ${length}, tu as ordonné la retraite.`,
         draw: `Après ${length}, les deux camps se séparent sans vainqueur.`,
       }
   const ending = endings[report.outcome]

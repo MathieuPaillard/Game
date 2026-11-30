@@ -54,6 +54,7 @@ import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration } from './format'
 import { monsterMana, restingMana, tired } from './mana'
+import { statLines, traitLines } from './stats'
 import { STATUS_ICONS, armyStatusText, bandName } from './world'
 
 // La fiche d'une cible : un camp, une bande de monstres (ou un raid en marche vers la cité) ou un
@@ -338,6 +339,9 @@ const fieldArmies = computed(() =>
           <span aria-hidden="true">{{ f.monster.icon }}</span> {{ f.monster.name }} <strong>{{ f.count }}</strong>
           <span class="muted"> · se battent comme des {{ getUnit(f.monster.family).name }}</span>
           <span v-if="f.monster.spellCost !== undefined" class="caster"> · lancent des sorts</span>
+          <span v-if="traitLines(f.monster).length" class="traits" :title="statLines(f.monster).join(' · ')">
+            {{ traitLines(f.monster).join(' · ') }}
+          </span>
         </li>
       </ul>
       <template v-if="foeMana.length">
@@ -475,6 +479,14 @@ const fieldArmies = computed(() =>
 
 .caster {
   color: var(--mana);
+}
+
+/* Les traits d'un monstre (rapide, armure, vole, sans peur…), sous son nom. */
+.traits {
+  display: block;
+  padding-left: 1.6rem;
+  font-size: 0.85rem;
+  color: var(--faded);
 }
 
 .sub-title {

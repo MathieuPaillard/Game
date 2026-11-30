@@ -73,6 +73,11 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
       continue
     }
     const ambush = report.ambush ? ' (embuscade)' : ''
+    // À bout de moral, l'armée a fui : elle rentre avec ses survivants.
+    if (report.routed) {
+      events.push(`Déroute contre : ${foesName(report)}${ambush}. À bout de moral, ton armée a fui vers la cité.`)
+      continue
+    }
     events.push(`${OUTCOME_NAMES[report.outcome]} contre : ${foesName(report)}${ambush}.`)
   }
   for (const army of before.armies) {

@@ -830,6 +830,8 @@ export interface UnitDef {
    * toute son attaque en le lançant, et de son bâton sinon (STAFF_ATTACK).
    */
   spellCost?: number
+  /** Ses caractéristiques de combat qui diffèrent de celles de sa famille (FAMILY_STATS). */
+  stats?: Partial<CombatStats>
 }
 
 /** Une troupe de base : son rang I, et les noms de ses rangs II à V. */
@@ -856,6 +858,74 @@ export const HEAL_SPELL_COST = 30
 export const ATTACK_SPELL_COST = 20
 /** À court de mana, un mage (ou un monstre lanceur de sorts) frappe de son bâton : cette part de son attaque (0.25 = un quart). */
 export const STAFF_ATTACK = 0.25
+
+// --- Les caractéristiques de combat ---
+// En plus de son attaque et de sa vie, chaque troupe, chaque monstre (et le dragon, et les gardes des
+// Remparts) a des caractéristiques, celles de sa famille (FAMILY_STATS) sauf celles qu'il change
+// (`stats`). Elles décident de qui frappe le premier dans une manche, des coups qui portent, de ceux
+// qu'on évite, de ceux qui frappent double, et de ce qu'arrête l'armure. Le hasard s'en mêle (chance.ts).
+
+export interface CombatStats {
+  /** L'armure : elle réduit les coups physiques à ARMOR_SCALE / (ARMOR_SCALE + défense) (50 : un tiers en moins). */
+  defense: number
+  /** La résistance à la magie : elle réduit de même les sorts. */
+  resistance: number
+  /** Ses coups sont des sorts : ils traversent l'armure, mais pas la résistance. */
+  magic: boolean
+  /** Sa vitesse, de 1 (lent) à 3 (rapide) : dans une manche, les plus rapides frappent les premiers. */
+  speed: number
+  /** Sa précision : la part de ses coups qui portent (0.9 : neuf sur dix), avant l'esquive de la cible. */
+  precision: number
+  /** Son esquive : la part des coups portés contre lui qu'il évite. */
+  dodge: number
+  /** Ses coups critiques : la part de ses coups qui frappent CRITICAL_POWER fois plus fort. */
+  critical: number
+  /** Ses coups percent l'armure : cette part de la défense de sa cible ne compte pas. */
+  pierce?: number
+  /** Il vole : les Guerriers et les Cavaliers ne l'atteignent qu'avec FLYING_PRECISION de leur précision. */
+  flying?: boolean
+  /** Il ne connaît pas la peur : son moral ne baisse jamais. */
+  fearless?: boolean
+  /** Il se régénère : à chaque manche, chacun de ceux qui sont encore debout retrouve cette part de sa vie. */
+  regen?: number
+  /** Ses coups empoisonnent : sa cible perd encore cette part des dégâts reçus à chacune des POISON_ROUNDS manches suivantes. */
+  poison?: number
+}
+
+/** Les caractéristiques de chaque famille : les Guerriers en armure, les Archers et les Cavaliers rapides, les Mages qui frappent par la magie. */
+export const FAMILY_STATS: Record<Family, CombatStats> = {
+  warrior: { defense: 40, resistance: 10, magic: false, speed: 2, precision: 0.9, dodge: 0.05, critical: 0.05 },
+  archer: { defense: 10, resistance: 15, magic: false, speed: 3, precision: 0.95, dodge: 0.1, critical: 0.12 },
+  rider: { defense: 25, resistance: 5, magic: false, speed: 3, precision: 0.85, dodge: 0.15, critical: 0.08 },
+  mage: { defense: 5, resistance: 40, magic: true, speed: 1, precision: 0.95, dodge: 0.05, critical: 0.1 },
+}
+/** L'armure et la résistance réduisent les coups à ARMOR_SCALE / (ARMOR_SCALE + armure). */
+export const ARMOR_SCALE = 100
+/** Un coup critique frappe 1,5 fois plus fort. */
+export const CRITICAL_POWER = 1.5
+/** Contre un monstre qui vole, les Guerriers et les Cavaliers n'ont que la moitié de leur précision. */
+export const FLYING_PRECISION = 0.5
+/** Le poison agit pendant trois manches. */
+export const POISON_ROUNDS = 3
+
+// Le moral : chaque combattant d'une mêlée (une armée, une bande, un raid) en a MORALE_MAX en y entrant.
+// Ses pertes et l'encerclement l'entament ; une manche sans pertes lui en rend un peu. Ébranlé (sous
+// MORALE_SHAKEN), il frappe moins fort ; à zéro, il fuit : une armée rentre à la cité avec ses
+// survivants, une bande ou un raid s'enfuit (c'est une victoire). La cité, les camps (qui défendent
+// leur repaire) et les chefs des grands campements ne fuient jamais, ni les monstres sans peur.
+export const MORALE_MAX = 100
+/**
+ * Perdre en une manche une part de sa vie du début ôte cette part de moral, fois MORALE_LOSS (10 % :
+ * 12,5 points) : sans autre malus, un combattant fuit quand il a perdu les quatre cinquièmes de sa vie.
+ */
+export const MORALE_LOSS = 125
+/** Encerclé, un combattant perd encore ces points de moral à chaque manche. */
+export const MORALE_ENCIRCLED = 6
+/** Une manche sans pertes lui en rend ces points. */
+export const MORALE_REGAIN = 4
+/** Sous ce moral, il est ébranlé : il perd cette part de son attaque (0.2 : 20 %). */
+export const MORALE_SHAKEN = 50
+export const MORALE_SHAKEN_MALUS = 0.2
 
 // Les forces et faiblesses forment un cycle :
 // Guerriers > Cavaliers > Archers > Mages > Guerriers.
@@ -955,6 +1025,7 @@ const LINES: LineDef[] = [
     attack: 16,
     health: 90,
     strongAgainst: 'rider',
+    stats: { defense: 60, resistance: 25 },
     cost: { food: 60, wood: 20, gold: 20, mana: 5 },
     trainingSeconds: 6,
     barracksLevel: 4,
@@ -972,6 +1043,7 @@ const LINES: LineDef[] = [
     attack: 22,
     health: 50,
     strongAgainst: 'mage',
+    stats: { defense: 25, pierce: 0.5 },
     cost: { food: 40, wood: 40, stone: 20, gold: 10 },
     trainingSeconds: 6,
     barracksLevel: 4,
@@ -989,6 +1061,7 @@ const LINES: LineDef[] = [
     attack: 26,
     health: 95,
     strongAgainst: 'archer',
+    stats: { dodge: 0.2, critical: 0.12 },
     cost: { food: 90, wood: 15, gold: 30 },
     trainingSeconds: 8,
     barracksLevel: 4,
@@ -1097,11 +1170,12 @@ export const STARVATION_ATTACK_MALUS = 0.3
 /** Une manche de bataille se joue toutes les 2 secondes : une bataille dure un moment. */
 export const BATTLE_ROUND_SECONDS = 2
 /**
- * À chaque manche, une troupe n'inflige que cette part de son attaque (0.15 = 15 %) : les coups
+ * À chaque manche, une troupe n'inflige que cette part de son attaque (0.21 = 21 %) : les coups
  * se répartissent sur plusieurs manches. Les deux camps sont ralentis de la même façon, la bataille
- * dure plus longtemps sans changer qui l'emporte.
+ * dure plus longtemps sans changer qui l'emporte. (Les coups manqués, les esquives et l'armure en
+ * retirent encore environ 30 % : c'était 15 % avant les caractéristiques de combat.)
  */
-export const BATTLE_DAMAGE_SCALE = 0.15
+export const BATTLE_DAMAGE_SCALE = 0.21
 /**
  * Une bataille dure au moins ce nombre de manches : en une manche, un camp ne perd jamais plus
  * d'un dixième de sa vie du début. Même une armée écrasante met un moment à finir le combat.
@@ -1612,37 +1686,43 @@ export interface MonsterDef {
    * À court de mana, il ne frappe qu'à STAFF_ATTACK de son attaque.
    */
   spellCost?: number
+  /**
+   * Ses caractéristiques de combat qui diffèrent de celles de sa famille (FAMILY_STATS), et ses traits :
+   * les squelettes en os résistent aux lames, les spectres ne craignent que la magie, les trolls se
+   * régénèrent, les vouivres et les harpies volent, les araignées, les scorpions et les vouivres empoisonnent.
+   */
+  stats?: Partial<CombatStats>
 }
 
 /** Ce qu'ont en commun les monstres qui lancent des sorts. */
 const SPELLCASTER = { family: 'mage', spellCost: ATTACK_SPELL_COST } as const
 
 export const MONSTERS: MonsterDef[] = [
-  { id: 'wolf', name: 'Loups', icon: '🐺', family: 'rider', attack: 12, health: 40, xp: 5, tier: 1 },
-  { id: 'goblin', name: 'Gobelins', icon: '👺', family: 'warrior', attack: 8, health: 35, xp: 4, tier: 1 },
-  { id: 'skeleton', name: 'Squelettes archers', icon: '💀', family: 'archer', attack: 11, health: 25, xp: 4, tier: 1 },
+  { id: 'wolf', name: 'Loups', icon: '🐺', family: 'rider', attack: 12, health: 40, xp: 5, tier: 1, stats: { dodge: 0.2 } },
+  { id: 'goblin', name: 'Gobelins', icon: '👺', family: 'warrior', attack: 8, health: 35, xp: 4, tier: 1, stats: { defense: 15, dodge: 0.1, critical: 0.08 } },
+  { id: 'skeleton', name: 'Squelettes archers', icon: '💀', family: 'archer', attack: 11, health: 25, xp: 4, tier: 1, stats: { defense: 50, resistance: 0, fearless: true } },
   { id: 'shaman', name: 'Chamans', icon: '🔥', ...SPELLCASTER, attack: 27, health: 20, xp: 6, tier: 1 },
-  { id: 'troll', name: 'Trolls', icon: '👹', family: 'warrior', attack: 40, health: 400, xp: 30, tier: 1 },
+  { id: 'troll', name: 'Trolls', icon: '👹', family: 'warrior', attack: 40, health: 400, xp: 30, tier: 1, stats: { defense: 30, speed: 1, regen: 0.005 } },
   // Les monstres de la fin de partie : des sangliers énormes, qui chargent comme des cavaliers, et
   // les vouivres, des serpents ailés des vieilles légendes, dont le venin agit comme une magie.
-  { id: 'boar', name: 'Sangliers géants', icon: '🐗', family: 'rider', attack: 20, health: 110, xp: 10, tier: 1 },
-  { id: 'wyvern', name: 'Vouivres', icon: '🐍', family: 'mage', attack: 55, health: 260, xp: 40, tier: 1 },
+  { id: 'boar', name: 'Sangliers géants', icon: '🐗', family: 'rider', attack: 20, health: 110, xp: 10, tier: 1, stats: { critical: 0.15 } },
+  { id: 'wyvern', name: 'Vouivres', icon: '🐍', family: 'mage', attack: 55, health: 260, xp: 40, tier: 1, stats: { flying: true, poison: 0.3 } },
   // Les monstres du palier II (Château 11 à 20) : deux fois plus forts environ, comme les troupes d'un rang de plus.
-  { id: 'bear', name: 'Ours des cavernes', icon: '🐻', family: 'rider', attack: 40, health: 220, xp: 21, tier: 2 },
-  { id: 'spider', name: 'Araignées géantes', icon: '🕷️', family: 'archer', attack: 30, health: 90, xp: 12, tier: 2 },
-  { id: 'wraith', name: 'Spectres', icon: '👻', ...SPELLCASTER, attack: 90, health: 80, xp: 16, tier: 2 },
+  { id: 'bear', name: 'Ours des cavernes', icon: '🐻', family: 'rider', attack: 40, health: 220, xp: 21, tier: 2, stats: { defense: 35 } },
+  { id: 'spider', name: 'Araignées géantes', icon: '🕷️', family: 'archer', attack: 30, health: 90, xp: 12, tier: 2, stats: { dodge: 0.15, poison: 0.4 } },
+  { id: 'wraith', name: 'Spectres', icon: '👻', ...SPELLCASTER, attack: 90, health: 80, xp: 16, tier: 2, stats: { defense: 80, resistance: 0, dodge: 0.25, fearless: true } },
   // Le palier III (Château 21 à 30).
-  { id: 'golem', name: 'Golems de pierre', icon: '🗿', family: 'warrior', attack: 80, health: 800, xp: 58, tier: 3 },
-  { id: 'harpy', name: 'Harpies', icon: '🦅', family: 'archer', attack: 60, health: 180, xp: 24, tier: 3 },
-  { id: 'lich', name: 'Liches', icon: '☠️', ...SPELLCASTER, attack: 180, health: 160, xp: 32, tier: 3 },
+  { id: 'golem', name: 'Golems de pierre', icon: '🗿', family: 'warrior', attack: 80, health: 800, xp: 58, tier: 3, stats: { defense: 100, resistance: 30, speed: 1, fearless: true } },
+  { id: 'harpy', name: 'Harpies', icon: '🦅', family: 'archer', attack: 60, health: 180, xp: 24, tier: 3, stats: { flying: true, dodge: 0.2 } },
+  { id: 'lich', name: 'Liches', icon: '☠️', ...SPELLCASTER, attack: 180, health: 160, xp: 32, tier: 3, stats: { resistance: 60, fearless: true } },
   // Le palier IV (Château 31 à 40).
-  { id: 'mammoth', name: 'Mammouths de guerre', icon: '🦣', family: 'rider', attack: 160, health: 880, xp: 86, tier: 4 },
-  { id: 'scorpion', name: 'Scorpions géants', icon: '🦂', family: 'archer', attack: 120, health: 360, xp: 48, tier: 4 },
-  { id: 'vampire', name: 'Seigneurs vampires', icon: '🧛', ...SPELLCASTER, attack: 360, health: 320, xp: 64, tier: 4 },
+  { id: 'mammoth', name: 'Mammouths de guerre', icon: '🦣', family: 'rider', attack: 160, health: 880, xp: 86, tier: 4, stats: { defense: 40, speed: 2 } },
+  { id: 'scorpion', name: 'Scorpions géants', icon: '🦂', family: 'archer', attack: 120, health: 360, xp: 48, tier: 4, stats: { defense: 60, poison: 0.4 } },
+  { id: 'vampire', name: 'Seigneurs vampires', icon: '🧛', ...SPELLCASTER, attack: 360, health: 320, xp: 64, tier: 4, stats: { resistance: 50, regen: 0.005 } },
   // Le palier V (Château 41 à 50).
-  { id: 'behemoth', name: 'Béhémoths', icon: '🦖', family: 'warrior', attack: 320, health: 3200, xp: 230, tier: 5 },
-  { id: 'chimera', name: 'Chimères', icon: '🦁', family: 'rider', attack: 320, health: 1760, xp: 172, tier: 5 },
-  { id: 'demon', name: 'Démons des abîmes', icon: '😈', ...SPELLCASTER, attack: 720, health: 640, xp: 127, tier: 5 },
+  { id: 'behemoth', name: 'Béhémoths', icon: '🦖', family: 'warrior', attack: 320, health: 3200, xp: 230, tier: 5, stats: { defense: 80, speed: 1 } },
+  { id: 'chimera', name: 'Chimères', icon: '🦁', family: 'rider', attack: 320, health: 1760, xp: 172, tier: 5, stats: { critical: 0.2 } },
+  { id: 'demon', name: 'Démons des abîmes', icon: '😈', ...SPELLCASTER, attack: 720, health: 640, xp: 127, tier: 5, stats: { resistance: 60, fearless: true } },
 ]
 
 export type CampKindId = 'wolfDen' | 'goblinCamp' | 'hauntedRuins' | 'trollLair' | 'wyvernNest'
@@ -2052,6 +2132,15 @@ export const DRAGON_HEALTH = 3000
 export const DRAGON_GROWTH = 1.3
 /** Il crache le feu : il se bat avec les forces et les faiblesses des mages (les archers le dominent). */
 export const DRAGON_FAMILY: Family = 'mage'
+/** Le dragon au combat : des écailles épaisses, un feu magique, rapide, il vole et ne craint rien. */
+export const DRAGON_STATS: Partial<CombatStats> = {
+  defense: 50,
+  resistance: 40,
+  speed: 3,
+  critical: 0.15,
+  flying: true,
+  fearless: true,
+}
 /** L'expérience pour passer au niveau 2, puis 1,6 fois plus à chaque niveau, jusqu'au niveau 10. */
 export const DRAGON_BASE_XP = 300
 export const DRAGON_XP_GROWTH = 1.6
@@ -2163,11 +2252,12 @@ export const RAID_LEVEL_EVERY = 2
 
 /** Chaque niveau de Remparts ajoute ce nombre de gardes, qui défendent la cité à chaque siège. */
 export const WALL_GUARDS_PER_LEVEL = 8
-/** Un garde des Remparts : il tire du haut des murs, comme un archer. */
-export const WALL_GUARD: { attack: number; health: number; family: Family } = {
+/** Un garde des Remparts : il tire du haut des murs, comme un archer, à l'abri des créneaux. */
+export const WALL_GUARD: { attack: number; health: number; family: Family; stats: Partial<CombatStats> } = {
   attack: 12,
   health: 45,
   family: 'archer',
+  stats: { defense: 30 },
 }
 /**
  * Le bonus de vie des troupes qui défendent la cité : WALL_HEALTH_MAX × niveau / (niveau +

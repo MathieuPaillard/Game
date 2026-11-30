@@ -1,16 +1,26 @@
-// La bataille, en manches successives : les deux camps frappent en même temps.
-// Pas de hasard : les mêmes armées donnent toujours le même résultat.
+// La bataille, en manches successives : les deux camps frappent pendant la même manche.
 // Dans le jeu, une manche se joue toutes les quelques secondes (voir BATTLE_ROUND_SECONDS) :
 // une bataille dure donc un moment, et on peut battre en retraite avant la fin. À chaque manche,
 // une troupe ne porte qu'une partie de ses coups (BATTLE_DAMAGE_SCALE), et un camp ne perd jamais
 // plus d'une part de sa vie du début (MIN_BATTLE_ROUNDS) : une bataille dure au moins dix manches.
+//
+// Chaque coup suit les caractéristiques des combattants (CombatStats) : il porte selon la précision de
+// l'assaillant, la cible l'esquive ou non, il peut être critique, puis l'armure (ou la résistance, contre
+// un sort) en arrête une part. Avec une clef de hasard (chance.ts), ces tirages varient d'une manche à
+// l'autre, toujours les mêmes pour la même clef ; sans clef, chaque coup compte pour sa moyenne.
 
+import { successes, type ChanceKey } from './chance.ts'
 import {
+  ARMOR_SCALE,
   BATTLE_DAMAGE_SCALE,
   COUNTER_BONUS,
+  CRITICAL_POWER,
+  FAMILY_STATS,
+  FLYING_PRECISION,
   MAX_BATTLE_ROUNDS,
   MIN_BATTLE_ROUNDS,
   UNITS,
+  type CombatStats,
   type Family,
 } from './config.ts'
 
@@ -21,6 +31,24 @@ export interface Stack {
   attack: number
   health: number
   count: number
+  /** Ses caractéristiques de combat ; sans elles, un combattant simple : il touche toujours, sans armure. */
+  stats?: CombatStats
+}
+
+/** Un combattant simple : il touche toujours, n'esquive rien, sans armure ni coup critique. */
+export const PLAIN_STATS: CombatStats = {
+  defense: 0,
+  resistance: 0,
+  magic: false,
+  speed: 2,
+  precision: 1,
+  dodge: 0,
+  critical: 0,
+}
+
+/** Les caractéristiques d'une troupe ou d'un monstre : celles de sa famille, sauf celles qu'il change. */
+export function statsOf(def: { family: Family; stats?: Partial<CombatStats> }): CombatStats {
+  return { ...FAMILY_STATS[def.family], ...def.stats }
 }
 
 /** Ce qui s'est passé pendant une manche. */
@@ -73,6 +101,74 @@ export interface RoundCaps {
   defenders: number
 }
 
+/** Les coups d'un camp sur un autre pendant une manche. */
+export interface StrikeResult {
+  /** Les dégâts que reçoit chaque groupe adverse. */
+  damage: number[]
+  /** Les coups qui ont manqué leur cible, ceux qu'elle a esquivés, et les coups critiques. */
+  missed: number
+  dodged: number
+  crits: number
+  /** Les dégâts des coups empoisonnés, qui en préparent d'autres (voir CombatStats.poison). */
+  poison: number
+}
+
+/**
+ * Les coups d'un seul camp sur un autre pendant une manche (dans une mêlée, chaque troupe frappe sa
+ * propre cible) : chaque groupe frappe tous les groupes adverses, au prorata de leur nombre. `cap`
+ * limite le total de ces dégâts (voir roundCap). `luck` : la clef du hasard de ces coups ; sans elle,
+ * chaque coup compte pour sa moyenne.
+ */
+export function strike(
+  from: Stack[],
+  fromHealth: number[],
+  to: Stack[],
+  toHealth: number[],
+  cap = Infinity,
+  luck?: ChanceKey,
+): StrikeResult {
+  const fromCounts = counts(from, fromHealth)
+  const toCounts = counts(to, toHealth)
+  const targets = total(toCounts)
+  const damage = to.map(() => 0)
+  const result: StrikeResult = { damage, missed: 0, dodged: 0, crits: 0, poison: 0 }
+  if (targets === 0) return result
+  from.forEach((attacker, i) => {
+    if (fromCounts[i] === 0 || attacker.attack <= 0) return
+    const a = attacker.stats ?? PLAIN_STATS
+    to.forEach((target, j) => {
+      if (toCounts[j] === 0) return
+      const t = target.stats ?? PLAIN_STATS
+      const aimed = (fromCounts[i] * toCounts[j]) / targets
+      const melee = attacker.family === 'warrior' || attacker.family === 'rider'
+      const precision = a.precision * (t.flying && melee ? FLYING_PRECISION : 1)
+      const key = (what: string) => luck && [...luck, i, j, what]
+      // Le coup porte, ou manque ; la cible l'esquive, ou non ; il est critique, ou non.
+      const landed = successes(aimed, precision, key('porte'))
+      const hits = successes(landed, 1 - t.dodge, key('esquive'))
+      const crits = successes(hits, a.critical, key('critique'))
+      // L'armure arrête une part des coups physiques (moins contre ceux qui la percent), la résistance des sorts.
+      const armor = a.magic ? t.resistance : t.defense * (1 - (a.pierce ?? 0))
+      const kept = ARMOR_SCALE / (ARMOR_SCALE + Math.max(0, armor))
+      const bonus = isStrongAgainst(attacker.family, target.family) ? COUNTER_BONUS : 1
+      const dealt = (hits + crits * (CRITICAL_POWER - 1)) * attacker.attack * bonus * kept * BATTLE_DAMAGE_SCALE
+      damage[j] += dealt
+      result.missed += aimed - landed
+      result.dodged += landed - hits
+      result.crits += crits
+      if (a.poison) result.poison += dealt * a.poison
+    })
+  })
+  // Au-delà de la limite de la manche, tous les coups sont ramenés d'autant.
+  const sum = total(damage)
+  if (sum > cap) {
+    const ratio = cap / sum
+    for (let j = 0; j < damage.length; j++) damage[j] *= ratio
+    result.poison *= ratio
+  }
+  return result
+}
+
 /**
  * Une manche : les deux camps frappent en même temps. Reçoit les points de vie de chaque groupe
  * au début de la manche, et renvoie ceux de la fin, avec le journal de la manche. `caps` limite
@@ -85,8 +181,8 @@ export function fightRound(
   defenderHealth: number[],
   caps: RoundCaps = { attackers: Infinity, defenders: Infinity },
 ): { attackerHealth: number[]; defenderHealth: number[]; log: RoundLog } {
-  const toDefenders = limit(damage(attackers, attackerHealth, defenders, defenderHealth), caps.defenders)
-  const toAttackers = limit(damage(defenders, defenderHealth, attackers, attackerHealth), caps.attackers)
+  const toDefenders = strike(attackers, attackerHealth, defenders, defenderHealth, caps.defenders).damage
+  const toAttackers = strike(defenders, defenderHealth, attackers, attackerHealth, caps.attackers).damage
   const nextDefenders = defenderHealth.map((hp, i) => Math.max(0, hp - toDefenders[i]))
   const nextAttackers = attackerHealth.map((hp, i) => Math.max(0, hp - toAttackers[i]))
   return {
@@ -99,15 +195,6 @@ export function fightRound(
       defenders: counts(defenders, nextDefenders),
     },
   }
-}
-
-/**
- * Les coups d'un seul camp sur un autre pendant une manche (dans une mêlée, chaque troupe frappe sa
- * propre cible) : chaque groupe frappe tous les groupes adverses, au prorata de leur nombre. `cap`
- * limite le total de ces dégâts (voir roundCap). Renvoie les dégâts que reçoit chaque groupe adverse.
- */
-export function strike(from: Stack[], fromHealth: number[], to: Stack[], toHealth: number[], cap = Infinity): number[] {
-  return limit(damage(from, fromHealth, to, toHealth), cap)
 }
 
 /** Une bataille entière, d'un coup : les manches s'enchaînent jusqu'à ce qu'un camp tombe. */
@@ -132,28 +219,4 @@ export function fight(attackers: Stack[], defenders: Stack[], maxRounds = MAX_BA
   const defendersLeft = counts(defenders, defenderHealth)
   const winner = total(attackersLeft) === 0 ? 'defender' : total(defendersLeft) === 0 ? 'attacker' : 'none'
   return { winner, rounds: log.length, attackers: attackersLeft, defenders: defendersLeft, log }
-}
-
-/**
- * Dégâts reçus par chaque groupe adverse : chaque groupe frappe tous les ennemis, au prorata de
- * leur nombre, avec la part de son attaque qui revient à une manche.
- */
-function damage(from: Stack[], fromHealth: number[], to: Stack[], toHealth: number[]): number[] {
-  const fromCounts = counts(from, fromHealth)
-  const toCounts = counts(to, toHealth)
-  const targets = total(toCounts)
-  return to.map((target, j) => {
-    if (targets === 0) return 0
-    const share = toCounts[j] / targets
-    return from.reduce((sum, f, i) => {
-      const bonus = isStrongAgainst(f.family, target.family) ? COUNTER_BONUS : 1
-      return sum + fromCounts[i] * f.attack * share * bonus * BATTLE_DAMAGE_SCALE
-    }, 0)
-  })
-}
-
-/** Ramène les dégâts d'une manche à `cap` au plus, en gardant leur répartition entre les groupes. */
-function limit(hits: number[], cap: number): number[] {
-  const sum = total(hits)
-  return sum <= cap ? hits : hits.map((hit) => (hit * cap) / sum)
 }

@@ -27,6 +27,7 @@ import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration } from './format'
 import { castRhythm, restingMana, tired } from './mana'
+import { statLines } from './stats'
 
 // Une troupe de la Caserne, avec ses rangs : on choisit lequel entraîner.
 const props = defineProps<{ line: LineId; state: GameState; now: number }>()
@@ -135,6 +136,9 @@ const homeMana = computed(() =>
       <li>Mange <strong>{{ unit.upkeepPerHour }}</strong> <span aria-hidden="true">🌾</span>/h</li>
       <li>Fort contre les <strong>{{ getUnit(unit.strongAgainst).name }}</strong></li>
     </ul>
+    <ul class="stats combat" aria-label="Caractéristiques de combat">
+      <li v-for="line in statLines(unit)" :key="line">{{ line }}</li>
+    </ul>
     <p v-if="spell" class="spell">
       <span aria-hidden="true">✨</span>
       <template v-if="spell.healer">
@@ -199,6 +203,12 @@ const homeMana = computed(() =>
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem 1rem;
+}
+
+/* Les caractéristiques de combat, plus discrètes que l'attaque et la vie. */
+.stats.combat {
+  font-size: 0.88rem;
+  color: var(--faded);
 }
 
 .ranks .chip {

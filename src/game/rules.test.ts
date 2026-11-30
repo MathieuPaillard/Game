@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { isStrongAgainst } from './battle.ts'
+import { isStrongAgainst, statsOf } from './battle.ts'
+import { withoutLuck } from './chance.ts'
 import { insideAny } from './terrain.ts'
 import {
   DAY,
@@ -20,6 +21,14 @@ import {
   DRAGON_NATURES,
   TECHS,
   GUILD_TECHS,
+  ARMOR_SCALE,
+  CRITICAL_POWER,
+  DRAGON_STATS,
+  MORALE_MAX,
+  MORALE_SHAKEN,
+  MORALE_SHAKEN_MALUS,
+  POISON_ROUNDS,
+  type CombatStats,
   type Resources,
   BAND_KINDS,
   BAND_SPAWN_SECONDS,
@@ -526,6 +535,22 @@ function lastBreath(game: GameState): GameState {
   }
 }
 
+/** Dans la première mêlée, chaque groupe de ton camp encore debout n'a plus qu'un souffle de vie : il tombera à la manche suivante. */
+function allyBreath(game: GameState): GameState {
+  const [battle, ...others] = game.battles
+  const faint = (health: Army): Army => Object.fromEntries(Object.entries(health).map(([id, hp]) => [id, hp > 0 ? 1 : 0])) as Army
+  return { ...game, battles: [{ ...battle, allies: battle.allies.map((ally) => ({ ...ally, health: faint(ally.health) })) }, ...others] }
+}
+
+/**
+ * Ce que vaut en moyenne un coup de `a` sur `t`, sans le hasard : sa précision, l'esquive de la cible, les
+ * coups critiques, et l'armure (ou la résistance, contre un sort).
+ */
+function meanBlow(a: CombatStats, t: CombatStats): number {
+  const armor = a.magic ? t.resistance : t.defense * (1 - (a.pierce ?? 0))
+  return a.precision * (1 - t.dodge) * (1 + a.critical * (CRITICAL_POWER - 1)) * (ARMOR_SCALE / (ARMOR_SCALE + armor))
+}
+
 /** Le premier combattant de ton camp dans la première mêlée (une armée, ou la cité), et le premier monstre. */
 function allyIn(game: GameState) {
   return game.battles[0]?.allies[0]
@@ -681,9 +706,10 @@ describe('l’hôpital', () => {
   it('dehors aussi, une part des tombés d’une armée n’est que blessée : elle va à l’hôpital', () => {
     const { game, id } = withBand(withHospital(richGame({}, { warrior: 10 }), 1), nearCity(300), { troll: 200 }, 4, 'trolls')
     const lost = runUntil(startMarch(game, toBand(id), army({ warrior: 10 }), T0), (s) => s.reports.length > 0)
-    const hurt = Math.ceil(10 * WOUNDED_SHARE)
-    expect(lost.reports[0]).toMatchObject({ outcome: 'defeat', lost: army({ warrior: 10 }), wounded: army({ warrior: hurt }) })
-    expect(lost.armies).toEqual([])
+    const fallen = lost.reports[0].lost.warrior
+    const hurt = Math.ceil(fallen * WOUNDED_SHARE)
+    expect(fallen).toBeGreaterThan(0)
+    expect(lost.reports[0].wounded).toEqual(army({ warrior: hurt }))
     expect(lost.wounded).toEqual(army({ warrior: hurt }))
   })
 
@@ -968,13 +994,17 @@ describe('entraînement', () => {
   it('une troupe de race se bat avec les forces de sa famille', () => {
     // Des Paladins (de la famille des Guerriers) dominent les loups, qui se battent comme des Cavaliers.
     expect(getUnit('paladin').family).toBe('warrior')
-    const firstRound = (monsters: Monsters) => {
-      const { game, id } = withBand(richGame({}, { paladin: 10 }), nearCity(300), monsters)
-      const start = startMarch(game, toBand(id), army({ paladin: 10 }), T0)
-      // Face à mille monstres, la bataille ne dure qu'une manche : son rapport la raconte.
-      return runUntil(start, (s) => s.reports.length > 0).reports[0].rounds[0]
-    }
-    expect(firstRound({ wolf: 1000 }).dealt / firstRound({ goblin: 1000 }).dealt).toBeCloseTo(COUNTER_BONUS)
+    const firstRound = (monsters: Monsters) =>
+      withoutLuck(() => {
+        const { game, id } = withBand(richGame({}, { paladin: 10 }), nearCity(300), monsters)
+        const start = startMarch(game, toBand(id), army({ paladin: 10 }), T0)
+        return runUntil(start, (s) => s.reports.length > 0).reports[0].rounds[0]
+      })
+    // Le bonus contre leur famille, et ce que changent l'armure et l'esquive de chaque monstre. (Les loups
+    // et les squelettes, aussi rapides l'un que l'autre, frappent avant les Paladins : autant de chaque côté.)
+    const paladin = statsOf(getUnit('paladin'))
+    const edge = meanBlow(paladin, statsOf(getMonster('wolf'))) / meanBlow(paladin, statsOf(getMonster('skeleton')))
+    expect(firstRound({ wolf: 1000 }).dealt / firstRound({ skeleton: 1000 }).dealt).toBeCloseTo(COUNTER_BONUS * edge, 1)
   })
 
   it('limite le nombre de troupes par entraînement', () => {
@@ -1132,21 +1162,22 @@ describe('les batailles', () => {
   })
 
   it('quand les deux camps tombent dans la même manche, la bande est vaincue, mais personne ne rapporte le butin', () => {
-    const { game, id } = withBand(richGame({}, { archer: 2 }), nearCity(300), { goblin: 3 }, 1, 'goblins')
-    const fighting = runUntil(quiet(startMarch(game, toBand(id), army({ archer: 2 }), T0)), (s) => s.battles.length > 0)
-    const end = runUntil(lastBreath(fighting), (s) => s.reports.length > 0)
-    expect(end.reports[0]).toMatchObject({ outcome: 'victory', loot: {}, lost: { archer: 2 }, enemyLost: { goblin: 1 } })
+    // Des Guerriers contre des gobelins : aussi rapides, ils frappent dans le même temps de la manche.
+    const { game, id } = withBand(richGame({}, { warrior: 2 }), nearCity(300), { goblin: 3 }, 1, 'goblins')
+    const fighting = runUntil(quiet(startMarch(game, toBand(id), army({ warrior: 2 }), T0)), (s) => s.battles.length > 0)
+    const end = withoutLuck(() => runUntil(lastBreath(fighting), (s) => s.reports.length > 0))
+    expect(end.reports[0]).toMatchObject({ outcome: 'victory', loot: {}, lost: { warrior: 2 }, enemyLost: { goblin: 1 } })
     expect(end.bands).toEqual([])
     expect(end.armies).toEqual([])
     expect(end.stats).toMatchObject({ victories: 1, bandsDefeated: 1 })
   })
 
   it('un siège où les deux camps tombent ensemble repousse le raid', () => {
-    const { game } = withRaid(richGame({ walls: 0 }, { archer: 2 }), { goblin: 3 }, RAID_SPEED, 1, 'goblins')
+    const { game } = withRaid(richGame({ walls: 0 }, { warrior: 2 }), { goblin: 3 }, RAID_SPEED, 1, 'goblins')
     const besieged = advance(game, raidArrival(game.bands[0])!)
     expect(siegeOf(besieged)).toBeDefined()
-    const end = runUntil(lastBreath(besieged), (s) => s.reports.length > 0)
-    expect(end.reports[0]).toMatchObject({ outcome: 'victory', lost: { archer: 2 }, siege: { plunder: {} } })
+    const end = withoutLuck(() => runUntil(lastBreath(besieged), (s) => s.reports.length > 0))
+    expect(end.reports[0]).toMatchObject({ outcome: 'victory', lost: { warrior: 2 }, siege: { plunder: {} } })
     expect(end.stats.raidsRepelled).toBe(1)
     expect(end.bands).toEqual([])
     expect(end.nextRaidAt).toBe(game.nextRaidAt)
@@ -1312,9 +1343,23 @@ describe('les batailles', () => {
     expect(questProgress(won, quest)).toEqual({ current: 1, target: 1 })
   })
 
+  it('à bout de moral, une armée vaincue fuit : elle rentre à la cité avec ses survivants', () => {
+    const start = startMarch(richGame({}, { archer: 20 }), toCamp(campOf('trollLair')), army({ archer: 20 }), T0)
+    const fled = runUntil(start, (s) => s.reports.length > 0)
+    const report = fled.reports[0]
+    expect(report).toMatchObject({ outcome: 'retreat', routed: true })
+    expect(report.rounds.at(-1)).toMatchObject({ routed: true, morale: 0 })
+    // Son moral a baissé manche après manche, avec ses pertes.
+    expect(report.rounds[0].morale).toBeLessThan(MORALE_MAX)
+    expect(fled.armies[0]).toMatchObject({ status: 'marching', order: { type: 'city' } })
+    expect(armySize(fled.armies[0].troops)).toBe(20 - report.lost.archer)
+    expect(armySize(fled.armies[0].troops)).toBeGreaterThan(0)
+  })
+
   it('une armée anéantie disparaît, sans butin', () => {
     const start = startMarch(richGame({}, { archer: 1 }), toCamp(campOf('trollLair')), army({ archer: 1 }), T0)
-    const after = runUntil(start, (s) => s.reports.length > 0)
+    const fighting = runUntil(start, (s) => s.battles.length > 0)
+    const after = withoutLuck(() => runUntil(allyBreath(fighting), (s) => s.reports.length > 0))
     expect(after.armies).toEqual([])
     expect(after.reports[0]).toMatchObject({ outcome: 'defeat', loot: {} })
     expect(armySize(after.troops)).toBe(0)
@@ -1565,14 +1610,15 @@ describe('les bandes de monstres', () => {
       armies: [{ ...start.armies[0], position: { x: home.x, y: home.y - PATROL_RADIUS - 20 }, order: null, status: 'idle' }],
     }
     const after = runUntil(placed, (s) => s.reports.length > 0)
-    expect(after.reports[0]).toMatchObject({ outcome: 'defeat', ambush: true })
+    // Battue, l'armée fuit ; la bande reste maîtresse du terrain.
+    expect(after.reports[0]).toMatchObject({ outcome: 'retreat', routed: true, ambush: true })
     expect(after.bands[0]).toMatchObject({ id, since: after.reports[0].at, chase: null })
   })
 
   it('une bande qui avait poursuivi l’armée regagne sa ronde après la bataille', () => {
     const { game, id } = withBand(richGame({}, { archer: 1 }), nearCity(350), { troll: 5 }, 3, 'trolls')
     const after = runUntil(startMarch(game, toBand(id), army({ archer: 1 }), T0), (s) => s.reports.length > 0)
-    expect(after.reports[0].outcome).toBe('defeat')
+    expect(after.reports[0]).toMatchObject({ outcome: 'retreat', routed: true })
     expect(after.bands[0]).toMatchObject({ id, since: null, chase: { army: null } })
     const back = runUntil(after, (s) => s.bands[0].chase === null)
     expect(back.bands[0].since).toBe(back.updatedAt)
@@ -1890,16 +1936,17 @@ describe('les raids et la défense de la cité', () => {
     // L'armée remonte le chemin du raid : il l'attaque dès qu'elle est à sa portée.
     const start = startMarch(game, toPoint(onRoad(gate, 0.3)), army({ archer: 1 }), T0)
     const beaten = runUntil(start, (s) => s.reports.length > 0)
-    expect(beaten.reports[0]).toMatchObject({ ambush: true, outcome: 'defeat', siege: null })
-    expect(beaten.armies).toEqual([])
+    // Battue, l'armée fuit vers la cité.
+    expect(beaten.reports[0]).toMatchObject({ ambush: true, outcome: 'retreat', routed: true, siege: null })
+    expect(beaten.armies[0]).toMatchObject({ order: { type: 'city' } })
     expect(beaten.bands[0]).toMatchObject({ id, since: beaten.reports[0].at })
     // Vainqueur, le raid repart de là où il s'est battu, et finit par atteindre la cité.
     const arrival = raidArrival(beaten.bands[0])!
     expect(arrival).toBeGreaterThan(beaten.reports[0].at)
-    const pillaged = advance(beaten, arrival)
-    expect(pillaged.reports).toHaveLength(2)
+    // L'armée en fuite rentre avant lui : la cité se défend, puis le raid la pille et repart.
+    const pillaged = runUntil(beaten, (s) => s.reports.length > 1)
     expect(pillaged.reports[0].siege).not.toBeNull()
-    expect(pillaged.bands).toEqual([])
+    expect(pillaged.bands.some((band) => band.id === id)).toBe(false)
   })
 
   it('signale un raid qui se trouve près d’un chemin', () => {
@@ -1996,7 +2043,9 @@ describe('le dragon', () => {
     const fighting = runUntil(start, (s) => (allyIn(s)?.rounds.length ?? 0) > 0)
     expect(allyIn(fighting)!.dragon?.start).toBeCloseTo(dragonHealth(1) * allyIn(fighting)!.healthFactor)
     const won = runUntil(fighting, (s) => s.reports.length > 0)
-    const xp = 40 * getMonster('goblin').xp
+    // L'expérience des gobelins abattus (les autres ont pu s'enfuir).
+    const xp = (won.reports[0].enemyLost.goblin ?? 0) * getMonster('goblin').xp
+    expect(xp).toBeGreaterThan(0)
     expect(won.reports[0]).toMatchObject({ outcome: 'victory', dragon: { xp, level: 1, wounded: false } })
     expect(won.dragon?.xp).toBe(xp)
     expect(won.armies[0].dragon).toBe(true)
@@ -2006,16 +2055,19 @@ describe('le dragon', () => {
   })
 
   it('le dragon frappe fort, avec les forces des mages', () => {
-    const firstRound = (game: GameState, dragon: boolean) => {
-      // Une bande assez nombreuse pour que les coups de la première manche ne soient pas plafonnés.
-      const target = withBand(game, nearCity(300), { goblin: 2000 })
-      const start = startMarch(target.game, toBand(target.id), army({ warrior: 50 }), T0, null, dragon)
-      return allyIn(runUntil(start, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!.rounds[0]
-    }
+    const firstRound = (game: GameState, dragon: boolean) =>
+      withoutLuck(() => {
+        // Une bande assez nombreuse pour que les coups de la première manche ne soient pas plafonnés.
+        const target = withBand(game, nearCity(300), { goblin: 2000 })
+        const start = startMarch(target.game, toBand(target.id), army({ warrior: 50 }), T0, null, dragon)
+        return allyIn(runUntil(start, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!.rounds[0]
+      })
     const game = withDragon(richGame({}, { warrior: 50 }), 2)
     const bonus = isStrongAgainst(DRAGON_FAMILY, getMonster('goblin').family) ? COUNTER_BONUS : 1
+    // Son feu est magique : seule la résistance des gobelins l'arrête.
+    const blow = meanBlow(statsOf({ family: DRAGON_FAMILY, stats: DRAGON_STATS }), statsOf(getMonster('goblin')))
     const extra = firstRound(game, true).dealt - firstRound(game, false).dealt
-    expect(extra).toBeCloseTo(dragonAttack(2) * BATTLE_DAMAGE_SCALE * bonus, -1)
+    expect(extra).toBeCloseTo(dragonAttack(2) * BATTLE_DAMAGE_SCALE * bonus * blow, -1)
   })
 
   it('le dragon ne se bat jamais seul : quand son escorte tombe, il rompt le combat et va se reposer', () => {
@@ -2173,9 +2225,10 @@ describe('les héros', () => {
 
   it('une armée anéantie rend son héros à la cité, avec l’expérience gagnée', () => {
     const game = withHero(richGame({}, { archer: 3 }), 'ysolde')
-    const lost = runUntil(startMarch(game, toCamp(campOf('trollLair')), army({ archer: 3 }), T0, 'ysolde'), (s) =>
-      s.reports.length > 0,
+    const fighting = runUntil(startMarch(game, toCamp(campOf('trollLair')), army({ archer: 3 }), T0, 'ysolde'), (s) =>
+      s.battles.length > 0,
     )
+    const lost = withoutLuck(() => runUntil(allyBreath(fighting), (s) => s.reports.length > 0))
     expect(lost.reports[0].outcome).toBe('defeat')
     expect(lost.armies).toEqual([])
     expect(heroArmy(lost, 'ysolde')).toBeUndefined()
@@ -2451,13 +2504,18 @@ describe('recherches', () => {
   })
 
   it('la Forge et les Armures rendent l’armée plus forte', () => {
-    const attack = (game: GameState) => {
-      const start = startMarch(game, toCamp(campOf('goblinCamp')), army({ warrior: 40 }), T0)
-      return runUntil(start, (s) => s.reports.length > 0).reports[0]
-    }
+    // La première manche contre des trolls : assez peu pour qu'aucun camp n'atteigne la limite de la manche.
+    const attack = (game: GameState) =>
+      withoutLuck(() => {
+        const { game: target, id } = withBand(game, nearCity(300), { troll: 10 }, 2, 'trolls')
+        const start = startMarch(target, toBand(id), army({ warrior: 40 }), T0)
+        return allyIn(runUntil(start, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!
+      })
     const plain = attack(richGame({}, { warrior: 40 }))
     const strong = attack(withTechs(richGame({}, { warrior: 40 }), { forge: 5, armor: 5 }))
-    expect(strong.lost.warrior).toBeLessThan(plain.lost.warrior)
+    // Plus de coups (la Forge) ; plus de vie (les Armures) : les mêmes coups l'entament moins, son moral tient mieux.
+    expect(strong.rounds[0].dealt).toBeGreaterThan(plain.rounds[0].dealt)
+    expect(strong.morale).toBeGreaterThan(plain.morale)
   })
 })
 
@@ -2524,11 +2582,12 @@ describe('les paliers : les rangs des troupes et les cercles de recherches', () 
   })
 
   it('dix troupes du rang II frappent comme vingt du rang I', () => {
-    const firstDealt = (troops: Partial<Army>) => {
-      const { game, id } = withBand(richGame({}, troops), nearCity(300), { goblin: 1000 })
-      const start = startMarch(game, toBand(id), army(troops), T0)
-      return allyIn(runUntil(start, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!.rounds[0].dealt
-    }
+    const firstDealt = (troops: Partial<Army>) =>
+      withoutLuck(() => {
+        const { game, id } = withBand(richGame({}, troops), nearCity(300), { goblin: 1000 })
+        const start = startMarch(game, toBand(id), army(troops), T0)
+        return allyIn(runUntil(start, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!.rounds[0].dealt
+      })
     expect(firstDealt({ warrior2: 10 })).toBe(firstDealt({ warrior: 10 * RANK_STRENGTH }))
   })
 
@@ -2896,18 +2955,25 @@ describe('le mana des lanceurs de sorts', () => {
 
   it('à court de mana, un mage frappe de son bâton', () => {
     const { game } = untilBattle({ mage: 40 }, { troll: 40 })
-    const spell = firstRoundWith(game, { mage: MANA_MAX })
-    const staff = firstRoundWith(game, { mage: 0 })
-    expect(staff.dealt / spell.dealt).toBeCloseTo(STAFF_ATTACK, 2)
+    const spell = withoutLuck(() => firstRoundWith(game, { mage: MANA_MAX }))
+    const staff = withoutLuck(() => firstRoundWith(game, { mage: 0 }))
+    // Le bâton frappe comme une arme : l'armure l'arrête, alors que le sort ne rencontre que la résistance.
+    const mage = statsOf(getUnit('mage'))
+    const troll = statsOf(getMonster('troll'))
+    const armor = meanBlow({ ...mage, magic: false }, troll) / meanBlow(mage, troll)
+    expect(staff.dealt / spell.dealt).toBeCloseTo(STAFF_ATTACK * armor, 1)
     expect(spell.spells).toEqual(['mage'])
     expect(staff.drained).toEqual(['mage'])
   })
 
   it('les monstres qui lancent des sorts aussi', () => {
     const { game } = untilBattle({ warrior: 400 }, { shaman: 80 }, 1, 'goblins')
-    const spell = firstRoundWith(game, {}, { shaman: MANA_MAX })
-    const staff = firstRoundWith(game, {}, { shaman: 0 })
-    expect(staff.taken / spell.taken).toBeCloseTo(STAFF_ATTACK, 1)
+    const spell = withoutLuck(() => firstRoundWith(game, {}, { shaman: MANA_MAX }))
+    const staff = withoutLuck(() => firstRoundWith(game, {}, { shaman: 0 }))
+    const shaman = statsOf(getMonster('shaman'))
+    const warrior = statsOf(getUnit('warrior'))
+    const armor = meanBlow({ ...shaman, magic: false }, warrior) / meanBlow(shaman, warrior)
+    expect(staff.taken / spell.taken).toBeCloseTo(STAFF_ATTACK * armor, 1)
   })
 
   it('deux batailles d’affilée épuisent les lanceurs ; hors combat, leur mana remonte', () => {
@@ -3069,7 +3135,8 @@ describe('le cône de flammes et les natures du dragon', () => {
     let step = start
     for (let t = T0 + 1000; t <= end; t += 1000) step = advance(step, t)
     expectSameGame(advance(start, end), step)
-    expect(allyIn(step)!.rounds.some((round) => round.breath)).toBe(true)
+    const rounds = allyIn(step)?.rounds ?? step.reports[0].rounds
+    expect(rounds.some((round) => round.breath)).toBe(true)
   })
 })
 
@@ -3090,7 +3157,7 @@ describe('les mêlées', () => {
   const NORTH = { x: 0, y: -30 }
 
   /** La première manche de l'armée. */
-  const firstRound = (game: GameState) => allyIn(runUntil(game, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!
+  const firstRound = (game: GameState) => withoutLuck(() => allyIn(runUntil(game, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!)
 
   it('plusieurs bandes attaquent la même armée en même temps', () => {
     const fighting = firstRound(surrounded([WEST, EAST], [1000, 1000]))
@@ -3631,5 +3698,97 @@ describe('la guilde', () => {
     const given = giveResources(game, { food: 1000 }, T0 + HOUR)
     expect(given.updatedAt).toBe(T0 + HOUR)
     expect(given.resources.food).toBeCloseTo(advance(game, T0 + HOUR).resources.food - 1000, 6)
+  })
+})
+
+describe('les caractéristiques au combat', () => {
+  /** Une armée qui part combattre une bande posée près de la cité ; la partie quand la bataille commence. */
+  function battleWith(troops: Partial<Army>, monsters: Monsters, level = 1): GameState {
+    const { game, id } = withBand(richGame({}, troops), nearCity(300), monsters, level, 'goblins')
+    return runUntil(quiet(startMarch(game, toBand(id), army(troops), T0)), (s) => s.battles.length > 0)
+  }
+
+  it('les plus rapides frappent les premiers : les archers abattent les gobelins avant leur riposte', () => {
+    // Des gobelins à leur dernier souffle : qui frappe avant eux ne reçoit rien.
+    const firstRound = (troops: Partial<Army>) =>
+      withoutLuck(() => {
+        const begin = battleWith(troops, { goblin: 30 })
+        const [battle] = begin.battles
+        const foes = battle.foes.map((foe) => ({ ...foe, health: { goblin: 1 } }))
+        return runUntil({ ...begin, battles: [{ ...battle, foes }] }, (s) => s.reports.length > 0).reports[0].rounds[0]
+      })
+    expect(firstRound({ archer: 20 }).taken).toBe(0)
+    // Les guerriers, aussi lents que les gobelins, frappent en même temps qu'eux : ils reçoivent leurs coups.
+    expect(firstRound({ warrior: 20 }).taken).toBeGreaterThan(0)
+  })
+
+  it('à bout de moral, une bande s’enfuit avant d’être exterminée : c’est une victoire', () => {
+    const end = runUntil(battleWith({ warrior: 300 }, { goblin: 60 }), (s) => s.reports.length > 0)
+    const report = end.reports[0]
+    expect(report.outcome).toBe('victory')
+    expect(report.rounds.some((round) => round.fled === 1)).toBe(true)
+    expect(report.enemyLost.goblin ?? 0).toBeLessThan(60)
+    expect(end.bands).toEqual([])
+    expect(end.stats.bandsDefeated).toBe(1)
+  })
+
+  it('les monstres sans peur se battent jusqu’au bout, et les camps défendent leur repaire', () => {
+    const skeletons = battleWith({ warrior: 300 }, { skeleton: 60 })
+    const midway = runUntil(skeletons, (s) => (allyIn(s)?.rounds.length ?? 0) >= 5)
+    expect(foeIn(midway)!.morale).toBe(MORALE_MAX)
+    const end = runUntil(skeletons, (s) => s.reports.length > 0)
+    expect(end.reports[0]).toMatchObject({ outcome: 'victory', enemyLost: { skeleton: 60 } })
+    // Un camp : ses défenseurs ne fuient pas.
+    const camp = startMarch(richGame({}, { warrior: 300 }), toCamp(campOf('goblinCamp')), army({ warrior: 300 }), T0)
+    const fighting = runUntil(camp, (s) => (allyIn(s)?.rounds.length ?? 0) >= 3)
+    expect(foeIn(fighting)!.morale).toBe(MORALE_MAX)
+    const won = runUntil(camp, (s) => s.reports.length > 0)
+    expect(won.reports[0].enemyLost).toEqual(campKindOf(campOf('goblinCamp')).defenders)
+  })
+
+  it('le moral baisse avec les pertes ; ébranlée, une armée frappe moins fort', () => {
+    const start = battleWith({ warrior: 30 }, { troll: 40 }, 2)
+    const rounds = runUntil(start, (s) => s.reports.length > 0).reports[0].rounds
+    const morale = rounds.map((round) => round.morale!)
+    expect(morale.every((value, i) => i === 0 || value <= morale[i - 1])).toBe(true)
+    // Le même coup, avec un moral au plein puis ébranlé.
+    const shaken = (morale: number) =>
+      withoutLuck(() => {
+        const [battle] = start.battles
+        const ally = { ...battle.allies[0], morale }
+        return allyIn(runUntil({ ...start, battles: [{ ...battle, allies: [ally] }] }, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!
+          .rounds[0].dealt
+      })
+    expect(shaken(MORALE_SHAKEN - 1) / shaken(MORALE_MAX)).toBeCloseTo(1 - MORALE_SHAKEN_MALUS, 1)
+  })
+
+  it('le poison des araignées ronge l’armée pendant quelques manches', () => {
+    const fighting = battleWith({ warrior: 200 }, { spider: 40 })
+    const later = runUntil(fighting, (s) => (allyIn(s)?.rounds.length ?? 0) >= 3)
+    const ally = allyIn(later)!
+    expect(ally.poison).toMatchObject({ rounds: POISON_ROUNDS })
+    expect(ally.poison!.damage).toBeGreaterThan(0)
+    expect(ally.rounds.slice(1).some((round) => (round.poisoned ?? 0) > 0)).toBe(true)
+  })
+
+  it('les trolls se régénèrent tant qu’ils sont debout', () => {
+    const fighting = battleWith({ warrior: 200 }, { troll: 20 }, 2)
+    const later = runUntil(fighting, (s) => (allyIn(s)?.rounds.length ?? 0) >= 2)
+    expect(foeIn(later)!.regen).toBeGreaterThan(0)
+  })
+
+  it('les coups critiques et les esquives se comptent à chaque manche', () => {
+    const end = runUntil(battleWith({ warrior: 300, archer: 100 }, { goblin: 80, wolf: 40 }), (s) => s.reports.length > 0)
+    const rounds = end.reports[0].rounds
+    expect(rounds.some((round) => (round.crits ?? 0) > 0)).toBe(true)
+    expect(rounds.some((round) => (round.evaded ?? 0) > 0)).toBe(true)
+  })
+
+  it('avec le hasard, le poison et le moral, la même bataille se rejoue à l’identique, d’un coup ou seconde par seconde', () => {
+    const start = battleWith({ warrior: 200, archer: 60, priest: 10 }, { spider: 30, troll: 10, goblin: 40 }, 2)
+    const end = start.updatedAt + 3 * 60_000
+    let step = start
+    for (let t = start.updatedAt + 1000; t <= end; t += 1000) step = advance(step, t)
+    expectSameGame(advance(start, end), step)
   })
 })

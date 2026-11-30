@@ -1,6 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ENCIRCLED_ATTACK_MALUS, REAR_ATTACK_BONUS, RESOURCES, RESOURCE_IDS, SIDE_ATTACK_BONUS, type MonsterId } from '../game/config'
+import {
+  ENCIRCLED_ATTACK_MALUS,
+  MORALE_MAX,
+  MORALE_SHAKEN,
+  MORALE_SHAKEN_MALUS,
+  REAR_ATTACK_BONUS,
+  RESOURCES,
+  RESOURCE_IDS,
+  SIDE_ATTACK_BONUS,
+  type MonsterId,
+} from '../game/config'
 import {
   allySurvivors,
   armyBattle,
@@ -29,6 +39,7 @@ import ManaList from './ManaList.vue'
 import { foeName } from './battleLog'
 import { formatAmount, formatArmy, formatDuration } from './format'
 import { fightingMana, restingMana, tired } from './mana'
+import { moraleWord } from './stats'
 import { STATUS_ICONS, armyStatusText, bandName, chasers } from './world'
 
 // La fiche d'une armée dehors : où elle en est, et ce qu'elle porte. Pour lui donner un ordre, on
@@ -75,6 +86,7 @@ const FLANK_TEXTS = { front: 'de face', side: 'de côté', rear: 'de dos' }
 const sidePercent = Math.round(SIDE_ATTACK_BONUS * 100)
 const rearPercent = Math.round(REAR_ATTACK_BONUS * 100)
 const malusPercent = Math.round(ENCIRCLED_ATTACK_MALUS * 100)
+const shakenPercent = Math.round(MORALE_SHAKEN_MALUS * 100)
 
 // Au combat : sa cible (et d'où elle la frappe), ceux qui la frappent (et d'où), et si elle est encerclée.
 const fight = computed(() => {
@@ -91,7 +103,13 @@ const fight = computed(() => {
   return {
     round: battle.round,
     troops: formatArmy(allySurvivors(ally).troops),
-    target: target ? { name: foeName(target.foe), monsters: monstersText(foeSurvivors(target)) } : null,
+    // Son moral, et le poison qui la ronge.
+    morale: Math.round(ally.morale),
+    shaken: ally.morale < MORALE_SHAKEN,
+    poison: ally.poison ? { damage: Math.round(ally.poison.damage), rounds: ally.poison.rounds } : null,
+    target: target
+      ? { name: foeName(target.foe), monsters: monstersText(foeSurvivors(target)), morale: moraleWord(target.morale) }
+      : null,
     flank,
     attackers,
     encircled: encircled(battle, ally.ref),
@@ -153,11 +171,21 @@ const load = computed(() =>
         tombe.
       </p>
       <p>Tes troupes : {{ fight.troops || 'aucune' }}</p>
+      <p :class="{ warning: fight.shaken }">
+        Moral : <strong>{{ fight.morale }}</strong> / {{ MORALE_MAX }} ({{ moraleWord(fight.morale) }})<template
+          v-if="fight.shaken"
+          > : elle perd {{ shakenPercent }} % de son attaque, et fuira s’il tombe à zéro</template
+        >.
+      </p>
+      <p v-if="fight.poison" class="warning" role="status">
+        <span aria-hidden="true">☠️</span> Empoisonnée : elle perd {{ fight.poison.damage }} points de vie par manche,
+        encore {{ fight.poison.rounds }} manche{{ fight.poison.rounds > 1 ? 's' : '' }}.
+      </p>
       <p v-if="fight.target">
         Elle frappe {{ fight.target.name }}, {{ FLANK_TEXTS[fight.flank] }}<template v-if="fight.flank === 'side'">
           (+{{ sidePercent }} % d’attaque)</template
         ><template v-else-if="fight.flank === 'rear'"> (+{{ rearPercent }} % d’attaque)</template> :
-        {{ fight.target.monsters || 'plus personne' }}
+        {{ fight.target.monsters || 'plus personne' }} (moral : {{ fight.target.morale }})
       </p>
       <p v-else class="muted">Elle attend une place : huit troupes entourent déjà chaque adversaire.</p>
       <p v-if="fight.attackers.length">

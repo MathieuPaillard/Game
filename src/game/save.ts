@@ -6,6 +6,7 @@ import {
   DRAGON_NATURES,
   GUILD_TECHS,
   GUILD_TECH_MAX_LEVEL,
+  MORALE_MAX,
   QUESTS,
   RACES,
   RAID_CASTLE_LEVEL,
@@ -411,14 +412,15 @@ function isSound(state: GameState): boolean {
         battle.allies.every(
           (ally) =>
             typeof ally.ref === 'string' &&
-            [ally.start, ally.slot, ally.healthFactor].every(finite) &&
+            [ally.start, ally.slot, ally.healthFactor, ally.morale].every(finite) &&
+            (ally.poison === null || (isObject(ally.poison) && finite(ally.poison.damage) && finite(ally.poison.rounds))) &&
             [ally.sent, ally.health, ally.mana].every(isCounts) &&
             Array.isArray(ally.rounds),
         ) &&
         battle.foes.every(
           (foe) =>
             typeof foe.ref === 'string' &&
-            [foe.start, foe.slot].every(finite) &&
+            [foe.start, foe.slot, foe.morale].every(finite) &&
             [foe.enemies, foe.health, foe.mana].every(isCounts) &&
             // Un camp en pleine bataille est sur la carte, et sa sorte connue (pour son butin).
             (foe.camp === null || CAMPS.some((camp) => camp.id === foe.camp)) &&
@@ -597,7 +599,8 @@ function upgradeBand(band: SavedBand, updatedAt: number, city: Point): Band {
  * Une bataille d'avant les mêlées devient une mêlée à deux : l'armée (ou la cité) et son adversaire,
  * face à face. Celles d'avant les raids se livraient dehors, et celles d'avant le dragon, sans lui.
  * Une mêlée récente garde tout, et les troupes ajoutées depuis y comptent zéro ; dans une mêlée d'avant
- * le mana, les lanceurs de sorts sont au plein.
+ * le mana, les lanceurs de sorts sont au plein ; dans une mêlée d'avant le moral, chacun l'a au plein,
+ * et personne n'est empoisonné.
  */
 function upgradeBattle(battle: Battle | OldBattle): Battle {
   if ('allies' in battle) {
@@ -610,8 +613,19 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
         mana: ally.mana ?? {},
         met: (ally.met ?? []).map((met) => ({ ...met, foe: upgradeFoe(met.foe) })),
         loot: ally.loot ?? {},
+        morale: ally.morale ?? MORALE_MAX,
+        poison: ally.poison ?? null,
       })),
-      foes: battle.foes.map((foe) => ({ ...foe, foe: upgradeFoe(foe.foe), mana: foe.mana ?? {}, damageBy: foe.damageBy ?? {} })),
+      foes: battle.foes.map((foe) => ({
+        ...foe,
+        foe: upgradeFoe(foe.foe),
+        mana: foe.mana ?? {},
+        damageBy: foe.damageBy ?? {},
+        morale: foe.morale ?? MORALE_MAX,
+        crits: foe.crits ?? 0,
+        evaded: foe.evaded ?? 0,
+        regen: foe.regen ?? 0,
+      })),
     }
   }
   const allyRef = battle.army === null ? 'city' : `army:${battle.army}`
@@ -644,6 +658,8 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
     rounds,
     met: [{ ref: foeRef, foe: upgradeFoe(battle.foe), monsters: battle.enemies }],
     loot: {},
+    morale: MORALE_MAX,
+    poison: null,
   }
   const foe: FoeFighter = {
     ref: foeRef,
@@ -662,6 +678,10 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
     health: battle.foeHealth,
     mana: {},
     damageBy: { [allyRef]: rounds.reduce((sum, round) => sum + round.dealt, 0) },
+    morale: MORALE_MAX,
+    crits: 0,
+    evaded: 0,
+    regen: 0,
   }
   return { id: battle.id, startedAt: battle.startedAt, round: rounds.length, allies: [ally], foes: [foe] }
 }
