@@ -1,6 +1,6 @@
 // Le rythme de la progression sur des années : un bâtisseur virtuel, sans armée, passe dans sa cité
 // cinq fois par jour (à 8 h, 12 h, 16 h, 20 h et minuit) et lance ce qu'il peut : le Château d'abord,
-// l'Entrepôt quand les réserves ne gardent plus assez, puis le bâtiment le plus en retard. À chaque
+// puis le bâtiment le plus en retard. Les réserves n'ont pas de limite. À chaque
 // palier (Château 10, 20, 30, 40), il monte l'Académie et la Caserne au niveau du palier et mène la
 // grande recherche du rang suivant, sans laquelle le Château ne passe pas. Il ne fait pas d'autre
 // recherche, et ne vit que de sa production (ni butin, ni récolte) : un joueur qui se bat ira plus vite.
@@ -62,10 +62,8 @@ function researchRank(state: GameState, now: number): GameState {
 function visit(state: GameState, now: number): GameState {
   let g = researchRank(state, now)
   while (g.constructions.length < maxConstructions(g)) {
-    const castle = checkUpgrade(g, 'castle')
-    // Le Château d'abord ; trop cher pour les réserves, il faut d'abord l'Entrepôt.
-    const first = castle.ok ? 'castle' : castle.reason.startsWith('Tes réserves ne gardent') ? 'warehouse' : null
-    const next = first ? upgrade(g, first, now) : null
+    // Le Château d'abord.
+    const next = checkUpgrade(g, 'castle').ok ? upgrade(g, 'castle', now) : null
     if (next) {
       g = next
       continue

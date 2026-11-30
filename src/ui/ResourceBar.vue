@@ -4,17 +4,12 @@ import { formatAmount, formatRate, formatShort } from './format'
 
 // Le registre des ressources, en haut de l'écran de jeu.
 // `rates` : ce que la cité gagne vraiment par heure (production moins entretien des troupes).
-// `capacity` : ce que gardent les réserves de chaque ressource (l'Entrepôt) ; pleine, une réserve ne grandit plus.
-const props = defineProps<{ resources: Resources; rates: Resources; capacity: number }>()
+// `safe` : ce que l'Entrepôt met à l'abri des pillards, de chaque ressource. Les réserves n'ont pas de limite.
+const props = defineProps<{ resources: Resources; rates: Resources; safe: number }>()
 
-/** La réserve est pleine et sa production s'arrête (une réserve qui baisse ne l'est plus pour longtemps). */
-function full(id: ResourceId): boolean {
-  return props.resources[id] >= props.capacity && props.rates[id] > 0
-}
-
-/** Ce que la réserve remplit de sa place, de 0 à 1. */
-function fill(id: ResourceId): number {
-  return Math.min(1, props.resources[id] / props.capacity)
+/** La part de la réserve à l'abri des pillards, de 0 à 1 (toute la réserve, quand elle est vide). */
+function sheltered(id: ResourceId): number {
+  return props.resources[id] <= 0 ? 1 : Math.min(1, props.safe / props.resources[id])
 }
 </script>
 
@@ -24,17 +19,16 @@ function fill(id: ResourceId): number {
       v-for="id in RESOURCE_IDS"
       :key="id"
       class="res"
-      :class="{ full: full(id), nearly: fill(id) >= 0.9 }"
-      :title="`${RESOURCES[id].name} : ${formatAmount(resources[id])} sur ${formatAmount(capacity)} (Entrepôt)`"
+      :class="{ exposed: sheltered(id) < 1 }"
+      :title="`${RESOURCES[id].name} : ${formatAmount(resources[id])}, dont ${formatAmount(Math.min(safe, resources[id]))} à l’abri des pillards (Entrepôt)`"
     >
       <span class="res-icon" aria-hidden="true">{{ RESOURCES[id].icon }}</span>
       <span class="res-text">
         <span class="sr-only">{{ RESOURCES[id].name }} :</span>
         <span class="res-amount">{{ formatShort(resources[id]) }}</span>
-        <span class="sr-only">sur {{ formatAmount(capacity) }}</span>
-        <span v-if="full(id)" class="res-rate">plein</span>
-        <span v-else class="res-rate" :class="{ negative: rates[id] < -0.5 }">{{ formatRate(rates[id]) }}</span>
-        <span class="res-room" aria-hidden="true"><span :style="{ width: `${fill(id) * 100}%` }"></span></span>
+        <span class="sr-only">, dont {{ formatAmount(Math.min(safe, resources[id])) }} à l’abri des pillards</span>
+        <span class="res-rate" :class="{ negative: rates[id] < -0.5 }">{{ formatRate(rates[id]) }}</span>
+        <span class="res-room" aria-hidden="true"><span :style="{ width: `${sheltered(id) * 100}%` }"></span></span>
       </span>
     </li>
   </ul>
@@ -89,7 +83,7 @@ function fill(id: ResourceId): number {
   font-weight: 700;
 }
 
-/* La place de la réserve : un mince trait qui se remplit. */
+/* La part de la réserve à l'abri des pillards : un mince trait doré, plein quand tout est à l'abri. */
 .res-room {
   display: block;
   height: 2px;
@@ -102,21 +96,12 @@ function fill(id: ResourceId): number {
 .res-room > span {
   display: block;
   height: 100%;
-  background: var(--faded);
-}
-
-/* Presque pleine, puis pleine : la production va s'arrêter, puis s'arrête. Il faut agrandir l'Entrepôt. */
-.res.nearly .res-room > span {
   background: var(--gilt);
 }
 
-.res.full .res-amount,
-.res.full .res-rate {
-  color: var(--gilt);
-}
-
-.res.full .res-rate {
-  font-weight: 700;
+/* Une part de la réserve n'est pas à l'abri : un raid victorieux pourrait l'emporter. */
+.res.exposed .res-room > span {
+  background: var(--faded);
 }
 
 /* Écran étroit (téléphone tenu en hauteur) : chaque ressource sur une colonne, l'icône au-dessus. */

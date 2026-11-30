@@ -235,7 +235,7 @@ export const BUILDINGS: BuildingDef[] = [
     name: 'Entrepôt',
     icon: '📦',
     description:
-      'Il garde tes réserves. Quand une réserve est pleine, la production de cette ressource s’arrête : chaque niveau garde davantage.',
+      'Il met une part de tes réserves à l’abri des pillards : ce qu’il protège, un raid ne peut pas l’emporter. Chaque niveau protège davantage.',
     unlockedAtCastleLevel: 1,
     baseCost: { wood: 120, stone: 100 },
     baseDurationSeconds: 4,
@@ -269,12 +269,8 @@ export const DURATION_POWER = 3.4
 /** La production des bâtiments, et les lits de l'hôpital (qui suivent le nombre de troupes). */
 export const PRODUCTION_POWER = 2
 
-// Les réserves ont une limite : ce que garde l'Entrepôt, la même pour chaque ressource. Au-delà, la
-// production s'arrête ; ce que rapportent les armées, les objectifs et les sièges entre quand même.
-/** Ce que les réserves gardent de chaque ressource, sans Entrepôt. */
-export const STORAGE_BASE = 1000
-// Chaque niveau d'Entrepôt garde autant de plus que grandissent les coûts : la place des réserves au
-// niveau L est STORAGE_BASE × levelScale(L + 1, COST_POWER).
+// Les réserves n'ont pas de limite. L'Entrepôt met une part de chacune à l'abri des pillards (voir
+// PROTECTED_BASE).
 
 // L'hôpital : une part des troupes qui tombent au combat (dehors, pendant un siège ou dans un piège)
 // n'est que blessée. Elle va à l'hôpital s'il y reste un lit ; les autres meurent. On l'y soigne contre
@@ -471,8 +467,6 @@ export type TechEffect =
   | { kind: 'armies'; perLevel: number }
   | { kind: 'marchSpeed'; perLevel: number }
   | { kind: 'constructionSpeed'; perLevel: number }
-  /** Place en plus dans les réserves (voir STORAGE_BASE). */
-  | { kind: 'storage'; perLevel: number }
   /** Lits en plus à l'hôpital. */
   | { kind: 'beds'; perLevel: number }
   /** Entraînement (et soins) plus rapides. */
@@ -604,8 +598,8 @@ const FIRST_CIRCLE: Omit<TechDef, 'circle'>[] = [
     id: 'stewardship',
     name: 'Intendance',
     icon: '🧮',
-    description: '+10 % de place dans les réserves, par niveau',
-    effect: { kind: 'storage', perLevel: 0.1 },
+    description: '+10 % de réserves à l’abri des pillards, par niveau',
+    effect: { kind: 'protected', perLevel: 0.1 },
     maxLevel: 5,
     unlockedAtAcademyLevel: 2,
     baseCost: { wood: 200, stone: 200, gold: 60 },
@@ -2147,7 +2141,10 @@ export const SIEGE_WAIT_SECONDS = 10
 
 /** Un raid victorieux emporte cette part des réserves… */
 export const RAID_PLUNDER_SHARE = 0.2
-/** … sauf ce que le Château met à l'abri : autant de chaque ressource au niveau 1, puis comme les coûts. */
+/**
+ * … sauf ce que l'Entrepôt met à l'abri : autant de chaque ressource sans Entrepôt, puis autant de plus
+ * que grandissent les coûts, à chaque niveau (au niveau L, PROTECTED_BASE × levelScale(L + 1, COST_POWER)).
+ */
 export const PROTECTED_BASE = 300
 /** Et chaque monstre encore debout ne peut emporter que cette quantité… */
 export const RAID_LOAD_PER_MONSTER = 40
@@ -2252,7 +2249,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'warehouse',
     name: 'Un entrepôt pour tes réserves',
-    description: 'Construis l’Entrepôt : quand une réserve est pleine, sa production s’arrête.',
+    description: 'Construis l’Entrepôt : il met une part de tes réserves à l’abri des pillards.',
     goal: { kind: 'building', building: 'warehouse', level: 1 },
     reward: { wood: 200, stone: 200 },
   },

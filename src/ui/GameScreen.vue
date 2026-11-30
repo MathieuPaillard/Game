@@ -35,7 +35,7 @@ import {
   questProgress,
   siegeOf,
   skillPoints,
-  storageCapacity,
+  protectedAmount,
   timeUntilFamine,
   type GameState,
   type Target,
@@ -265,7 +265,7 @@ watch(
 const race = computed(() => getRace(props.state.race))
 const cityName = computed(() => `Cité des ${race.value.name}`)
 const rates = computed(() => netPerHour(props.state))
-const capacity = computed(() => storageCapacity(props.state))
+const safe = computed(() => protectedAmount(props.state))
 // Le mode d'essai : quelque chose à achever tout de suite ?
 const canFinish = computed(() => checkFinish(props.state).ok)
 // La famine ne s'affiche sur la carte que lorsqu'elle approche : avant, le débit rouge du registre suffit.
@@ -489,7 +489,7 @@ onBeforeUnmount(() => {
         <span aria-hidden="true">🧪</span> Essai ×{{ TRIAL_BOOST }}
         <span class="sr-only">: le mode d’essai renforce tes troupes</span>
       </p>
-      <ResourceBar :resources="state.resources" :rates="rates" :capacity="capacity" />
+      <ResourceBar :resources="state.resources" :rates="rates" :safe="safe" />
     </header>
 
     <div class="body">

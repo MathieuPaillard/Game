@@ -144,7 +144,6 @@ import {
   hospitalBeds,
   startHealing,
   netPerHour,
-  storageCapacity,
   gainXp,
   gatherRate,
   getBandKind,
@@ -309,13 +308,6 @@ function emptied(game: GameState): GameState {
  * Une partie aux ressources illimitées, sans bandes ni gisements sur la carte (ni à venir) :
  * pour tester les règles sans dépendre de l'équilibrage ni du hasard.
  */
-/** Un Entrepôt démesuré : des réserves sans limite, pour les tests qui ne portent pas sur elle. */
-const ROOMY = 1000
-
-function roomy(game: GameState): GameState {
-  return { ...game, levels: { ...game.levels, warehouse: ROOMY } }
-}
-
 function richGame(levels: Partial<Record<BuildingId, number>> = {}, troops: Partial<Army> = {}): GameState {
   const game = newGame('humans', T0)
   const resources = emptyResources()
@@ -324,7 +316,7 @@ function richGame(levels: Partial<Record<BuildingId, number>> = {}, troops: Part
     ...game,
     city: { ...CITY },
     resources,
-    levels: { ...game.levels, warehouse: ROOMY, ...levels },
+    levels: { ...game.levels, ...levels },
     troops: { ...game.troops, ...troops },
     bands: [],
     nextBandAt: null,
@@ -511,7 +503,7 @@ function runUntil(game: GameState, done: (state: GameState) => boolean, limit = 
 
 describe('production', () => {
   it('accumule les ressources avec le temps', () => {
-    const game = roomy(newGame('humans', T0))
+    const game = newGame('humans', T0)
     const later = advance(game, T0 + HOUR)
     expect(later.resources.food).toBeCloseTo(START_RESOURCES.food + productionPerHour(game).food)
   })
@@ -700,95 +692,41 @@ describe('l’hôpital', () => {
   })
 })
 
-describe('la limite des réserves', () => {
-  /** Une cité sans grand Entrepôt (sauf s'il est demandé) : la place de ses réserves compte. */
-  function cramped(resources: Partial<Resources>, warehouse = 0): GameState {
-    return { ...richGame({ warehouse }), resources: { ...emptyResources(), ...resources } }
-  }
-
-  it('l’Entrepôt et l’Intendance agrandissent les réserves', () => {
-    const game = cramped({})
-    expect(storageCapacity(cramped({}, 3))).toBeGreaterThan(storageCapacity(game))
-    expect(storageCapacity(game, 3)).toBe(storageCapacity(cramped({}, 3)))
-    const studied = { ...game, techs: { ...game.techs, stewardship: 2 } }
-    const effect = getTech('stewardship').effect
-    if (effect.kind !== 'storage') throw new Error('L’Intendance agrandit les réserves')
-    expect(storageCapacity(studied) / storageCapacity(game)).toBeCloseTo(1 + 2 * effect.perLevel, 2)
-  })
-
-  it('une réserve pleine ne grandit plus : la production s’arrête, sans rien retirer de ce qui dépasse', () => {
-    const room = storageCapacity(cramped({}))
-    const game = cramped({ food: room - 10, wood: room * 2, stone: 0 })
-    expect(netPerHour(game).food).toBeGreaterThan(0)
+describe('les réserves et l’Entrepôt', () => {
+  it('les réserves n’ont pas de limite : la production continue, même très haut', () => {
+    const game: GameState = { ...richGame(), resources: { ...emptyResources(), food: 1e12, wood: 5e9 } }
+    const rates = netPerHour(game)
+    expect(rates.food).toBeGreaterThan(0)
     const later = advance(game, T0 + 10 * HOUR)
-    expect(later.resources.food).toBe(room)
-    expect(later.resources.wood).toBe(room * 2)
-    expect(later.resources.stone).toBe(room)
+    expect(later.resources.food).toBeCloseTo(1e12 + 10 * rates.food, 0)
+    expect(later.resources.wood).toBeCloseTo(5e9 + 10 * rates.wood, 0)
   })
 
-  it('l’entretien des troupes vide une réserve, même au-delà de la limite', () => {
-    const room = storageCapacity(cramped({}))
-    const hungry = { ...cramped({}), troops: army({ warrior: 50_000 }) }
-    const net = netPerHour(hungry).food
-    expect(net).toBeLessThan(0)
-    const full = room * 2 - 2 * net
-    const later = advance({ ...hungry, resources: { ...hungry.resources, food: full } }, T0 + HOUR)
-    expect(later.resources.food).toBeCloseTo(full + net)
+  it('l’Entrepôt et l’Intendance mettent davantage à l’abri des pillards', () => {
+    const game = richGame()
+    expect(game.levels.warehouse).toBe(0)
+    // Sans Entrepôt, une petite part ; chaque niveau en protège davantage.
+    expect(protectedAmount(game)).toBeGreaterThan(0)
+    expect(protectedAmount(richGame({ warehouse: 3 }))).toBeGreaterThan(protectedAmount(game))
+    expect(protectedAmount(game, 3)).toBe(protectedAmount(richGame({ warehouse: 3 })))
+    // Le Château n'y est pour rien.
+    expect(protectedAmount(richGame({ castle: 20 }))).toBe(protectedAmount(game))
+    const studied = withTechs(game, { stewardship: 2 })
+    const effect = getTech('stewardship').effect
+    if (effect.kind !== 'protected') throw new Error('L’Intendance met des réserves à l’abri')
+    expect(protectedAmount(studied) / protectedAmount(game)).toBeCloseTo(1 + 2 * effect.perLevel, 2)
   })
 
-  it('d’un coup ou seconde par seconde, la limite donne le même résultat', () => {
-    const room = storageCapacity(cramped({}))
-    const game = cramped({ food: room - 300, wood: room / 2 })
-    const jump = advance(game, T0 + HOUR)
-    let step = game
-    for (let t = T0 + 1000; t <= T0 + HOUR; t += 1000) step = advance(step, t)
-    expectSameGame(jump, step)
-    expect(jump.resources.food).toBe(room)
-  })
-
-  it('le butin entre même au-delà de la limite : rien de ce que rapporte une armée n’est perdu', () => {
-    const den = campKindOf(campOf('wolfDen'))
-    const room = storageCapacity(cramped({}))
-    const kept = RESOURCE_IDS.find((id) => id !== 'food' && (den.loot[id] ?? 0) > 0)!
-    const game = { ...cramped({ food: 1e9, wood: room, stone: room, gold: room, mana: room }), troops: army({ warrior: 1000 }) }
-    const won = runUntil(startMarch(game, toCamp(campOf('wolfDen')), army({ warrior: 1000 }), T0), (s) => s.reports.length > 0)
-    const home = runUntil(orderArmy(won, won.armies[0].id, CITY_TARGET, won.updatedAt), (s) => s.armies.length === 0)
-    expect(home.resources[kept]).toBeCloseTo(room + (den.loot[kept] ?? 0))
-  })
-
-  it('un coût plus grand que les réserves demande d’abord un plus grand Entrepôt', () => {
-    expect(checkCost(emptyResources(), { stone: 500, gold: 50 }, 400)).toEqual({
+  it('un coût se paie s’il y a de quoi ; sinon, la raison dit ce qui manque', () => {
+    expect(checkCost(emptyResources(), { stone: 300 })).toEqual({ ok: false, reason: 'Il manque 300 de pierre' })
+    expect(checkCost({ ...emptyResources(), stone: 600 }, { stone: 500 })).toEqual({ ok: true })
+    // Un coût énorme ne demande rien d'autre que d'avoir de quoi le payer.
+    const academy = richGame({ castle: MAX_LEVEL, academy: MAX_LEVEL - 1 })
+    expect(checkUpgrade(academy, 'academy')).toEqual({ ok: true })
+    expect(checkUpgrade({ ...academy, resources: emptyResources() }, 'academy')).toMatchObject({
       ok: false,
-      reason: 'Tes réserves ne gardent que 400 de pierre : agrandis l’Entrepôt',
+      reason: expect.stringMatching(/^Il manque /),
     })
-    expect(checkCost(emptyResources(), { stone: 300 }, 400)).toEqual({ ok: false, reason: 'Il manque 300 de pierre' })
-    // Des réserves qui débordent (un butin) paient quand même un coût plus grand que leur place.
-    expect(checkCost({ ...emptyResources(), stone: 600 }, { stone: 500 }, 400)).toEqual({ ok: true })
-    const academy = { ...cramped({}), levels: { ...cramped({}).levels, castle: MAX_LEVEL, academy: MAX_LEVEL - 1 } }
-    expect(checkUpgrade(academy, 'academy')).toMatchObject({ ok: false, reason: expect.stringMatching(/agrandis l’Entrepôt$/) })
-  })
-
-  it('chaque coût tient dans les réserves qu’on peut avoir à ce moment-là : la partie ne peut pas se bloquer', () => {
-    for (let castle = 1; castle <= MAX_LEVEL; castle++) {
-      // Un Entrepôt au niveau du Château (il ne peut pas le dépasser), sans Intendance.
-      const room = storageCapacity({ ...cramped({}), techs: emptyTechs() }, castle)
-      const costs: Partial<Resources>[] = []
-      for (const building of BUILDINGS) {
-        if (building.unlockedAtCastleLevel > castle) continue
-        const top = building.id === 'castle' ? Math.min(castle + 1, MAX_LEVEL) : Math.min(castle, maxLevelOf(building))
-        for (let level = 1; level <= top; level++) costs.push(upgradeCost(building, level))
-      }
-      // Chaque niveau de recherche que permet une Académie au niveau du Château.
-      for (const tech of TECHS) {
-        for (let level = 1; level <= tech.maxLevel && researchAcademyLevel(tech, level) <= castle; level++) {
-          costs.push(researchCost(tech, level))
-        }
-      }
-      costs.push(...SPELLS.filter((spell) => spell.towerLevel <= castle).map((spell) => spell.cost))
-      costs.push(...HEROES.filter((hero) => hero.castleLevel <= castle).map((hero) => hero.cost))
-      if (castle >= getBuilding('dragonRoost').unlockedAtCastleLevel) costs.push(DRAGON_HATCH_COST)
-      for (const cost of costs) for (const id of RESOURCE_IDS) expect(cost[id] ?? 0).toBeLessThanOrEqual(room)
-    }
   })
 })
 
@@ -984,7 +922,7 @@ describe('entraînement', () => {
 
 describe('entretien des troupes', () => {
   it('les troupes mangent de la nourriture chaque heure', () => {
-    const game = { ...roomy(newGame('humans', T0)), troops: army({ warrior: 100 }) }
+    const game = { ...newGame('humans', T0), troops: army({ warrior: 100 }) }
     expect(upkeepPerHour(game)).toBe(100 * getUnit('warrior').upkeepPerHour)
     const later = advance(game, T0 + HOUR)
     expect(later.resources.food).toBeCloseTo(
@@ -1754,7 +1692,7 @@ describe('les raids et la défense de la cité', () => {
     expect(wallGuards(lost)).toBe(wallGuards(game))
   })
 
-  it('une cité sans défense est pillée sans combat, sauf ce que le Château met à l’abri', () => {
+  it('une cité sans défense est pillée sans combat, sauf ce que l’Entrepôt met à l’abri', () => {
     const empty = idleCity()
     const safe = protectedAmount(empty)
     const stocked: GameState = {
@@ -2589,6 +2527,7 @@ describe('les paliers : les rangs des troupes et les cercles de recherches', () 
     expect(ratio('prospecting', 3, (g) => gatherRate(g, troops, 'gold'))).toBeCloseTo(1 + 3 * perLevel('prospecting'))
     expect(ratio('fortification', 2, wallGuards)).toBeCloseTo(1 + 2 * perLevel('fortification'), 1)
     expect(ratio('vaults', 2, protectedAmount)).toBeCloseTo(1 + 2 * perLevel('vaults'), 2)
+    expect(ratio('stewardship', 2, protectedAmount)).toBeCloseTo(1 + 2 * perLevel('stewardship'), 2)
     expect(maxArmies(withTechs(game, { command: 2, command2: 1 }))).toBe(maxArmies(game) + 3)
   })
 })

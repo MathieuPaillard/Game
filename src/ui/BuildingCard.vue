@@ -9,7 +9,7 @@ import {
   rankNumeral,
   rankOpen,
   rankTech,
-  storageCapacity,
+  protectedAmount,
   upgradeCost,
   upgradeDuration,
   type GameState,
@@ -41,9 +41,9 @@ const cost = computed(() => {
 const duration = computed(() => upgradeDuration(props.state, props.building, target.value))
 const outputNow = computed(() => buildingOutput(props.state, props.building, level.value))
 const outputNext = computed(() => buildingOutput(props.state, props.building, target.value))
-// L'Entrepôt : ce que gardent les réserves de chaque ressource, maintenant et au niveau suivant.
-const roomNow = computed(() => storageCapacity(props.state))
-const roomNext = computed(() => storageCapacity(props.state, target.value))
+// L'Entrepôt : ce qu'il met à l'abri des pillards, de chaque ressource, maintenant et au niveau suivant.
+const safeNow = computed(() => protectedAmount(props.state))
+const safeNext = computed(() => protectedAmount(props.state, target.value))
 /**
  * Le Château : le prochain palier (les niveaux 10, 20, 30 et 40), que seul passe le Château dont la
  * grande recherche du rang suivant est faite. null quand il n'y en a plus, ou que la recherche est faite.
@@ -80,8 +80,8 @@ const palier = computed(() => {
       ouvre le rang {{ rankNumeral(palier.rank) }} de tes troupes.
     </p>
     <p v-if="building.id === 'warehouse'" class="plaque-output">
-      Tes réserves gardent <strong>{{ formatAmount(roomNow) }}</strong> de chaque ressource
-      <span v-if="!maxed" class="muted">→ {{ formatAmount(roomNext) }} au niveau {{ target }}</span>
+      À l’abri des pillards : <strong>{{ formatAmount(safeNow) }}</strong> de chaque ressource
+      <span v-if="!maxed" class="muted">→ {{ formatAmount(safeNext) }} au niveau {{ target }}</span>
     </p>
 
     <div class="plaque-foot">

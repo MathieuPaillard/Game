@@ -130,7 +130,7 @@ const aegis = computed(() => Math.round(spellBonus(props.state, 'siegeHealth') *
         se battent aussi aux portes.
       </li>
       <li>
-        <span aria-hidden="true">🏰</span> Le Château met <strong>{{ formatAmount(safe) }}</strong> de chaque
+        <span aria-hidden="true">📦</span> L’Entrepôt met <strong>{{ formatAmount(safe) }}</strong> de chaque
         ressource à l’abri des pillards.
       </li>
     </ul>

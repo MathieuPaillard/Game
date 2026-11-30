@@ -120,7 +120,6 @@ import {
   START_NODES,
   START_RESOURCES,
   STARVATION_ATTACK_MALUS,
-  STORAGE_BASE,
   TRIAL_BOOST,
   TECHS,
   TRAINING_BATCH_PER_LEVEL,
@@ -752,34 +751,18 @@ function ofResource(id: ResourceId): string {
   return `${/^[aeiouh]/.test(name) ? 'd’' : 'de '}${name}`
 }
 
-/**
- * Peut-on payer ? Sinon, ce qui manque : « Il manque 65 de mana et 120 de pierre ». Avec la place des
- * réserves (`capacity`), un coût qui la dépasse demande d'abord un plus grand Entrepôt : la production
- * ne pourra jamais l'atteindre.
- */
-export function checkCost(resources: Resources, cost: Partial<Resources>, capacity = Infinity): Check {
+/** Peut-on payer ? Sinon, ce qui manque : « Il manque 65 de mana et 120 de pierre ». */
+export function checkCost(resources: Resources, cost: Partial<Resources>): Check {
   const short = RESOURCE_IDS.filter((id) => resources[id] < (cost[id] ?? 0))
   if (short.length === 0) return { ok: true }
-  const tooBig = short.find((id) => (cost[id] ?? 0) > capacity)
-  if (tooBig) {
-    return { ok: false, reason: `Tes réserves ne gardent que ${Math.floor(capacity)} ${ofResource(tooBig)} : agrandis l’Entrepôt` }
-  }
   const missing = short.map((id) => `${Math.ceil((cost[id] ?? 0) - resources[id])} ${ofResource(id)}`)
   const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(', ')} et ${missing[missing.length - 1]}`
   return { ok: false, reason: `Il manque ${list}` }
 }
 
-/**
- * Ce que les réserves gardent de chaque ressource : l'Entrepôt, plus l'Intendance. Au-delà, la
- * production s'arrête (voir accrue) ; le butin, les récoltes et les récompenses entrent quand même.
- */
-export function storageCapacity(state: GameState, warehouseLevel = state.levels.warehouse): number {
-  return Math.floor(STORAGE_BASE * levelScale(warehouseLevel + 1, COST_POWER) * (1 + techBonus(state, 'storage')))
-}
-
-/** Peut-on payer ce coût ? Avec la place des réserves : un coût qui la dépasse demande un plus grand Entrepôt. */
+/** Peut-on payer ce coût avec les réserves ? */
 function checkPay(state: GameState, cost: Partial<Resources>): Check {
-  return checkCost(state.resources, cost, storageCapacity(state))
+  return checkCost(state.resources, cost)
 }
 
 /** Ajoute (ou retire, avec sign = -1) des ressources. */
@@ -3637,10 +3620,12 @@ export function wallHealthBonus(level: number): number {
   return level > 0 ? (WALL_HEALTH_MAX * level) / (level + WALL_HEALTH_HALF_LEVEL) : 0
 }
 
-/** Ce que le Château met à l'abri des pillards, pour chaque ressource. */
-export function protectedAmount(state: GameState): number {
-  const amount = PROTECTED_BASE * levelScale(state.levels.castle, COST_POWER) * (1 + techBonus(state, 'protected'))
-  return state.levels.castle > 0 ? Math.floor(amount) : 0
+/**
+ * Ce que l'Entrepôt met à l'abri des pillards, pour chaque ressource (à son niveau, ou à un autre :
+ * pour montrer ce que protégera le suivant), avec l'Intendance et les Coffres-forts.
+ */
+export function protectedAmount(state: GameState, warehouseLevel = state.levels.warehouse): number {
+  return Math.floor(PROTECTED_BASE * levelScale(warehouseLevel + 1, COST_POWER) * (1 + techBonus(state, 'protected')))
 }
 
 /** Le siège en cours, s'il y en a un : un raid se bat aux portes de la cité. */
@@ -4014,19 +3999,16 @@ function settle(state: GameState, now: number): GameState {
 }
 
 /**
- * Ajoute la production gagnée (moins l'entretien) entre `state.updatedAt` et `until`. Une réserve pleine
- * ne grandit plus : la production s'arrête à la place des réserves (storageCapacity), sans rien retirer
- * de ce qui la dépasse déjà (un butin, une récompense). L'entretien, lui, continue de la vider.
+ * Ajoute la production gagnée (moins l'entretien) entre `state.updatedAt` et `until`. Les réserves n'ont
+ * pas de limite.
  */
 function accrue(state: GameState, until: number): GameState {
   const hours = Math.max(0, until - state.updatedAt) / HOUR
   const rates = netPerHour(state)
-  const room = storageCapacity(state)
   const resources = { ...state.resources }
   for (const id of RESOURCE_IDS) {
-    const reached = resources[id] + rates[id] * hours
     // Les réserves ne descendent jamais sous zéro. Quand la nourriture manque, les troupes ont faim (isStarving).
-    resources[id] = rates[id] > 0 ? Math.max(resources[id], Math.min(room, reached)) : Math.max(0, reached)
+    resources[id] = Math.max(0, resources[id] + rates[id] * hours)
   }
   return { ...state, resources, updatedAt: Math.max(state.updatedAt, until) }
 }
