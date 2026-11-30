@@ -17,7 +17,7 @@ import {
 import {
   armySize,
   bandBattle,
-  bandLoot,
+  bandFoe,
   bandMonsters,
   bandFighting,
   bandsNearPath,
@@ -29,6 +29,7 @@ import {
   gatherRate,
   getBand,
   foeLevel,
+  foeLoot,
   getBandKind,
   campEmptyUntil,
   getCamp,
@@ -40,7 +41,6 @@ import {
   heroArmy,
   marchDuration,
   raidArrival,
-  raidLoot,
   raidMonsters,
   siegeOf,
   targetPosition,
@@ -49,6 +49,7 @@ import {
   type Monsters,
   type Target,
 } from '../game/rules'
+import { getInvasionTheme } from '../game/events'
 import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration } from './format'
@@ -106,11 +107,16 @@ const info = computed(() => {
     return {
       key: `band-${band.id}`,
       kind: 'band' as const,
-      name: band.raid ? `Raid : ${getBandKind(band.kind).name}` : getBandKind(band.kind).name,
+      name: band.assault
+        ? `Grand assaut : ${getBandKind(band.kind).name}`
+        : band.raid
+          ? `Raid : ${getBandKind(band.kind).name}`
+          : getBandKind(band.kind).name,
       // Le niveau que voit le joueur : son palier compris.
       level: foeLevel(band.kind, band.level),
       monsters: band.monsters,
-      loot: band.raid ? raidLoot(band.kind, band.level) : bandLoot(band.kind, band.level),
+      // Son butin : celui d'un raid, ou d'une bande (deux fois plus pour un envahisseur).
+      loot: foeLoot(bandFoe(band)),
       weakened: total(band.monsters) < total(full),
       raid: band.raid,
       arrival: raidArrival(band),
@@ -124,6 +130,10 @@ const info = computed(() => {
       // Elle a quitté sa ronde : elle poursuit une de tes armées, ou elle y retourne.
       hunting: band.chase !== null && band.chase.army !== null,
       returning: band.chase !== null && band.chase.army === null,
+      // Une bande d'invasion : son thème, et quand elle s'en ira.
+      invasion: band.invasion ? getInvasionTheme(band.invasion.theme) : null,
+      invasionEnds: band.invasion?.endsAt ?? 0,
+      assault: band.assault,
     }
   }
   if (target.type === 'node') {
@@ -277,6 +287,9 @@ const fieldArmies = computed(() =>
           Ce raid marche sur ta cité : il l’atteindra dans <strong>{{ formatDuration(info.arrival - now) }}</strong>.
         </p>
         <p v-else class="warning" role="status">Ce raid se bat en chemin contre une de tes armées.</p>
+        <p v-if="info.assault" class="hint">
+          Un raid du grand assaut de la semaine : le repousser rapporte 2 heures de production, en plus de son butin.
+        </p>
         <p class="muted">
           Arrête-le en chemin avec une armée, ou laisse tes troupes et les gardes des Remparts le repousser aux
           portes. En chemin, il attaque toute armée qui entre dans sa zone d’aggro.<template v-if="info.weakened">
@@ -302,6 +315,10 @@ const fieldArmies = computed(() =>
         </p>
       </template>
       <template v-else-if="info.kind === 'band'">
+        <p v-if="info.invasion" class="hint" role="status">
+          <span aria-hidden="true">{{ info.invasion.icon }}</span> Une bande d’invasion ({{ info.invasion.name }}) : deux fois
+          plus de butin, et 2 points pour la Grande Chasse. Elle s’en ira dans {{ formatDuration(Math.max(0, info.invasionEnds - now)) }}.
+        </p>
         <p v-if="info.fighting" class="warning" role="status">
           Elle se bat contre une de tes armées. Envoie une autre armée la frapper de côté (+{{ sidePercent }} %
           d’attaque) ou de dos (+{{ rearPercent }} %) : jusqu’à {{ MAX_ATTACKERS }} troupes peuvent l’entourer.

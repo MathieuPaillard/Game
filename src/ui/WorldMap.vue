@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { CITY_ACTIVITY_RADIUS, NODE_KINDS, PATROL_RADIUS, WATCH_RADIUS, type CampId } from '../game/config'
+import { getInvasionTheme } from '../game/events'
 import { CAMPS, ENCAMPMENTS, GEOGRAPHY, MOUNTAINS } from '../game/geography'
 import {
   aggroRadius,
@@ -501,6 +502,9 @@ const bands = computed(() => {
     const returning = !battle && band.chase !== null && band.chase.army === null
     const doing = battle ? 'au combat' : hunting ? 'poursuit ton armée' : returning ? 'regagne sa ronde' : 'en patrouille'
     const chief = band.kind === 'watchtower' ? 'tour de guet du grand campement' : 'chef du grand campement'
+    // Un envahisseur porte l'insigne de son invasion ; un raid du grand assaut est nommé.
+    const invasion = band.invasion ? getInvasionTheme(band.invasion.theme) : null
+    const raidName = band.assault ? `Grand assaut : ${name}` : `Raid : ${name}`
     return [
       {
         key: `band-${band.id}`,
@@ -510,19 +514,20 @@ const bands = computed(() => {
         // Un chef du grand campement garde sa place : pas de ronde, mais un insigne.
         still: band.still,
         chief: band.still ? (CHIEF_BADGES[band.kind] ?? null) : null,
+        invader: invasion?.icon ?? null,
         loop: hasLoop
           ? patrolLoop(band.home)
               .map((p) => `${p.x},${p.y}`)
               .join(' ')
           : '',
         radius,
-        name: band.raid ? `Raid : ${name}` : name,
+        name: band.raid ? raidName : name,
         sublabel: band.raid ? raidState : hunting ? 'Te poursuit !' : returning ? 'Regagne sa ronde' : null,
         label: band.raid
-          ? `Raid : ${name}, niveau ${level}, ${besieging ? 'assiège la cité' : left === null ? 'au combat' : `arrive à la cité dans ${formatDuration(left)}`}`
+          ? `${raidName}, niveau ${level}, ${besieging ? 'assiège la cité' : left === null ? 'au combat' : `arrive à la cité dans ${formatDuration(left)}`}`
           : band.still
             ? `${name}, ${chief}, niveau ${level}${battle ? ', au combat' : ''}`
-            : `${name}, bande de niveau ${level}, ${doing}`,
+            : `${name}, ${invasion ? `envahisseurs (${invasion.name})` : 'bande'} de niveau ${level}, ${doing}`,
         level,
         icon: monstersIcon(band.monsters),
         danger: dangers.value.has(band.id),
@@ -970,6 +975,11 @@ const battles = computed(() =>
         <circle r="15" class="badge key-badge" />
         <text class="emoji" font-size="18">{{ band.chief }}</text>
       </g>
+      <!-- Un envahisseur : l'insigne de son invasion -->
+      <g v-if="band.invader" transform="translate(28 20)">
+        <circle r="15" class="badge invader-badge" />
+        <text class="emoji" font-size="18">{{ band.invader }}</text>
+      </g>
       <!-- Elle a repéré une de tes armées -->
       <g v-if="band.hunting" transform="translate(-28 -22)" class="alert-badge">
         <circle r="14" class="badge hunt-badge" />
@@ -1400,6 +1410,13 @@ const battles = computed(() =>
 .key-badge {
   fill: var(--stone);
   stroke: var(--gilt);
+  stroke-width: 2;
+}
+
+/* L'insigne d'un envahisseur : la couleur des alertes, pour qu'on le repère de loin. */
+.invader-badge {
+  fill: var(--stone);
+  stroke: var(--ember);
   stroke-width: 2;
 }
 

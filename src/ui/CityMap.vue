@@ -14,12 +14,14 @@ import {
   skillPoints,
   type GameState,
 } from '../game/rules'
+import { festivalAt } from '../game/events'
 import HealthBar from './HealthBar.vue'
 import MapGround from './MapGround.vue'
 import MapViewport from './MapViewport.vue'
 import { formatShort } from './format'
 import {
   CITY_DECOR,
+  CITY_FESTIVE_SPOTS,
   CITY_MAP,
   CITY_PLOTS,
   CITY_SIEGE,
@@ -121,6 +123,14 @@ const busy = computed<Partial<Record<string, string>>>(() => ({
   ...(props.state.spells.length > 0 ? { mageTower: '✨' } : {}),
   ...(props.state.healing ? { hospital: '🩹' } : {}),
 }))
+
+// Pendant une fête du calendrier (Lanternes, Citrouilles, Feux de l'Hiver…), la cité se pare de ses couleurs.
+const festive = computed(() => {
+  const festival = festivalAt(props.now)
+  if (!festival) return []
+  const icons = festival.def.decorations
+  return CITY_FESTIVE_SPOTS.map((spot, i) => ({ ...spot, icon: icons[i % icons.length], delay: `${-i * 0.7}s` }))
+})
 
 // L'enceinte : une palissade tant que les Remparts ne sont pas construits, puis un mur de pierre,
 // plus épais à chaque niveau.
@@ -248,6 +258,16 @@ function lairText(id: string): string {
     <g v-for="(tree, i) in CITY_DECOR.trees" :key="`tree-${i}`" aria-hidden="true">
       <ellipse :cx="tree.x + 5" :cy="tree.y + 18 * tree.size" :rx="15 * tree.size" :ry="6 * tree.size" class="shade" />
       <text :x="tree.x" :y="tree.y" :font-size="40 * tree.size" class="emoji">{{ i % 3 === 0 ? '🌳' : '🌲' }}</text>
+    </g>
+
+    <!-- Une fête : ses décorations entre les bâtiments -->
+    <g
+      v-for="(deco, i) in festive"
+      :key="`festive-${i}`"
+      :transform="`translate(${deco.x} ${deco.y})`"
+      aria-hidden="true"
+    >
+      <text class="emoji festive" font-size="30" :style="{ animationDelay: deco.delay }">{{ deco.icon }}</text>
     </g>
 
     <!-- Les bâtiments -->
@@ -500,6 +520,24 @@ function lairText(id: string): string {
   transform-box: fill-box;
   transform-origin: 50% 90%;
   animation: wobble 1.6s ease-in-out infinite;
+}
+
+/* Les décorations d'une fête se balancent doucement, comme suspendues. */
+.festive {
+  pointer-events: none;
+  transform-box: fill-box;
+  transform-origin: 50% 10%;
+  animation: festive-sway 3.2s ease-in-out infinite;
+}
+
+@keyframes festive-sway {
+  0%,
+  100% {
+    transform: rotate(-7deg);
+  }
+  50% {
+    transform: rotate(7deg);
+  }
 }
 
 @keyframes wobble {

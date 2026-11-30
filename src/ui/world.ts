@@ -34,7 +34,14 @@ export const STATUS_ICONS: Record<ArmyStatus, string> = {
 
 /** Le nom d'une bande : « Meute de loups (niv. 2) », ou « Raid : Meute de loups (niv. 2) ». */
 export function bandName(band: Band): string {
-  return foeName({ type: 'band', kind: band.kind, level: band.level, raid: band.raid })
+  return foeName({
+    type: 'band',
+    kind: band.kind,
+    level: band.level,
+    raid: band.raid,
+    invasion: band.invasion?.theme,
+    assault: band.assault,
+  })
 }
 
 /** Les bandes lancées à la poursuite de cette armée. */

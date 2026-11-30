@@ -185,6 +185,13 @@ export interface InvasionInstance {
   endsAt: number
 }
 
+/** Le thème d'une invasion, d'après son identifiant : celui d'un week-end, ou celui d'une fête. */
+export function getInvasionTheme(id: InvasionThemeDef['id']): InvasionThemeDef {
+  const weekly = INVASION_THEMES.find((theme) => theme.id === id)
+  if (weekly) return weekly
+  return festivalInvasion(getFestival(id as FestivalId))
+}
+
 /** Le thème de l'invasion d'une fête : ses couleurs, et (pour les Citrouilles) les morts-vivants. */
 function festivalInvasion(festival: FestivalDef): InvasionThemeDef {
   const undead = INVASION_THEMES.find((theme) => theme.id === 'undead')!

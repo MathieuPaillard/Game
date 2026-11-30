@@ -2941,7 +2941,8 @@ function engage(state: GameState, attacker: string, target: string, at: number, 
   return next
 }
 
-function bandFoe(band: Band): Foe {
+/** Une bande, telle qu'elle figure dans les batailles et les rapports. */
+export function bandFoe(band: Band): Foe {
   const foe: Foe = { type: 'band', kind: band.kind, level: band.level }
   if (band.raid) foe.raid = true
   if (band.invasion) foe.invasion = band.invasion.theme

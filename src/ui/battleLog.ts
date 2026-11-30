@@ -14,6 +14,7 @@ import {
   type UnitId,
 } from '../game/config'
 import { foeLevel, getBandKind, getCampKind, getMonster, getUnit, type BattleReport, type Foe, type Outcome } from '../game/rules'
+import { getInvasionTheme } from '../game/events'
 import { formatAmount } from './format'
 
 /** L'issue d'une bataille, pour le titre d'un rapport. */
@@ -50,7 +51,10 @@ export function bandLabel(kind: BandKindId, level: number): string {
 export function foeName(foe: Foe): string {
   if (foe.type === 'trap') return 'Piège du grand campement'
   if (foe.type === 'camp') return getCampKind(foe.kind).name
-  return foe.raid ? `Raid : ${bandLabel(foe.kind, foe.level)}` : bandLabel(foe.kind, foe.level)
+  if (foe.assault) return `Grand assaut : ${bandLabel(foe.kind, foe.level)}`
+  if (foe.raid) return `Raid : ${bandLabel(foe.kind, foe.level)}`
+  // Un envahisseur porte l'icône de son invasion.
+  return foe.invasion ? `${getInvasionTheme(foe.invasion).icon} ${bandLabel(foe.kind, foe.level)}` : bandLabel(foe.kind, foe.level)
 }
 
 /** Tous les adversaires d'une bataille : « Patrouille des Crocs (niv. 6), Garde d’élite (niv. 6) ». */

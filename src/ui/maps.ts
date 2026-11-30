@@ -138,6 +138,21 @@ export const CITY_WALL = { cx: 700, cy: 485, rx: 300, ry: 225 }
 /** Pendant un siège, les monstres se pressent ici, devant la porte sud, à côté des Remparts. */
 export const CITY_SIEGE = { x: 870, y: 790 }
 
+/**
+ * Pendant une fête du calendrier, la cité se pare : ses décorations se posent ici, la plupart sur
+ * l'enceinte, entre les bâtiments et leurs noms.
+ */
+export const CITY_FESTIVE_SPOTS: Point[] = [
+  { x: 585, y: 277 },
+  { x: 815, y: 277 },
+  { x: 600, y: 520 },
+  { x: 800, y: 520 },
+  { x: 570, y: 688 },
+  { x: 830, y: 688 },
+  { x: 418, y: 408 },
+  { x: 982, y: 408 },
+]
+
 /** Pas d'arbre dans l'enceinte de la cité. */
 function outsideWall(p: Point) {
   const { cx, cy, rx, ry } = CITY_WALL

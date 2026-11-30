@@ -5,6 +5,8 @@ import {
   RESOURCES,
   TRIAL_BOOST,
   RESOURCE_IDS,
+  ASSAULT_NOTICE_HOURS,
+  RAID_CASTLE_LEVEL,
   SECOND_CONSTRUCTION_CASTLE_LEVEL,
   type Army,
   type BuildingId,
@@ -47,6 +49,7 @@ import BuildingCard from './BuildingCard.vue'
 import CityMap from './CityMap.vue'
 import DefenseCard from './DefenseCard.vue'
 import DragonCard from './DragonCard.vue'
+import EventsPanel from './EventsPanel.vue'
 import GarrisonCard from './GarrisonCard.vue'
 import HeroPanel from './HeroPanel.vue'
 import HospitalCard from './HospitalCard.vue'
@@ -61,6 +64,8 @@ import TargetCard from './TargetCard.vue'
 import TrainingList from './TrainingList.vue'
 import WorldMap from './WorldMap.vue'
 import { formatAmount, formatClock, formatDuration } from './format'
+import { resourcesText, rewardTitle } from './events'
+import { festivalAt } from '../game/events'
 import type { Point } from './maps'
 import type { CitySelection, Panel } from './screen'
 import { STATUS_ICONS, armyStatusText, chasers, incomingRaids, type Selection } from './world'
@@ -149,6 +154,7 @@ const PANEL_LABELS: Record<Panel['kind'], string> = {
   army: 'Armée',
   quest: 'Objectif',
   reports: 'Rapports',
+  events: 'Événements',
   menu: 'Menu',
 }
 
@@ -159,10 +165,11 @@ function open(next: Panel | null) {
   if (next.kind === 'building' || next.kind === 'garrison') view.value = 'city'
   if (next.kind === 'target' || next.kind === 'army') view.value = 'world'
   if (next.kind === 'reports') seenReportAt.value = props.state.reports[0]?.at ?? 0
+  if (next.kind === 'events') seenRewardAt.value = props.state.eventRewards[0]?.at ?? 0
 }
 
 /** Les boutons de l'écran : un second appui referme le panneau. */
-function toggle(kind: 'heroes' | 'quest' | 'reports' | 'menu') {
+function toggle(kind: 'heroes' | 'quest' | 'reports' | 'events' | 'menu') {
   open(panel.value?.kind === kind ? null : { kind })
 }
 
@@ -290,6 +297,28 @@ const raidAlert = computed(() => {
     label: left === null ? undefined : `Un raid arrive à la cité dans ${formatDuration(left)}`,
   }
 })
+
+// Le grand assaut de la semaine : son compte à rebours s'affiche le jour d'avant (s'il vise la cité).
+const assaultAlert = computed(() => {
+  if (props.state.levels.castle < RAID_CASTLE_LEVEL) return null
+  const left = props.state.assaultAt - props.now
+  if (left > ASSAULT_NOTICE_HOURS * 60 * 60 * 1000 || left <= 0) return null
+  return { text: `Grand assaut dans ${formatClock(left)}`, label: `Le grand assaut arrive à la cité dans ${formatDuration(left)}` }
+})
+
+// Les événements : l'icône de la fête en cours sur leur bouton, et un message à chaque récompense reçue.
+const eventsIcon = computed(() => festivalAt(props.now)?.def.icon ?? '🏆')
+const seenRewardAt = ref(props.state.eventRewards[0]?.at ?? 0)
+const newReward = computed(() => (props.state.eventRewards[0]?.at ?? 0) > seenRewardAt.value)
+let announcedRewardAt = props.state.eventRewards[0]?.at ?? 0
+watch(
+  () => props.state.eventRewards[0],
+  (latest) => {
+    if (!latest || latest.at <= announcedRewardAt) return
+    announcedRewardAt = latest.at
+    flash(`${rewardTitle(latest)} : ${resourcesText(latest.resources)}`, true)
+  },
+)
 
 /** L'alerte touchée : pendant un siège, la défense de la cité ; sinon, le raid sur la carte des alentours. */
 function onRaidAlert() {
@@ -541,6 +570,16 @@ onBeforeUnmount(() => {
               <span aria-hidden="true">{{ raidAlert.siege ? '⚔️' : '🔥' }}</span>
               <span class="text">{{ raidAlert.text }}</span>
             </button>
+            <button
+              v-if="assaultAlert && !raidAlert"
+              type="button"
+              class="hud-chip alert"
+              :aria-label="assaultAlert.label"
+              @click="toggle('events')"
+            >
+              <span aria-hidden="true">⚔️</span>
+              <span class="text">{{ assaultAlert.text }}</span>
+            </button>
             <button v-if="famine" type="button" class="hud-chip alert" @click="open({ kind: 'garrison' })">
               <span aria-hidden="true">🌾</span>
               <span class="text">{{ famine }}</span>
@@ -635,6 +674,17 @@ onBeforeUnmount(() => {
               <span class="icon" aria-hidden="true">📜</span>
               <span>Rapports</span>
               <span v-if="newReport" class="dot"></span>
+            </button>
+            <button
+              type="button"
+              class="hud-btn"
+              :aria-label="newReward ? 'Événements (nouvelle récompense)' : 'Événements'"
+              :aria-pressed="panel?.kind === 'events'"
+              @click="toggle('events')"
+            >
+              <span class="icon" aria-hidden="true">{{ eventsIcon }}</span>
+              <span>Événements</span>
+              <span v-if="newReward" class="dot"></span>
             </button>
             <button
               type="button"
@@ -744,6 +794,7 @@ onBeforeUnmount(() => {
         </template>
 
         <ReportsPanel v-else-if="panel.kind === 'reports'" :state="state" :now="now" />
+        <EventsPanel v-else-if="panel.kind === 'events'" :state="state" :now="now" />
 
         <section v-else-if="panel.kind === 'menu'" class="menu" aria-labelledby="menu-title">
           <h2 id="menu-title" class="section-title">{{ cityName }}</h2>

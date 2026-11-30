@@ -20,11 +20,15 @@ import {
   type GameState,
 } from '../game/rules'
 import { OUTCOME_NAMES, bandLabel, foeName, foesName } from './battleLog'
+import { resourcesText, rewardTitle } from './events'
 import { formatAmount } from './format'
 import { dragonOfNature } from './world'
 
 // En dessous d'une minute d'absence, pas de résumé.
 const AWAY_REPORT_MIN_MS = 60 * 1000
+
+// Au-delà de ce nombre de récompenses d'événements, le résumé les compte au lieu de les citer.
+const AWAY_REWARDS_LISTED = 4
 
 export interface AwayReport {
   duration: number
@@ -104,6 +108,13 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
     const ended = !after.spells.some((s) => s.spell === active.spell)
     if (spell.absence) events.push(`${spell.name} a veillé sur la cité pendant ton absence${ended ? ', puis s’est dissipée' : ''}.`)
     else if (ended) events.push(`Le sort ${spell.name} a pris fin.`)
+  }
+  // Les récompenses des événements (paliers, contrats, grand assaut), déjà dans les réserves.
+  const rewards = after.eventRewards.filter((reward) => reward.at > before.updatedAt).reverse()
+  if (rewards.length > AWAY_REWARDS_LISTED) {
+    events.push(`${rewards.length} récompenses d’événements reçues : la page Événements les détaille.`)
+  } else {
+    for (const reward of rewards) events.push(`${rewardTitle(reward)} : ${resourcesText(reward.resources)}.`)
   }
   // Un objectif atteint pendant l'absence : sa récompense attend en haut de l'écran.
   const quest = currentQuest(after)
