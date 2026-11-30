@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DRAGON_NATURES, QUESTS, RAID_CASTLE_LEVEL, RAID_FIRST_SECONDS, START_LEVELS, type CampKindId } from './config.ts'
 import { CAMPS, ENCAMPMENTS, GEOGRAPHY, soloStart } from './geography.ts'
 import { advance, bandPosition, distance, emptyArmy, emptyTechs, newGame, startMarch, type Foe } from './rules.ts'
+import { assaultAfter } from './events.ts'
 import { restoreState } from './save.ts'
 
 const T0 = Date.UTC(2026, 0, 1)
@@ -45,6 +46,20 @@ describe('restoreState', () => {
       { ...game, bands: [{ ...band, mana: { points: {}, at: 'plus tard' } }] },
     ]
     for (const saved of broken) expect(restoreState(JSON.parse(JSON.stringify(saved)))).toBeNull()
+  })
+
+  it('une partie d’avant les événements n’a ni points ni récompenses, et attend le grand assaut du samedi suivant', () => {
+    const game = newGame('humans', T0)
+    const { challenges: _c, contracts: _k, eventRewards: _r, assaultAt: _a, ...old } = game
+    const bands = game.bands.map(({ invasion: _i, assault: _s, ...band }) => band)
+    const restored = restoreState({ ...old, bands })!
+    expect(restored).toMatchObject({ challenges: [], contracts: [], eventRewards: [], assaultAt: assaultAfter(T0) })
+    expect(restored.bands.every((band) => band.invasion === null && band.assault === false)).toBe(true)
+    // Des points ou une heure abîmés : la partie n'est pas reprise.
+    expect(restoreState({ ...game, assaultAt: 'samedi' })).toBeNull()
+    expect(restoreState({ ...game, challenges: [{ id: 'defi-1', points: 'beaucoup', tiers: 0 }] })).toBeNull()
+    const band = game.bands[0]
+    expect(restoreState({ ...game, bands: [{ ...band, invasion: { id: 'x', theme: 'undead', endsAt: 'bientôt' } }] })).toBeNull()
   })
 
   it('relit le mana des lanceurs de sorts ; avant le mana, ils sont tous au plein', () => {

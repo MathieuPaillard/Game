@@ -321,6 +321,8 @@ describe('la partie', () => {
       chase: null,
       goal: { ...game.city },
       mana: { points: {}, at: T0 },
+      invasion: null,
+      assault: false,
     }
     server.giveGame('Arthur', { ...game, bands: [raid], nextBandAt: null, troops: { ...emptyArmy(), warrior: 400 } })
     const march = { type: 'march', target: { type: 'camp', camp: DEN }, troops: { warrior: 10 } }

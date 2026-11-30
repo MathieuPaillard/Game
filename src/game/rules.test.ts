@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { isStrongAgainst } from './battle.ts'
 import { insideAny } from './terrain.ts'
+import {
+  DAY,
+  assaultAfter,
+  challengeAt,
+  contractsOf,
+  dayOf,
+  festivalAt,
+  festivalChallengeAt,
+  invasionAt,
+  openContractDays,
+} from './events.ts'
 import { CAMPS, ENCAMPMENTS, GEOGRAPHY, MOUNTAINS, bandSpotsNear, levelOf, levelRange, nodeSpotsNear, raidGatesAround } from './geography.ts'
 import {
   BUILDINGS,
@@ -36,6 +47,16 @@ import {
   MANA_MAX,
   MANA_PER_ROUND,
   MANA_REFILL_SECONDS,
+  ASSAULT_LEVEL_BONUS,
+  ASSAULT_RAIDS,
+  ASSAULT_REWARD_HOURS,
+  CHALLENGE_THEMES,
+  CONTRACT_GOALS,
+  CONTRACT_REWARD_HOURS,
+  FESTIVAL_REWARD_BOOST,
+  INVASION_LOOT,
+  TIER_REWARD_HOURS,
+  type ActivityId,
   MAX_LEVEL,
   MAX_NODES,
   MAX_RANK,
@@ -101,6 +122,7 @@ import {
   WATCH_RADIUS,
 } from './config.ts'
 import {
+  addResources,
   advance,
   aggroRadius,
   allySurvivors,
@@ -111,6 +133,8 @@ import {
   bandsNearPath,
   buildingOutput,
   campEmptyUntil,
+  challengeProgress,
+  foeLoot,
   fighterHealth,
   carryCapacity,
   castSpell,
@@ -315,8 +339,8 @@ function emptied(game: GameState): GameState {
  * Une partie aux ressources illimitées, sans bandes ni gisements sur la carte (ni à venir) :
  * pour tester les règles sans dépendre de l'équilibrage ni du hasard.
  */
-function richGame(levels: Partial<Record<BuildingId, number>> = {}, troops: Partial<Army> = {}): GameState {
-  const game = newGame('humans', T0)
+function richGame(levels: Partial<Record<BuildingId, number>> = {}, troops: Partial<Army> = {}, time = T0): GameState {
+  const game = newGame('humans', time)
   const resources = emptyResources()
   for (const id of RESOURCE_IDS) resources[id] = 1e9
   return {
@@ -398,6 +422,8 @@ function withBand(
     chase: null,
     goal: null,
     mana: fullMana(game.updatedAt),
+    invasion: null,
+    assault: false,
   }
   return { game: { ...game, bands: [...game.bands, band], nextId: game.nextId + 1 }, id: band.id }
 }
@@ -429,6 +455,8 @@ function withRaid(
     chase: null,
     goal: { ...game.city },
     mana: fullMana(game.updatedAt),
+    invasion: null,
+    assault: false,
   }
   return { game: { ...game, bands: [...game.bands, band], nextId: game.nextId + 1 }, id: band.id }
 }
@@ -1366,8 +1394,11 @@ describe('les zones d’activité', () => {
     expect(distance(later.nodes[0].position, far)).toBeLessThanOrEqual(ARMY_ACTIVITY_RADIUS)
     // Elle n'en accueille pas plus que sa part : les suivantes viennent aussi autour de la cité.
     const fuller = advance(later, T0 + 12 * BAND_SPAWN_SECONDS * 1000)
-    const around = (point: Point) => fuller.bands.filter((band) => distance(band.home, point) <= ARMY_ACTIVITY_RADIUS).length
-    expect(around(far)).toBeLessThanOrEqual(ARMY_BANDS)
+    // (Les bandes de la cité peuvent aussi s'installer là où les deux zones se recouvrent : on ne compte que celles de l'armée.)
+    const armyOnly = fuller.bands.filter(
+      (band) => distance(band.home, far) <= ARMY_ACTIVITY_RADIUS && distance(band.home, CITY) > CITY_ACTIVITY_RADIUS,
+    )
+    expect(armyOnly.length).toBeLessThanOrEqual(ARMY_BANDS)
     expect(fuller.bands.filter((band) => distance(band.home, CITY) <= CITY_ACTIVITY_RADIUS).length).toBeGreaterThan(0)
   })
 
@@ -1691,9 +1722,12 @@ describe('les raids et la défense de la cité', () => {
     expect(won.bands).toEqual([])
     expect(won.battles).toEqual([])
     expect(won.stats).toMatchObject({ victories: 1, bandsDefeated: 1, raidsRepelled: 1 })
-    // Le butin est allé droit dans les réserves.
+    // Le butin est allé droit dans les réserves (avec ce qu'ont rapporté les événements : un contrat rempli, par exemple).
     const without = advance(calm, won.updatedAt)
-    for (const id of RESOURCE_IDS) expect(won.resources[id]).toBeCloseTo(without.resources[id] + (loot[id] ?? 0), 1)
+    const rewards = won.eventRewards.reduce((sum, reward) => addResources(sum, reward.resources), emptyResources())
+    for (const id of RESOURCE_IDS) {
+      expect(won.resources[id]).toBeCloseTo(without.resources[id] + (loot[id] ?? 0) + rewards[id], 1)
+    }
     // Un raid vaincu ne libère aucun repaire : aucune bande ne vient le remplacer.
     expect(won.nextBandAt).toBeNull()
   })
@@ -3358,5 +3392,162 @@ describe('le grand campement', () => {
     expect(later.encampments[CROCS.id]).toEqual({ resetAt: camp.resetAt + CAMP_RESPAWN_SECONDS * 1000, gateOpen: false, sprung: [] })
     expect(later.bands.filter((band) => band.kind === 'warlord')).toHaveLength(1)
     expect(later.bands.filter((band) => band.encampment === CROCS.id)).toHaveLength(CROCS.bands.length)
+  })
+})
+
+describe('les événements', () => {
+  /** Le début d'un défi de ce thème, hors fête, à partir de mars 2026. */
+  function challengeStart(theme: ActivityId): number {
+    for (let t = Date.UTC(2026, 2, 2); ; t += DAY) {
+      const challenge = challengeAt(t)
+      if (challenge.theme.id === theme && !festivalAt(challenge.startsAt) && !festivalAt(challenge.endsAt - 1)) {
+        return challenge.startsAt
+      }
+    }
+  }
+
+  /** Une partie riche qui commence à cette heure, avec un chantier de la Ferme vers ce niveau. */
+  function farmWorks(time: number, level = 11): { game: GameState; ends: number } {
+    const game = startUpgrade(richGame({ castle: level + 1, farm: level - 1 }, {}, time), 'farm', time)
+    return { game, ends: game.constructions[0].endsAt }
+  }
+
+  const tierRewards = (game: GameState) => game.eventRewards.filter((reward) => reward.kind === 'tier')
+
+  it('un défi compte les minutes de chantier ; chaque palier atteint donne aussitôt des heures de production', () => {
+    const start = challengeStart('build')
+    const { game, ends } = farmWorks(start)
+    const done = advance(game, ends)
+    const minutes = (getBuilding('farm').baseDurationSeconds * levelDuration(11)) / 60
+    const challenge = challengeAt(start)
+    const progress = challengeProgress(done, challenge)
+    expect(progress.points).toBeCloseTo(minutes)
+    const tiers = CHALLENGE_THEMES.find((theme) => theme.id === 'build')!.tiers
+    expect(progress.tiers).toBe(tiers.filter((points) => minutes >= points).length)
+    expect(progress.tiers).toBeGreaterThan(0)
+    // La récompense du premier palier : des heures de la production de la cité, versées dans les réserves.
+    const first = tierRewards(done).find((reward) => reward.kind === 'tier' && reward.tier === 1)!
+    expect(first).toMatchObject({ at: ends, challenge: challenge.id })
+    expect(first.resources.food).toBe(Math.round(productionPerHour(done).food * TIER_REWARD_HOURS[0]))
+    // Ce qui ne compte pas pour ce défi (une recherche, par exemple) n'y ajoute rien.
+    expect(done.challenges.filter((c) => c.id === challenge.id)).toHaveLength(1)
+  })
+
+  it('une fête a son propre défi, en plus de celui de la période, avec de plus belles récompenses', () => {
+    // La Fête des Lanternes (Nouvel An chinois) récompense les chantiers.
+    const lanterns = Date.UTC(2026, 1, 17)
+    const festival = festivalChallengeAt(lanterns)!
+    expect(festival.festival?.id).toBe('lanterns')
+    const { game, ends } = farmWorks(lanterns)
+    const done = advance(game, ends)
+    expect(challengeProgress(done, festival).points).toBeGreaterThan(0)
+    const reward = tierRewards(done).find((r) => r.kind === 'tier' && r.challenge === festival.id && r.tier === 1)!
+    expect(reward.resources.food).toBe(Math.round(productionPerHour(done).food * TIER_REWARD_HOURS[0] * FESTIVAL_REWARD_BOOST))
+  })
+
+  it('les points d’un défi fini ne comptent plus : le suivant repart de zéro', () => {
+    const start = challengeStart('build')
+    const challenge = challengeAt(start)
+    const { game, ends } = farmWorks(challenge.endsAt - 1000)
+    const done = advance(game, ends)
+    expect(challengeProgress(done, challenge).points).toBe(0)
+    expect(done.challenges.every((c) => c.id !== challenge.id)).toBe(true)
+  })
+
+  it('les contrats du jour : ce qu’on fait remplit les contrats ouverts de sa sorte un à un, le plus ancien d’abord', () => {
+    // Un jour dont les contrats demandent des chantiers.
+    let day = dayOf(Date.UTC(2026, 2, 2))
+    while (!contractsOf(day).includes('build')) day++
+    const time = day * DAY + 1000
+    const open = openContractDays(time).filter((d) => contractsOf(d).includes('build'))
+    // Deux chantiers : la Ferme vers le niveau 6, puis vers le niveau 7.
+    const first = farmWorks(time, 6)
+    const one = advance(first.game, first.ends)
+    const again = startUpgrade(one, 'farm', one.updatedAt)
+    const two = advance(again, again.constructions[0].endsAt)
+    const minutes = (level: number) => (getBuilding('farm').baseDurationSeconds * levelDuration(level)) / 60
+    const total = minutes(6) + minutes(7)
+    // Ce qui est fait se répartit sur les contrats, sans dépasser ce que chacun demande.
+    const build = two.contracts.filter((c) => c.kind === 'build').sort((a, b) => a.day - b.day)
+    expect(build.every((c) => c.progress <= CONTRACT_GOALS.build + 1e-9)).toBe(true)
+    expect(build.reduce((sum, c) => sum + c.progress, 0)).toBeCloseTo(Math.min(total, CONTRACT_GOALS.build * open.length))
+    expect(build[0].day).toBe(open[0])
+    // Chaque contrat rempli donne une heure de production, une seule fois.
+    const rewards = two.eventRewards.filter((reward) => reward.kind === 'contract')
+    expect(rewards).toHaveLength(Math.min(open.length, Math.floor(total / CONTRACT_GOALS.build)))
+    expect(rewards).toHaveLength(build.filter((c) => c.done).length)
+    if (rewards.length > 0) {
+      const at = rewards[0].at
+      const production = productionPerHour(at === first.ends ? one : two)
+      expect(rewards[0].resources.food).toBe(Math.round(production.food * CONTRACT_REWARD_HOURS))
+    }
+  })
+
+  it('pendant une invasion, des envahisseurs apparaissent, au butin doublé ; ils s’en vont quand elle finit', () => {
+    let saturday = Date.UTC(2026, 2, 2)
+    while (!invasionAt(saturday) || festivalAt(saturday)) saturday += DAY
+    const invasion = invasionAt(saturday)!
+    const game: GameState = { ...richGame({}, {}, saturday), nextBandAt: saturday + 1000 }
+    const filled = advance(game, saturday + 1000 + 2 * MAX_BANDS * BAND_SPAWN_SECONDS * 1000)
+    const invaders = filled.bands.filter((band) => band.invasion)
+    expect(invaders.length).toBeGreaterThan(0)
+    expect(filled.bands.length).toBeGreaterThan(invaders.length)
+    for (const band of invaders) expect(band.invasion).toEqual({ id: invasion.id, theme: invasion.theme.id, endsAt: invasion.endsAt })
+    // Leur butin est doublé.
+    const invader = invaders[0]
+    const loot = foeLoot({ type: 'band', kind: invader.kind, level: invader.level, invasion: invader.invasion!.theme })
+    const plain = bandLoot(invader.kind, invader.level)
+    for (const id of RESOURCE_IDS) expect(loot[id] ?? 0).toBe(Math.max(plain[id] ? 1 : 0, Math.round((plain[id] ?? 0) * INVASION_LOOT)))
+    // À la fin de l'invasion, les envahisseurs s'en vont ; les autres bandes restent.
+    const after = advance(filled, invasion.endsAt)
+    expect(after.bands.filter((band) => band.invasion?.id === invasion.id)).toEqual([])
+    const others = filled.bands.filter((band) => !band.invasion).map((band) => band.id)
+    expect(after.bands.map((band) => band.id)).toEqual(expect.arrayContaining(others))
+  })
+
+  it('le grand assaut : trois raids d’un niveau de plus arrivent ensemble à l’heure annoncée, même sous la Brume', () => {
+    const monday = Date.UTC(2026, 2, 2)
+    const castle = RAID_CASTLE_LEVEL + 2
+    // La Brume d'oubli cache la cité tout le samedi : elle ne retient pas le grand assaut.
+    const game: GameState = {
+      ...richGame({ castle }, { warrior: 5000 }, monday),
+      spells: [{ spell: 'mist', endsAt: monday + 7 * DAY }],
+    }
+    const arrival = game.assaultAt
+    expect(arrival).toBe(assaultAfter(monday))
+    const marching = advance(game, arrival - 1000)
+    const raids = marching.bands.filter((band) => band.assault)
+    expect(raids).toHaveLength(ASSAULT_RAIDS)
+    for (const raid of raids) {
+      expect(raid).toMatchObject({ raid: true, level: raidLevel(game) + ASSAULT_LEVEL_BONUS })
+      expect(raidArrival(raid)).toBe(arrival)
+    }
+    // Le suivant est prévu la semaine d'après.
+    expect(marching.assaultAt).toBe(arrival + 7 * DAY)
+    // La garnison les repousse : chaque raid de l'assaut rapporte des heures de production.
+    const won = runUntil(marching, (s) => !s.bands.some((band) => band.assault) && s.battles.length === 0, 2 * HOUR)
+    const rewards = won.eventRewards.filter((reward) => reward.kind === 'assault')
+    expect(rewards).toHaveLength(ASSAULT_RAIDS)
+    expect(rewards[0].resources.food).toBe(Math.round(productionPerHour(won).food * ASSAULT_REWARD_HOURS))
+  })
+
+  it('une cité trop petite pour les raids n’a pas de grand assaut', () => {
+    const monday = Date.UTC(2026, 2, 2)
+    const game = richGame({ castle: RAID_CASTLE_LEVEL - 1 }, {}, monday)
+    const after = advance(game, game.assaultAt + 1000)
+    expect(after.bands.filter((band) => band.assault)).toEqual([])
+    expect(after.assaultAt).toBe(game.assaultAt + 7 * DAY)
+  })
+
+  it('donnent le même résultat d’un coup ou seconde par seconde : un grand assaut, une invasion qui finit', () => {
+    const monday = Date.UTC(2026, 2, 2)
+    const game: GameState = { ...richGame({ castle: RAID_CASTLE_LEVEL + 2 }, { warrior: 3000 }, monday) }
+    const start = advance(game, game.assaultAt - 300_000)
+    const filled: GameState = { ...start, nextBandAt: start.updatedAt + 1000 }
+    const end = filled.updatedAt + 20 * 60_000
+    let step: GameState = filled
+    for (let t = filled.updatedAt + 1000; t <= end; t += 1000) step = advance(step, t)
+    expectSameGame(advance(filled, end), step)
+    expect(step.eventRewards.some((reward) => reward.kind === 'assault')).toBe(true)
   })
 })

@@ -2465,6 +2465,157 @@ export const QUESTS: QuestDef[] = [
   },
 ]
 
+// --- Les événements ---
+// Un calendrier commun à tous les joueurs, en temps universel (UTC) : des défis à paliers, des fêtes
+// qui suivent les saisons, des contrats du jour, des invasions de monstres et un grand assaut chaque
+// semaine. Tout se calcule à partir de l'heure (voir events.ts) : le serveur et le navigateur trouvent
+// le même calendrier, et une partie hors connexion vit les événements qu'elle a manqués.
+
+/** Ce qui rapporte des points aux défis et aux contrats : vaincre des monstres, récolter, bâtir, entraîner, chercher. */
+export type ActivityId = 'hunt' | 'gather' | 'build' | 'train' | 'research'
+
+export interface ChallengeThemeDef {
+  id: ActivityId
+  name: string
+  icon: string
+  /** Comment on y gagne des points. */
+  description: string
+  /** Les points de chacun des cinq paliers. */
+  tiers: number[]
+}
+
+/** Le point de départ du calendrier : un lundi, à minuit UTC. */
+export const EVENT_EPOCH = Date.UTC(2026, 0, 5)
+/** Un défi à paliers dure 3 jours ; ils se suivent sans pause, et leurs thèmes tournent dans cet ordre. */
+export const CHALLENGE_DAYS = 3
+export const CHALLENGE_THEMES: ChallengeThemeDef[] = [
+  {
+    id: 'hunt',
+    name: 'La Grande Chasse',
+    icon: '🏹',
+    description: 'Vaincs des monstres : 1 point par bande, 2 par camp, chef ou bande d’invasion, 3 par raid repoussé.',
+    tiers: [3, 10, 25, 50, 90],
+  },
+  {
+    id: 'gather',
+    name: 'Les Récoltes',
+    icon: '🧺',
+    description: 'Récolte sur les gisements : 10 points par gisement entier, en proportion de ce que tu en récoltes.',
+    tiers: [20, 60, 150, 300, 500],
+  },
+  {
+    id: 'build',
+    name: 'Les Bâtisseurs',
+    icon: '🏗️',
+    description: 'Termine des chantiers : 1 point par minute de travail (sans compter ce qui l’accélère).',
+    tiers: [60, 240, 600, 1200, 2400],
+  },
+  {
+    id: 'train',
+    name: 'La Forge des armées',
+    icon: '⚔️',
+    description: 'Entraîne des troupes : 1 point par minute d’entraînement (sans compter ce qui l’accélère).',
+    tiers: [60, 240, 600, 1200, 2400],
+  },
+  {
+    id: 'research',
+    name: 'Les Savants',
+    icon: '📜',
+    description: 'Termine des recherches : 1 point par minute de recherche.',
+    tiers: [60, 240, 600, 1200, 2400],
+  },
+]
+/** Les points de la Grande Chasse pour chaque adversaire vaincu. */
+export const HUNT_POINTS = { band: 1, invader: 2, chief: 2, camp: 2, raid: 3 }
+/** La récompense de chaque palier : ce nombre d'heures de la production de la cité, de chaque ressource. */
+export const TIER_REWARD_HOURS = [1, 2, 3, 5, 8]
+
+/** Les fêtes de l'année. */
+export type FestivalId = 'lanterns' | 'eggs' | 'saintJean' | 'harvest' | 'pumpkins' | 'winter'
+
+export interface FestivalDef {
+  id: FestivalId
+  name: string
+  /** La fête du calendrier qu'elle accompagne. */
+  holiday: string
+  icon: string
+  /** Le thème de son défi (ce qui y rapporte des points). */
+  theme: ActivityId
+  /** Ses décorations dans la cité. */
+  decorations: string[]
+}
+
+/**
+ * Les fêtes : chacune a son défi (en plus du défi de la période), avec FESTIVAL_REWARD_BOOST de
+ * récompense, et une invasion qui dure toute la fête. Leurs dates sont dans events.ts.
+ */
+export const FESTIVALS: FestivalDef[] = [
+  { id: 'lanterns', name: 'La Fête des Lanternes', holiday: 'Nouvel An chinois', icon: '🏮', theme: 'build', decorations: ['🏮', '🧧', '🎆'] },
+  { id: 'eggs', name: 'La Chasse aux œufs', holiday: 'Pâques', icon: '🥚', theme: 'gather', decorations: ['🥚', '🌷', '🐣'] },
+  { id: 'saintJean', name: 'Les Feux de la Saint-Jean', holiday: 'Saint-Jean', icon: '🔥', theme: 'train', decorations: ['🔥', '🌻', '🎶'] },
+  { id: 'harvest', name: 'La Fête des Moissons', holiday: 'équinoxe d’automne', icon: '🌾', theme: 'gather', decorations: ['🌾', '🍎', '🧺'] },
+  { id: 'pumpkins', name: 'La Nuit des Citrouilles', holiday: 'Halloween', icon: '🎃', theme: 'hunt', decorations: ['🎃', '🕸️', '🦇'] },
+  { id: 'winter', name: 'Les Feux de l’Hiver', holiday: 'Noël et Nouvel An', icon: '🎄', theme: 'research', decorations: ['🎄', '❄️', '🎁'] },
+]
+/** Les récompenses du défi d'une fête : 50 % de plus. */
+export const FESTIVAL_REWARD_BOOST = 1.5
+/** Le jour de l'an lunaire (Nouvel An chinois), [mois, jour] : il suit la lune. À prolonger après 2035. */
+export const LUNAR_NEW_YEAR: Record<number, [number, number]> = {
+  2025: [1, 29],
+  2026: [2, 17],
+  2027: [2, 6],
+  2028: [1, 26],
+  2029: [2, 13],
+  2030: [2, 3],
+  2031: [1, 23],
+  2032: [2, 11],
+  2033: [1, 31],
+  2034: [2, 19],
+  2035: [2, 8],
+}
+
+/** Les contrats du jour : trois par jour, les mêmes pour tous, ouverts trois jours. */
+export const CONTRACTS_PER_DAY = 3
+export const CONTRACT_DAYS = 3
+/** Ce que demande chaque sorte de contrat, compté comme les points des défis. */
+export const CONTRACT_GOALS: Record<ActivityId, number> = { hunt: 3, gather: 20, build: 30, train: 30, research: 30 }
+/** Un contrat rempli : une heure de production. */
+export const CONTRACT_REWARD_HOURS = 1
+
+/** Les thèmes des invasions de monstres : ceux des week-ends (qui tournent), et ceux des fêtes. */
+export type InvasionThemeId = 'undead' | 'ashGoblins' | 'beasts' | FestivalId
+
+export interface InvasionThemeDef {
+  id: InvasionThemeId
+  name: string
+  icon: string
+  /** Les sortes de bandes qu'elle préfère, quand il en est de ce palier. */
+  kinds: BandKindId[]
+}
+
+/** Les invasions des week-ends, une par semaine, dans cet ordre. */
+export const INVASION_THEMES: InvasionThemeDef[] = [
+  { id: 'undead', name: 'Les morts-vivants', icon: '💀', kinds: ['skeletons', 'wraiths', 'liches', 'vampires', 'demons'] },
+  { id: 'ashGoblins', name: 'Les gobelins des cendres', icon: '🌋', kinds: ['goblins', 'trolls'] },
+  { id: 'beasts', name: 'Les bêtes sauvages', icon: '🐾', kinds: ['wolves', 'boars', 'bears', 'spiders', 'harpies', 'mammoths', 'scorpions', 'chimeras', 'behemoths'] },
+]
+/** Pendant une invasion, cette part des bandes qui apparaissent sont des envahisseurs. */
+export const INVASION_SHARE = 0.5
+/** Le butin d'un envahisseur : deux fois celui d'une bande. */
+export const INVASION_LOOT = 2
+
+/** Le grand assaut : chaque samedi (jour 6) à 18 h UTC, annoncé 24 heures avant. */
+export const ASSAULT_WEEKDAY = 6
+export const ASSAULT_HOUR = 18
+export const ASSAULT_NOTICE_HOURS = 24
+/** Trois raids, d'un niveau de plus que les raids ordinaires. */
+export const ASSAULT_RAIDS = 3
+export const ASSAULT_LEVEL_BONUS = 1
+/** Chaque raid de l'assaut repoussé : deux heures de production, en plus de son butin. */
+export const ASSAULT_REWARD_HOURS = 2
+/** Les dernières récompenses d'événements gardées dans la partie, pour les montrer. */
+export const MAX_EVENT_REWARDS = 20
+
 // --- Départ ---
 
 export const START_RESOURCES: Resources = { food: 500, wood: 500, stone: 400, gold: 150, mana: 60 }

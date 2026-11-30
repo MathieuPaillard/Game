@@ -21,6 +21,7 @@ import {
   type RaceId,
   type Resources,
 } from './config.ts'
+import { assaultAfter } from './events.ts'
 import { CAMPS, ENCAMPMENTS, GEOGRAPHY, soloStart } from './geography.ts'
 import {
   addResources,
@@ -312,6 +313,11 @@ export function restoreState(saved: unknown): GameState | null {
       // Avant le repeuplement des camps, un camp vaincu restait là ; et le mode d'essai n'existait pas.
       campsCleared: state.campsCleared ?? {},
       trial: state.trial ?? false,
+      // Avant les événements, personne n'avait de points ni de récompense ; le premier grand assaut vient au samedi suivant.
+      challenges: state.challenges ?? [],
+      contracts: state.contracts ?? [],
+      eventRewards: state.eventRewards ?? [],
+      assaultAt: state.assaultAt ?? assaultAfter(state.updatedAt),
       encampments: restoreEncampments(state),
       // Une bande sans monstres (une ancienne version en laissait parfois) n'a plus rien à faire sur la carte,
       // ni une bande d'un grand campement qui n'existe plus.
@@ -361,6 +367,10 @@ function isSound(state: GameState): boolean {
     [state.updatedAt, state.tickedAt, state.seed, state.nextId].every(finite) &&
     isPoint(state.city) &&
     [state.nextBandAt, state.nextNodeAt, state.nextRaidAt].every(finiteOrNull) &&
+    finite(state.assaultAt) &&
+    state.challenges.every((c) => isObject(c) && typeof c.id === 'string' && finite(c.points) && finite(c.tiers)) &&
+    state.contracts.every((c) => isObject(c) && finite(c.day) && finite(c.progress)) &&
+    Array.isArray(state.eventRewards) &&
     [state.resources, state.levels, state.techs, state.troops, state.wounded, state.campsCleared, state.spellsReadyAt].every(isCounts) &&
     isPool(state.garrisonMana) &&
     (state.healing === null || (isCounts(state.healing.troops) && finite(state.healing.startedAt))) &&
@@ -416,7 +426,8 @@ function isSound(state: GameState): boolean {
         finiteOrNull(band.since) &&
         (band.chase === null || (isObject(band.chase) && isPoint(band.chase.position) && finiteOrNull(band.chase.army))) &&
         (band.goal === null || isPoint(band.goal)) &&
-        isPool(band.mana),
+        isPool(band.mana) &&
+        (band.invasion === null || (isObject(band.invasion) && finite(band.invasion.endsAt))),
     ) &&
     state.nodes.every((node) => isObject(node) && finite(node.id) && isPoint(node.position) && finite(node.remaining)) &&
     (dragon === null || (isObject(dragon) && finite(dragon.xp) && finiteOrNull(dragon.hatchAt) && finiteOrNull(dragon.restUntil)))
@@ -528,6 +539,9 @@ function upgradeBand(band: SavedBand, updatedAt: number, city: Point): Band {
       chase: band.chase ?? null,
       goal: band.goal ?? (band.raid ? { ...city } : null),
       mana: restoreMana(band.mana, updatedAt),
+      // Avant les événements, aucune bande n'était un envahisseur, ni un raid du grand assaut.
+      invasion: band.invasion ?? null,
+      assault: band.assault ?? false,
     } as Band
   }
   return {
@@ -545,6 +559,8 @@ function upgradeBand(band: SavedBand, updatedAt: number, city: Point): Band {
     chase: null,
     goal: null,
     mana: { points: {}, at: updatedAt },
+    invasion: null,
+    assault: false,
   }
 }
 

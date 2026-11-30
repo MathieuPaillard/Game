@@ -18,6 +18,27 @@ import {
 } from './geography.ts'
 import { clear, findRoute, insideAny, routeLength, walk, type Polygon } from './terrain.ts'
 import {
+  assaultAfter,
+  challengesAt,
+  contractsOf,
+  invasionAt,
+  openContractDays,
+  type ChallengeInstance,
+} from './events.ts'
+import {
+  ASSAULT_LEVEL_BONUS,
+  ASSAULT_RAIDS,
+  ASSAULT_REWARD_HOURS,
+  CONTRACT_GOALS,
+  CONTRACT_REWARD_HOURS,
+  FESTIVAL_REWARD_BOOST,
+  HUNT_POINTS,
+  INVASION_LOOT,
+  INVASION_SHARE,
+  MAX_EVENT_REWARDS,
+  TIER_REWARD_HOURS,
+  type ActivityId,
+  type InvasionThemeId,
   BAND_AGGRO_MAX_LEVEL,
   BAND_AGGRO_PER_LEVEL,
   BAND_AGGRO_RADIUS,
@@ -102,6 +123,7 @@ import {
   RACES,
   RAID_CASTLE_LEVEL,
   RAID_FIRST_SECONDS,
+  RAID_GATE_DISTANCE,
   RAID_INTERVAL_SECONDS,
   RAID_LEVEL_EVERY,
   RAID_LOAD_GROWTH,
@@ -240,8 +262,45 @@ export type Target =
  */
 export type Foe =
   | { type: 'camp'; camp: CampId; kind: CampKindId }
-  | { type: 'band'; kind: BandKindId; level: number; raid?: boolean }
+  | {
+      type: 'band'
+      kind: BandKindId
+      level: number
+      raid?: boolean
+      /** Une bande d'invasion (son thème), ou un raid du grand assaut. */
+      invasion?: InvasionThemeId
+      assault?: boolean
+    }
   | { type: 'trap' }
+
+/** Une bande d'invasion : de quelle invasion elle vient, son thème, et quand elle s'en ira. */
+export interface BandInvasion {
+  id: string
+  theme: InvasionThemeId
+  endsAt: number
+}
+
+/** Un défi à paliers en cours : ses points, et les paliers déjà atteints (et récompensés). */
+export interface ChallengeProgress {
+  id: string
+  points: number
+  tiers: number
+}
+
+/** Un contrat du jour où le joueur a avancé : le jour où il est paru, sa sorte, ce qui est fait, et s'il est rempli. */
+export interface ContractProgress {
+  day: number
+  kind: ActivityId
+  progress: number
+  done: boolean
+}
+
+/** Une récompense d'événement reçue : un palier d'un défi, un contrat rempli, ou un raid du grand assaut repoussé. */
+export type EventReward = { at: number; resources: Partial<Resources> } & (
+  | { kind: 'tier'; challenge: string; tier: number }
+  | { kind: 'contract'; day: number; contract: ActivityId }
+  | { kind: 'assault' }
+)
 
 /** Une bande lancée à la poursuite d'une armée, ou qui regagne sa ronde après l'avoir perdue de vue. */
 export interface Chase {
@@ -287,6 +346,10 @@ export interface Band {
   goal: Point | null
   /** Le mana de ses monstres qui lancent des sorts : une bande qui vient de se battre l'a épuisé. */
   mana: ManaPool<MonsterId>
+  /** Une bande d'invasion (elle s'en ira à la fin de l'invasion), ou null. */
+  invasion: BandInvasion | null
+  /** Un raid du grand assaut de la semaine. */
+  assault: boolean
 }
 
 /**
@@ -605,6 +668,14 @@ export interface GameState {
   campsCleared: Partial<Record<CampId, number>>
   /** Le mode d'essai : les troupes du joueur sont bien plus fortes (parties sans compte seulement). */
   trial: boolean
+  /** Les défis à paliers en cours (celui de la période, et celui d'une fête) où le joueur a gagné des points. */
+  challenges: ChallengeProgress[]
+  /** Les contrats du jour encore ouverts où le joueur a avancé. */
+  contracts: ContractProgress[]
+  /** Les dernières récompenses d'événements, de la plus récente à la plus ancienne. */
+  eventRewards: EventReward[]
+  /** L'heure d'arrivée du prochain grand assaut, qui n'est pas encore parti. */
+  assaultAt: number
   /**
    * Les grands campements peuplés, par leur nom : leur prochain repeuplement, leur porte et leurs
    * pièges. Les autres (aucun, dans les tests) sont vides, porte fermée.
@@ -665,6 +736,10 @@ export function newGame(race: RaceId, now: number, seed = now): GameState {
     quests: [],
     campsCleared: {},
     trial: false,
+    challenges: [],
+    contracts: [],
+    eventRewards: [],
+    assaultAt: assaultAfter(now),
     encampments: {},
     bands: [],
     nextBandAt: null,
@@ -1439,6 +1514,98 @@ export function claimQuest(state: GameState, questId: string, now: number): Game
   }
 }
 
+// --- Les événements : défis à paliers, contrats du jour et grand assaut (le calendrier est dans events.ts) ---
+
+/** Une récompense de `hours` heures de la production de la cité, de chaque ressource. */
+export function productionReward(state: GameState, hours: number): Partial<Resources> {
+  const production = productionPerHour(state)
+  const reward: Partial<Resources> = {}
+  for (const id of RESOURCE_IDS) {
+    const amount = Math.round(production[id] * hours)
+    if (amount > 0) reward[id] = amount
+  }
+  return reward
+}
+
+/** Une récompense d'événement rejoint les réserves, et la liste des dernières récompenses. */
+function grantReward(state: GameState, reward: EventReward): GameState {
+  return {
+    ...state,
+    resources: addResources(state.resources, reward.resources),
+    eventRewards: [reward, ...state.eventRewards].slice(0, MAX_EVENT_REWARDS),
+  }
+}
+
+/** Les points d'un défi, gagnés à l'heure `at` : chaque palier atteint donne aussitôt sa récompense. */
+function addChallengePoints(state: GameState, challenge: ChallengeInstance, amount: number, at: number): GameState {
+  const current = state.challenges.find((c) => c.id === challenge.id) ?? { id: challenge.id, points: 0, tiers: 0 }
+  const points = current.points + amount
+  const thresholds = challenge.theme.tiers
+  const boost = challenge.festival ? FESTIVAL_REWARD_BOOST : 1
+  let tiers = current.tiers
+  let next = state
+  while (tiers < thresholds.length && points >= thresholds[tiers] - 1e-9) {
+    const resources = productionReward(next, TIER_REWARD_HOURS[tiers] * boost)
+    tiers++
+    next = grantReward(next, { kind: 'tier', challenge: challenge.id, tier: tiers, at, resources })
+  }
+  // On ne garde que les défis encore en cours.
+  const live = new Set(challengesAt(at).map((c) => c.id))
+  const others = next.challenges.filter((c) => c.id !== challenge.id && live.has(c.id))
+  return { ...next, challenges: [...others, { id: challenge.id, points, tiers }] }
+}
+
+/**
+ * Les contrats ouverts de cette sorte avancent, un à la fois : le plus ancien d'abord, et ce qui
+ * dépasse passe au suivant. Chacun rempli donne aussitôt sa récompense.
+ */
+function advanceContracts(state: GameState, activity: ActivityId, amount: number, at: number): GameState {
+  const days = openContractDays(at)
+  const goal = CONTRACT_GOALS[activity]
+  let next = state
+  let contracts = state.contracts.filter((c) => days.includes(c.day))
+  let left = amount
+  for (const day of days) {
+    if (left <= 1e-9) break
+    if (!contractsOf(day).includes(activity)) continue
+    const current = contracts.find((c) => c.day === day && c.kind === activity) ?? { day, kind: activity, progress: 0, done: false }
+    if (current.done) continue
+    const used = Math.min(left, goal - current.progress)
+    left -= used
+    const progress = current.progress + used
+    const done = progress >= goal - 1e-9
+    contracts = [...contracts.filter((c) => c !== current), { day, kind: activity, progress, done }]
+    if (done) {
+      const resources = productionReward(next, CONTRACT_REWARD_HOURS)
+      next = grantReward(next, { kind: 'contract', day, contract: activity, at, resources })
+    }
+  }
+  return { ...next, contracts }
+}
+
+/**
+ * Le joueur a accompli quelque chose qui compte pour les événements (`amount` points de cette sorte,
+ * à l'heure `at`) : les défis en cours de ce thème, et les contrats ouverts de cette sorte, avancent.
+ */
+function recordActivity(state: GameState, activity: ActivityId, amount: number, at: number): GameState {
+  if (!(amount > 0)) return state
+  let next = state
+  for (const challenge of challengesAt(at)) {
+    if (challenge.theme.id === activity) next = addChallengePoints(next, challenge, amount, at)
+  }
+  return advanceContracts(next, activity, amount, at)
+}
+
+/** Les points d'un défi déjà gagnés (0 si le joueur n'y a pas encore avancé). */
+export function challengeProgress(state: GameState, challenge: ChallengeInstance): ChallengeProgress {
+  return state.challenges.find((c) => c.id === challenge.id) ?? { id: challenge.id, points: 0, tiers: 0 }
+}
+
+/** Les minutes d'un travail, sans ce qui l'accélère : ce qu'il rapporte aux défis et aux contrats. */
+function workMinutes(seconds: number): number {
+  return seconds / 60
+}
+
 // --- Le dragon : on couve son œuf, il grandit en combattant, il accompagne une armée ---
 
 /** L'expérience totale qu'il faut au dragon pour atteindre ce niveau. */
@@ -2126,7 +2293,9 @@ function removeArmy(state: GameState, id: number): GameState {
 export function foeLoot(foe: Foe): Partial<Resources> {
   if (foe.type === 'trap') return {}
   if (foe.type === 'camp') return { ...getCampKind(foe.kind).loot }
-  return foe.raid ? raidLoot(foe.kind, foe.level) : bandLoot(foe.kind, foe.level)
+  if (foe.raid) return raidLoot(foe.kind, foe.level)
+  // Un envahisseur porte deux fois plus de butin qu'une bande.
+  return foe.invasion ? scaled(bandLoot(foe.kind, foe.level), INVASION_LOOT) : bandLoot(foe.kind, foe.level)
 }
 
 /** Le camp est vide (vaincu, ses monstres pas encore revenus) : jusqu'à quelle heure ? Sinon null. */
@@ -2353,7 +2522,9 @@ function gather(state: GameState, army: FieldArmy, at: number): GameState {
   const remaining = node.remaining - amount
   const load = { ...army.load, [node.resource]: (army.load[node.resource] ?? 0) + amount }
   const exhausted = remaining <= 1e-9
-  const counted = { ...state, stats: { ...state.stats, gathered: state.stats.gathered + amount } }
+  // Un gisement entier rapporte 10 points aux défis et aux contrats, quel que soit son niveau.
+  const points = (amount / nodeAmount(node.resource, node.level)) * 10
+  const counted = recordActivity({ ...state, stats: { ...state.stats, gathered: state.stats.gathered + amount } }, 'gather', points, at)
   const next = exhausted ? removeNode(counted, node.id, at) : updateNode(counted, { ...node, remaining })
   const done = exhausted || room - amount <= 1e-9
   return updateArmy(next, done ? { ...army, load, order: { type: 'city' }, status: 'marching' } : { ...army, load })
@@ -2771,9 +2942,11 @@ function engage(state: GameState, attacker: string, target: string, at: number, 
 }
 
 function bandFoe(band: Band): Foe {
-  return band.raid
-    ? { type: 'band', kind: band.kind, level: band.level, raid: true }
-    : { type: 'band', kind: band.kind, level: band.level }
+  const foe: Foe = { type: 'band', kind: band.kind, level: band.level }
+  if (band.raid) foe.raid = true
+  if (band.invasion) foe.invasion = band.invasion.theme
+  if (band.assault) foe.assault = true
+  return foe
 }
 
 /** L'expérience que rapportent des monstres vaincus, au héros comme au dragon. */
@@ -3152,6 +3325,7 @@ function foeFalls(state: GameState, battleId: number, ref: string, at: number): 
       campsCleared: { ...next.campsCleared, [kind.camp]: at + CAMP_RESPAWN_SECONDS * SECOND },
       stats: { ...stats, campsDefeated: { ...stats.campsDefeated, [kind.kind]: (stats.campsDefeated[kind.kind] ?? 0) + 1 } },
     }
+    next = recordActivity(next, 'hunt', HUNT_POINTS.camp, at)
   } else if (kind.type === 'band') {
     // Un raid arrêté en chemin, ou aux portes, n'atteindra jamais la cité : il est repoussé.
     next = {
@@ -3160,6 +3334,16 @@ function foeFalls(state: GameState, battleId: number, ref: string, at: number): 
     }
     // Le grand campement de la bande, si elle en vient.
     const encampment = foe.band === null ? null : (getBand(next, foe.band)?.encampment ?? null)
+    const points = kind.raid
+      ? HUNT_POINTS.raid
+      : kind.invasion
+        ? HUNT_POINTS.invader
+        : encampment !== null
+          ? HUNT_POINTS.chief
+          : HUNT_POINTS.band
+    next = recordActivity(next, 'hunt', points, at)
+    // Chaque raid du grand assaut repoussé rapporte des heures de production, en plus de son butin.
+    if (kind.assault) next = grantReward(next, { kind: 'assault', at, resources: productionReward(next, ASSAULT_REWARD_HOURS) })
     if (foe.band !== null) next = removeBand(next, foe.band, at)
     if (kind.kind === 'keeper' && encampment !== null) {
       const bearers = battle.allies.filter((ally) => ally.army !== null)
@@ -3659,7 +3843,21 @@ function spawnBand(state: GameState, at: number): GameState {
     // Le niveau de l'endroit (parfois un de plus), qui dit son palier et son niveau dans ce palier.
     const { tier, level } = bandTierLevel(bandLevelAt(home, values[1] < BAND_LEVEL_UP_CHANCE))
     const kinds = BAND_KINDS.filter((kind) => kind.tier === tier && kind.minLevel <= level)
-    const kind = kinds[Math.floor(values[2] * kinds.length)].id
+    let kind = kinds[Math.floor(values[2] * kinds.length)].id
+    // Pendant une invasion, une bande sur deux est un envahisseur, d'une sorte de son thème s'il y en a une à ce palier.
+    let nextSeed = seed
+    let invader: BandInvasion | null = null
+    const invasion = invasionAt(at)
+    if (invasion) {
+      const extra = draws(seed, 2)
+      nextSeed = extra.seed
+      if (extra.values[0] < INVASION_SHARE) {
+        const themed = kinds.filter((k) => invasion.theme.kinds.includes(k.id))
+        const pool = themed.length > 0 ? themed : kinds
+        kind = pool[Math.floor(extra.values[1] * pool.length)].id
+        invader = { id: invasion.id, theme: invasion.theme.id, endsAt: invasion.endsAt }
+      }
+    }
     const band: Band = {
       id: current.nextId,
       kind,
@@ -3675,8 +3873,10 @@ function spawnBand(state: GameState, at: number): GameState {
       chase: null,
       goal: null,
       mana: fullMana(at),
+      invasion: invader,
+      assault: false,
     }
-    next = { ...current, bands: [...current.bands, band], seed, nextId: current.nextId + 1 }
+    next = { ...current, bands: [...current.bands, band], seed: nextSeed, nextId: current.nextId + 1 }
   }
   const room = areas.some((area) => area.bands > patrolsIn(next, area))
   return { ...next, nextBandAt: room || next.armies.length > 0 ? at + BAND_SPAWN_SECONDS * SECOND : null }
@@ -3732,6 +3932,8 @@ function placeEncampmentBand(state: GameState, id: EncampmentId, def: Encampment
     chase: null,
     goal: null,
     mana: fullMana(at),
+    invasion: null,
+    assault: false,
   }
   return { ...state, bands: [...state.bands, band], nextId: state.nextId + 1 }
 }
@@ -3878,6 +4080,8 @@ function spawnRaid(state: GameState, at: number): GameState {
     chase: null,
     goal: { ...state.city },
     mana: fullMana(at),
+    invasion: null,
+    assault: false,
   }
   return {
     ...state,
@@ -3886,6 +4090,77 @@ function spawnRaid(state: GameState, at: number): GameState {
     nextId: state.nextId + 1,
     nextRaidAt: at + RAID_INTERVAL_SECONDS * SECOND,
   }
+}
+
+/** Le temps de marche d'un raid, de la plus lointaine de ses portes jusqu'à la cité. */
+const ASSAULT_MARCH = Math.ceil(RAID_GATE_DISTANCE / RAID_SPEED) * SECOND
+
+/**
+ * Le grand assaut de la semaine part : ASSAULT_RAIDS raids, d'un niveau de plus que les raids ordinaires,
+ * marchent sur la cité depuis des portes bien réparties autour d'elle, pour l'atteindre tous ensemble à
+ * l'heure annoncée (`state.assaultAt`). La Brume d'oubli ne le retient pas. Une cité trop petite pour
+ * attirer les raids n'est pas attaquée. Le suivant est prévu la semaine d'après.
+ */
+function launchAssault(state: GameState, at: number): GameState {
+  const arrival = state.assaultAt
+  const next: GameState = { ...state, assaultAt: assaultAfter(arrival) }
+  if (state.levels.castle < RAID_CASTLE_LEVEL) return next
+  const level = Math.min(MAX_BAND_LEVEL, raidLevel(state) + ASSAULT_LEVEL_BONUS)
+  const gates = raidGatesAround(state.city)
+  const tier = castleTier(state)
+  const kinds = BAND_KINDS.filter((kind) => kind.tier === tier && kind.minLevel <= level)
+  const { values, seed } = draws(state.seed, 1 + ASSAULT_RAIDS)
+  const first = Math.floor(values[0] * gates.length)
+  const step = Math.max(1, Math.floor(gates.length / ASSAULT_RAIDS))
+  const bands: Band[] = Array.from({ length: ASSAULT_RAIDS }, (_, k) => {
+    const gate = gates[(first + k * step) % gates.length]
+    const kind = kinds[Math.floor(values[1 + k] * kinds.length)].id
+    // Chacun attend à sa porte, et se met en marche à temps pour arriver à l'heure annoncée.
+    const since = arrival - Math.ceil((distance(gate, state.city) / RAID_SPEED) * SECOND)
+    return {
+      id: state.nextId + k,
+      kind,
+      level,
+      home: { ...gate },
+      monsters: raidMonsters(kind, level),
+      phase: 0,
+      since: Math.max(at, since),
+      direction: 1,
+      raid: true,
+      encampment: null,
+      still: false,
+      chase: null,
+      goal: { ...state.city },
+      mana: fullMana(at),
+      invasion: null,
+      assault: true,
+    }
+  })
+  return { ...next, bands: [...next.bands, ...bands], seed, nextId: state.nextId + ASSAULT_RAIDS }
+}
+
+/** Une bande d'invasion peut-elle s'en aller ? Pas pendant un combat, une poursuite, ni quand une armée marche sur elle. */
+function canLeave(state: GameState, band: Band): boolean {
+  return (
+    band.chase === null &&
+    !bandFighting(state, band.id) &&
+    !state.armies.some((army) => army.order?.type === 'band' && army.order.band === band.id)
+  )
+}
+
+/** Quand la prochaine bande d'invasion s'en ira (la fin de son invasion), ou null. */
+function invasionEndAt(state: GameState): number | null {
+  const ends = state.bands.filter((band) => band.invasion && canLeave(state, band)).map((band) => band.invasion!.endsAt)
+  return ends.length > 0 ? Math.min(...ends) : null
+}
+
+/** L'invasion est finie : ses envahisseurs encore là s'en vont (sauf ceux qui se battent, poursuivent, ou sont visés). */
+function endInvasions(state: GameState, at: number): GameState {
+  let next = state
+  for (const band of state.bands) {
+    if (band.invasion && band.invasion.endsAt <= at && canLeave(next, band)) next = removeBand(next, band.id, at)
+  }
+  return next
 }
 
 /**
@@ -4110,18 +4385,32 @@ function nextEvent(state: GameState): PendingEvent | null {
     events.push({ at: construction.endsAt, apply: (s) => finishConstruction(s, construction) })
   }
   if (research) {
+    const minutes = researchDuration(getTech(research.tech), research.targetLevel) / 60_000
     events.push({
       at: research.endsAt,
-      apply: (s) => ({ ...s, techs: { ...s.techs, [research.tech]: research.targetLevel }, research: null }),
+      apply: (s) =>
+        recordActivity(
+          { ...s, techs: { ...s.techs, [research.tech]: research.targetLevel }, research: null },
+          'research',
+          minutes,
+          research.endsAt,
+        ),
     })
   }
   for (const training of trainings) {
+    const minutes = workMinutes(getUnit(training.unit).trainingSeconds * training.count)
     events.push({
       at: training.endsAt,
-      apply: (s) => ({
-        ...joinGarrison(s, { ...emptyArmy(), [training.unit]: training.count }, training.endsAt),
-        trainings: s.trainings.filter((t) => t.unit !== training.unit),
-      }),
+      apply: (s) =>
+        recordActivity(
+          {
+            ...joinGarrison(s, { ...emptyArmy(), [training.unit]: training.count }, training.endsAt),
+            trainings: s.trainings.filter((t) => t.unit !== training.unit),
+          },
+          'train',
+          minutes,
+          training.endsAt,
+        ),
     })
   }
   const healing = state.healing
@@ -4131,6 +4420,12 @@ function nextEvent(state: GameState): PendingEvent | null {
   if (nextBandAt !== null) events.push({ at: nextBandAt, apply: (s) => spawnBand(s, nextBandAt) })
   if (nextNodeAt !== null) events.push({ at: nextNodeAt, apply: (s) => spawnNode(s, nextNodeAt) })
   if (nextRaidAt !== null) events.push({ at: nextRaidAt, apply: (s) => spawnRaid(s, nextRaidAt) })
+  // Le grand assaut part à temps pour arriver à l'heure annoncée.
+  const assaultLeaves = state.assaultAt - ASSAULT_MARCH
+  events.push({ at: assaultLeaves, apply: (s) => launchAssault(s, assaultLeaves) })
+  // Une invasion finie : ses envahisseurs s'en vont.
+  const invasionEnd = invasionEndAt(state)
+  if (invasionEnd !== null) events.push({ at: invasionEnd, apply: (s) => endInvasions(s, invasionEnd) })
   for (const def of ENCAMPMENTS) {
     const resetAt = state.encampments[def.id]?.resetAt
     if (resetAt !== undefined) events.push({ at: resetAt, apply: (s) => resetEncampment(s, def.id, resetAt) })
@@ -4151,11 +4446,18 @@ function nextEvent(state: GameState): PendingEvent | null {
  * pour attirer les monstres : un premier raid se prépare.
  */
 function finishConstruction(state: GameState, construction: Construction): GameState {
-  const next: GameState = {
-    ...state,
-    levels: { ...state.levels, [construction.building]: construction.targetLevel },
-    constructions: state.constructions.filter((c) => c.building !== construction.building),
-  }
+  const building = getBuilding(construction.building)
+  const minutes = workMinutes(building.baseDurationSeconds * levelDuration(construction.targetLevel))
+  const next: GameState = recordActivity(
+    {
+      ...state,
+      levels: { ...state.levels, [construction.building]: construction.targetLevel },
+      constructions: state.constructions.filter((c) => c.building !== construction.building),
+    },
+    'build',
+    minutes,
+    construction.endsAt,
+  )
   const attracts = construction.building === 'castle' && construction.targetLevel >= RAID_CASTLE_LEVEL
   return attracts && next.nextRaidAt === null
     ? { ...next, nextRaidAt: construction.endsAt + RAID_FIRST_SECONDS * SECOND }
