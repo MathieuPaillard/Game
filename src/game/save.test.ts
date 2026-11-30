@@ -48,6 +48,29 @@ describe('restoreState', () => {
     for (const saved of broken) expect(restoreState(JSON.parse(JSON.stringify(saved)))).toBeNull()
   })
 
+  it('une partie d’avant les guildes n’en a pas ; une guilde garde seulement des recherches qui existent', () => {
+    const game = newGame('humans', T0)
+    const { guild: _g, guildChanges: _c, ...old } = game
+    expect(restoreState(old)).toMatchObject({ guild: null, guildChanges: [] })
+    const linked = {
+      ...game,
+      guild: { techs: { granaries: 2, oubliee: 3, roads: 99, forges: 1.5 } },
+      guildChanges: [
+        { at: T0 + 2000, guild: null },
+        { at: T0 + 1000, guild: { techs: { shields: 1 } } },
+      ],
+    }
+    expect(restoreState(linked)).toMatchObject({
+      guild: { techs: { granaries: 2, roads: 10 } },
+      guildChanges: [
+        { at: T0 + 1000, guild: { techs: { shields: 1 } } },
+        { at: T0 + 2000, guild: null },
+      ],
+    })
+    // Une heure abîmée : la partie n'est pas reprise.
+    expect(restoreState({ ...game, guildChanges: [{ at: 'demain', guild: null }] })).toBeNull()
+  })
+
   it('une partie d’avant les événements n’a ni points ni récompenses, et attend le grand assaut du samedi suivant', () => {
     const game = newGame('humans', T0)
     const { challenges: _c, contracts: _k, eventRewards: _r, assaultAt: _a, ...old } = game

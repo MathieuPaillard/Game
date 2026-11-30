@@ -19,6 +19,7 @@ import {
   DRAGON_BREATH_TARGETS,
   DRAGON_NATURES,
   TECHS,
+  GUILD_TECHS,
   type Resources,
   BAND_KINDS,
   BAND_SPAWN_SECONDS,
@@ -141,6 +142,7 @@ import {
   checkCast,
   checkClaim,
   checkCost,
+  checkGift,
   checkDismiss,
   checkDragon,
   checkFinish,
@@ -174,6 +176,10 @@ import {
   startHealing,
   netPerHour,
   gainXp,
+  giveResources,
+  helpWork,
+  scheduleGuild,
+  workInProgress,
   gatherRate,
   getBandKind,
   getBuilding,
@@ -3549,5 +3555,81 @@ describe('les événements', () => {
     for (let t = filled.updatedAt + 1000; t <= end; t += 1000) step = advance(step, t)
     expectSameGame(advance(filled, end), step)
     expect(step.eventRewards.some((reward) => reward.kind === 'assault')).toBe(true)
+  })
+})
+
+describe('la guilde', () => {
+  const granaries = GUILD_TECHS.find((tech) => tech.id === 'granaries')!
+  const perLevel = granaries.effect.kind === 'production' ? granaries.effect.perLevel : 0
+
+  it('ses recherches comptent dans la cité à leur heure exacte, même pendant une absence', () => {
+    const game = richGame({ farm: 5 })
+    const joined = scheduleGuild(game, T0 + HOUR, { techs: {} })
+    const planned = scheduleGuild(joined, T0 + 2 * HOUR, { techs: { granaries: 3 } })
+    const farm = getBuilding('farm')
+    const race = getRace('humans').productionBonus.food ?? 0
+
+    const before = advance(planned, T0 + 2 * HOUR - 1)
+    expect(before.guild).toEqual({ techs: {} })
+    expect(buildingOutput(before, farm, 5)).toBeCloseTo(buildingOutput(game, farm, 5), 9)
+    const after = advance(planned, T0 + 3 * HOUR)
+    expect(after.guild).toEqual({ techs: { granaries: 3 } })
+    expect(after.guildChanges).toEqual([])
+    expect(buildingOutput(after, farm, 5) / buildingOutput(game, farm, 5)).toBeCloseTo((1 + race + 3 * perLevel) / (1 + race), 9)
+
+    // La production change à l'heure exacte : d'un bond ou pas à pas, la même partie.
+    let step = planned
+    for (let t = T0 + 7000; t <= T0 + 3 * HOUR; t += 60_000) step = advance(step, t)
+    step = advance(step, T0 + 3 * HOUR)
+    expectSameGame(advance(planned, T0 + 3 * HOUR), step)
+  })
+
+  it('un départ efface les niveaux qui devaient venir après lui ; rien ne se prévoit dans le passé', () => {
+    const game = scheduleGuild(scheduleGuild(richGame(), T0, { techs: { granaries: 1 } }), T0 + 2 * HOUR, { techs: { granaries: 2 } })
+    const left = scheduleGuild(game, T0 + HOUR, null)
+    expect(left.guildChanges.map((change) => change.at)).toEqual([T0, T0 + HOUR])
+    expect(advance(left, T0 + 3 * HOUR).guild).toBeNull()
+
+    const later = advance(richGame(), T0 + HOUR)
+    expect(scheduleGuild(later, T0, { techs: {} }).guildChanges).toEqual([{ at: T0 + HOUR, guild: { techs: {} } }])
+  })
+
+  it('l’entraide raccourcit un travail, jamais avant l’heure de l’aide', () => {
+    const game = startUpgrade(richGame({ castle: 10, farm: 9 }), 'farm', T0)
+    const works = game.constructions[0]
+    const work = { kind: 'construction', building: 'farm' } as const
+    expect(works.endsAt - works.startedAt).toBeGreaterThan(10 * 60_000)
+    expect(workInProgress(game, work, T0)).toEqual({ startedAt: works.startedAt, endsAt: works.endsAt })
+    expect(workInProgress(game, work, T0, works.startedAt + 1)).toBeNull()
+
+    expect(helpWork(game, work, T0 + 1000, 60_000).constructions[0].endsAt).toBe(works.endsAt - 60_000)
+    // Une aide plus longue que ce qui reste : le travail finit à l'heure de l'aide.
+    const rushed = helpWork(game, work, works.endsAt - 5000, HOUR)
+    expect(rushed.constructions[0].endsAt).toBe(works.endsAt - 5000)
+    expect(advance(rushed, works.endsAt - 5000).levels.farm).toBe(10)
+    // Un travail déjà fini ne s'aide plus.
+    expect(workInProgress(game, work, works.endsAt)).toBeNull()
+    expect(helpWork(game, work, works.endsAt + 1, 60_000)).toBe(game)
+
+    // Aider une partie restée à une heure plus ancienne (le joueur aidé est absent) revient au même.
+    const at = T0 + 30_000
+    expectSameGame(
+      advance(helpWork(game, work, at, 60_000), works.endsAt + HOUR),
+      advance(helpWork(advance(game, at), work, at, 60_000), works.endsAt + HOUR),
+    )
+
+    // La recherche aussi.
+    const studying = startResearch(richGame({ academy: 5 }), 'agriculture', T0)
+    const research = studying.research!
+    expect(helpWork(studying, { kind: 'research' }, T0, 1000).research?.endsAt).toBe(research.endsAt - 1000)
+  })
+
+  it('donner au trésor retire les ressources de la cité', () => {
+    const game = richGame()
+    expect(checkGift(game, {})).toMatchObject({ ok: false })
+    expect(checkGift({ ...game, resources: { ...game.resources, gold: 10 } }, { gold: 20 })).toEqual({ ok: false, reason: 'Il manque 10 d’or' })
+    const given = giveResources(game, { food: 1000 }, T0 + HOUR)
+    expect(given.updatedAt).toBe(T0 + HOUR)
+    expect(given.resources.food).toBeCloseTo(advance(game, T0 + HOUR).resources.food - 1000, 6)
   })
 })

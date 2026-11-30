@@ -1,8 +1,9 @@
 // La base de données du serveur : un simple fichier SQLite, géré par Node.js lui-même.
-// Trois tables : les comptes, les sessions (qui est connecté) et les parties.
+// Les comptes, les sessions (qui est connecté) et les parties ; puis les guildes (voir guildStore.ts).
 
 import { DatabaseSync } from 'node:sqlite'
 import type { GameState } from '../src/game/rules.ts'
+import { GUILD_TABLES, guildStore } from './guildStore.ts'
 
 /**
  * Les versions successives de la base. Pour la faire évoluer, on ajoute une étape à la fin de
@@ -28,6 +29,8 @@ const MIGRATIONS = [
      state TEXT NOT NULL,
      saved_at INTEGER NOT NULL
    );`,
+  // Les guildes : leurs membres, les demandes d'entrée, la discussion et l'entraide.
+  GUILD_TABLES,
 ]
 
 export interface Account {
@@ -113,6 +116,9 @@ export function openStore(file: string) {
     deleteGame(accountId: number) {
       sql.deleteGame.run(accountId)
     },
+
+    /** Les guildes. */
+    guilds: guildStore(db),
 
     close() {
       db.close()

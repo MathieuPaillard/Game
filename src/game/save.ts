@@ -4,6 +4,8 @@
 import {
   CAMP_KINDS,
   DRAGON_NATURES,
+  GUILD_TECHS,
+  GUILD_TECH_MAX_LEVEL,
   QUESTS,
   RACES,
   RAID_CASTLE_LEVEL,
@@ -46,6 +48,8 @@ import {
   type FoeFighter,
   type Foe,
   type GameState,
+  type GuildChange,
+  type GuildLink,
   type ManaPool,
   type Monsters,
   type Siege,
@@ -318,6 +322,9 @@ export function restoreState(saved: unknown): GameState | null {
       contracts: state.contracts ?? [],
       eventRewards: state.eventRewards ?? [],
       assaultAt: state.assaultAt ?? assaultAfter(state.updatedAt),
+      // Avant les guildes, personne n'en avait ; le serveur relie la partie à sa guilde quand il le faut.
+      guild: restoreGuildLink(state.guild),
+      guildChanges: restoreGuildChanges(state.guildChanges),
       encampments: restoreEncampments(state),
       // Une bande sans monstres (une ancienne version en laissait parfois) n'a plus rien à faire sur la carte,
       // ni une bande d'un grand campement qui n'existe plus.
@@ -368,6 +375,7 @@ function isSound(state: GameState): boolean {
     isPoint(state.city) &&
     [state.nextBandAt, state.nextNodeAt, state.nextRaidAt].every(finiteOrNull) &&
     finite(state.assaultAt) &&
+    state.guildChanges.every((change) => finite(change.at)) &&
     state.challenges.every((c) => isObject(c) && typeof c.id === 'string' && finite(c.points) && finite(c.tiers)) &&
     state.contracts.every((c) => isObject(c) && finite(c.day) && finite(c.progress)) &&
     Array.isArray(state.eventRewards) &&
@@ -445,6 +453,27 @@ function isPool(value: unknown): boolean {
 }
 
 /** Un nombre utilisable : ni « pas un nombre », ni l'infini. */
+/** La guilde d'une partie : seulement les recherches de guilde qui existent, à un niveau possible. */
+function restoreGuildLink(link: unknown): GuildLink | null {
+  if (!isObject(link) || !isObject(link.techs)) return null
+  const saved = link.techs
+  const techs: GuildLink['techs'] = {}
+  for (const tech of GUILD_TECHS) {
+    const level = saved[tech.id]
+    if (typeof level === 'number' && Number.isInteger(level) && level > 0) techs[tech.id] = Math.min(level, GUILD_TECH_MAX_LEVEL)
+  }
+  return { techs }
+}
+
+/** Les changements de guilde prévus, dans l'ordre de leurs heures. */
+function restoreGuildChanges(changes: unknown): GuildChange[] {
+  if (!Array.isArray(changes)) return []
+  return changes
+    .filter(isObject)
+    .map((change) => ({ at: change.at as number, guild: restoreGuildLink(change.guild) }))
+    .sort((a, b) => a.at - b.at)
+}
+
 function finite(value: unknown): boolean {
   return typeof value === 'number' && Number.isFinite(value)
 }

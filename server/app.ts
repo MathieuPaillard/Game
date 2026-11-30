@@ -13,7 +13,7 @@
 // « Authorization: Bearer <jeton> ». `now` est l'heure du serveur : c'est elle qui fait foi.
 
 import { serveStatic } from '@hono/node-server/serve-static'
-import { Hono, type Context } from 'hono'
+import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { createMiddleware } from 'hono/factory'
 import { secureHeaders } from 'hono/secure-headers'
@@ -34,6 +34,8 @@ import {
   type ScryptParams,
 } from './auth.ts'
 import type { Account, Store } from './db.ts'
+import { guildRoutes, withGuild } from './guilds.ts'
+import { readJson, textField, type Env } from './http.ts'
 
 const MINUTE = 60 * 1000
 const DAY = 24 * 60 * MINUTE
@@ -52,8 +54,6 @@ export interface AppOptions {
   /** Les réglages de l'empreinte des mots de passe (les tests les allègent, pour aller vite). */
   hashing?: ScryptParams
 }
-
-type Env = { Variables: { account: Account; tokenHash: string } }
 
 export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWORD_HASHING }: AppOptions) {
   const app = new Hono<Env>()
@@ -179,7 +179,8 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
     if (loadGame(account)) return c.json({ error: 'Tu as déjà une partie en cours.' }, 409)
 
     const now = clock()
-    const game = newGame(race.id, now)
+    // Un membre d'une guilde qui recommence garde sa guilde : sa nouvelle cité profite de ses recherches.
+    const game = withGuild(store, account.id, newGame(race.id, now), now)
     store.saveGame(account.id, game, now)
     return c.json({ game, now }, 201)
   })
@@ -205,6 +206,8 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
     return c.body(null, 204)
   })
 
+  guildRoutes(app, { store, clock, signedIn })
+
   app.all('/api/*', (c) => c.json({ error: 'Cette adresse n’existe pas.' }, 404))
 
   // --- Le jeu lui-même (les fichiers construits par `npm run build`) ---
@@ -226,19 +229,4 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
   })
 
   return app
-}
-
-/** Le corps JSON de la requête, ou undefined s'il est absent ou mal formé. */
-async function readJson(c: Context): Promise<unknown> {
-  try {
-    return await c.req.json()
-  } catch {
-    return undefined
-  }
-}
-
-/** Un champ texte de ce corps, ou '' s'il manque ou n'est pas du texte. */
-function textField(body: unknown, key: string): string {
-  const value = typeof body === 'object' && body !== null ? (body as Record<string, unknown>)[key] : undefined
-  return typeof value === 'string' ? value : ''
 }

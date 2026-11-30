@@ -2616,6 +2616,106 @@ export const ASSAULT_REWARD_HOURS = 2
 /** Les dernières récompenses d'événements gardées dans la partie, pour les montrer. */
 export const MAX_EVENT_REWARDS = 20
 
+// --- Les guildes ---
+// Elles vivent sur le serveur (les comptes, les membres, la discussion, le trésor) ; la partie de chaque
+// membre ne garde que ce qui change ses règles : les niveaux des recherches de guilde (voir rules.ts).
+
+/** Les cinq rangs d'une guilde, du plus haut au plus bas. Chacun a les pouvoirs des rangs en dessous. */
+export type GuildRankId = 'suzerain' | 'seneschal' | 'knight' | 'squire' | 'recruit'
+
+export interface GuildRankDef {
+  id: GuildRankId
+  name: string
+  /** Le nom de ceux de ce rang : « les Sénéchaux ». */
+  plural: string
+  icon: string
+}
+
+export const GUILD_RANKS: GuildRankDef[] = [
+  { id: 'suzerain', name: 'Suzerain', plural: 'Suzerain', icon: '👑' },
+  { id: 'seneschal', name: 'Sénéchal', plural: 'Sénéchaux', icon: '⚜️' },
+  { id: 'knight', name: 'Chevalier', plural: 'Chevaliers', icon: '🛡️' },
+  { id: 'squire', name: 'Écuyer', plural: 'Écuyers', icon: '🗡️' },
+  { id: 'recruit', name: 'Recrue', plural: 'Recrues', icon: '🪖' },
+]
+
+/** Fonder une guilde : il faut le Château de ce niveau, et payer ce prix. */
+export const GUILD_CASTLE_LEVEL = 3
+export const GUILD_COST: Partial<Resources> = { gold: 500 }
+/** Au plus 50 membres, et deux Sénéchaux. */
+export const GUILD_MAX_MEMBERS = 50
+export const GUILD_MAX_SENESCHALS = 2
+/** Le nom d'une guilde (3 à 24 caractères), son sigle (3 lettres ou chiffres) et sa description. */
+export const GUILD_NAME_MIN = 3
+export const GUILD_NAME_MAX = 24
+export const GUILD_TAG_LENGTH = 3
+export const GUILD_DESCRIPTION_MAX = 300
+/** Les blasons qu'une guilde peut choisir. */
+export const GUILD_EMBLEMS = [
+  '🦁', '🐺', '🦅', '🐉', '🦄', '🐻', '🦉', '🐍', '🦌', '🐗',
+  '🌙', '☀️', '⭐', '🔥', '❄️', '🌲', '🌹', '🍀', '⚔️', '🛡️',
+  '🏰', '👑', '⚓', '💀', '🗝️', '🪶', '🏹', '🔱', '🍷', '🐚',
+]
+/** Une demande d'entrée attend au plus une semaine ; un joueur en a au plus cinq en même temps. */
+export const GUILD_REQUEST_DAYS = 7
+export const GUILD_MAX_REQUESTS = 5
+
+/** La discussion : des messages de 300 caractères au plus ; la guilde garde les 200 derniers. */
+export const GUILD_MESSAGE_MAX = 300
+export const GUILD_MESSAGES_KEPT = 200
+
+/**
+ * L'entraide : chaque aide raccourcit le travail de 1 % de sa durée, et d'au moins une minute, jusqu'à
+ * 10 aides par demande (plus avec la recherche Mains secourables). Aider rapporte un point de contribution.
+ */
+export const HELP_SHARE = 0.01
+export const HELP_MIN_SECONDS = 60
+export const HELPS_PER_REQUEST = 10
+
+/** Le trésor : chaque centaine de ressources données rapporte un point de contribution. */
+export const GIFT_PER_CONTRIBUTION = 100
+
+/** Les recherches de guilde. */
+export type GuildTechId = 'granaries' | 'brotherhood' | 'shields' | 'forges' | 'worksites' | 'roads' | 'helpingHands'
+
+export interface GuildTechDef {
+  id: GuildTechId
+  name: string
+  icon: string
+  description: string
+  /** Son effet dans la cité de chaque membre, comme une recherche de l'Académie ; ou des aides en plus. */
+  effect: TechEffect | { kind: 'helps'; perLevel: number }
+}
+
+export const GUILD_TECHS: GuildTechDef[] = [
+  {
+    id: 'granaries',
+    name: 'Greniers communs',
+    icon: '🌾',
+    description: '+2 % de production de toutes les ressources par niveau.',
+    effect: { kind: 'production', resources: ['food', 'wood', 'stone', 'gold', 'mana'], perLevel: 0.02 },
+  },
+  { id: 'brotherhood', name: 'Fraternité d’armes', icon: '⚔️', description: '+1 % d’attaque par niveau.', effect: { kind: 'attack', perLevel: 0.01 } },
+  { id: 'shields', name: 'Boucliers jumeaux', icon: '🛡️', description: '+1 % de vie par niveau.', effect: { kind: 'health', perLevel: 0.01 } },
+  { id: 'forges', name: 'Forges communes', icon: '⚒️', description: '+2 % de vitesse d’entraînement par niveau.', effect: { kind: 'training', perLevel: 0.02 } },
+  {
+    id: 'worksites',
+    name: 'Chantiers partagés',
+    icon: '🏗️',
+    description: '+2 % de vitesse de construction par niveau.',
+    effect: { kind: 'constructionSpeed', perLevel: 0.02 },
+  },
+  { id: 'roads', name: 'Routes de la guilde', icon: '🛤️', description: '+2 % de vitesse de marche par niveau.', effect: { kind: 'marchSpeed', perLevel: 0.02 } },
+  { id: 'helpingHands', name: 'Mains secourables', icon: '🤝', description: '+1 aide par demande d’entraide, par niveau.', effect: { kind: 'helps', perLevel: 1 } },
+]
+/** Chaque recherche de guilde va jusqu'au niveau 10. */
+export const GUILD_TECH_MAX_LEVEL = 10
+/** Le coût du niveau 1, puis multiplié par le niveau à la puissance 1,6 (le niveau 10 coûte 40 fois plus). */
+export const GUILD_TECH_COST: Resources = { food: 20000, wood: 20000, stone: 15000, gold: 8000, mana: 3000 }
+export const GUILD_TECH_COST_POWER = 1.6
+/** Un niveau dure 2 heures de plus que le précédent : 2 heures pour le premier, 20 pour le dixième. */
+export const GUILD_TECH_HOURS_PER_LEVEL = 2
+
 // --- Départ ---
 
 export const START_RESOURCES: Resources = { food: 500, wood: 500, stone: 400, gold: 150, mana: 60 }

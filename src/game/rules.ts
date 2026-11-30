@@ -193,6 +193,8 @@ import {
   type TechId,
   type UnitDef,
   type UnitId,
+  GUILD_TECHS,
+  type GuildTechId,
 } from './config.ts'
 
 // --- L'état de la partie ---
@@ -219,6 +221,26 @@ export interface Healing {
   startedAt: number
   endsAt: number
 }
+
+/**
+ * La guilde du joueur, pour les règles de sa cité : les niveaux de ses recherches de guilde. Le reste
+ * (son nom, ses membres, sa discussion, son trésor) vit sur le serveur.
+ */
+export interface GuildLink {
+  techs: Partial<Record<GuildTechId, number>>
+}
+
+/**
+ * Un changement de guilde prévu à son heure : l'entrée dans une guilde, un niveau de recherche de
+ * guilde terminé, ou le départ (`guild` null). Le serveur les prévoit ; `advance` les applique.
+ */
+export interface GuildChange {
+  at: number
+  guild: GuildLink | null
+}
+
+/** Un travail de la cité qu'un membre de la guilde peut aider : un chantier, la recherche, ou les soins. */
+export type HelpWork = { kind: 'construction'; building: BuildingId } | { kind: 'research' } | { kind: 'healing' }
 
 /** Une recherche en cours à l'Académie. */
 export interface Research {
@@ -676,6 +698,10 @@ export interface GameState {
   eventRewards: EventReward[]
   /** L'heure d'arrivée du prochain grand assaut, qui n'est pas encore parti. */
   assaultAt: number
+  /** La guilde du joueur, pour ses règles (null hors de toute guilde). */
+  guild: GuildLink | null
+  /** Les changements de guilde prévus, du plus proche au plus lointain. */
+  guildChanges: GuildChange[]
   /**
    * Les grands campements peuplés, par leur nom : leur prochain repeuplement, leur porte et leurs
    * pièges. Les autres (aucun, dans les tests) sont vides, porte fermée.
@@ -740,6 +766,8 @@ export function newGame(race: RaceId, now: number, seed = now): GameState {
     contracts: [],
     eventRewards: [],
     assaultAt: assaultAfter(now),
+    guild: null,
+    guildChanges: [],
     encampments: {},
     bands: [],
     nextBandAt: null,
@@ -1046,6 +1074,16 @@ export function techBonus(state: GameState, kind: TechEffect['kind'], resource?:
     if (effect.kind !== kind || effect.kind === 'rank') continue
     if (effect.kind === 'production' && (!resource || !effect.resources.includes(resource))) continue
     total += effect.perLevel * state.techs[tech.id]
+  }
+  // Les recherches de la guilde comptent comme celles de l'Académie.
+  const guild = state.guild
+  if (guild) {
+    for (const tech of GUILD_TECHS) {
+      const effect = tech.effect
+      if (effect.kind !== kind || effect.kind === 'rank') continue
+      if (effect.kind === 'production' && (!resource || !effect.resources.includes(resource))) continue
+      total += effect.perLevel * (guild.techs[tech.id] ?? 0)
+    }
   }
   return total
 }
@@ -1604,6 +1642,67 @@ export function challengeProgress(state: GameState, challenge: ChallengeInstance
 /** Les minutes d'un travail, sans ce qui l'accélère : ce qu'il rapporte aux défis et aux contrats. */
 function workMinutes(seconds: number): number {
   return seconds / 60
+}
+
+// --- La guilde : ce qui, de la guilde (tenue par le serveur), change les règles de la cité ---
+
+/**
+ * Prévoit un changement de guilde à l'heure `at` (jamais avant la dernière heure de la partie) : ce
+ * qui était prévu après est oublié. Un départ efface ainsi les niveaux de recherche qui devaient venir.
+ */
+export function scheduleGuild(state: GameState, at: number, guild: GuildLink | null): GameState {
+  const when = Math.max(at, state.updatedAt)
+  const kept = state.guildChanges.filter((change) => change.at <= when)
+  return { ...state, guildChanges: [...kept, { at: when, guild }] }
+}
+
+/**
+ * Ce travail de la cité, s'il est encore en cours à l'heure `at` : son début et sa fin. `startedAt`, s'il
+ * est donné, vérifie que c'est bien le même travail (et pas un autre, commencé depuis sur ce bâtiment).
+ */
+export function workInProgress(
+  state: GameState,
+  work: HelpWork,
+  at: number,
+  startedAt?: number,
+): { startedAt: number; endsAt: number } | null {
+  const found =
+    work.kind === 'construction'
+      ? constructionOf(state, work.building)
+      : work.kind === 'research'
+        ? state.research
+        : state.healing
+  if (!found || found.endsAt <= at) return null
+  if (startedAt !== undefined && found.startedAt !== startedAt) return null
+  return { startedAt: found.startedAt, endsAt: found.endsAt }
+}
+
+/**
+ * L'aide d'un membre de la guilde, à l'heure `at` : le travail finit `cut` millisecondes plus tôt, mais
+ * jamais avant `at`. La partie peut être restée à une heure plus ancienne (le joueur aidé est absent) :
+ * avancée plus tard, elle verra le travail finir à la bonne heure.
+ */
+export function helpWork(state: GameState, work: HelpWork, at: number, cut: number): GameState {
+  if (!workInProgress(state, work, at)) return state
+  const sooner = <T extends { endsAt: number }>(item: T): T => ({ ...item, endsAt: Math.max(at, item.endsAt - cut) })
+  if (work.kind === 'construction') {
+    return { ...state, constructions: state.constructions.map((c) => (c.building === work.building ? sooner(c) : c)) }
+  }
+  if (work.kind === 'research') return { ...state, research: state.research && sooner(state.research) }
+  return { ...state, healing: state.healing && sooner(state.healing) }
+}
+
+/** Peut-on donner ces ressources (au trésor de sa guilde) ? */
+export function checkGift(state: GameState, gift: Partial<Resources>): Check {
+  if (!RESOURCE_IDS.some((id) => (gift[id] ?? 0) > 0)) return { ok: false, reason: 'Choisis ce que tu donnes' }
+  return checkPay(state, gift)
+}
+
+/** Donne ces ressources de la cité, à l'heure `now` (la partie avance d'abord jusque-là). */
+export function giveResources(state: GameState, gift: Partial<Resources>, now: number): GameState {
+  const current = advance(state, now)
+  if (!checkGift(current, gift).ok) return current
+  return { ...current, resources: addResources(current.resources, gift, -1) }
 }
 
 // --- Le dragon : on couve son œuf, il grandit en combattant, il accompagne une armée ---
@@ -4384,6 +4483,11 @@ function nextEvent(state: GameState): PendingEvent | null {
   }
   for (const construction of constructions) {
     events.push({ at: construction.endsAt, apply: (s) => finishConstruction(s, construction) })
+  }
+  // La guilde change, à l'heure prévue par le serveur : une entrée, un niveau de recherche, un départ.
+  const guildChange = state.guildChanges[0]
+  if (guildChange) {
+    events.push({ at: guildChange.at, apply: (s) => ({ ...s, guild: guildChange.guild, guildChanges: s.guildChanges.slice(1) }) })
   }
   if (research) {
     const minutes = researchDuration(getTech(research.tech), research.targetLevel) / 60_000
