@@ -1,6 +1,6 @@
 // Le résumé « Bon retour » : ce qui s'est passé pendant que le joueur n'était pas là.
 
-import { RESOURCES, RESOURCE_IDS, type Resources } from '../game/config'
+import { GUILD_TECHS, RESOURCES, RESOURCE_IDS, type Resources } from '../game/config'
 import {
   armySize,
   currentQuest,
@@ -115,6 +115,17 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
     events.push(`${rewards.length} récompenses d’événements reçues : la page Événements les détaille.`)
   } else {
     for (const reward of rewards) events.push(`${rewardTitle(reward)} : ${resourcesText(reward.resources)}.`)
+  }
+  // La guilde : une demande d'entrée acceptée, un départ (une exclusion, une dissolution), une recherche finie.
+  const wasIn = before.guild
+  const isIn = after.guild
+  if (!wasIn && isIn) events.push('Te voici dans une guilde : ta demande d’entrée a été acceptée.')
+  else if (wasIn && !isIn) events.push('Tu ne fais plus partie de ta guilde.')
+  else if (wasIn && isIn) {
+    for (const tech of GUILD_TECHS) {
+      const level = isIn.techs[tech.id] ?? 0
+      if (level > (wasIn.techs[tech.id] ?? 0)) events.push(`Recherche de guilde terminée : ${tech.name}, niveau ${level}.`)
+    }
   }
   // Un objectif atteint pendant l'absence : sa récompense attend en haut de l'écran.
   const quest = currentQuest(after)

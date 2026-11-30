@@ -50,6 +50,8 @@ import CityMap from './CityMap.vue'
 import DefenseCard from './DefenseCard.vue'
 import DragonCard from './DragonCard.vue'
 import EventsPanel from './EventsPanel.vue'
+import GuildPanel from './GuildPanel.vue'
+import { guildWaiting, useGuild } from './guild'
 import GarrisonCard from './GarrisonCard.vue'
 import HeroPanel from './HeroPanel.vue'
 import HospitalCard from './HospitalCard.vue'
@@ -155,6 +157,7 @@ const PANEL_LABELS: Record<Panel['kind'], string> = {
   quest: 'Objectif',
   reports: 'Rapports',
   events: 'Événements',
+  guild: 'Guilde',
   menu: 'Menu',
 }
 
@@ -169,7 +172,7 @@ function open(next: Panel | null) {
 }
 
 /** Les boutons de l'écran : un second appui referme le panneau. */
-function toggle(kind: 'heroes' | 'quest' | 'reports' | 'events' | 'menu') {
+function toggle(kind: 'heroes' | 'quest' | 'reports' | 'events' | 'guild' | 'menu') {
   open(panel.value?.kind === kind ? null : { kind })
 }
 
@@ -271,6 +274,13 @@ watch(
 
 const race = computed(() => getRace(props.state.race))
 const cityName = computed(() => `Cité des ${race.value.name}`)
+
+// La guilde (en ligne) : son sigle à côté du nom de la cité, son blason sur son bouton, et ce qui y attend
+// le joueur (des aides à donner, des demandes d'entrée).
+const guildApi = useGuild()
+const guildPage = computed(() => (props.player === null ? null : (guildApi?.page.value ?? null)))
+const guildInfo = computed(() => guildPage.value?.guild ?? null)
+const guildCount = computed(() => guildWaiting(guildPage.value))
 const rates = computed(() => netPerHour(props.state))
 const safe = computed(() => protectedAmount(props.state))
 // Le mode d'essai : quelque chose à achever tout de suite ?
@@ -513,7 +523,9 @@ onBeforeUnmount(() => {
 <template>
   <div class="game">
     <header class="topbar">
-      <p class="city-name">{{ cityName }}</p>
+      <p class="city-name">
+        {{ cityName }}<span v-if="guildInfo" class="guild-tag" :title="guildInfo.name"> [{{ guildInfo.tag }}]</span>
+      </p>
       <p v-if="state.trial" class="trial-badge">
         <span aria-hidden="true">🧪</span> Essai ×{{ TRIAL_BOOST }}
         <span class="sr-only">: le mode d’essai renforce tes troupes</span>
@@ -687,6 +699,18 @@ onBeforeUnmount(() => {
               <span v-if="newReward" class="dot"></span>
             </button>
             <button
+              v-if="player !== null"
+              type="button"
+              class="hud-btn"
+              :aria-label="guildCount ? `Guilde (${guildCount} en attente)` : 'Guilde'"
+              :aria-pressed="panel?.kind === 'guild'"
+              @click="toggle('guild')"
+            >
+              <span class="icon" aria-hidden="true">{{ guildInfo?.emblem ?? '🤝' }}</span>
+              <span>Guilde</span>
+              <span v-if="guildCount" class="dot"></span>
+            </button>
+            <button
               type="button"
               class="hud-btn"
               aria-label="Menu"
@@ -795,6 +819,7 @@ onBeforeUnmount(() => {
 
         <ReportsPanel v-else-if="panel.kind === 'reports'" :state="state" :now="now" />
         <EventsPanel v-else-if="panel.kind === 'events'" :state="state" :now="now" />
+        <GuildPanel v-else-if="panel.kind === 'guild'" :state="state" :now="now" />
 
         <section v-else-if="panel.kind === 'menu'" class="menu" aria-labelledby="menu-title">
           <h2 id="menu-title" class="section-title">{{ cityName }}</h2>
@@ -877,6 +902,10 @@ onBeforeUnmount(() => {
 .city-name {
   font: 700 1.4rem/1 var(--font-display);
   white-space: nowrap;
+}
+
+.guild-tag {
+  color: var(--gilt);
 }
 
 /* Le mode d'essai est actif : on le voit toujours, pour ne pas le confondre avec le vrai jeu. */

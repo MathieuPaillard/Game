@@ -16,4 +16,5 @@ export type Panel =
   | { kind: 'quest' }
   | { kind: 'reports' }
   | { kind: 'events' }
+  | { kind: 'guild' }
   | { kind: 'menu' }

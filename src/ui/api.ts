@@ -1,8 +1,9 @@
 // Les échanges avec le serveur du jeu (voir server/app.ts pour la liste des adresses).
 
 import type { Action } from '../game/actions'
-import type { RaceId } from '../game/config'
-import type { GameState } from '../game/rules'
+import type { GuildRankId, GuildTechId, RaceId, Resources } from '../game/config'
+import type { GuildResearch } from '../game/guilds'
+import type { GameState, HelpWork } from '../game/rules'
 
 /** L'adresse du serveur. Vide (le cas normal) : le serveur est sur le même site que le jeu. */
 const SERVER_URL: string = import.meta.env.VITE_SERVER_URL ?? ''
@@ -61,6 +62,113 @@ async function call<T>(method: string, path: string, options: { token?: string; 
   // L'heure du serveur correspond à peu près au milieu de l'aller-retour.
   if (typeof data.now === 'number') clockOffset = data.now - (sentAt + Date.now()) / 2
   return data as T
+}
+
+// --- Les guildes (voir server/guilds.ts) ---
+
+/** Une guilde dans une liste : sa carte de visite. */
+export interface GuildSummary {
+  id: number
+  name: string
+  tag: string
+  emblem: string
+  description: string
+  open: boolean
+  members: number
+  /** Le joueur a demandé à y entrer. */
+  requested?: boolean
+}
+
+/** Sa propre guilde : en plus, son trésor et ses recherches. */
+export interface GuildInfo extends GuildSummary {
+  treasury: Resources
+  techs: Partial<Record<GuildTechId, number>>
+  research: GuildResearch | null
+}
+
+export interface GuildMember {
+  id: number
+  name: string
+  rank: GuildRankId
+  contribution: number
+  joinedAt: number
+  /** La dernière fois que ce joueur a joué (null : jamais depuis longtemps). */
+  seenAt: number | null
+}
+
+export interface GuildHelp {
+  id: number
+  /** Qui demande l'aide. */
+  name: string
+  mine: boolean
+  work: HelpWork
+  startedAt: number
+  duration: number
+  endsAt: number
+  /** Les aides reçues, et combien elle peut en recevoir. */
+  helps: number
+  max: number
+  /** Le joueur a déjà aidé. */
+  helped: boolean
+}
+
+export interface GuildMessage {
+  id: number
+  /** null : un message du jeu (une arrivée, une recherche terminée…). */
+  author: string | null
+  text: string
+  at: number
+}
+
+/** La page de la guilde : sans guilde, les demandes d'entrée qui attendent ; sinon, tout ce qu'il faut voir. */
+export type GuildPage =
+  | { now: number; guild: null; requests: { guild: GuildSummary; at: number }[] }
+  | {
+      now: number
+      guild: GuildInfo
+      me: { id: number; rank: GuildRankId }
+      members: GuildMember[]
+      /** Les demandes d'entrée, pour qui peut y répondre. */
+      requests: { id: number; name: string; at: number }[]
+      helps: GuildHelp[]
+      messages: GuildMessage[]
+    }
+
+/** Ce qu'on choisit en fondant une guilde, ou en changeant ses réglages. */
+export interface GuildFields {
+  name: string
+  tag: string
+  emblem: string
+  description: string
+  open: boolean
+}
+
+/** La réponse d'une demande à la guilde : la partie, quand elle a changé (un don, une entrée, un départ…). */
+type WithGame = { game?: GameState; now: number }
+
+export const guildServer = {
+  page: (token: string) => call<GuildPage>('GET', 'guild', { token }),
+  search: (token: string, text: string) =>
+    call<{ guilds: GuildSummary[]; now: number }>('GET', `guilds?q=${encodeURIComponent(text)}`, { token }),
+  found: (token: string, fields: GuildFields) => call<WithGame>('POST', 'guilds', { token, body: fields }),
+  join: (token: string, guild: number) => call<WithGame & { joined: boolean }>('POST', `guilds/${guild}/join`, { token, body: {} }),
+  cancelRequest: (token: string, guild: number) => call<void>('DELETE', `guilds/${guild}/join`, { token }),
+  answer: (token: string, account: number, accept: boolean) =>
+    call<WithGame>('POST', `guild/requests/${account}`, { token, body: { accept } }),
+  leave: (token: string) => call<WithGame>('POST', 'guild/leave', { token, body: {} }),
+  setRank: (token: string, account: number, rank: GuildRankId) =>
+    call<WithGame>('POST', `guild/members/${account}`, { token, body: { rank } }),
+  exclude: (token: string, account: number) => call<WithGame>('DELETE', `guild/members/${account}`, { token }),
+  settings: (token: string, fields: Partial<GuildFields>) => call<WithGame>('POST', 'guild/settings', { token, body: fields }),
+  dissolve: (token: string) => call<WithGame>('DELETE', 'guild', { token }),
+  messages: (token: string, after: number) =>
+    call<{ messages: GuildMessage[]; now: number }>('GET', `guild/messages?after=${after}`, { token }),
+  say: (token: string, text: string) => call<WithGame & { message: GuildMessage }>('POST', 'guild/messages', { token, body: { text } }),
+  askHelp: (token: string, work: HelpWork) => call<WithGame>('POST', 'guild/helps', { token, body: { work } }),
+  help: (token: string, id: number) => call<WithGame>('POST', `guild/helps/${id}`, { token, body: {} }),
+  helpAll: (token: string) => call<WithGame & { helped: number }>('POST', 'guild/help-all', { token, body: {} }),
+  give: (token: string, resources: Partial<Resources>) => call<WithGame>('POST', 'guild/treasury', { token, body: { resources } }),
+  research: (token: string, tech: GuildTechId) => call<WithGame>('POST', 'guild/research', { token, body: { tech } }),
 }
 
 export const server = {

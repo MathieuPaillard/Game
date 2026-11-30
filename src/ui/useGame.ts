@@ -7,8 +7,9 @@ import { onMounted, onUnmounted, shallowRef } from 'vue'
 import { performAction, type Action } from '../game/actions'
 import type { Army, BuildingId, HeroId, RaceId, SpellId, TechId, UnitId } from '../game/config'
 import { advance, newGame, type GameState, type Target } from '../game/rules'
-import { ONLINE_AVAILABLE, server, ServerError, serverNow, type Session } from './api'
+import { guildServer, ONLINE_AVAILABLE, server, ServerError, serverNow, type GuildPage, type Session } from './api'
 import { makeAwayReport, type AwayReport } from './away'
+import type { GuildApi } from './guild'
 import { loadLocalGame, loadSession, saveLocalGame, saveSession, setAsideLocalGame } from './storage'
 
 /** Ce que montre l'écran : la connexion au compte, l'attente du serveur, ou le jeu. */
@@ -18,6 +19,8 @@ export type Screen = 'account' | 'connecting' | 'game'
 const SYNC_INTERVAL_MS = 60 * 1000
 /** … et réessaie plus souvent quand le serveur ne répond plus. */
 const RETRY_INTERVAL_MS = 10 * 1000
+/** La page de la guilde est relue toutes les 30 secondes (plus souvent quand elle est ouverte). */
+const GUILD_INTERVAL_MS = 30 * 1000
 
 const DAMAGED_SAVE =
   'Ta partie enregistrée sur cet appareil n’a pas pu être reprise : elle est abîmée, ou vient d’une version trop ' +
@@ -162,6 +165,50 @@ export function useGame() {
     })
   }
 
+  // --- La guilde (en ligne) ---
+
+  const guildPage = shallowRef<GuildPage | null>(null)
+  let guildReadAt = 0
+
+  /** Une lecture qui ne change pas la partie : hors de la file, pour ne pas retarder les ordres. */
+  async function readGuild<T>(request: (token: string) => Promise<T>): Promise<T | null> {
+    if (!session) return null
+    try {
+      return await request(session.token)
+    } catch (error) {
+      // Une session expirée ramène à la connexion ; le reste attendra la prochaine lecture.
+      if (error instanceof ServerError && error.status === 401) handleError(error)
+      return null
+    }
+  }
+
+  async function refreshGuild() {
+    guildReadAt = Date.now()
+    const page = await readGuild((token) => guildServer.page(token))
+    if (page && session) guildPage.value = page
+  }
+
+  /** Une demande qui change la guilde (ou la partie) : dans la file, comme un ordre. */
+  async function sendGuild<T>(request: (token: string) => Promise<T>): Promise<T | null> {
+    if (!session) return null
+    if (offline.value) {
+      notice.value = 'Le serveur ne répond pas : ta demande n’est pas partie. Réessaie quand la connexion sera revenue.'
+      return null
+    }
+    const answer: { value: T | null } = { value: null }
+    await enqueue(async () => {
+      if (!session) return
+      const response = await request(session.token)
+      answer.value = response
+      const game = (response as { game?: GameState } | undefined)?.game
+      if (game && lastInLine()) receive(game)
+    })
+    await refreshGuild()
+    return answer.value
+  }
+
+  const guild: GuildApi = { page: guildPage, refresh: refreshGuild, send: sendGuild, read: readGuild }
+
   /** Applique un ordre du joueur, s'il est possible à cet instant. */
   function perform(action: Action) {
     if (!state.value || elsewhere.value) return
@@ -200,7 +247,10 @@ export function useGame() {
       awayReport.value = null
       screen.value = 'connecting'
     })
-    if (session) await sync(true)
+    if (session) {
+      await sync(true)
+      void refreshGuild()
+    }
     busy.value = false
   }
 
@@ -211,6 +261,7 @@ export function useGame() {
     player.value = null
     state.value = null
     awayReport.value = null
+    guildPage.value = null
     notice.value = message
     offline.value = false
     screen.value = 'account'
@@ -239,10 +290,16 @@ export function useGame() {
         if (!session || screen.value === 'account' || waiting > 0 || document.visibilityState !== 'visible') return
         if (offline.value || Date.now() - lastSync >= SYNC_INTERVAL_MS) void sync(screen.value === 'connecting')
       }, RETRY_INTERVAL_MS),
+      window.setInterval(() => {
+        if (!session || screen.value !== 'game' || offline.value || document.visibilityState !== 'visible') return
+        if (Date.now() - guildReadAt >= GUILD_INTERVAL_MS) void refreshGuild()
+      }, RETRY_INTERVAL_MS),
     ]
     document.addEventListener('visibilitychange', onVisibilityChange)
-    if (session) void sync(true)
-    else if (screen.value === 'game') tabs?.postMessage('à moi')
+    if (session) {
+      void sync(true)
+      void refreshGuild()
+    } else if (screen.value === 'game') tabs?.postMessage('à moi')
   })
   onUnmounted(() => {
     timers.forEach((timer) => window.clearInterval(timer))
@@ -260,6 +317,8 @@ export function useGame() {
     offline,
     elsewhere,
     busy,
+    /** La guilde : seulement en ligne (sans compte, ses demandes ne font rien). */
+    guild,
     login: (name: string, password: string) => enter(() => server.login(name, password)),
     register: (name: string, password: string) => enter(() => server.register(name, password)),
     logout,

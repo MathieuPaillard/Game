@@ -100,7 +100,8 @@ body::before {
 
 h1,
 h2,
-h3 {
+h3,
+h4 {
   margin: 0;
   text-wrap: balance;
 }
@@ -353,6 +354,79 @@ button:focus-visible {
 .field input:focus-visible {
   outline: 2px solid var(--gilt);
   outline-offset: 1px;
+}
+
+/* --- Les formulaires et les listes des pages (la guilde…) --- */
+
+.sub-title {
+  margin: 0 0 0.4rem;
+  font: 700 1rem/1.2 var(--font-body);
+}
+
+.text-input {
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--seam);
+  border-radius: 6px;
+  background: var(--night);
+  color: var(--parchment);
+  font: 1rem/1.3 var(--font-body);
+}
+
+.text-input:focus-visible {
+  outline: 2px solid var(--gilt);
+  outline-offset: 1px;
+}
+
+textarea.text-input {
+  resize: vertical;
+}
+
+.labelled {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.labelled > span {
+  color: var(--faded);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* Une liste de lignes : des membres, des demandes, des messages. */
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  padding: 0.5rem 0.7rem;
+  background: var(--stone);
+  border: 1px solid var(--seam);
+  border-radius: var(--radius);
+}
+
+.row-main {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.emblem {
+  font-size: 1.4rem;
+  line-height: 1;
 }
 
 /* --- Les cartes (dessins SVG partagés par la cité et les alentours) --- */

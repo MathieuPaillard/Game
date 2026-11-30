@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { watch } from 'vue'
+import { provide, watch } from 'vue'
 import AccountView from './ui/AccountView.vue'
 import GameScreen from './ui/GameScreen.vue'
 import RaceChoice from './ui/RaceChoice.vue'
+import { GUILD_API } from './ui/guild'
 import { useGame } from './ui/useGame'
 
 const {
@@ -15,6 +16,7 @@ const {
   offline,
   elsewhere,
   busy,
+  guild,
   login,
   register,
   logout,
@@ -41,6 +43,9 @@ const {
   dismissAwayReport,
   dismissNotice,
 } = useGame()
+
+// La guilde, pour les écrans qui en parlent (la page de la guilde, les demandes d'aide).
+provide(GUILD_API, guild)
 
 // Chaque écran s'ouvre en haut de la page : l'écran précédent (le compte…) a pu être défilé.
 watch(
