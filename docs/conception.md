@@ -297,9 +297,9 @@ Chaque étape donne un jeu jouable.
 
 1. **Prototype solo dans le navigateur** : la cité, les ressources, les bâtiments et leurs durées de construction. *En place* : choix de la race, cinq ressources, huit bâtiments, un chantier à la fois puis deux au Château niveau 5, production hors connexion.
 2. **Armées** : troupes, recherches, combats contre des monstres. *En place* : Caserne, quatre troupes, Académie et recherches, cartes de la cité et des alentours, plusieurs armées qu'on dirige sur la carte, camps de monstres, bandes de monstres qui patrouillent (avec leurs niveaux et leurs zones d'aggro), batailles qui durent et leurs rapports, gisements de ressources à récolter, des héros qui mènent les armées, et les Remparts contre les raids de monstres sur la cité.
-3. **Serveur et comptes joueurs** : sauvegarde en ligne ; le serveur décide de tout. *En cours* : comptes (nom et mot de passe), parties gardées sur le serveur, qui applique les règles, et partie sans compte toujours possible. Reste à mettre le jeu en ligne chez un hébergeur, plus tard.
+3. **Serveur et comptes joueurs** : sauvegarde en ligne ; le serveur décide de tout. *En cours* : comptes (nom et mot de passe), parties gardées sur le serveur, qui applique les règles, et partie sans compte toujours possible ; les guildes, en ligne (le 30 novembre 2026). Reste à mettre le jeu en ligne chez un hébergeur, plus tard.
 4. **Monde partagé** : la carte commune, les attaques entre joueurs (contre leurs Remparts), les alliances.
-5. **Contenu et mobile** : quêtes, livre de sorts, créatures légendaires, puis l'appli Android. *Commencé* : une première suite de vingt-huit objectifs, avec leurs récompenses, les cinq premiers sorts de la Tour des mages, et le dragon, première créature légendaire.
+5. **Contenu et mobile** : quêtes, livre de sorts, créatures légendaires, puis l'appli Android. *Commencé* : une première suite de vingt-huit objectifs, avec leurs récompenses, les cinq premiers sorts de la Tour des mages, le dragon, première créature légendaire, et les événements périodiques (défis à paliers, fêtes des saisons, contrats du jour, invasions et grand assaut, le 30 novembre 2026).
 
 La suite, décidée le 27 novembre 2026, dans l'ordre :
 
@@ -317,7 +317,7 @@ Puis, à la demande du propriétaire (le 29 novembre 2026), la **carte commune**
 1. La géographie : les zones, les régions et leurs terrains, les passages et leurs grands campements, les places de départ et les lieux saints. *Fait* : calculée par le jeu, et montrée sur une page.
 2. Le moteur d'un grand monde, jouable seul d'abord : la grande carte remplace les alentours ; les bandes, les gisements et les camps suivent les zones ; la carte n'affiche que ce qu'on regarde. *Fait* : la cité au bord des Marches, les bandes, les gisements et les camps de la grande carte, ses 24 grands campements, les zones d'activité, les anciennes parties converties, la carte qui ne dessine que ce qu'on regarde, et son dessin de près comme de loin : les terrains des régions, leur décor, les lieux saints et les noms des régions.
 3. Le monde partagé sur le serveur : chaque nouveau joueur reçoit une place libre, et l'on voit les cités des autres.
-4. Les guildes : les créer, les rejoindre, leur hiérarchie et leurs rôles.
+4. Les guildes : les créer, les rejoindre, leur hiérarchie et leurs rôles. *Fait* en avance, à la demande du propriétaire (le 30 novembre 2026) : fonder, rejoindre, les cinq rangs, l'entraide, la discussion, le trésor et les recherches de guilde, sur le serveur. Viendront, avec le monde partagé, les cités des membres sur la carte commune.
 5. Le territoire des guildes : les tours qui l'agrandissent ; les lieux saints à capturer et à défendre.
 6. Les attaques entre joueurs : les cités, les tours et les lieux saints.
 
