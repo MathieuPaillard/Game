@@ -11,6 +11,7 @@ import {
   WALL_GUARD,
   type BandKindId,
   type MonsterId,
+  type UnitId,
 } from '../game/config'
 import { foeLevel, getBandKind, getCampKind, getMonster, getUnit, type BattleReport, type Foe, type Outcome } from '../game/rules'
 import { formatAmount } from './format'
@@ -62,6 +63,31 @@ export interface BattleStory {
   advantages: string
   rounds: { title: string; text: string }[]
   ending: string
+}
+
+/** « A », « A et B », « A, B et C ». */
+function andList(items: string[]): string {
+  return items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} et ${items[items.length - 1]}`
+}
+
+/**
+ * Les lanceurs de sorts d'une manche : ceux qui frappent de leur sort (les soins se disent avec la vie
+ * rendue), et ceux qui sont à court de mana.
+ */
+function spellsText(round: BattleReport['rounds'][number]): string {
+  const named = (ids: UnitId[]) => andList(ids.map((id) => `${getUnit(id).icon} ${getUnit(id).name}`))
+  const isHealer = (id: UnitId) => getUnit(id).heal !== undefined
+  const casting = (round.spells ?? []).filter((id) => !isHealer(id))
+  const staff = (round.drained ?? []).filter((id) => !isHealer(id))
+  const resting = (round.drained ?? []).filter(isHealer)
+  const tired = [
+    staff.length ? `tes ${named(staff)} frappent de leur bâton` : '',
+    resting.length ? `tes ${named(resting)} ne peuvent pas soigner` : '',
+  ].filter((text) => text !== '')
+  return (
+    (casting.length ? ` ✨ Tes ${named(casting)} lancent leurs sorts.` : '') +
+    (tired.length ? ` 💤 À court de mana, ${tired.join(' ; ')}.` : '')
+  )
 }
 
 export function describeBattle(report: BattleReport): BattleStory {
@@ -137,7 +163,7 @@ export function describeBattle(report: BattleReport): BattleStory {
         return `${unit.icon} ${unit.name} +${count} (reste ${army[id]})`
       })
     const healing = round.healed
-      ? ` Tes soigneurs rendent ${formatAmount(round.healed)} points de vie${back.length ? ` et relèvent : ${back.join(', ')}` : ''}.`
+      ? ` ✨ Tes soigneurs lancent leur sort : ils rendent ${formatAmount(round.healed)} points de vie${back.length ? ` et relèvent : ${back.join(', ')}` : ''}.`
       : ''
     const dealt = foeLosses.length ? ` : ${foeLosses.join(', ')}` : ', sans abattre personne'
     const taken = ownLosses.length ? ` : ${ownLosses.join(', ')}` : ', sans abattre personne'
@@ -160,7 +186,7 @@ export function describeBattle(report: BattleReport): BattleStory {
     return {
       title: `Manche ${i + 1}`,
       text:
-        `${side} ${formatAmount(round.dealt)} dégâts${flank}${dealt}.${breath} ` +
+        `${side} ${formatAmount(round.dealt)} dégâts${flank}${dealt}.${spellsText(round)}${breath} ` +
         `${strikers} infligent ${formatAmount(round.taken)} dégâts${taken}.${healing}${encircled}${dragonFell}`,
     }
   })

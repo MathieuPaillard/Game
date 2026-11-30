@@ -1,6 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { RESOURCES, RESOURCE_IDS, UNITS, type LineId, type UnitId } from '../game/config'
+import {
+  MANA_MAX,
+  MANA_PER_ROUND,
+  MANA_REFILL_SECONDS,
+  RESOURCES,
+  RESOURCE_IDS,
+  STAFF_ATTACK,
+  UNITS,
+  type LineId,
+  type UnitId,
+} from '../game/config'
 import {
   checkTraining,
   getRace,
@@ -14,7 +24,9 @@ import {
   type GameState,
 } from '../game/rules'
 import CountPicker from './CountPicker.vue'
+import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration } from './format'
+import { castRhythm, restingMana, tired } from './mana'
 
 // Une troupe de la Caserne, avec ses rangs : on choisit lequel entraîner.
 const props = defineProps<{ line: LineId; state: GameState; now: number }>()
@@ -58,6 +70,20 @@ const cost = computed(() => {
 const duration = computed(() => trainingDuration(props.state, unit.value, amount.value))
 /** Les troupes de tous les rangs dans la cité. */
 const atHome = computed(() => ranks.value.reduce((sum, rank) => sum + props.state.troops[rank.id], 0))
+
+// Un lanceur de sorts : son sort, son rythme, et le mana de ceux de la cité qui ne l'ont pas tout retrouvé.
+const staffPercent = Math.round(STAFF_ATTACK * 100)
+const refill = formatDuration(MANA_REFILL_SECONDS * 1000)
+const spell = computed(() => {
+  const cost = unit.value.spellCost
+  if (cost === undefined) return null
+  return { cost, ...castRhythm(cost), healer: unit.value.heal !== undefined }
+})
+const homeMana = computed(() =>
+  tired(restingMana(props.state.troops, props.state.garrisonMana, props.now)).filter((caster) =>
+    ranks.value.some((rank) => rank.id === caster.key),
+  ),
+)
 </script>
 
 <template>
@@ -99,12 +125,30 @@ const atHome = computed(() => ranks.value.reduce((sum, rank) => sum + props.stat
     </p>
 
     <ul class="stats">
-      <li v-if="unit.heal">Soigne <strong>{{ unit.heal }}</strong> par manche</li>
-      <li>Attaque <strong>{{ unit.attack }}</strong></li>
+      <li v-if="unit.heal">Soigne <strong>{{ unit.heal }}</strong> par sort</li>
+      <li>
+        Attaque <strong>{{ unit.attack }}</strong
+        ><template v-if="spell && !spell.healer"> (bâton : {{ Math.round(unit.attack * STAFF_ATTACK * 10) / 10 }})</template>
+      </li>
       <li>Vie <strong>{{ unit.health }}</strong></li>
+      <li v-if="spell">Sort : <strong>{{ spell.cost }}</strong> de mana sur {{ MANA_MAX }}</li>
       <li>Mange <strong>{{ unit.upkeepPerHour }}</strong> <span aria-hidden="true">🌾</span>/h</li>
       <li>Fort contre les <strong>{{ getUnit(unit.strongAgainst).name }}</strong></li>
     </ul>
+    <p v-if="spell" class="spell">
+      <span aria-hidden="true">✨</span>
+      <template v-if="spell.healer">
+        Il soigne en lançant son sort, quand ses troupes sont blessées. Frais, il soigne {{ spell.inARow }} manches de
+        suite, puis une sur {{ spell.every }} :
+      </template>
+      <template v-else>
+        Frais, il lance {{ spell.inARow }} sorts de suite, puis un toutes les {{ spell.every }} manches ; le reste du
+        temps, il frappe de son bâton ({{ staffPercent }} % de son attaque) :
+      </template>
+      il récupère {{ MANA_PER_ROUND }} de mana par manche. Hors combat, il retrouve tout son mana en {{ refill }} : deux
+      batailles d’affilée l’épuisent.
+    </p>
+    <ManaList v-if="homeMana.length" :casters="homeMana" label="Mana de ceux de la cité" />
 
     <div class="plaque-foot">
       <div v-if="training" class="works" role="status">
@@ -141,6 +185,11 @@ const atHome = computed(() => ranks.value.reduce((sum, rank) => sum + props.stat
 .race-unit {
   color: var(--gilt);
   font-weight: 700;
+}
+
+.spell {
+  font-size: 0.9rem;
+  color: var(--mana);
 }
 
 .stats {

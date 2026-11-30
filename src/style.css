@@ -15,6 +15,8 @@
   --ember: #f08b70;
   /* Les soins : la vie rendue par les soigneurs. */
   --heal: #8fd99b;
+  /* Le mana des lanceurs de sorts. */
+  --mana: #7fb4ff;
 
   --font-display: 'Grenze Gotisch', 'Palatino Linotype', Palatino, Georgia, serif;
   --font-body: 'Alegreya Sans', 'Segoe UI', system-ui, sans-serif;
@@ -608,6 +610,15 @@ button:focus-visible {
   fill: var(--heal);
 }
 
+/* Tes lanceurs de sorts viennent de lancer leurs sorts : une étincelle, qui s'envole comme la gerbe du dragon. */
+.spell-burst {
+  pointer-events: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  animation: flame-burst 1.1s ease-out;
+}
+
 @keyframes float-up {
   0% {
     opacity: 0;
@@ -785,7 +796,8 @@ button:focus-visible {
 
   .spark,
   .cloud,
-  .flame-burst {
+  .flame-burst,
+  .spell-burst {
     display: none;
   }
 }

@@ -16,6 +16,7 @@ import {
 } from '../game/config'
 import {
   armySize,
+  bandBattle,
   bandLoot,
   bandMonsters,
   bandFighting,
@@ -49,7 +50,9 @@ import {
   type Target,
 } from '../game/rules'
 import CountPicker from './CountPicker.vue'
+import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration } from './format'
+import { monsterMana, restingMana, tired } from './mana'
 import { STATUS_ICONS, armyStatusText, bandName } from './world'
 
 // La fiche d'une cible : un camp, une bande de monstres (ou un raid en marche vers la cité) ou un
@@ -181,6 +184,18 @@ const loot = computed(() =>
     amount: info.value?.loot[id] ?? 0,
   })),
 )
+// Les monstres de la bande qui lancent des sorts, et n'ont pas tout leur mana : une bande qui vient de se battre est épuisée.
+const foeMana = computed(() => {
+  const target = props.target
+  if (target.type !== 'band') return []
+  const band = getBand(props.state, target.band)
+  if (!band) return []
+  const fighter = bandBattle(props.state, band.id)?.foe
+  return tired(monsterMana(band.monsters, band.mana, props.now, fighter?.mana))
+})
+// Les lanceurs de sorts choisis pour la nouvelle armée, qui n'ont pas retrouvé tout leur mana.
+const sentMana = computed(() => tired(restingMana({ ...selection }, props.state.garrisonMana, props.now)))
+
 // Les bandes (et les raids) près du chemin depuis la cité.
 const dangers = computed(() =>
   position.value ? bandsNearPath(props.state, props.state.city, position.value, props.target).map(bandName) : [],
@@ -305,8 +320,16 @@ const fieldArmies = computed(() =>
         <li v-for="f in foes" :key="f.monster.id">
           <span aria-hidden="true">{{ f.monster.icon }}</span> {{ f.monster.name }} <strong>{{ f.count }}</strong>
           <span class="muted"> · se battent comme des {{ getUnit(f.monster.family).name }}</span>
+          <span v-if="f.monster.spellCost !== undefined" class="caster"> · lancent des sorts</span>
         </li>
       </ul>
+      <template v-if="foeMana.length">
+        <p class="hint">
+          Ses lanceurs de sorts n’ont pas retrouvé tout leur mana : ils frapperont moins fort. C’est le moment
+          d’attaquer !
+        </p>
+        <ManaList :casters="foeMana" label="Mana des monstres" />
+      </template>
       <p class="loot">
         Butin :
         <span v-for="item in loot" :key="item.id">
@@ -389,6 +412,13 @@ const fieldArmies = computed(() =>
         Tes réserves de nourriture seront vides à l’arrivée : tes troupes affamées perdront {{ malusPercent }} % de
         leur attaque.
       </p>
+      <template v-if="!gathering && sentMana.length">
+        <p class="warning">
+          Tes lanceurs de sorts n’ont pas retrouvé tout leur mana : ils lanceront moins de sorts. Leur mana remonte
+          pendant la marche.
+        </p>
+        <ManaList :casters="sentMana" />
+      </template>
       <p v-if="!check.ok" class="reason">{{ check.reason }}</p>
       <button class="btn" type="submit" :disabled="!check.ok">
         {{ info.kind === 'node' ? 'Récolter' : info.kind === 'band' && info.raid ? 'Intercepter' : 'Attaquer' }}
@@ -419,6 +449,15 @@ const fieldArmies = computed(() =>
 .warning {
   font-size: 0.9rem;
   color: var(--ember);
+}
+
+.hint {
+  font-size: 0.9rem;
+  color: var(--gilt);
+}
+
+.caster {
+  color: var(--mana);
 }
 
 .sub-title {

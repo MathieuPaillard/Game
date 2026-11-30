@@ -3,6 +3,7 @@ import { computed, reactive, ref } from 'vue'
 import { STARVATION_ATTACK_MALUS, UNIT_IDS, type Army } from '../game/config'
 import {
   allTroops,
+  allySurvivors,
   armySize,
   checkDismiss,
   emptyArmy,
@@ -14,10 +15,12 @@ import {
   type GameState,
 } from '../game/rules'
 import CountPicker from './CountPicker.vue'
+import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration, formatRate } from './format'
+import { fightingMana, restingMana, tired } from './mana'
 
 // La garnison : les troupes au repos dans la cité. On y voit ce qu'elles mangent, et on peut en renvoyer.
-const props = defineProps<{ state: GameState }>()
+const props = defineProps<{ state: GameState; now: number }>()
 const emit = defineEmits<{ dismiss: [troops: Army]; openBarracks: []; openHospital: [] }>()
 
 const home = computed(() => UNIT_IDS.filter((id) => props.state.troops[id] > 0))
@@ -29,6 +32,13 @@ const famineIn = computed(() => timeUntilFamine(props.state))
 const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
 // Les blessés de l'hôpital : ceux qui attendent, et ceux en soins.
 const wounded = computed(() => armySize(props.state.wounded) + (props.state.healing ? armySize(props.state.healing.troops) : 0))
+// Les lanceurs de sorts qui n'ont pas tout leur mana : ils se reposent, ou défendent la cité pendant un siège.
+const defenders = computed(() => siegeOf(props.state)?.allies.find((ally) => ally.army === null) ?? null)
+const resting = computed(() => {
+  const city = defenders.value
+  if (city) return tired(fightingMana(allySurvivors(city).troops, city.mana))
+  return tired(restingMana(props.state.troops, props.state.garrisonMana, props.now))
+})
 
 // Renvoi de troupes : le formulaire est replié, et rien n'est sélectionné au départ.
 const dismissing = ref(false)
@@ -75,6 +85,11 @@ function confirmDismiss() {
       </li>
     </ul>
     <p v-else>Aucune troupe dans la cité.</p>
+    <template v-if="resting.length">
+      <p v-if="defenders" class="muted">Le mana de tes lanceurs de sorts, sur les remparts :</p>
+      <p v-else class="muted">Tes lanceurs de sorts se reposent : leur mana remonte.</p>
+      <ManaList :casters="resting" />
+    </template>
     <p v-if="wounded">
       <span aria-hidden="true">🩹</span> {{ wounded }} blessé{{ wounded > 1 ? 's' : '' }} à l’Hôpital.
       <button class="btn-quiet" type="button" @click="emit('openHospital')">Les soigner</button>

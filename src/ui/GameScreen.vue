@@ -706,6 +706,7 @@ onBeforeUnmount(() => {
         <GarrisonCard
           v-else-if="panel.kind === 'garrison'"
           :state="state"
+          :now="now"
           @dismiss="(troops) => emit('dismiss', troops)"
           @open-barracks="open({ kind: 'building', id: 'barracks' })"
           @open-hospital="open({ kind: 'building', id: 'hospital' })"

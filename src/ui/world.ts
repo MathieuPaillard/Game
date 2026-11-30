@@ -66,6 +66,8 @@ export interface FightFx {
   /** Le cône du dragon vient de le toucher ; et il frappera moins fort à la prochaine manche (Givre). */
   burned: boolean
   chilled: boolean
+  /** Ses lanceurs de sorts viennent de lancer leurs sorts. */
+  spells: boolean
 }
 
 export function fightFx(battle: Battle, fighter: AllyFighter | FoeFighter): FightFx {
@@ -78,6 +80,7 @@ export function fightFx(battle: Battle, fighter: AllyFighter | FoeFighter): Figh
     healed: battle.round > 0 ? (last?.healed ?? 0) : 0,
     burned: 'foe' in fighter && battle.round > 0 && fighter.burned === battle.round,
     chilled: 'foe' in fighter && fighter.chilled === battle.round + 1,
+    spells: battle.round > 0 && (last?.spells?.length ?? 0) > 0,
   }
 }
 

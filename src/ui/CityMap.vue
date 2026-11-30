@@ -378,6 +378,10 @@ function lairText(id: string): string {
       <text v-if="siege.city.healed > 0" :key="`siege-healed-${siege.city.round}`" class="float-damage heal" x="-36" y="-116">
         +{{ formatShort(siege.city.healed) }}
       </text>
+      <!-- Les lanceurs de sorts de la cité viennent de lancer leurs sorts -->
+      <text v-if="siege.city.spells" :key="`siege-spells-${siege.city.round}`" class="emoji spell-burst" font-size="30" x="-74" y="-30">
+        ✨
+      </text>
       <text v-if="siege.foe.taken > 0" :key="`siege-dealt-${siege.city.round}`" class="float-damage foe" x="36" y="-92">
         −{{ formatShort(siege.foe.taken) }}
       </text>

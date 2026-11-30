@@ -25,8 +25,10 @@ import {
   type Monsters,
   type Target,
 } from '../game/rules'
+import ManaList from './ManaList.vue'
 import { foeName } from './battleLog'
 import { formatAmount, formatArmy, formatDuration } from './format'
+import { fightingMana, restingMana, tired } from './mana'
 import { STATUS_ICONS, armyStatusText, bandName, chasers } from './world'
 
 // La fiche d'une armée dehors : où elle en est, et ce qu'elle porte. Pour lui donner un ordre, on
@@ -98,6 +100,14 @@ const fight = computed(() => {
   }
 })
 
+// Le mana de ses lanceurs de sorts : en bataille, celui qui leur reste ; sinon, celui qui remonte.
+const mana = computed(() => {
+  const current = fighting.value
+  if (current) return fightingMana(allySurvivors(current.ally).troops, current.ally.mana)
+  return restingMana(props.army.troops, props.army.mana, props.now)
+})
+const tiredCasters = computed(() => tired(mana.value))
+
 const capacity = computed(() => carryCapacity(props.state, props.army.troops, props.army.hero))
 const carried = computed(() => loadSize(props.army.load))
 const load = computed(() =>
@@ -164,6 +174,14 @@ const load = computed(() =>
       </p>
     </div>
     <p v-else>Troupes : {{ formatArmy(army.troops) }}</p>
+    <template v-if="mana.length">
+      <p v-if="fighting" class="muted">Le mana de ses lanceurs de sorts (+ un peu à chaque manche) :</p>
+      <p v-else-if="tiredCasters.length" class="muted">
+        Ses lanceurs de sorts reprennent leur souffle : leur mana remonte hors combat. Une bataille tout de suite les
+        trouverait épuisés.
+      </p>
+      <ManaList v-if="fighting || tiredCasters.length" :casters="fighting ? mana : tiredCasters" />
+    </template>
     <p>
       Charge : {{ formatAmount(carried) }} / {{ formatAmount(capacity) }}
       <template v-if="load.length">

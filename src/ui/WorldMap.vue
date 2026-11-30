@@ -827,6 +827,9 @@ const battles = computed(() =>
           <text v-if="cityFight.healed > 0" :key="`city-healed-${cityFight.round}`" class="float-damage heal" y="-120">
             +{{ formatShort(cityFight.healed) }}
           </text>
+          <text v-if="cityFight.spells" :key="`city-spells-${cityFight.round}`" class="emoji spell-burst" font-size="32" x="-70" y="-40">
+            ✨
+          </text>
         </template>
       </g>
     </g>
@@ -1033,6 +1036,10 @@ const battles = computed(() =>
         </text>
         <text v-if="army.fight.healed > 0" :key="`army-healed-${army.fight.round}`" class="float-damage heal" y="-114">
           +{{ formatShort(army.fight.healed) }}
+        </text>
+        <!-- Ses lanceurs de sorts viennent de lancer leurs sorts -->
+        <text v-if="army.fight.spells" :key="`army-spells-${army.fight.round}`" class="emoji spell-burst" font-size="24" x="-36" y="-30">
+          ✨
         </text>
       </template>
       </g>
