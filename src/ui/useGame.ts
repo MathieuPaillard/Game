@@ -5,7 +5,7 @@
 
 import { onMounted, onUnmounted, shallowRef } from 'vue'
 import { performAction, type Action } from '../game/actions'
-import type { Army, BuildingId, HeroId, RaceId, SpellId, TechId, UnitId } from '../game/config'
+import type { Army, AttributeId, BuildingId, HeroId, RaceId, SpellId, TechId, UnitId } from '../game/config'
 import { advance, newGame, type GameState, type Target } from '../game/rules'
 import { guildServer, ONLINE_AVAILABLE, server, ServerError, serverNow, type GuildPage, type Session } from './api'
 import { makeAwayReport, type AwayReport } from './away'
@@ -353,6 +353,7 @@ export function useGame() {
     train: (unit: UnitId, count: number) => perform({ type: 'train', unit, count }),
     recruit: (hero: HeroId) => perform({ type: 'recruit', hero }),
     learn: (hero: HeroId, skill: string) => perform({ type: 'skill', hero, skill }),
+    raise: (hero: HeroId, attribute: AttributeId) => perform({ type: 'attribute', hero, attribute }),
     claim: (quest: string) => perform({ type: 'claim', quest }),
     cast: (spell: SpellId) => perform({ type: 'cast', spell }),
     hatch: () => perform({ type: 'hatch' }),

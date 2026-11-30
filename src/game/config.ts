@@ -890,6 +890,8 @@ export interface CombatStats {
   regen?: number
   /** Ses coups empoisonnent : sa cible perd encore cette part des dégâts reçus à chacune des POISON_ROUNDS manches suivantes. */
   poison?: number
+  /** Ses coups ne manquent jamais, et rien ne les esquive (la Volée d'argent d'un héros). */
+  sure?: boolean
 }
 
 /** Les caractéristiques de chaque famille : les Guerriers en armure, les Archers et les Cavaliers rapides, les Mages qui frappent par la magie. */
@@ -1237,6 +1239,38 @@ export interface SkillDef {
   effect: SkillEffect
 }
 
+/** Les quatre attributs d'un héros (voir ATTRIBUTES). */
+export type AttributeId = 'strength' | 'agility' | 'spirit' | 'vigor'
+export type Attributes = Record<AttributeId, number>
+
+/**
+ * La compétence active d'un héros : il la lance quand sa rage est pleine (RAGE_MAX), au début d'une
+ * manche, et elle agit aussitôt. Ses nombres grandissent avec son Esprit (SPIRIT_POWER).
+ */
+export interface ActiveSkillDef {
+  id: string
+  name: string
+  icon: string
+  /** Ce qu'elle fait, tel qu'il est affiché au joueur. */
+  description: string
+  /** Ce que dit le journal du combat quand il la lance (après le nom du héros). */
+  verb: string
+  /**
+   * Son coup : `power` fois l'attaque du héros, sur la cible de son armée et sur `extra` autres
+   * adversaires de la mêlée (les plus proches). `magic` : un sort ; `pierce` : la part de l'armure
+   * qu'il traverse ; `sure` : il ne manque jamais, et rien ne l'esquive.
+   */
+  strike?: { power: number; extra: number; magic?: boolean; pierce?: number; sure?: boolean }
+  /** Les adversaires qu'il frappe, étourdis, ne frappent pas de la manche. */
+  stun?: boolean
+  /** Les adversaires qu'il frappe perdent ce moral (sauf ceux qui ne connaissent pas la peur). */
+  fear?: number
+  /** Son armée retrouve ce moral. */
+  rally?: number
+  /** Son armée frappe plus fort (0.25 : +25 %) pendant ce nombre de manches, celle-ci comprise. */
+  inspire?: { attack: number; rounds: number }
+}
+
 export interface HeroDef {
   id: HeroId
   name: string
@@ -1248,6 +1282,14 @@ export interface HeroDef {
   /** Ce que coûte son recrutement. */
   cost: Partial<Resources>
   skills: SkillDef[]
+  /** La famille de ses armes : il se bat en personne comme elle (ses forces, ses caractéristiques). */
+  family: Family
+  /** Ses attributs de naissance ; chaque niveau lui en donne d'autres à répartir. */
+  attributes: Attributes
+  /** Sa compétence active. */
+  active: ActiveSkillDef
+  /** Une héroïne : les textes s'accordent au féminin (« elle », « blessée »). */
+  feminine?: boolean
 }
 
 export const HEROES: HeroDef[] = [
@@ -1282,6 +1324,18 @@ export const HEROES: HeroDef[] = [
         effect: { kind: 'attack', perLevel: 0.03 },
       },
     ],
+    feminine: true,
+    family: 'warrior',
+    attributes: { strength: 3, agility: 2, spirit: 3, vigor: 4 },
+    active: {
+      id: 'banner',
+      name: 'Bannière de Valcourt',
+      icon: '🚩',
+      description: 'Elle lève sa bannière : son armée retrouve 30 de moral, et frappe 25 % plus fort pendant deux manches.',
+      verb: 'lève la bannière de Valcourt',
+      rally: 30,
+      inspire: { attack: 0.25, rounds: 2 },
+    },
   },
   {
     id: 'durgan',
@@ -1314,6 +1368,17 @@ export const HEROES: HeroDef[] = [
         effect: { kind: 'marchSpeed', perLevel: 0.06 },
       },
     ],
+    family: 'warrior',
+    attributes: { strength: 4, agility: 1, spirit: 2, vigor: 5 },
+    active: {
+      id: 'rockfall',
+      name: 'Éboulement',
+      icon: '🪨',
+      description: 'Il fait crouler la roche sur la cible de son armée : 300 % de son attaque, et la cible, étourdie, ne frappe pas de la manche.',
+      verb: 'fait crouler la roche',
+      strike: { power: 3, extra: 0 },
+      stun: true,
+    },
   },
   {
     id: 'faelan',
@@ -1346,6 +1411,16 @@ export const HEROES: HeroDef[] = [
         effect: { kind: 'attack', perLevel: 0.03 },
       },
     ],
+    family: 'archer',
+    attributes: { strength: 2, agility: 6, spirit: 2, vigor: 2 },
+    active: {
+      id: 'silverVolley',
+      name: 'Volée d’argent',
+      icon: '🏹',
+      description: 'Ses flèches d’argent frappent la cible de son armée et les deux adversaires les plus proches : 250 % de son attaque, sans jamais manquer.',
+      verb: 'décoche une volée d’argent',
+      strike: { power: 2.5, extra: 2, sure: true },
+    },
   },
   {
     id: 'garrok',
@@ -1378,6 +1453,17 @@ export const HEROES: HeroDef[] = [
         effect: { kind: 'marchSpeed', perLevel: 0.06 },
       },
     ],
+    family: 'rider',
+    attributes: { strength: 6, agility: 2, spirit: 1, vigor: 3 },
+    active: {
+      id: 'twinAxes',
+      name: 'Charge des Deux Haches',
+      icon: '🪓',
+      description: 'Il charge la cible de son armée : 400 % de son attaque, que l’armure n’arrête pas, et la cible perd 20 de moral.',
+      verb: 'charge, ses deux haches levées',
+      strike: { power: 4, extra: 0, pierce: 1 },
+      fear: 20,
+    },
   },
   {
     id: 'thalia',
@@ -1410,6 +1496,17 @@ export const HEROES: HeroDef[] = [
         effect: { kind: 'attack', perLevel: 0.03 },
       },
     ],
+    feminine: true,
+    family: 'mage',
+    attributes: { strength: 1, agility: 2, spirit: 7, vigor: 2 },
+    active: {
+      id: 'chainLightning',
+      name: 'Foudre en chaîne',
+      icon: '⚡',
+      description: 'La foudre frappe la cible de son armée et jusqu’à trois autres adversaires : 200 % de son attaque, par la magie.',
+      verb: 'déchaîne la foudre',
+      strike: { power: 2, extra: 3, magic: true },
+    },
   },
 ]
 
@@ -1420,6 +1517,68 @@ export const SKILL_MAX_LEVEL = 5
 /** L'expérience pour passer du niveau 1 au niveau 2 ; chaque niveau suivant en demande 1,5 fois plus. */
 export const HERO_BASE_XP = 100
 export const HERO_XP_GROWTH = 1.5
+
+// Le héros se bat en personne : un combattant de plus dans son armée, avec sa propre attaque et sa vie,
+// qui grandissent avec son niveau et ses attributs. Sa rage monte à chaque manche ; pleine, il lance sa
+// compétence active. S'il tombe, son armée perd du moral, et il se repose à la cité avant de se battre
+// de nouveau (il peut encore mener une armée, sans se battre lui-même).
+
+export interface AttributeDef {
+  id: AttributeId
+  name: string
+  icon: string
+  /** Ce que rapporte chaque point, tel qu'il est affiché au joueur. */
+  description: string
+}
+
+export const ATTRIBUTES: AttributeDef[] = [
+  { id: 'strength', name: 'Force', icon: '💪', description: '+5 % d’attaque pour le héros, par point' },
+  {
+    id: 'agility',
+    name: 'Adresse',
+    icon: '🎯',
+    description: '+1 % de précision et de coups critiques, et +0,5 % d’esquive pour le héros, par point',
+  },
+  {
+    id: 'spirit',
+    name: 'Esprit',
+    icon: '✨',
+    description: '+5 % de puissance pour sa compétence active, et 2 % de moral perdu en moins pour son armée, par point',
+  },
+  { id: 'vigor', name: 'Vigueur', icon: '❤️', description: '+5 % de vie et +2 d’armure pour le héros, par point' },
+]
+export const ATTRIBUTE_IDS: AttributeId[] = ATTRIBUTES.map((attribute) => attribute.id)
+
+/** Chaque niveau d'un héros (le premier aussi) lui donne ces points d'attributs à répartir. */
+export const HERO_ATTRIBUTE_POINTS = 3
+/** Un héros au niveau 1, sans attributs : son attaque et sa vie. Chaque niveau les multiplie par HERO_GROWTH. */
+export const HERO_ATTACK = 200
+export const HERO_HEALTH = 1000
+export const HERO_GROWTH = 1.25
+/** Chaque point de Force : +5 % d'attaque ; de Vigueur : +5 % de vie et +2 d'armure. */
+export const STRENGTH_ATTACK = 0.05
+export const VIGOR_HEALTH = 0.05
+export const VIGOR_DEFENSE = 2
+/** Chaque point d'Adresse : +1 % de précision (jusqu'à 100 %) et de coups critiques, +0,5 % d'esquive. */
+export const AGILITY_PRECISION = 0.01
+export const AGILITY_CRITICAL = 0.01
+export const AGILITY_DODGE = 0.005
+/** Chaque point d'Esprit : +5 % de puissance pour sa compétence active, et son armée perd 2 % de moral en moins (la moitié au plus). */
+export const SPIRIT_POWER = 0.05
+export const SPIRIT_MORALE = 0.02
+export const SPIRIT_MORALE_MAX = 0.5
+/**
+ * Le héros attire les coups : quand les monstres répartissent les leurs, il compte comme autant de
+ * soldats. Au milieu d'une petite armée, il est donc exposé ; dans une grande, bien moins.
+ */
+export const HERO_PRESENCE = 10
+/** Sa rage : pleine à RAGE_MAX, elle monte de RAGE_PER_ROUND à chaque manche où il est debout (sa compétence, toutes les quatre manches). */
+export const RAGE_MAX = 100
+export const RAGE_PER_ROUND = 25
+/** Quand le héros tombe, son armée perd ce moral d'un coup. */
+export const HERO_FALL_MORALE = 25
+/** Tombé (ou resté sans armée), il se repose à la cité tout ce temps avant de se battre de nouveau en personne. */
+export const HERO_REST_SECONDS = 10 * 60
 
 // --- La carte des alentours ---
 

@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RESOURCES, RESOURCE_IDS, STARVATION_ATTACK_MALUS, UNIT_IDS, type Army, type MonsterId, type Resources } from '../game/config'
+import {
+  HERO_REST_SECONDS,
+  RESOURCES,
+  RESOURCE_IDS,
+  STARVATION_ATTACK_MALUS,
+  UNIT_IDS,
+  type Army,
+  type MonsterId,
+  type Resources,
+} from '../game/config'
 import {
   armySize,
   foeLoot,
@@ -13,6 +22,7 @@ import {
 } from '../game/rules'
 import { describeBattle, foesName, reportTitle } from './battleLog'
 import { formatAgo, formatAmount, formatArmy, formatDuration } from './format'
+import { heroWords } from './stats'
 
 // Les derniers rapports de bataille, du plus récent au plus ancien, avec le journal de chaque combat.
 // Un siège se raconte du point de vue de la cité : ses défenseurs, ses gardes, ses blessés soignés.
@@ -29,11 +39,15 @@ function monstersText(monsters: Partial<Record<MonsterId, number>>): string {
     .join(' · ')
 }
 
-/** Ce qu'a gagné le héros : « Ysolde de Valcourt gagne 40 XP et passe au niveau 3 ! » */
+/** Ce qu'a gagné le héros : « Ysolde de Valcourt gagne 40 XP et passe au niveau 3 ! », et s'il est blessé. */
 function heroText(gain: HeroGain): string {
   const hero = getHeroDef(gain.hero)
   const levelUp = gain.levelsGained > 0 ? ` et passe au niveau ${gain.level} !` : '.'
-  return `${hero.icon} ${hero.name} gagne ${formatAmount(gain.xp)} XP${levelUp}`
+  const words = heroWords(hero)
+  const rest = gain.wounded
+    ? ` Blessé${words.e}, ${words.il} se repose ${Math.round(HERO_REST_SECONDS / 60)} minutes avant de se battre de nouveau en personne.`
+    : ''
+  return `${hero.icon} ${hero.name} gagne ${formatAmount(gain.xp)} XP${levelUp}${rest}`
 }
 
 /** Ce qu'a vécu le dragon : « 🐉 Le dragon gagne 120 XP et passe au niveau 2 ! » */
@@ -156,7 +170,7 @@ function lootText(loot: Partial<Resources>): string {
           <p v-if="report.siege && lootText(report.siege.plunder)" class="lost">
             Pillé : {{ lootText(report.siege.plunder) }}
           </p>
-          <p v-if="report.hero" :class="{ won: report.hero.levelsGained > 0 }">{{ heroText(report.hero) }}</p>
+          <p v-if="report.hero" :class="{ won: report.hero.levelsGained > 0, lost: report.hero.wounded }">{{ heroText(report.hero) }}</p>
           <p v-if="report.dragon" :class="{ won: report.dragon.levelsGained > 0, lost: report.dragon.wounded }">
             {{ dragonText(report) }}
           </p>

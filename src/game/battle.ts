@@ -33,6 +33,11 @@ export interface Stack {
   count: number
   /** Ses caractéristiques de combat ; sans elles, un combattant simple : il touche toujours, sans armure. */
   stats?: CombatStats
+  /**
+   * Quand l'autre camp répartit ses coups, chacun de ce groupe compte comme autant de combattants
+   * (1 sans précision ; un héros attire les coups : HERO_PRESENCE).
+   */
+  presence?: number
 }
 
 /** Un combattant simple : il touche toujours, n'esquive rien, sans armure ni coup critique. */
@@ -129,7 +134,9 @@ export function strike(
 ): StrikeResult {
   const fromCounts = counts(from, fromHealth)
   const toCounts = counts(to, toHealth)
-  const targets = total(toCounts)
+  // Chaque groupe adverse reçoit des coups selon son nombre (et ce qu'il attire : un héros compte pour plusieurs).
+  const weights = to.map((target, j) => toCounts[j] * (target.presence ?? 1))
+  const targets = total(weights)
   const damage = to.map(() => 0)
   const result: StrikeResult = { damage, missed: 0, dodged: 0, crits: 0, poison: 0 }
   if (targets === 0) return result
@@ -139,13 +146,13 @@ export function strike(
     to.forEach((target, j) => {
       if (toCounts[j] === 0) return
       const t = target.stats ?? PLAIN_STATS
-      const aimed = (fromCounts[i] * toCounts[j]) / targets
+      const aimed = (fromCounts[i] * weights[j]) / targets
       const melee = attacker.family === 'warrior' || attacker.family === 'rider'
-      const precision = a.precision * (t.flying && melee ? FLYING_PRECISION : 1)
+      const precision = a.sure ? 1 : a.precision * (t.flying && melee ? FLYING_PRECISION : 1)
       const key = (what: string) => luck && [...luck, i, j, what]
       // Le coup porte, ou manque ; la cible l'esquive, ou non ; il est critique, ou non.
       const landed = successes(aimed, precision, key('porte'))
-      const hits = successes(landed, 1 - t.dodge, key('esquive'))
+      const hits = a.sure ? landed : successes(landed, 1 - t.dodge, key('esquive'))
       const crits = successes(hits, a.critical, key('critique'))
       // L'armure arrête une part des coups physiques (moins contre ceux qui la percent), la résistance des sorts.
       const armor = a.magic ? t.resistance : t.defense * (1 - (a.pierce ?? 0))

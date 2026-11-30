@@ -6,7 +6,7 @@
 //   npm run simulation -- orcs 7    (une autre race, une autre graine du hasard)
 //
 // Ce joueur est simple : il construit ce que demande l'objectif (et économise pour ça), entraîne des
-// guerriers, recrute Ysolde et Durgan, fait des recherches, et envoie son armée contre la bande la
+// guerriers, recrute Ysolde et Durgan (et place leurs points), fait des recherches, et envoie son armée contre la bande la
 // plus proche (ou récolter, ou attaquer un camp, quand l'objectif le demande). Quand un raid marche
 // sur la cité, son armée part l'intercepter. Il couve l'œuf de dragon dès qu'il peut, et emmène le
 // dragon à chaque combat. Un vrai joueur fera mieux, ou moins bien.
@@ -16,6 +16,7 @@ import { CAMPS } from '../src/game/geography.ts'
 import {
   advance,
   campEmptyUntil,
+  checkAttribute,
   checkDragon,
   checkHatch,
   checkHealing,
@@ -38,6 +39,7 @@ import {
   newGame,
   orderArmy,
   questDone,
+  raiseAttribute,
   questProgress,
   recruitHero,
   startMarch,
@@ -142,6 +144,15 @@ function play(state: GameState, now: number): GameState {
   ] as const
   for (const [hero, skill] of skills) {
     if (getHero(g, hero) && checkSkill(g, hero, skill).ok) g = learnSkill(g, hero, skill, now)
+  }
+  // Leurs attributs : Ysolde se renforce (Force et Vigueur tour à tour), Durgan devient plus robuste.
+  const attributes = [
+    ['ysolde', 'strength'],
+    ['ysolde', 'vigor'],
+    ['durgan', 'vigor'],
+  ] as const
+  for (const [hero, attribute] of attributes) {
+    if (getHero(g, hero) && checkAttribute(g, hero, attribute).ok) g = raiseAttribute(g, hero, attribute, now)
   }
 
   // Une recherche à la fois, la première possible.

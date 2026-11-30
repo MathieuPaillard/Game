@@ -39,6 +39,7 @@ import {
   getNode,
   getUnit,
   heroArmy,
+  heroResting,
   marchDuration,
   raidArrival,
   raidMonsters,
@@ -54,7 +55,7 @@ import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration } from './format'
 import { monsterMana, restingMana, tired } from './mana'
-import { statLines, traitLines } from './stats'
+import { heroWords, statLines, traitLines } from './stats'
 import { STATUS_ICONS, armyStatusText, bandName } from './world'
 
 // La fiche d'une cible : un camp, une bande de monstres (ou un raid en marche vers la cité) ou un
@@ -165,8 +166,16 @@ function gathers(id: HeroId): boolean {
 const freeHeroes = computed(() =>
   props.state.heroes
     .filter((recruited) => !heroArmy(props.state, recruited.id))
-    .map((recruited) => ({ id: recruited.id, level: recruited.level, def: getHeroDef(recruited.id) })),
+    .map((recruited) => ({
+      id: recruited.id,
+      level: recruited.level,
+      def: getHeroDef(recruited.id),
+      words: heroWords(getHeroDef(recruited.id)),
+      // Blessé : il commande, sans se battre en personne, jusqu'à ce qu'il soit remis.
+      rest: recruited.restUntil !== null && heroResting(props.state, recruited.id, props.now) ? recruited.restUntil - props.now : null,
+    })),
 )
+const chosenHero = computed(() => freeHeroes.value.find((h) => h.id === hero.value) ?? null)
 const selection = reactive<Army>({ ...props.state.troops })
 // Par défaut : un récolteur pour un gisement, un combattant sinon.
 const hero = ref<HeroId | null>(
@@ -392,9 +401,14 @@ const fieldArmies = computed(() =>
               <span aria-hidden="true">{{ h.def.icon }}</span>
               {{ h.def.name }}
               <span class="chip-tag">niv. {{ h.level }}</span>
+              <span v-if="h.rest !== null" class="chip-tag" title="Blessé">🤕</span>
             </button>
           </li>
         </ul>
+        <p v-if="chosenHero?.rest != null" class="muted">
+          Blessé{{ chosenHero.words.e }}, {{ chosenHero.def.name }} mènera l’armée sans se battre en personne :
+          {{ chosenHero.words.il }} se remet encore {{ formatDuration(chosenHero.rest) }}.
+        </p>
       </fieldset>
       <p v-else-if="state.heroes.length" class="muted">Tes héros mènent déjà d’autres armées.</p>
 

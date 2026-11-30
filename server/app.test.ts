@@ -237,9 +237,13 @@ describe('la partie', () => {
     const act = (body: unknown) => server.call('POST', '/api/game/actions', { token, body })
 
     expect((await act({ type: 'recruit', hero: 'ysolde' })).data.game.heroes).toEqual([
-      { id: 'ysolde', level: 1, xp: 0, skills: {} },
+      { id: 'ysolde', level: 1, xp: 0, skills: {}, attributes: { strength: 0, agility: 0, spirit: 0, vigor: 0 }, restUntil: null },
     ])
     expect((await act({ type: 'skill', hero: 'ysolde', skill: 'rally' })).data.game.heroes[0].skills).toEqual({ rally: 1 })
+    // Un point d'attribut : le niveau 1 en donne trois.
+    const vigor = await act({ type: 'attribute', hero: 'ysolde', attribute: 'vigor' })
+    expect(vigor.data.game.heroes[0].attributes).toMatchObject({ vigor: 1, strength: 0 })
+    expect((await act({ type: 'attribute', hero: 'ysolde', attribute: 'luck' })).status).toBe(400)
     const march = { type: 'march', target: { type: 'camp', camp: DEN }, troops: { warrior: 10 }, hero: 'ysolde' }
     const sent = await act(march)
     expect(sent.data.ok).toBe(true)

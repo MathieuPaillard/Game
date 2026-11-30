@@ -28,6 +28,16 @@ import {
   MORALE_SHAKEN,
   MORALE_SHAKEN_MALUS,
   POISON_ROUNDS,
+  AGILITY_CRITICAL,
+  HERO_ATTRIBUTE_POINTS,
+  HERO_FALL_MORALE,
+  HERO_REST_SECONDS,
+  RAGE_MAX,
+  RAGE_PER_ROUND,
+  SPIRIT_MORALE,
+  STRENGTH_ATTACK,
+  VIGOR_DEFENSE,
+  VIGOR_HEALTH,
   type CombatStats,
   type Resources,
   BAND_KINDS,
@@ -111,6 +121,7 @@ import {
   type CampId,
   type CampKindId,
   type DragonNature,
+  type Attributes,
   type HeroId,
   type MonsterId,
   type Point,
@@ -196,6 +207,14 @@ import {
   campKindOf,
   getHero,
   getHeroDef,
+  attributePoints,
+  checkAttribute,
+  heroAttributes,
+  heroFighting,
+  heroResting,
+  heroSteadiness,
+  raiseAttribute,
+  skillPower,
   getMonster,
   getRace,
   getSpell,
@@ -215,6 +234,7 @@ import {
   maxConstructions,
   maxTrainingBatch,
   newGame,
+  noAttributes,
   nodeAmount,
   orderArmy,
   patrolDistance,
@@ -485,9 +505,14 @@ function withDragon(game: GameState, level = 1, nature: DragonNature = 'storm'):
   }
 }
 
+/** Un héros tout neuf : niveau 1, sans expérience, sans compétence ni attribut placé, en forme. */
+function newHero(id: HeroId, level = 1): Hero {
+  return { id, level, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null }
+}
+
 /** Recrute un héros, avec ses compétences déjà apprises (sans dépendre de son expérience). */
 function withHero(game: GameState, id: HeroId, skills: Record<string, number> = {}): GameState {
-  const hero: Hero = { id, level: HERO_MAX_LEVEL, xp: 0, skills }
+  const hero: Hero = { ...newHero(id, HERO_MAX_LEVEL), skills }
   return { ...game, heroes: [...game.heroes.filter((h) => h.id !== id), hero] }
 }
 
@@ -2152,13 +2177,13 @@ describe('les héros', () => {
 
     const game = richGame({ castle: ysolde.castleLevel })
     const recruited = recruitHero(game, 'ysolde', T0)
-    expect(recruited.heroes).toEqual([{ id: 'ysolde', level: 1, xp: 0, skills: {} }])
+    expect(recruited.heroes).toEqual([newHero('ysolde')])
     expect(recruited.resources.gold).toBe(game.resources.gold - (ysolde.cost.gold ?? 0))
     expect(checkRecruit(recruited, 'ysolde')).toEqual({ ok: false, reason: 'Ce héros est déjà à ton service' })
   })
 
   it('l’expérience fait monter un héros de niveau, jusqu’au niveau maximum', () => {
-    const hero: Hero = { id: 'ysolde', level: 1, xp: 0, skills: {} }
+    const hero: Hero = newHero('ysolde')
     expect(gainXp(hero, xpToNextLevel(1) - 1)).toMatchObject({ level: 1, xp: xpToNextLevel(1) - 1 })
     expect(gainXp(hero, xpToNextLevel(1) + xpToNextLevel(2) + 5)).toMatchObject({ level: 3, xp: 5 })
     expect(xpToNextLevel(2)).toBeGreaterThan(xpToNextLevel(1))
@@ -2213,7 +2238,7 @@ describe('les héros', () => {
       (sum, [id, count]) => sum + count * getMonster(id).xp,
       0,
     )
-    const after = gainXp({ id: 'ysolde', level: 1, xp: 0, skills: {} }, xp)
+    const after = gainXp(newHero('ysolde'), xp)
     expect(won.reports[0].hero).toEqual({
       hero: 'ysolde',
       xp,
@@ -2278,9 +2303,9 @@ function reach(game: GameState, quest: QuestDef): GameState {
     case 'troops':
       return { ...game, troops: { ...game.troops, [goal.unit]: goal.count } }
     case 'heroes':
-      return { ...game, heroes: HEROES.slice(0, goal.count).map((hero) => ({ id: hero.id, level: 1, xp: 0, skills: {} })) }
+      return { ...game, heroes: HEROES.slice(0, goal.count).map((hero) => newHero(hero.id)) }
     case 'heroLevel':
-      return { ...game, heroes: [{ id: 'ysolde', level: goal.level, xp: 0, skills: {} }] }
+      return { ...game, heroes: [newHero('ysolde', goal.level)] }
     case 'research':
       return { ...game, techs: { ...game.techs, agriculture: goal.levels } }
     case 'victories':
@@ -3786,6 +3811,176 @@ describe('les caractéristiques au combat', () => {
 
   it('avec le hasard, le poison et le moral, la même bataille se rejoue à l’identique, d’un coup ou seconde par seconde', () => {
     const start = battleWith({ warrior: 200, archer: 60, priest: 10 }, { spider: 30, troll: 10, goblin: 40 }, 2)
+    const end = start.updatedAt + 3 * 60_000
+    let step = start
+    for (let t = start.updatedAt + 1000; t <= end; t += 1000) step = advance(step, t)
+    expectSameGame(advance(start, end), step)
+  })
+})
+
+describe('les héros au combat', () => {
+  /** Une armée menée par un héros (son niveau, ses attributs placés…), partie combattre une bande posée près de la cité. */
+  function heroBattle(id: HeroId, troops: Partial<Army>, monsters: Monsters, level = 1, hero: Partial<Hero> = {}): GameState {
+    const { game, id: band } = withBand(richGame({}, troops), nearCity(300), monsters, level, 'goblins')
+    const led = { ...game, heroes: [{ ...newHero(id), ...hero }] }
+    return runUntil(quiet(startMarch(led, toBand(band), army(troops), T0, id)), (s) => s.battles.length > 0)
+  }
+  /** La partie quand l'armée a joué `count` manches. */
+  const after = (game: GameState, count: number) => runUntil(game, (s) => (allyIn(s)?.rounds.length ?? 0) >= count)
+  /** Les mêmes manches, le héros n'ayant pas encore lancé sa compétence : sa rage est mise à `rage`. */
+  function withRage(game: GameState, rage: number): GameState {
+    const [battle] = game.battles
+    const [ally, ...others] = battle.allies
+    return { ...game, battles: [{ ...battle, allies: [{ ...ally, hero: { ...ally.hero!, rage } }, ...others] }] }
+  }
+
+  it('chaque niveau donne trois points d’attributs ; chacun renforce le héros', () => {
+    const game = { ...richGame(), heroes: [newHero('ysolde', 2)] }
+    const hero = getHero(game, 'ysolde')!
+    const born = getHeroDef('ysolde').attributes
+    expect(attributePoints(hero)).toBe(2 * HERO_ATTRIBUTE_POINTS)
+    expect(heroAttributes(hero)).toEqual(born)
+
+    // La Force : son attaque.
+    let raised = raiseAttribute(game, 'ysolde', 'strength', T0)
+    expect(attributePoints(getHero(raised, 'ysolde')!)).toBe(2 * HERO_ATTRIBUTE_POINTS - 1)
+    expect(heroFighting(getHero(raised, 'ysolde')!).attack / heroFighting(hero).attack).toBeCloseTo(
+      (1 + STRENGTH_ATTACK * (born.strength + 1)) / (1 + STRENGTH_ATTACK * born.strength),
+      9,
+    )
+    // La Vigueur : sa vie et son armure.
+    raised = raiseAttribute(raised, 'ysolde', 'vigor', T0)
+    const sturdy = heroFighting(getHero(raised, 'ysolde')!)
+    expect(sturdy.stats.defense).toBe(heroFighting(hero).stats.defense + VIGOR_DEFENSE)
+    expect(sturdy.health / heroFighting(hero).health).toBeCloseTo((1 + VIGOR_HEALTH * (born.vigor + 1)) / (1 + VIGOR_HEALTH * born.vigor), 9)
+    // L'Adresse : ses coups critiques (et sa précision, son esquive).
+    raised = raiseAttribute(raised, 'ysolde', 'agility', T0)
+    expect(heroFighting(getHero(raised, 'ysolde')!).stats.critical).toBeCloseTo(heroFighting(hero).stats.critical + AGILITY_CRITICAL, 9)
+    // L'Esprit : la puissance de sa compétence, et le moral de son armée.
+    for (let i = 0; i < 3; i++) raised = raiseAttribute(raised, 'ysolde', 'spirit', T0)
+    const wise = getHero(raised, 'ysolde')!
+    expect(skillPower(wise)).toBeCloseTo(skillPower(hero) + 3 * 0.05, 9)
+    expect(heroSteadiness(wise)).toBeCloseTo(heroSteadiness(hero) + 3 * SPIRIT_MORALE, 9)
+    // Plus de points à placer ; et un héros qu'on n'a pas recruté n'en a aucun.
+    expect(checkAttribute(raised, 'ysolde', 'spirit')).toEqual({ ok: false, reason: 'Aucun point d’attribut : le héros doit gagner un niveau' })
+    expect(checkAttribute(raised, 'thalia', 'spirit')).toMatchObject({ ok: false })
+  })
+
+  it('le héros se bat en personne : il frappe avec son armée, attire des coups, et sa rage monte', () => {
+    const start = heroBattle('ysolde', { warrior: 100 }, { goblin: 60 })
+    const ally = allyIn(start)!
+    expect(ally.hero).toMatchObject({ id: 'ysolde', rage: 0 })
+    expect(ally.hero!.start).toBeCloseTo(heroFighting(getHero(start, 'ysolde')!).health * ally.healthFactor, 6)
+    const later = after(start, 2)
+    expect(allyIn(later)!.hero!.rage).toBe(2 * RAGE_PER_ROUND)
+    expect(allyIn(later)!.hero!.health).toBeLessThan(ally.hero!.start)
+    // Ses coups s'ajoutent à ceux de ses troupes.
+    const firstBlow = (game: GameState) => withoutLuck(() => allyIn(after(game, 1))!.rounds[0].dealt)
+    const [battle] = start.battles
+    const alone = { ...start, battles: [{ ...battle, allies: [{ ...ally, hero: null }] }] }
+    expect(firstBlow(start)).toBeGreaterThan(firstBlow(alone))
+  })
+
+  it('sa rage pleine, il lance sa compétence au début de la manche : Durgan étourdit sa cible', () => {
+    const start = heroBattle('durgan', { warrior: 200 }, { troll: 30 }, 2)
+    const fifth = after(start, 5)
+    const rounds = allyIn(fifth)!.rounds
+    expect(rounds.slice(0, 4).every((round) => round.skill === undefined)).toBe(true)
+    expect(rounds[4].skill).toMatchObject({ foes: 1 })
+    expect(rounds[4].skill!.damage).toBeGreaterThan(0)
+    // Étourdis, les trolls ne frappent pas de la manche.
+    expect(rounds[4].taken).toBe(0)
+    expect(foeIn(fifth)!.stunned).toBe(5)
+    // Sa rage retombe, puis remonte.
+    expect(allyIn(fifth)!.hero!.rage).toBe(RAGE_PER_ROUND)
+    expect(rounds[3].taken).toBeGreaterThan(0)
+  })
+
+  it('Ysolde lève sa bannière : son armée retrouve du moral et frappe plus fort deux manches', () => {
+    const fourth = after(heroBattle('ysolde', { warrior: 100 }, { troll: 30 }, 2), 4)
+    const power = skillPower(getHero(fourth, 'ysolde')!)
+    const fifth = (rage: number) => withoutLuck(() => allyIn(after(withRage(fourth, rage), 5))!)
+    const banner = fifth(RAGE_MAX)
+    const plain = fifth(0)
+    expect(banner.rounds[4].skill).toEqual({ foes: 1, damage: 0 })
+    expect(plain.rounds[4].skill).toBeUndefined()
+    expect(banner.inspired).toEqual({ attack: 0.25 * power, until: 6 })
+    expect(banner.rounds[4].dealt / plain.rounds[4].dealt).toBeCloseTo(1 + 0.25 * power, 2)
+    expect(banner.morale).toBeGreaterThan(plain.morale)
+  })
+
+  it('Garrok charge : sa cible perd du moral, en plus de ses coups', () => {
+    const fourth = after(heroBattle('garrok', { warrior: 60 }, { goblin: 80 }), 4)
+    const fifth = (rage: number) => withoutLuck(() => after(withRage(fourth, rage), 5))
+    const charged = fifth(RAGE_MAX)
+    const plain = fifth(0)
+    expect(allyIn(charged)!.rounds[4].skill!.damage).toBeGreaterThan(0)
+    const fear = 20 * skillPower(getHero(fourth, 'garrok')!)
+    expect(foeIn(plain)!.morale - foeIn(charged)!.morale).toBeGreaterThanOrEqual(fear - 1e-9)
+  })
+
+  it('Faëlan et Thalia frappent plusieurs adversaires de la mêlée', () => {
+    const spot = nearCity(400)
+    const sides = [
+      { x: -30, y: 0 },
+      { x: 30, y: 0 },
+      { x: 0, y: -30 },
+      { x: 0, y: 30 },
+    ]
+    /** L'armée du héros attend à `spot`, et quatre bandes de gobelins l'entourent. */
+    const surrounded = (id: HeroId) => {
+      let game = { ...richGame({}, { warrior: 500 }), heroes: [newHero(id)] }
+      for (const side of sides) {
+        game = withBand(game, { x: spot.x + side.x, y: spot.y + side.y + PATROL_RADIUS }, { goblin: 200 }, 1, 'goblins').game
+      }
+      return placeArmy(startMarch(game, toPoint(nearCity(100)), army({ warrior: 500 }), T0, id), spot)
+    }
+    expect(allyIn(after(surrounded('faelan'), 5))!.rounds[4].skill!.foes).toBe(3)
+    expect(allyIn(after(surrounded('thalia'), 5))!.rounds[4].skill!.foes).toBe(4)
+  })
+
+  it('l’Esprit du héros épargne à son armée une part de ses pertes de moral', () => {
+    const lost = (attributes: Partial<Attributes>) =>
+      withoutLuck(() => {
+        const hero = { level: 4, attributes: { ...noAttributes(), ...attributes } }
+        return MORALE_MAX - allyIn(after(heroBattle('thalia', { warrior: 60 }, { goblin: 80 }, 1, hero), 1))!.morale
+      })
+    const born = getHeroDef('thalia').attributes.spirit
+    expect(lost({ spirit: 10 }) / lost({ strength: 10 })).toBeCloseTo(
+      (1 - SPIRIT_MORALE * (born + 10)) / (1 - SPIRIT_MORALE * born),
+      2,
+    )
+  })
+
+  it('quand le héros tombe, son armée perd du moral ; il se repose ensuite, sans se battre en personne', () => {
+    const second = after(heroBattle('garrok', { warrior: 60 }, { goblin: 80 }), 1)
+    const [battle] = second.battles
+    const ally = allyIn(second)!
+    const play = (health: number) =>
+      withoutLuck(() => after({ ...second, battles: [{ ...battle, allies: [{ ...ally, hero: { ...ally.hero!, health } }] }] }, 2))
+    const fallen = play(0.5)
+    const standing = play(ally.hero!.health)
+    expect(allyIn(fallen)!.rounds[1].heroFell).toBe(true)
+    expect(allyIn(standing)!.rounds[1].heroFell).toBeUndefined()
+    expect(allyIn(standing)!.morale - allyIn(fallen)!.morale).toBeCloseTo(HERO_FALL_MORALE, 0)
+
+    // À la fin de la bataille, il se repose.
+    const end = runUntil(fallen, (s) => s.reports.length > 0)
+    const report = end.reports[0]
+    expect(report.hero).toMatchObject({ hero: 'garrok', wounded: true })
+    expect(getHero(end, 'garrok')!.restUntil).toBe(report.at + HERO_REST_SECONDS * 1000)
+    expect(heroResting(end, 'garrok', report.at)).toBe(true)
+    expect(heroResting(end, 'garrok', report.at + HERO_REST_SECONDS * 1000)).toBe(false)
+
+    // Blessé, il mène encore une armée, mais ne se bat pas en personne.
+    const resting = heroBattle('garrok', { warrior: 60 }, { goblin: 30 }, 1, { restUntil: T0 + HOUR })
+    expect(allyIn(resting)!.hero).toBeNull()
+    expect(resting.armies[0].hero).toBe('garrok')
+    expect(allyIn(heroBattle('garrok', { warrior: 60 }, { goblin: 30 }, 1, { restUntil: T0 - 1 }))!.hero).not.toBeNull()
+  })
+
+  it('avec un héros et sa compétence, la même bataille se rejoue à l’identique, d’un coup ou seconde par seconde', () => {
+    const start = heroBattle('durgan', { warrior: 200, archer: 40 }, { troll: 20, goblin: 40 }, 2)
     const end = start.updatedAt + 3 * 60_000
     let step = start
     for (let t = start.updatedAt + 1000; t <= end; t += 1000) step = advance(step, t)

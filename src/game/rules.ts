@@ -204,6 +204,28 @@ import {
   MORALE_SHAKEN_MALUS,
   POISON_ROUNDS,
   type CombatStats,
+  AGILITY_CRITICAL,
+  AGILITY_DODGE,
+  AGILITY_PRECISION,
+  ATTRIBUTE_IDS,
+  HERO_ATTACK,
+  HERO_ATTRIBUTE_POINTS,
+  HERO_FALL_MORALE,
+  HERO_GROWTH,
+  HERO_HEALTH,
+  HERO_PRESENCE,
+  HERO_REST_SECONDS,
+  RAGE_MAX,
+  RAGE_PER_ROUND,
+  SPIRIT_MORALE,
+  SPIRIT_MORALE_MAX,
+  SPIRIT_POWER,
+  STRENGTH_ATTACK,
+  VIGOR_DEFENSE,
+  VIGOR_HEALTH,
+  type ActiveSkillDef,
+  type AttributeId,
+  type Attributes,
 } from './config.ts'
 
 // --- L'état de la partie ---
@@ -461,6 +483,10 @@ export interface Hero {
   xp: number
   /** Le niveau de chacune de ses compétences apprises, par identifiant. */
   skills: Record<string, number>
+  /** Les points d'attributs qu'il a reçus et placés (en plus de ceux de sa naissance, HeroDef.attributes). */
+  attributes: Attributes
+  /** Tombé au combat, il se repose jusqu'à cette heure (il mène encore une armée, sans se battre en personne) ; null s'il est en forme. */
+  restUntil: number | null
 }
 
 /** Ce qu'a gagné le héros d'une armée dans une bataille. */
@@ -470,6 +496,8 @@ export interface HeroGain {
   /** Son niveau après la bataille, et les niveaux gagnés pendant celle-ci. */
   level: number
   levelsGained: number
+  /** Il est tombé (ou toute son armée) : il se repose avant de se battre de nouveau. */
+  wounded?: true
 }
 
 /** Une manche du combat d'une de tes troupes (une armée, ou la cité), telle que la raconte le journal. */
@@ -509,6 +537,20 @@ export interface BattleRound {
   fled?: number
   /** À bout de moral, c'est elle qui fuit. */
   routed?: true
+  /** Son héros a lancé sa compétence active au début de la manche : les adversaires touchés, et les dégâts. */
+  skill?: { foes: number; damage: number }
+  /** Son héros est tombé pendant la manche. */
+  heroFell?: true
+}
+
+/** Le héros dans une bataille : son attaque, sa vie au début de la bataille et ce qu'il en reste, sa rage. */
+export interface BattleHero {
+  id: HeroId
+  attack: number
+  start: number
+  health: number
+  /** Sa rage, de 0 à RAGE_MAX : pleine, il lance sa compétence active au début de la manche suivante. */
+  rage: number
 }
 
 /** Le poison qui ronge un combattant : ce qu'il lui ôte encore à chaque manche, et pendant combien de manches. */
@@ -585,6 +627,10 @@ export interface AllyFighter extends FighterBase {
   loot: Partial<Resources>
   /** Le poison qui la ronge, ou null. */
   poison: Poison | null
+  /** Son héros, qui se bat en personne ; null sans héros (ou s'il se repose de ses blessures). */
+  hero: BattleHero | null
+  /** Sa compétence active l'a inspirée : ses coups ont ce bonus jusqu'à la manche `until` comprise ; null sinon. */
+  inspired: { attack: number; until: number } | null
 }
 
 /** L'autre camp : une bande de monstres (ou un raid), ou les défenseurs d'un camp. */
@@ -607,6 +653,8 @@ export interface FoeFighter extends FighterBase {
   crits: number
   evaded: number
   regen: number
+  /** La dernière manche où la compétence d'un héros l'a étourdi : il n'a pas frappé. */
+  stunned?: number
 }
 
 /** Une bataille en cours : une mêlée, avec une manche toutes les BATTLE_ROUND_SECONDS, jusqu'à ce qu'un camp tombe. */
@@ -1921,6 +1969,97 @@ export function heroBonus(
   }, 0)
 }
 
+/** Aucun point d'attribut placé. */
+export function noAttributes(): Attributes {
+  return { strength: 0, agility: 0, spirit: 0, vigor: 0 }
+}
+
+/** Ses attributs : ceux de sa naissance, plus ceux qu'il a placés. */
+export function heroAttributes(hero: Hero): Attributes {
+  const born = getHeroDef(hero.id).attributes
+  const attributes = noAttributes()
+  for (const id of ATTRIBUTE_IDS) attributes[id] = born[id] + (hero.attributes[id] ?? 0)
+  return attributes
+}
+
+/** Les points d'attributs qui restent à placer : HERO_ATTRIBUTE_POINTS par niveau, le premier compris. */
+export function attributePoints(hero: Hero): number {
+  return hero.level * HERO_ATTRIBUTE_POINTS - ATTRIBUTE_IDS.reduce((sum, id) => sum + (hero.attributes[id] ?? 0), 0)
+}
+
+export function checkAttribute(state: GameState, heroId: HeroId, attribute: AttributeId): Check {
+  const hero = getHero(state, heroId)
+  if (!hero) return { ok: false, reason: 'Recrute d’abord ce héros' }
+  if (!ATTRIBUTE_IDS.includes(attribute)) return { ok: false, reason: 'Cet attribut n’existe pas' }
+  if (attributePoints(hero) <= 0) return { ok: false, reason: 'Aucun point d’attribut : le héros doit gagner un niveau' }
+  return { ok: true }
+}
+
+/** Place un point d'attribut : il compte aussitôt (pour la prochaine bataille du héros). */
+export function raiseAttribute(state: GameState, heroId: HeroId, attribute: AttributeId, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkAttribute(current, heroId, attribute)
+  if (!check.ok) throw new Error(check.reason)
+  const hero = getHero(current, heroId)!
+  return updateHero(current, { ...hero, attributes: { ...hero.attributes, [attribute]: hero.attributes[attribute] + 1 } })
+}
+
+/** Ce que vaut un héros quand il se bat en personne, sans les bonus de son armée. */
+export interface HeroFighting {
+  family: Family
+  attack: number
+  health: number
+  stats: CombatStats
+}
+
+/**
+ * Le héros au combat : son attaque et sa vie grandissent avec son niveau (HERO_GROWTH), sa Force et
+ * sa Vigueur ; ses caractéristiques sont celles de sa famille, avec son Adresse et sa Vigueur.
+ */
+export function heroFighting(hero: Hero): HeroFighting {
+  const def = getHeroDef(hero.id)
+  const attributes = heroAttributes(hero)
+  const growth = HERO_GROWTH ** (hero.level - 1)
+  const stats = statsOf({ family: def.family })
+  return {
+    family: def.family,
+    attack: HERO_ATTACK * growth * (1 + STRENGTH_ATTACK * attributes.strength),
+    health: HERO_HEALTH * growth * (1 + VIGOR_HEALTH * attributes.vigor),
+    stats: {
+      ...stats,
+      defense: stats.defense + VIGOR_DEFENSE * attributes.vigor,
+      precision: Math.min(1, stats.precision + AGILITY_PRECISION * attributes.agility),
+      critical: Math.min(1, stats.critical + AGILITY_CRITICAL * attributes.agility),
+      dodge: Math.min(0.9, stats.dodge + AGILITY_DODGE * attributes.agility),
+    },
+  }
+}
+
+/** La puissance de sa compétence active : 1, plus SPIRIT_POWER par point d'Esprit (1.35 : +35 %). */
+export function skillPower(hero: Hero): number {
+  return 1 + SPIRIT_POWER * heroAttributes(hero).spirit
+}
+
+/** La part du moral que son armée ne perd pas, grâce à son Esprit (0.2 : 20 % de moins). */
+export function heroSteadiness(hero: Hero): number {
+  return Math.min(SPIRIT_MORALE_MAX, SPIRIT_MORALE * heroAttributes(hero).spirit)
+}
+
+/** Le héros se remet-il encore de ses blessures à cette heure ? (Il peut mener une armée, mais ne se bat pas en personne.) */
+export function heroResting(state: GameState, heroId: HeroId, at: number): boolean {
+  const restUntil = getHero(state, heroId)?.restUntil ?? null
+  return restUntil !== null && restUntil > at
+}
+
+/** Le héros, tel qu'il entre dans une bataille avec son armée (sa vie suit les bonus de vie de l'armée) ; null s'il se repose. */
+function battleHero(state: GameState, heroId: HeroId, healthFactor: number, at: number): BattleHero | null {
+  const hero = getHero(state, heroId)
+  if (!hero || heroResting(state, heroId, at)) return null
+  const fighting = heroFighting(hero)
+  const health = fighting.health * healthFactor
+  return { id: heroId, attack: fighting.attack, start: health, health, rage: 0 }
+}
+
 export function checkRecruit(state: GameState, heroId: HeroId): Check {
   const hero = getHeroDef(heroId)
   if (getHero(state, heroId)) return { ok: false, reason: 'Ce héros est déjà à ton service' }
@@ -1938,7 +2077,7 @@ export function recruitHero(state: GameState, heroId: HeroId, now: number): Game
   return {
     ...current,
     resources: addResources(current.resources, getHeroDef(heroId).cost, -1),
-    heroes: [...current.heroes, { id: heroId, level: 1, xp: 0, skills: {} }],
+    heroes: [...current.heroes, { id: heroId, level: 1, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null }],
   }
 }
 
@@ -2874,6 +3013,7 @@ export function encircled(battle: Battle, ref: string): boolean {
 export function fighterHealth(fighter: AllyFighter | FoeFighter): { start: number; now: number } {
   if (!isAlly(fighter)) return { start: fighter.start, now: sumOf(fighter.health) }
   let now = UNIT_IDS.reduce((sum, id) => sum + fighter.health[id], 0)
+  if (fighter.hero) now += fighter.hero.health
   if (fighter.siege) now += fighter.siege.guardHealth
   if (fighter.dragon) now += fighter.dragon.health
   return { start: fighter.start, now }
@@ -2935,6 +3075,8 @@ function armyFighter(state: GameState, army: FieldArmy, at: number, ambush: bool
     loot: {},
     morale: MORALE_MAX,
     poison: null,
+    hero: army.hero === null ? null : battleHero(state, army.hero, healthFactor, at),
+    inspired: null,
   }
   return { ...fighter, start: fighterHealth(fighter).now }
 }
@@ -2972,6 +3114,8 @@ function cityFighter(state: GameState, at: number): AllyFighter {
     loot: {},
     morale: MORALE_MAX,
     poison: null,
+    hero: null,
+    inspired: null,
   }
   return { ...fighter, start: fighterHealth(fighter).now }
 }
@@ -3131,8 +3275,8 @@ function addMonsters(groups: Monsters[]): Monsters {
 /**
  * Les groupes d'un combattant de ton camp, avec leurs forces du moment (la Forge, les compétences du
  * héros, les sorts et la faim comptent à chaque manche, et les mages à court de mana frappent de leur
- * bâton), et la vie qui leur reste. Pendant un siège, les gardes des Remparts forment un groupe de plus,
- * après les troupes ; puis vient le dragon.
+ * bâton), et la vie qui leur reste. Après les troupes vient le héros, s'il se bat en personne ; pendant
+ * un siège, les gardes des Remparts forment un groupe de plus ; puis vient le dragon (le dernier).
  */
 function allyStacks(state: GameState, ally: AllyFighter): { stacks: Stack[]; health: number[] } {
   const hero = ally.army === null ? null : (getArmy(state, ally.army)?.hero ?? null)
@@ -3150,6 +3294,14 @@ function allyStacks(state: GameState, ally: AllyFighter): { stacks: Stack[]; hea
     }
   })
   const health = UNIT_IDS.map((id) => ally.health[id])
+  if (ally.hero) {
+    const fighting = heroStack(state, ally.hero)
+    stacks.push({
+      ...fighting,
+      attack: fighting.attack * (1 + attackBonus + heroBonus(state, ally.hero.id, 'familyAttack', fighting.family)) * hunger,
+    })
+    health.push(ally.hero.health)
+  }
   if (ally.siege) {
     stacks.push({ family: WALL_GUARD.family, attack: WALL_GUARD.attack, health: WALL_GUARD.health, count: 0, stats: statsOf(WALL_GUARD) })
     health.push(ally.siege.guardHealth)
@@ -3165,6 +3317,17 @@ function allyStacks(state: GameState, ally: AllyFighter): { stacks: Stack[]; hea
     health.push(ally.dragon.health)
   }
   return { stacks, health }
+}
+
+/**
+ * Le héros, en un groupe d'un seul combattant : son attaque d'entrée dans la mêlée (sans les bonus de son
+ * armée), sa vie, ses caractéristiques d'aujourd'hui, et les coups qu'il attire (HERO_PRESENCE).
+ */
+function heroStack(state: GameState, hero: BattleHero): Stack {
+  const recruited = getHero(state, hero.id)
+  const family = getHeroDef(hero.id).family
+  const stats = recruited ? heroFighting(recruited).stats : statsOf({ family })
+  return { family, attack: hero.attack, health: hero.start, count: 0, stats, presence: HERO_PRESENCE }
 }
 
 /**
@@ -3260,11 +3423,13 @@ function fearless(state: GameState, fighter: AllyFighter | FoeFighter): boolean 
 
 /**
  * Le moral d'un combattant après une manche : ses pertes de la manche (une part de sa vie du début)
- * l'entament, l'encerclement aussi ; une manche sans pertes lui en rend un peu. Sans peur, il reste au plein.
+ * l'entament, l'encerclement aussi ; une manche sans pertes lui en rend un peu. Sans peur, il reste au
+ * plein. `steadiness` : la part de ces pertes de moral qu'il ne subit pas (l'Esprit de son héros).
  */
-function moraleAfter(morale: number, lostShare: number, surrounded: boolean, brave: boolean): number {
+function moraleAfter(morale: number, lostShare: number, surrounded: boolean, brave: boolean, steadiness = 0): number {
   if (brave) return MORALE_MAX
-  let next = morale - Math.max(0, lostShare) * MORALE_LOSS - (surrounded ? MORALE_ENCIRCLED : 0)
+  const shaken = (Math.max(0, lostShare) * MORALE_LOSS + (surrounded ? MORALE_ENCIRCLED : 0)) * (1 - steadiness)
+  let next = morale - shaken
   if (lostShare <= 1e-9 && !surrounded) next += MORALE_REGAIN
   return Math.min(MORALE_MAX, Math.max(0, next))
 }
@@ -3306,15 +3471,18 @@ function apportion(amount: number, weights: number[]): number[] {
 }
 
 /**
- * Une manche. Elle se joue en trois temps, des plus rapides aux plus lents (CombatStats.speed) : dans
- * chaque temps, les groupes de cette vitesse frappent la cible de leur combattant, tous ensemble, avec le
- * bonus de leur place (de côté, de dos), le malus de l'encerclement et du moral ébranlé ; ceux qu'un
- * temps plus rapide a abattus ne frappent plus. Le hasard décide des coups qui portent, de ceux qu'on
+ * Une manche. D'abord, les héros dont la rage est pleine lancent leur compétence active (un coup, un
+ * étourdissement, la peur, un cri de ralliement…), qui agit aussitôt. Puis la manche se joue en trois
+ * temps, des plus rapides aux plus lents (CombatStats.speed) : dans chaque temps, les groupes de cette
+ * vitesse frappent la cible de leur combattant, tous ensemble, avec le bonus de leur place (de côté, de
+ * dos), le malus de l'encerclement et du moral ébranlé ; ceux qu'un temps plus rapide a abattus ne
+ * frappent plus, ni ceux qu'un héros a étourdis. Le hasard décide des coups qui portent, de ceux qu'on
  * esquive et des critiques (sa clef : la graine de la partie, la bataille, la manche, le combattant).
  * Chaque assaillant ne peut ôter à sa cible qu'une part de sa vie du début (roundCap) : face à un seul
  * adversaire, une bataille dure au moins MIN_BATTLE_ROUNDS manches ; face à plusieurs, bien plus vite.
  * À la fin de la manche, le poison ronge, les monstres qui le peuvent se régénèrent, les soigneurs
- * soignent, le moral de chacun bouge, puis on relève ceux qui sont tombés (et ceux qui fuient).
+ * soignent, le moral de chacun bouge (un héros qui tombe le fait chuter), la rage des héros monte, puis
+ * on relève ceux qui sont tombés (et ceux qui fuient).
  */
 function playRound(state: GameState, battleId: number, at: number): GameState {
   const battle = getBattle(state, battleId)
@@ -3330,31 +3498,97 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
   const nature = dragonNature(state)
   // Les dragons qui crachent leur cône de flammes à cette manche : ils ne mordent pas.
   const breathing = new Set(battle.allies.filter(breathes).map((ally) => ally.ref))
-  // Ce que chacun a infligé à chacun (une entrée par coup porté, pour les pertes et le butin).
-  const strikes: { from: string; to: string; damage: number; breath: boolean }[] = []
+  // Ce que chacun a infligé à chacun (une entrée par coup porté, pour les pertes et le butin). `extra` :
+  // un cône de flammes ou la compétence d'un héros, qui ont chacun leur propre limite (roundCap).
+  const strikes: { from: string; to: string; damage: number; extra: boolean }[] = []
   const hits = new Map<string, number[]>()
   const crits = new Map<string, number>()
   const evaded = new Map<string, number>()
   const poisoned = new Map<string, number>()
   const add = (map: Map<string, number>, ref: string, amount: number) => map.set(ref, (map.get(ref) ?? 0) + amount)
-  const dealtTo = (from: string, to: string, breath: boolean) =>
-    strikes.reduce((sum, s) => (s.from === from && s.to === to && s.breath === breath ? sum + s.damage : sum), 0)
+  const dealtTo = (from: string, to: string) =>
+    strikes.reduce((sum, s) => (s.from === from && s.to === to && !s.extra ? sum + s.damage : sum), 0)
+  // Des coups portent tous ensemble : la vie de leurs cibles baisse aussitôt.
+  type Blow = { from: string; to: string; result: StrikeResult; extra: boolean }
+  const land = (blows: Blow[]) => {
+    for (const { from, to, result, extra } of blows) {
+      const health = current.get(to)!
+      result.damage.forEach((damage, i) => (health[i] = Math.max(0, health[i] - damage)))
+      hits.set(to, (hits.get(to) ?? result.damage.map(() => 0)).map((sum, i) => sum + result.damage[i]))
+      strikes.push({ from, to, damage: total(result.damage), extra })
+      add(crits, from, result.crits)
+      add(evaded, to, result.dodged)
+      if (result.poison > 0) add(poisoned, to, result.poison)
+    }
+  }
 
-  // Le facteur des coups d'un combattant : sa place, l'encerclement, le gel d'un cône de Givre, le moral.
+  // Les compétences actives des héros, au début de la manche. Elles changent le moral de chacun
+  // (`morale`), étourdissent des monstres (`stunned`) et inspirent leur armée (`inspired`).
+  const morale = new Map<string, number>()
+  const stunned = new Set<string>()
+  const inspired = new Map<string, { attack: number; until: number }>()
+  const skills = new Map<string, { foes: number; damage: number }>()
+  for (const ally of battle.allies) {
+    const hero = ally.hero
+    const leader = hero ? getHero(state, hero.id) : undefined
+    if (!hero || !leader || hero.health <= 1e-9 || hero.rage < RAGE_MAX || !fighterOf(battle, ally.target)) continue
+    const skill = getHeroDef(hero.id).active
+    const power = skillPower(leader)
+    // La cible de son armée, et les adversaires les plus proches qu'atteint son coup.
+    const touched = coneTargets(state, battle, ally, at, skill.strike?.extra ?? 0)
+    let damage = 0
+    if (skill.strike) {
+      const index = UNIT_IDS.length
+      const own = groups.get(ally.ref)!.stacks[index]
+      const stats = own.stats ?? statsOf(own)
+      const blow: Stack = {
+        ...own,
+        attack: own.attack * skill.strike.power * power,
+        stats: {
+          ...stats,
+          magic: skill.strike.magic ?? stats.magic,
+          pierce: skill.strike.pierce ?? stats.pierce,
+          sure: skill.strike.sure ?? stats.sure,
+        },
+      }
+      const blows = touched.map((foe) => {
+        const luck = [state.seed, battle.id, round, ally.ref, 'compétence', foe.ref]
+        const result = strike([blow], [current.get(ally.ref)![index]], groups.get(foe.ref)!.stacks, current.get(foe.ref)!, roundCap(foe.start), luck)
+        return { from: ally.ref, to: foe.ref, result, extra: true }
+      })
+      land(blows)
+      damage = blows.reduce((sum, blow) => sum + total(blow.result.damage), 0)
+    }
+    for (const foe of touched) {
+      if (skill.stun) stunned.add(foe.ref)
+      if (skill.fear && !fearless(state, foe)) morale.set(foe.ref, Math.max(0, (morale.get(foe.ref) ?? foe.morale) - skill.fear * power))
+    }
+    if (skill.rally) morale.set(ally.ref, Math.min(MORALE_MAX, (morale.get(ally.ref) ?? ally.morale) + skill.rally * power))
+    if (skill.inspire) inspired.set(ally.ref, { attack: skill.inspire.attack * power, until: round + skill.inspire.rounds - 1 })
+    skills.set(ally.ref, { foes: touched.length, damage })
+  }
+
+  // Le facteur des coups d'un combattant : sa place, l'encerclement, le gel d'un cône de Givre, le moral,
+  // et l'élan que lui donne la compétence de son héros.
   const factorOf = (fighter: AllyFighter | FoeFighter) => {
     let factor =
       (1 + flankBonus(relativeSlot(battle, fighter))) * (encircled(battle, fighter.ref) ? 1 - ENCIRCLED_ATTACK_MALUS : 1)
     if ('foe' in fighter && fighter.chilled === round) factor *= 1 - (nature?.chill ?? 0)
-    if (fighter.morale < MORALE_SHAKEN) factor *= 1 - MORALE_SHAKEN_MALUS
+    if ((morale.get(fighter.ref) ?? fighter.morale) < MORALE_SHAKEN) factor *= 1 - MORALE_SHAKEN_MALUS
+    if (isAlly(fighter)) {
+      const boost = inspired.get(fighter.ref) ?? fighter.inspired
+      if (boost && boost.until >= round) factor *= 1 + boost.attack
+    }
     return factor
   }
 
   const breaths = new Map<string, { foes: string[]; damage: number }>()
   for (const speed of [3, 2, 1]) {
-    const blows: { from: string; to: string; result: StrikeResult; breath: boolean }[] = []
+    const blows: Blow[] = []
     for (const fighter of [...battle.allies, ...battle.foes]) {
       const target = fighterOf(battle, fighter.target)
-      if (!target) continue
+      // Étourdi par la compétence d'un héros, il ne frappe pas de la manche.
+      if (!target || stunned.has(fighter.ref)) continue
       const from = groups.get(fighter.ref)!
       const factor = factorOf(fighter)
       // Le dragon qui crache son cône ne mord pas : c'est le dernier groupe de son camp.
@@ -3364,10 +3598,10 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
         attack: i === bite || (stack.stats?.speed ?? 2) !== speed ? 0 : stack.attack * factor,
       }))
       if (striking.every((stack) => stack.attack <= 0)) continue
-      const cap = Math.max(0, roundCap(target.start) - dealtTo(fighter.ref, target.ref, false))
+      const cap = Math.max(0, roundCap(target.start) - dealtTo(fighter.ref, target.ref))
       const luck = [state.seed, battle.id, round, fighter.ref, speed]
       const result = strike(striking, current.get(fighter.ref)!, groups.get(target.ref)!.stacks, current.get(target.ref)!, cap, luck)
-      blows.push({ from: fighter.ref, to: target.ref, result, breath: false })
+      blows.push({ from: fighter.ref, to: target.ref, result, extra: false })
     }
     // Le cône de flammes, au temps du dragon : il touche la cible de l'armée, puis les adversaires les
     // plus proches. Chaque adversaire touché ne perd qu'une part de sa vie, comme sous les coups d'un assaillant de plus.
@@ -3382,21 +3616,13 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
       for (const foe of burned) {
         const luck = [state.seed, battle.id, round, ally.ref, 'souffle', foe.ref]
         const result = strike([flames], [current.get(ally.ref)![last]], groups.get(foe.ref)!.stacks, current.get(foe.ref)!, roundCap(foe.start), luck)
-        blows.push({ from: ally.ref, to: foe.ref, result, breath: true })
+        blows.push({ from: ally.ref, to: foe.ref, result, extra: true })
         dealt += total(result.damage)
       }
       breaths.set(ally.ref, { foes: burned.map((foe) => foe.ref), damage: dealt })
     }
     // Les coups de ce temps portent tous ensemble.
-    for (const { from, to, result, breath } of blows) {
-      const health = current.get(to)!
-      result.damage.forEach((damage, i) => (health[i] = Math.max(0, health[i] - damage)))
-      hits.set(to, (hits.get(to) ?? result.damage.map(() => 0)).map((sum, i) => sum + result.damage[i]))
-      strikes.push({ from, to, damage: total(result.damage), breath })
-      add(crits, from, result.crits)
-      add(evaded, to, result.dodged)
-      if (result.poison > 0) add(poisoned, to, result.poison)
-    }
+    land(blows)
   }
   const burned = new Set([...breaths.values()].flatMap((breath) => breath.foes))
   // Ceux qui fuient à la fin de la manche, et ce que chacun des tiens combattait (pour son journal).
@@ -3453,8 +3679,9 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
       evaded: Math.round(evaded.get(spent.ref) ?? 0),
       regen: Math.round(regen),
     }
+    if (stunned.has(spent.ref)) updated.stunned = round
     const brave = fearless(state, updated)
-    updated.morale = moraleAfter(spent.morale, lostShare, encircled(battle, spent.ref), brave)
+    updated.morale = moraleAfter(morale.get(spent.ref) ?? spent.morale, lostShare, encircled(battle, spent.ref), brave)
     if (!brave && updated.morale <= 0 && sumOf(foeSurvivors(updated)) > 0) {
       updated.routed = true
       fleeing.add(spent.ref)
@@ -3470,7 +3697,7 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     const group = groups.get(ally.ref)!
     const after = current.get(ally.ref)!
     const before = counts(group.stacks, group.health)
-    // Le poison des manches d'avant ronge ses troupes (pas les gardes ni le dragon), selon leur nombre.
+    // Le poison des manches d'avant ronge ses troupes (pas le héros, ni les gardes, ni le dragon), selon leur nombre.
     let poisonDamage = 0
     if (ally.poison) {
       const troops = UNIT_IDS.map((_, i) => (after[i] > 1e-9 ? before[i] : 0))
@@ -3503,13 +3730,15 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     const drained = CASTER_IDS.filter((id) => before[UNIT_IDS.indexOf(id)] > 0 && !canCast(getUnit(id).spellCost, ally.mana[id]))
     const taken = total(hits.get(ally.ref) ?? []) + poisonDamage
     const played: BattleRound = {
-      dealt: Math.round(strikes.reduce((sum, s) => (s.from === ally.ref && !s.breath ? sum + s.damage : sum), 0)),
+      dealt: Math.round(strikes.reduce((sum, s) => (s.from === ally.ref && !s.extra ? sum + s.damage : sum), 0)),
       taken: Math.round(taken),
       lost,
       enemyLost: kills.get(ally.ref) ?? {},
     }
     const breath = breaths.get(ally.ref)
     if (breath) played.breath = { foes: breath.foes.length, damage: Math.round(breath.damage) }
+    const skill = skills.get(ally.ref)
+    if (skill) played.skill = { foes: skill.foes, damage: Math.round(skill.damage) }
     if (Math.round(healed) > 0) played.healed = Math.round(healed)
     if (Object.keys(raised).length > 0) played.raised = raised
     if (spells.length > 0) played.spells = spells
@@ -3520,6 +3749,14 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     if (dodged > 0) played.evaded = dodged
     if (Math.round(poisonDamage) > 0) played.poisoned = Math.round(poisonDamage)
     let index = UNIT_IDS.length
+    let hero = ally.hero
+    if (hero) {
+      const standing = left[index] > 0
+      if (before[index] > 0 && !standing) played.heroFell = true
+      const rage = skill ? 0 : hero.rage
+      hero = { ...hero, health: after[index], rage: standing ? Math.min(RAGE_MAX, rage + RAGE_PER_ROUND) : rage }
+      index++
+    }
     let siege = ally.siege
     if (siege) {
       played.guardsLost = before[index] - left[index]
@@ -3545,11 +3782,29 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     const lasting = ally.poison && ally.poison.rounds > 1 ? { damage: ally.poison.damage, rounds: ally.poison.rounds - 1 } : null
     const poison =
       fresh > 1e-9 ? { damage: Math.max(fresh, lasting?.damage ?? 0), rounds: POISON_ROUNDS } : lasting
-    const next: AllyFighter = { ...ally, health, siege, dragon, mana, taken, poison, rounds: [...ally.rounds, played] }
-    // Le moral d'une armée (la cité n'en manque jamais) : ses pertes de la manche, soins compris, et l'encerclement.
+    // L'élan de la compétence de son héros dure quelques manches.
+    const boost = inspired.get(ally.ref) ?? (ally.inspired && ally.inspired.until > round ? ally.inspired : null)
+    const next: AllyFighter = {
+      ...ally,
+      health,
+      hero,
+      siege,
+      dragon,
+      mana,
+      taken,
+      poison,
+      inspired: boost,
+      rounds: [...ally.rounds, played],
+    }
+    // Le moral d'une armée (la cité n'en manque jamais) : ses pertes de la manche, soins compris, et
+    // l'encerclement, dont l'Esprit de son héros lui épargne une part ; et la chute de son héros.
     if (ally.army !== null) {
       const lostShare = ally.start > 0 ? (total(group.health) - total(after)) / ally.start : 0
-      next.morale = moraleAfter(ally.morale, lostShare, surrounded, false)
+      const leaderId = getArmy(state, ally.army)?.hero ?? null
+      const leader = leaderId === null ? undefined : getHero(state, leaderId)
+      const steadiness = leader ? heroSteadiness(leader) : 0
+      next.morale = moraleAfter(morale.get(ally.ref) ?? ally.morale, lostShare, surrounded, false, steadiness)
+      if (played.heroFell) next.morale = Math.max(0, next.morale - HERO_FALL_MORALE)
       played.morale = Math.round(next.morale)
       if (next.morale <= 0 && !allyFallen(next)) {
         played.routed = true
@@ -3690,9 +3945,17 @@ function leave(state: GameState, battleId: number, ref: string, at: number, outc
   const hero = army?.hero == null ? undefined : getHero(next, army.hero)
   let heroGain: HeroGain | null = null
   if (hero) {
+    // Tombé au combat, ou toute son armée tombée autour de lui : il se repose avant de se battre de nouveau.
+    const wounded = ally.hero !== null && (ally.hero.health <= 1e-9 || outcome === 'defeat')
     const after = gainXp(hero, xp)
-    next = updateHero(next, after)
-    heroGain = { hero: hero.id, xp, level: after.level, levelsGained: after.level - hero.level }
+    next = updateHero(next, wounded ? { ...after, restUntil: at + HERO_REST_SECONDS * SECOND } : after)
+    heroGain = {
+      hero: hero.id,
+      xp,
+      level: after.level,
+      levelsGained: after.level - hero.level,
+      ...(wounded ? { wounded: true as const } : {}),
+    }
   }
   const room = army ? carryCapacity(next, survivors, army.hero) - loadSize(army.load) : 0
   const loot = outcome === 'defeat' ? {} : fitLoad(ally.loot, room)

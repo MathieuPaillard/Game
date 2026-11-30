@@ -10,6 +10,7 @@ import {
   SECOND_CONSTRUCTION_CASTLE_LEVEL,
   type Army,
   type BuildingId,
+  type AttributeId,
   type HeroId,
   type SpellId,
   type TechId,
@@ -36,6 +37,7 @@ import {
   netPerHour,
   questProgress,
   siegeOf,
+  attributePoints,
   skillPoints,
   protectedAmount,
   timeUntilFamine,
@@ -90,6 +92,7 @@ const emit = defineEmits<{
   train: [unit: UnitId, count: number]
   recruit: [hero: HeroId]
   learn: [hero: HeroId, skill: string]
+  raise: [hero: HeroId, attribute: AttributeId]
   claim: [quest: string]
   cast: [spell: SpellId]
   hatch: []
@@ -447,7 +450,7 @@ const armies = computed(() =>
 )
 
 // Les points dorés des boutons : quelque chose attend le joueur.
-const heroesWaiting = computed(() => props.state.heroes.some((hero) => skillPoints(hero) > 0))
+const heroesWaiting = computed(() => props.state.heroes.some((hero) => skillPoints(hero) > 0 || attributePoints(hero) > 0))
 const seenReportAt = ref(props.state.reports[0]?.at ?? 0)
 const newReport = computed(() => (props.state.reports[0]?.at ?? 0) > seenReportAt.value)
 const elsewhereBusy = computed(() =>
@@ -789,8 +792,10 @@ onBeforeUnmount(() => {
         <HeroPanel
           v-else-if="panel.kind === 'heroes'"
           :state="state"
+          :now="now"
           @recruit="(hero) => emit('recruit', hero)"
           @learn="(hero, skill) => emit('learn', hero, skill)"
+          @raise="(hero, attribute) => emit('raise', hero, attribute)"
         />
 
         <TargetCard

@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
-  MORALE_MAX, DRAGON_NATURES, QUESTS, RAID_CASTLE_LEVEL, RAID_FIRST_SECONDS, START_LEVELS, type CampKindId } from './config.ts'
+  HERO_ATTRIBUTE_POINTS, MORALE_MAX, DRAGON_NATURES, QUESTS, RAID_CASTLE_LEVEL, RAID_FIRST_SECONDS, START_LEVELS, type CampKindId } from './config.ts'
 import { CAMPS, ENCAMPMENTS, GEOGRAPHY, soloStart } from './geography.ts'
-import { advance, bandPosition, distance, emptyArmy, emptyTechs, newGame, startMarch, type Foe } from './rules.ts'
+import {
+  advance,
+  attributePoints,
+  bandPosition,
+  distance,
+  emptyArmy,
+  emptyTechs,
+  newGame,
+  noAttributes,
+  startMarch,
+  type Foe,
+} from './rules.ts'
 import { assaultAfter } from './events.ts'
 import { restoreState } from './save.ts'
 
@@ -311,6 +322,32 @@ describe('restoreState', () => {
     const broken = (ally: object) => ({ ...fighting, battles: [{ ...battle, allies: [{ ...battle.allies[0], ...ally }] }] })
     expect(restoreState(JSON.parse(JSON.stringify(broken({ morale: 'haut' }))))).toBeNull()
     expect(restoreState(JSON.parse(JSON.stringify(broken({ poison: { damage: 'beaucoup', rounds: 2 } }))))).toBeNull()
+  })
+
+  it('un héros d’avant les attributs reçoit tous ses points ; dans une mêlée d’avant, il ne fait que commander', () => {
+    const game = { ...newGame('humans', T0), bands: [], nextBandAt: null, encampments: {} }
+    const ysolde = { id: 'ysolde' as const, level: 3, xp: 10, skills: { rally: 1 } }
+    const recruited = { ...game, heroes: [{ ...ysolde, attributes: noAttributes(), restUntil: null }] }
+    const troops = { ...emptyArmy(), warrior: 30 }
+    let fighting = startMarch({ ...recruited, troops }, { type: 'camp', camp: campNear('goblinCamp') }, troops, T0, 'ysolde')
+    for (let t = T0 + 1000; fighting.battles.length === 0; t += 1000) fighting = advance(fighting, t)
+    const battle = fighting.battles[0]
+    expect(battle.allies[0].hero).toMatchObject({ id: 'ysolde', rage: 0 })
+    const old = {
+      ...fighting,
+      heroes: [ysolde],
+      battles: [{ ...battle, allies: battle.allies.map(({ hero: _h, inspired: _i, ...ally }) => ally) }],
+    }
+    const restored = restoreState(JSON.parse(JSON.stringify(old)))!
+    expect(restored.heroes).toEqual([{ ...ysolde, attributes: noAttributes(), restUntil: null }])
+    expect(attributePoints(restored.heroes[0])).toBe(3 * HERO_ATTRIBUTE_POINTS)
+    expect(restored.battles[0].allies[0]).toMatchObject({ hero: null, inspired: null })
+    // Des attributs, un repos ou un héros au combat abîmés : la partie n'est pas reprise.
+    const hurt = (hero: object) => ({ ...fighting, heroes: [{ ...fighting.heroes[0], ...hero }] })
+    expect(restoreState(JSON.parse(JSON.stringify(hurt({ attributes: { vigor: 'beaucoup' } }))))).toBeNull()
+    expect(restoreState(JSON.parse(JSON.stringify(hurt({ restUntil: 'demain' }))))).toBeNull()
+    const enraged = { ...fighting, battles: [{ ...battle, allies: [{ ...battle.allies[0], hero: { ...battle.allies[0].hero!, rage: 'pleine' } }] }] }
+    expect(restoreState(JSON.parse(JSON.stringify(enraged)))).toBeNull()
   })
 
   it('oublie une bande sans monstres, qu’une ancienne version laissait parfois sur la carte', () => {

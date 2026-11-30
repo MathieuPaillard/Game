@@ -13,8 +13,19 @@ import {
   type BandKindId,
   type MonsterId,
   type UnitId,
+  type HeroDef,
 } from '../game/config'
-import { foeLevel, getBandKind, getCampKind, getMonster, getUnit, type BattleReport, type Foe, type Outcome } from '../game/rules'
+import {
+  foeLevel,
+  getBandKind,
+  getCampKind,
+  getHeroDef,
+  getMonster,
+  getUnit,
+  type BattleReport,
+  type Foe,
+  type Outcome,
+} from '../game/rules'
 import { getInvasionTheme } from '../game/events'
 import { formatAmount } from './format'
 
@@ -104,6 +115,21 @@ function spellsText(round: BattleReport['rounds'][number]): string {
   )
 }
 
+/** La compétence active d'un héros, telle que la raconte le journal : « 🪨 Durgan fait crouler la roche : 1 adversaire touché, 230 dégâts ; étourdi, il ne frappe pas. » */
+function skillText(hero: HeroDef, used: { foes: number; damage: number }): string {
+  const skill = hero.active
+  const plural = used.foes > 1
+  const hit = skill.strike
+    ? ` : ${used.foes} adversaire${plural ? 's' : ''} touché${plural ? 's' : ''}, ${formatAmount(used.damage)} dégâts`
+    : ''
+  const effects = [
+    skill.stun ? (plural ? 'étourdis, ils ne frappent pas de la manche' : 'étourdi, il ne frappe pas de la manche') : '',
+    skill.fear ? (plural ? 'effrayés, ils perdent courage' : 'effrayé, il perd courage') : '',
+    skill.rally || skill.inspire ? 'son armée reprend courage, et frappe plus fort' : '',
+  ].filter((text) => text !== '')
+  return `${skill.icon} ${hero.name} ${skill.verb}${hit}${effects.length ? ` ; ${effects.join(' ; ')}` : ''}.`
+}
+
 export function describeBattle(report: BattleReport): BattleStory {
   const units = UNIT_IDS.filter((id) => report.sent[id] > 0)
   const monsters = (Object.keys(report.enemies) as MonsterId[]).filter((id) => (report.enemies[id] ?? 0) > 0)
@@ -145,6 +171,8 @@ export function describeBattle(report: BattleReport): BattleStory {
   const army = { ...report.sent }
   const foes = { ...report.enemies }
   const alone = report.foes.length <= 1
+  // Le héros qui menait l'armée : sa compétence active, et sa chute.
+  const leader = report.hero ? getHeroDef(report.hero.hero) : null
   const rounds = report.rounds.map((round, i) => {
     const foeLosses = monsters
       .filter((id) => (round.enemyLost[id] ?? 0) > 0)
@@ -211,12 +239,14 @@ export function describeBattle(report: BattleReport): BattleStory {
     const breath = round.breath
       ? ` 🔥 Le dragon crache un cône de flammes : ${round.breath.foes} adversaire${round.breath.foes > 1 ? 's' : ''} touché${round.breath.foes > 1 ? 's' : ''}, ${formatAmount(round.breath.damage)} dégâts.`
       : ''
+    const skill = round.skill && leader ? `${skillText(leader, round.skill)} ` : ''
+    const heroFell = round.heroFell && leader ? ` 🤕 ${leader.name} tombe : son armée perd courage.` : ''
     return {
       title: `Manche ${i + 1}`,
       text:
-        `${side} ${formatAmount(round.dealt)} dégâts${flank}${dealt}.${spellsText(round)}${breath} ` +
+        `${skill}${side} ${formatAmount(round.dealt)} dégâts${flank}${dealt}.${spellsText(round)}${breath} ` +
         `${strikers} infligent ${formatAmount(round.taken)} dégâts${taken}.${chance}${poisoned}${healing}${encircled}` +
-        `${dragonFell}${morale}${fled}${routed}`,
+        `${dragonFell}${heroFell}${morale}${fled}${routed}`,
     }
   })
 

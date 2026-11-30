@@ -30,6 +30,7 @@ const {
   train,
   recruit,
   learn,
+  raise,
   claim,
   cast,
   hatch,
@@ -101,6 +102,7 @@ watch(
     @train="train"
     @recruit="recruit"
     @learn="learn"
+    @raise="raise"
     @claim="claim"
     @cast="cast"
     @hatch="hatch"

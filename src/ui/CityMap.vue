@@ -11,6 +11,7 @@ import {
   dragonLevel,
   dragonResting,
   siegeOf,
+  attributePoints,
   skillPoints,
   type GameState,
 } from '../game/rules'
@@ -96,8 +97,8 @@ const roads = BUILDINGS.filter((b) => b.id !== 'castle').map((b) => ({
 const garrison = computed(() => formatShort(armySize(props.state.troops)))
 const heroes = computed(() => ({
   count: props.state.heroes.length,
-  // Un point de compétence attend d'être placé.
-  ready: props.state.heroes.some((hero) => skillPoints(hero) > 0),
+  // Un point de compétence ou d'attribut attend d'être placé.
+  ready: props.state.heroes.some((hero) => skillPoints(hero) > 0 || attributePoints(hero) > 0),
 }))
 
 // L'Aire du dragon : l'œuf qui attend ou éclôt, ou le dragon quand il est chez lui (endormi s'il se repose).

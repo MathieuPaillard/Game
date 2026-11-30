@@ -2,6 +2,7 @@
 // Le navigateur et le serveur les appliquent avec exactement les mêmes règles.
 
 import {
+  ATTRIBUTE_IDS,
   BUILDINGS,
   HEROES,
   QUESTS,
@@ -10,6 +11,7 @@ import {
   UNIT_IDS,
   WORLD,
   type Army,
+  type AttributeId,
   type BuildingId,
   type HeroId,
   type SpellId,
@@ -20,6 +22,7 @@ import { CAMPS } from './geography.ts'
 import {
   advance,
   castSpell,
+  checkAttribute,
   checkCast,
   checkClaim,
   checkDismiss,
@@ -41,6 +44,7 @@ import {
   hatchEgg,
   learnSkill,
   orderArmy,
+  raiseAttribute,
   recruitHero,
   setTrial,
   startMarch,
@@ -64,6 +68,8 @@ export type Action =
   | { type: 'recruit'; hero: HeroId }
   /** Placer un point de compétence d'un héros. */
   | { type: 'skill'; hero: HeroId; skill: string }
+  /** Placer un point d'attribut d'un héros. */
+  | { type: 'attribute'; hero: HeroId; attribute: AttributeId }
   /** Recevoir la récompense d'un objectif atteint. */
   | { type: 'claim'; quest: string }
   /** Lancer un sort de la Tour des mages. */
@@ -108,6 +114,8 @@ export function checkAction(state: GameState, action: Action): Check {
       return checkRecruit(state, action.hero)
     case 'skill':
       return checkSkill(state, action.hero, action.skill)
+    case 'attribute':
+      return checkAttribute(state, action.hero, action.attribute)
     case 'claim':
       return checkClaim(state, action.quest)
     case 'cast':
@@ -149,6 +157,8 @@ function run(state: GameState, action: Action, now: number): GameState {
       return recruitHero(state, action.hero, now)
     case 'skill':
       return learnSkill(state, action.hero, action.skill, now)
+    case 'attribute':
+      return raiseAttribute(state, action.hero, action.attribute, now)
     case 'claim':
       return claimQuest(state, action.quest, now)
     case 'cast':
@@ -213,6 +223,10 @@ export function parseAction(input: unknown): Action | null {
       const skills = getHeroDef(input.hero).skills.map((skill) => skill.id)
       return isOneOf(input.skill, skills) ? { type: 'skill', hero: input.hero, skill: input.skill } : null
     }
+    case 'attribute':
+      return isOneOf(input.hero, HERO_IDS) && isOneOf(input.attribute, ATTRIBUTE_IDS)
+        ? { type: 'attribute', hero: input.hero, attribute: input.attribute }
+        : null
     case 'hatch':
       return { type: 'hatch' }
     case 'march': {

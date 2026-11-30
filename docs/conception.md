@@ -139,7 +139,7 @@ Boucle de jeu : récolter des ressources → construire et améliorer → entra�
 - **[Proposition]** Des troupes affamées perdent 30 % de leur attaque au combat. Pour sortir de la famine, on améliore sa Ferme ou on renvoie des troupes : les troupes renvoyées ne mangent plus, mais elles quittent l'armée.
 - **[Décidé]** Des **héros** mènent les armées ; ils gagnent de l'expérience et débloquent des compétences.
 - **[Proposition]** Cinq héros pour commencer, recrutés avec de l'or (et un peu de mana pour deux d'entre eux), chacun à partir d'un niveau du Château : Ysolde de Valcourt (capitaine de la garde, pour les guerriers, Château 2), Durgan Barbe-de-Granite (maître des mines, pour la récolte, Château 2), Faëlan Flèche-d'Argent (maître archer, Château 3), Garrok aux Deux Haches (chef de guerre, pour les cavaliers, Château 4) et Thalia des Brumes (archimage, pour les mages, Château 5).
-- **[Proposition]** Un héros mène une seule armée à la fois. On le choisit au moment d'envoyer l'armée, ou on n'en prend aucun. Il ne meurt jamais : si son armée tombe, il revient à la cité.
+- **[Proposition]** Un héros mène une seule armée à la fois. On le choisit au moment d'envoyer l'armée, ou on n'en prend aucun. Il ne meurt jamais : s'il tombe au combat, ou si son armée tombe, il se repose (voir « Les héros au combat » plus bas).
 - **[Proposition]** Un héros gagne de l'expérience pour chaque monstre vaincu (de 4 pour un gobelin à 30 pour un troll), quelle que soit l'issue de la bataille. Il faut 100 points d'expérience pour passer au niveau 2, puis 1,5 fois plus à chaque niveau, jusqu'au niveau 10.
 - **[Proposition]** Chaque niveau donne un point de compétence. Chaque héros a trois compétences de 5 niveaux : avec 10 points pour 15 niveaux, il faut choisir. Les effets, pour l'armée qu'il mène : attaque ou vie de toute l'armée (+3 % par niveau), attaque d'une famille de troupes (+6 %), temps de marche (−6 %), vitesse de récolte ou charge (+10 %).
 - **[Décidé]** Des **créatures légendaires** (dragons…) : rares, très puissantes, obtenues par des quêtes.
@@ -168,7 +168,8 @@ Boucle de jeu : récolter des ressources → construire et améliorer → entra�
 
 - **[Décidé]** Les combats font ressortir le côté jeu de rôle : chaque troupe et chaque monstre a des **caractéristiques** qui comptent au combat : la **défense** (l'armure) et la **résistance à la magie**, la **vitesse** (qui frappe le premier), la **précision**, l'**esquive** et les **coups critiques**, et le **moral** (le 30 novembre 2026).
 - **[Décidé]** **Un peu de hasard** : les coups portent ou manquent, sont esquivés ou critiques. Le hasard pèse sur les petites batailles, peu sur les grandes. Il est rejouable : le serveur et le navigateur tirent les mêmes nombres, et une partie avancée d'un coup ou seconde par seconde finit pareil (le 30 novembre 2026).
-- **[Décidé]** À venir : des héros avec des **attributs à répartir**, une **compétence active**, qui **se battent en personne**, et de l'**équipement**, avec du **butin rare** ; et des animations : une **scène de bataille**, des **coups propres à chaque troupe**, et des **chiffres qui parlent** (critiques, esquives, soins, états) (le 30 novembre 2026).
+- **[Décidé]** Les héros ont des **attributs à répartir**, une **compétence active**, et **se battent en personne** (le 30 novembre 2026).
+- **[Décidé]** À venir : de l'**équipement** pour les héros, avec du **butin rare** ; et des animations : une **scène de bataille**, des **coups propres à chaque troupe**, et des **chiffres qui parlent** (critiques, esquives, soins, états) (le 30 novembre 2026).
 - **[Proposition]** Les caractéristiques de chaque famille :
 
   | Famille | Armure | Résistance | Vitesse | Précision | Esquive | Critique |
@@ -184,6 +185,28 @@ Boucle de jeu : récolter des ressources → construire et améliorer → entra�
 - **[Proposition]** Le **moral** : chaque troupe d'une mêlée (une armée, une bande, un raid) en a 100. Elle en perd 125 fois la part de sa vie du début qu'elle perd dans la manche (perdre 8 % de sa vie coûte 10 points), plus 6 quand elle est encerclée ; une manche sans pertes lui en rend 4. Sous 50, elle est **ébranlée** : −20 % d'attaque. À 0, elle **fuit** : une armée quitte le combat et rentre à la cité (« Déroute »), avec sa part du butin des monstres déjà tombés ; une bande qui fuit compte comme vaincue (victoire, et son butin se partage). La cité, les camps, les chefs des grands campements et les monstres **sans peur** (squelettes, spectres, golems, liches, démons, et le dragon) ne fuient jamais.
 - **[Proposition]** Les **traits** des monstres : le **poison** des araignées, des scorpions (40 %) et des vouivres (30 %) : une armée touchée perd encore cette part des dégâts reçus à chacune des 3 manches suivantes (les soins la relèvent) ; la **régénération** des trolls et des seigneurs vampires : à chaque manche, chacun de ceux qui sont encore debout retrouve 0,5 % de sa vie. Et leurs caractéristiques : les loups esquivent (20 %), les gobelins un peu (10 %, 15 d'armure, 8 % de critiques) ; les squelettes ont 50 d'armure mais aucune résistance ; les trolls 30 d'armure et sont lents ; les sangliers frappent souvent fort (15 % de critiques) ; les ours ont 35 d'armure ; les spectres 80 d'armure, 25 % d'esquive mais aucune résistance ; les golems 100 d'armure, 30 de résistance, et sont lents ; les harpies esquivent (20 %) ; les liches résistent à la magie (60) ; les mammouths ont 40 d'armure ; les scorpions 60 ; les vampires 50 de résistance ; les béhémoths 80 d'armure et sont lents ; les chimères frappent souvent fort (20 % de critiques) ; les démons résistent à la magie (60).
 - **[Proposition]** La fiche de chaque troupe, à la Caserne, montre ses caractéristiques ; celle d'une bande, les traits de ses monstres ; celle d'une armée au combat, son moral, le poison qui la ronge et le moral des monstres qu'elle frappe. Le journal du combat compte les coups critiques, les esquives, le poison, la régénération, le moral, les monstres qui fuient et la déroute.
+
+### Les héros au combat
+
+- **[Proposition]** Quatre **attributs** : 💪 **Force** (+5 % d'attaque pour le héros par point), 🎯 **Adresse** (+1 % de précision et de coups critiques, +0,5 % d'esquive), ✨ **Esprit** (+5 % de puissance pour sa compétence active, et son armée perd 2 % de moral en moins, jusqu'à la moitié) et ❤️ **Vigueur** (+5 % de vie et +2 d'armure). Chaque héros naît avec les siens (12 points, selon son caractère), et chaque niveau, le premier compris, lui en donne **3 à répartir** : 30 au niveau 10.
+
+  | Héros | Se bat comme | Force | Adresse | Esprit | Vigueur |
+  |---|---|---|---|---|---|
+  | 🤺 Ysolde de Valcourt | Guerriers | 3 | 2 | 3 | 4 |
+  | 🧔 Durgan Barbe-de-Granite | Guerriers | 4 | 1 | 2 | 5 |
+  | 🧝 Faëlan Flèche-d'Argent | Archers | 2 | 6 | 2 | 2 |
+  | 🪓 Garrok aux Deux Haches | Cavaliers | 6 | 2 | 1 | 3 |
+  | 🧙‍♀️ Thalia des Brumes | Mages | 1 | 2 | 7 | 2 |
+
+- **[Proposition]** Le héros **se bat en personne**, au milieu de ses troupes, avec les caractéristiques de sa famille (et ses attributs) : 200 d'attaque et 1 000 de vie au niveau 1, sans attributs, puis 25 % de plus à chaque niveau. Les bonus de son armée (la Forge, les Armures, ses propres compétences, les sorts) comptent pour lui aussi. Il **attire les coups** : quand les monstres répartissent les leurs, il compte comme 10 soldats. Au milieu d'une petite armée, il est exposé ; dans une grande, bien moins. Le poison et les soigneurs ne le touchent pas.
+- **[Proposition]** Sa **rage** monte de 25 à chaque manche où il est debout : pleine (100), elle déclenche sa **compétence active** au début de la manche suivante, qui agit aussitôt, soit toutes les 4 manches. L'Esprit la rend plus puissante (tous ses nombres).
+  - 🤺 Ysolde, **Bannière de Valcourt** 🚩 : son armée retrouve 30 de moral, et frappe 25 % plus fort pendant deux manches.
+  - 🧔 Durgan, **Éboulement** 🪨 : 300 % de son attaque sur la cible de son armée, qui, étourdie 💫, ne frappe pas de la manche.
+  - 🧝 Faëlan, **Volée d'argent** 🏹 : 250 % de son attaque sur la cible de son armée et les deux adversaires les plus proches, sans jamais manquer.
+  - 🪓 Garrok, **Charge des Deux Haches** 🪓 : 400 % de son attaque sur la cible, que l'armure n'arrête pas, et la cible perd 20 de moral.
+  - 🧙‍♀️ Thalia, **Foudre en chaîne** ⚡ : 200 % de son attaque, par la magie, sur la cible et jusqu'à trois autres adversaires.
+- **[Proposition]** Quand le héros **tombe**, son armée perd 25 de moral d'un coup. Tombé, ou si toute son armée tombe, il se **repose 10 minutes** : il peut encore mener une armée (ses compétences comptent), mais sans se battre en personne.
+- **[Proposition]** La fiche d'un héros montre sa force au combat, sa compétence active, ses attributs (avec un bouton +1 par attribut) et ses compétences, et son repos s'il est blessé. Un point doré sur le bouton Héros signale des points à placer. La fiche d'une armée au combat montre la vie et la rage de son héros, et quand sa compétence part. Le journal du combat raconte chaque compétence et la chute du héros ; le rapport dit s'il est blessé. En composant une armée, un héros blessé porte 🤕, et la fiche prévient qu'il ne se battra pas.
 
 ## 7. Le monde
 

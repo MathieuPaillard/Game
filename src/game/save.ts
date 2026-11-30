@@ -16,6 +16,7 @@ import {
   WALL_GUARD,
   WORLD_TICK_SECONDS,
   type Army,
+  type Attributes,
   type CampId,
   type CampKindId,
   type EncampmentId,
@@ -36,6 +37,7 @@ import {
   emptyTechs,
   getMonster,
   getUnit,
+  noAttributes,
   type AllyFighter,
   type Band,
   type Battle,
@@ -51,6 +53,7 @@ import {
   type GameState,
   type GuildChange,
   type GuildLink,
+  type Hero,
   type ManaPool,
   type Monsters,
   type Siege,
@@ -105,7 +108,11 @@ type SavedArmy = Omit<FieldArmy, 'keys' | 'mana'> & { keys?: EncampmentId[]; key
 const OLD_ENCAMPMENT: EncampmentId = 'crocs'
 
 /** Une partie enregistrée, peut-être par une version plus ancienne du jeu. */
-type SavedState = Partial<Omit<GameState, 'reports' | 'bands' | 'battles' | 'armies'>> & {
+/** Un héros d'avant les attributs et les blessures. */
+type SavedHero = Omit<Hero, 'attributes' | 'restUntil'> & { attributes?: Partial<Attributes>; restUntil?: number | null }
+
+type SavedState = Partial<Omit<GameState, 'reports' | 'bands' | 'battles' | 'armies' | 'heroes'>> & {
+  heroes?: SavedHero[]
   battles?: (Battle | OldBattle)[]
   armies?: SavedArmy[]
   /** Avant qu'il y ait plusieurs grands campements, le seul (`resetAt` null : aucun, comme dans les tests). */
@@ -291,7 +298,12 @@ export function restoreState(saved: unknown): GameState | null {
       wounded: { ...emptyArmy(), ...state.wounded },
       healing: state.healing ? { ...state.healing, troops: { ...emptyArmy(), ...state.healing.troops } } : null,
       trainings: state.trainings ?? (state.training ? [state.training] : []),
-      heroes: state.heroes ?? [],
+      // Avant les attributs, aucun point n'était placé : le héros reçoit tous ceux de ses niveaux. Et personne n'était blessé.
+      heroes: (state.heroes ?? []).map((hero) => ({
+        ...hero,
+        attributes: { ...noAttributes(), ...hero.attributes },
+        restUntil: hero.restUntil ?? null,
+      })),
       // Avant les créatures légendaires, personne n'avait de dragon.
       dragon: state.dragon ? withNature(state.dragon, state.seed ?? state.updatedAt | 0) : null,
       // Avant les héros, les armées partaient sans héros. Et avant les troupes propres à chaque race,
@@ -390,7 +402,14 @@ function isSound(state: GameState): boolean {
         isObject(camp) && finite(camp.resetAt) && typeof camp.gateOpen === 'boolean' && Array.isArray(camp.sprung) && camp.sprung.every(finite),
     ) &&
     works.every((work) => isObject(work) && finite(work.endsAt)) &&
-    state.heroes.every((hero) => isObject(hero) && finite(hero.level) && finite(hero.xp)) &&
+    state.heroes.every(
+      (hero) =>
+        isObject(hero) &&
+        finite(hero.level) &&
+        finite(hero.xp) &&
+        isCounts(hero.attributes) &&
+        finiteOrNull(hero.restUntil),
+    ) &&
     state.armies.every(
       (army) =>
         finite(army.id) &&
@@ -414,6 +433,9 @@ function isSound(state: GameState): boolean {
             typeof ally.ref === 'string' &&
             [ally.start, ally.slot, ally.healthFactor, ally.morale].every(finite) &&
             (ally.poison === null || (isObject(ally.poison) && finite(ally.poison.damage) && finite(ally.poison.rounds))) &&
+            (ally.hero === null ||
+              (isObject(ally.hero) && [ally.hero.attack, ally.hero.start, ally.hero.health, ally.hero.rage].every(finite))) &&
+            (ally.inspired === null || (isObject(ally.inspired) && finite(ally.inspired.attack) && finite(ally.inspired.until))) &&
             [ally.sent, ally.health, ally.mana].every(isCounts) &&
             Array.isArray(ally.rounds),
         ) &&
@@ -600,7 +622,8 @@ function upgradeBand(band: SavedBand, updatedAt: number, city: Point): Band {
  * face à face. Celles d'avant les raids se livraient dehors, et celles d'avant le dragon, sans lui.
  * Une mêlée récente garde tout, et les troupes ajoutées depuis y comptent zéro ; dans une mêlée d'avant
  * le mana, les lanceurs de sorts sont au plein ; dans une mêlée d'avant le moral, chacun l'a au plein,
- * et personne n'est empoisonné.
+ * et personne n'est empoisonné ; dans une mêlée d'avant les héros qui se battent en personne, le héros
+ * ne fait que commander.
  */
 function upgradeBattle(battle: Battle | OldBattle): Battle {
   if ('allies' in battle) {
@@ -615,6 +638,8 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
         loot: ally.loot ?? {},
         morale: ally.morale ?? MORALE_MAX,
         poison: ally.poison ?? null,
+        hero: ally.hero ?? null,
+        inspired: ally.inspired ?? null,
       })),
       foes: battle.foes.map((foe) => ({
         ...foe,
@@ -660,6 +685,8 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
     loot: {},
     morale: MORALE_MAX,
     poison: null,
+    hero: null,
+    inspired: null,
   }
   const foe: FoeFighter = {
     ref: foeRef,

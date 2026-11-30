@@ -5,6 +5,7 @@ import {
   MORALE_MAX,
   MORALE_SHAKEN,
   MORALE_SHAKEN_MALUS,
+  RAGE_MAX,
   REAR_ATTACK_BONUS,
   RESOURCES,
   RESOURCE_IDS,
@@ -26,6 +27,7 @@ import {
   getHero,
   getHeroDef,
   getMonster,
+  heroResting,
   loadSize,
   marchDuration,
   targetPosition,
@@ -39,7 +41,7 @@ import ManaList from './ManaList.vue'
 import { foeName } from './battleLog'
 import { formatAmount, formatArmy, formatDuration } from './format'
 import { fightingMana, restingMana, tired } from './mana'
-import { moraleWord } from './stats'
+import { heroWords, moraleWord } from './stats'
 import { STATUS_ICONS, armyStatusText, bandName, chasers } from './world'
 
 // La fiche d'une armée dehors : où elle en est, et ce qu'elle porte. Pour lui donner un ordre, on
@@ -54,7 +56,10 @@ const status = computed(() => armyStatusText(props.state, props.army))
 const hero = computed(() => {
   const id = props.army.hero
   const recruited = id === null ? undefined : getHero(props.state, id)
-  return recruited ? { def: getHeroDef(recruited.id), level: recruited.level } : null
+  if (!recruited) return null
+  const resting = heroResting(props.state, recruited.id, props.now) && recruited.restUntil !== null
+  const def = getHeroDef(recruited.id)
+  return { def, words: heroWords(def), level: recruited.level, rest: resting ? recruited.restUntil! - props.now : null }
 })
 const fighting = computed(() => armyBattle(props.state, props.army.id))
 // Les clefs qu'elle porte : celles des grands campements dont elle a vaincu le gardien.
@@ -107,6 +112,16 @@ const fight = computed(() => {
     morale: Math.round(ally.morale),
     shaken: ally.morale < MORALE_SHAKEN,
     poison: ally.poison ? { damage: Math.round(ally.poison.damage), rounds: ally.poison.rounds } : null,
+    // Son héros, qui se bat en personne : sa vie, et sa rage.
+    hero: ally.hero
+      ? {
+          health: Math.round(ally.hero.health),
+          start: Math.round(ally.hero.start),
+          rage: Math.round(ally.hero.rage),
+          skill: getHeroDef(ally.hero.id).active,
+        }
+      : null,
+    inspired: ally.inspired !== null && ally.inspired.until > battle.round ? Math.round(ally.inspired.attack * 100) : 0,
     target: target
       ? { name: foeName(target.foe), monsters: monstersText(foeSurvivors(target)), morale: moraleWord(target.morale) }
       : null,
@@ -150,6 +165,10 @@ const load = computed(() =>
       Menée par <span aria-hidden="true">{{ hero.def.icon }}</span> <strong>{{ hero.def.name }}</strong>
       (niveau {{ hero.level }})
     </p>
+    <p v-if="hero?.rest != null && !fight" class="muted">
+      <span aria-hidden="true">🤕</span> Blessé{{ hero.words.e }}, {{ hero.def.name }} commande sans se battre en
+      personne : {{ hero.words.il }} se remet encore {{ formatDuration(hero.rest) }}.
+    </p>
     <p v-if="army.dragon"><span aria-hidden="true">🐉</span> Le dragon l’accompagne (niveau {{ dragonLevel(state) }}).</p>
     <p v-for="key in keys" :key="key.id" class="hint">
       <span aria-hidden="true">🗝️</span> Ton armée porte la clef de « {{ key.name }} » : mène-la au seuil de sa porte
@@ -176,6 +195,20 @@ const load = computed(() =>
           v-if="fight.shaken"
           > : elle perd {{ shakenPercent }} % de son attaque, et fuira s’il tombe à zéro</template
         >.
+      </p>
+      <p v-if="fight.hero">
+        <span aria-hidden="true">{{ hero?.def.icon }}</span> {{ hero?.def.name }} se bat en personne :
+        <template v-if="fight.hero.health > 0">
+          {{ formatAmount(fight.hero.health) }} / {{ formatAmount(fight.hero.start) }} de vie, rage
+          <strong>{{ fight.hero.rage }}</strong> / {{ RAGE_MAX }}<template v-if="fight.hero.rage >= RAGE_MAX">
+            : {{ fight.hero.skill.icon }} {{ fight.hero.skill.name }} au début de la prochaine manche</template
+          >.
+        </template>
+        <template v-else>tombé{{ hero?.words.e }}, {{ hero?.words.il }} ne se bat plus.</template>
+      </p>
+      <p v-else-if="hero" class="muted">{{ hero.def.name }} commande sans se battre en personne.</p>
+      <p v-if="fight.inspired > 0" class="hint">
+        <span aria-hidden="true">{{ hero?.def.active.icon }}</span> Inspirée : elle frappe {{ fight.inspired }} % plus fort.
       </p>
       <p v-if="fight.poison" class="warning" role="status">
         <span aria-hidden="true">☠️</span> Empoisonnée : elle perd {{ fight.poison.damage }} points de vie par manche,

@@ -1,7 +1,7 @@
 // Les caractéristiques de combat, en mots : pour les fiches des troupes, des monstres et des armées.
 
 import { statsOf } from '../game/battle'
-import { MORALE_SHAKEN, type CombatStats, type Family } from '../game/config'
+import { MORALE_SHAKEN, type CombatStats, type Family, type HeroDef } from '../game/config'
 
 /** Un combattant, tel que le décrivent ses caractéristiques. */
 type Fighter = { family: Family; stats?: Partial<CombatStats> }
@@ -47,6 +47,11 @@ function traits(stats: CombatStats): string[] {
   if (stats.regen) lines.push(`♻️ se régénère (${percent(stats.regen)} de sa vie par manche)`)
   if (stats.poison) lines.push('☠️ venimeux : ses coups empoisonnent')
   return lines
+}
+
+/** Les mots qui s'accordent avec un héros ou une héroïne : « il » ou « elle », « blessé » ou « blessée ». */
+export function heroWords(hero: HeroDef): { il: string; Il: string; e: string } {
+  return hero.feminine ? { il: 'elle', Il: 'Elle', e: 'e' } : { il: 'il', Il: 'Il', e: '' }
 }
 
 /** Le moral, en mots : « ferme », « ébranlé », « en déroute ». */
