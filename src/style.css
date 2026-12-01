@@ -516,9 +516,18 @@ textarea.text-input {
   fill: var(--map-shade);
 }
 
+/* Les émojis des cartes sont des images (MapEmoji) : la classe sert à leurs animations. */
 .emoji {
   text-anchor: middle;
   dominant-baseline: central;
+}
+
+/*
+ * Les textes des cartes (les noms, les nombres) gardent leurs lettres à la taille du dessin quand on zoome :
+ * sans cela, le navigateur les remet en page à chaque cran de zoom, ce qui ralentit beaucoup les téléphones.
+ */
+svg.map text {
+  text-rendering: geometricPrecision;
 }
 
 .map-label,

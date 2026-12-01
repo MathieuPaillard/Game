@@ -17,6 +17,7 @@ import {
 } from '../game/rules'
 import { festivalAt } from '../game/events'
 import HealthBar from './HealthBar.vue'
+import MapEmoji from './MapEmoji'
 import MapGround from './MapGround.vue'
 import MapViewport from './MapViewport.vue'
 import { formatShort } from './format'
@@ -261,7 +262,7 @@ function lairText(id: string): string {
     </g>
     <g v-for="(tree, i) in CITY_DECOR.trees" :key="`tree-${i}`" aria-hidden="true">
       <ellipse :cx="tree.x + 5" :cy="tree.y + 18 * tree.size" :rx="15 * tree.size" :ry="6 * tree.size" class="shade" />
-      <text :x="tree.x" :y="tree.y" :font-size="40 * tree.size" class="emoji">{{ i % 3 === 0 ? '🌳' : '🌲' }}</text>
+      <MapEmoji class="emoji" :icon="i % 3 === 0 ? '🌳' : '🌲'" :size="40 * tree.size" :x="tree.x" :y="tree.y" />
     </g>
 
     <!-- Une fête : ses décorations entre les bâtiments -->
@@ -271,7 +272,7 @@ function lairText(id: string): string {
       :transform="`translate(${deco.x} ${deco.y})`"
       aria-hidden="true"
     >
-      <text class="emoji festive" font-size="30" :style="{ animationDelay: deco.delay }">{{ deco.icon }}</text>
+      <MapEmoji class="emoji festive" :icon="deco.icon" :size="30" :style="{ animationDelay: deco.delay }" />
     </g>
 
     <!-- Les bâtiments -->
@@ -292,16 +293,22 @@ function lairText(id: string): string {
       <ellipse class="spot-base" rx="66" ry="26" cy="32" />
       <ellipse class="spot-ring" rx="78" ry="33" cy="32" />
       <circle v-if="plot.building.id === 'manaWell' && plot.level > 0" r="46" cy="-4" class="mana-glow" />
-      <text class="emoji spot-icon" font-size="70">{{ plot.building.icon }}</text>
-      <text v-if="plot.locked" class="emoji" font-size="32">🔒</text>
-      <text v-if="plot.works" class="emoji hammer" font-size="30" x="-44" y="-34">🔨</text>
-      <text v-if="plot.puff" class="emoji puff" font-size="26" x="-30" y="-30" :style="{ animationDelay: plot.puffDelay }">
-        {{ plot.puff }}
-      </text>
-      <text v-if="plot.busy" class="emoji busy" font-size="28" x="-42" y="-30">{{ plot.busy }}</text>
+      <MapEmoji class="emoji spot-icon" :icon="plot.building.icon" :size="70" />
+      <MapEmoji v-if="plot.locked" class="emoji" icon="🔒" :size="32" />
+      <MapEmoji v-if="plot.works" class="emoji hammer" icon="🔨" :size="30" :x="-44" :y="-34" />
+      <MapEmoji
+        v-if="plot.puff"
+        class="emoji puff"
+        :icon="plot.puff"
+        :size="26"
+        :x="-30"
+        :y="-30"
+        :style="{ animationDelay: plot.puffDelay }"
+      />
+      <MapEmoji v-if="plot.busy" class="emoji busy" :icon="plot.busy" :size="28" :x="-42" :y="-30" />
       <g v-if="plot.building.id === 'dragonRoost' && lair" class="lair" transform="translate(-62 0)">
-        <text class="emoji" :class="lair.egg ? 'wobble' : 'breathe'" :font-size="lair.egg ? 34 : 48">{{ lair.icon }}</text>
-        <text v-if="lair.resting" class="emoji zzz" font-size="22" x="20" y="-28">💤</text>
+        <MapEmoji class="emoji" :class="lair.egg ? 'wobble' : 'breathe'" :icon="lair.icon" :size="lair.egg ? 34 : 48" />
+        <MapEmoji v-if="lair.resting" class="emoji zzz" icon="💤" :size="22" :x="20" :y="-28" />
       </g>
       <g v-if="plot.level > 0 || plot.ready" transform="translate(38 -36)">
         <circle r="16" class="badge" :class="{ ready: plot.ready }" />
@@ -336,7 +343,7 @@ function lairText(id: string): string {
     >
       <ellipse class="spot-base" rx="44" ry="17" cy="24" />
       <ellipse class="spot-ring" rx="54" ry="23" cy="24" />
-      <text class="emoji" font-size="46">🪖</text>
+      <MapEmoji class="emoji" icon="🪖" :size="46" />
       <g transform="translate(-34 -26)">
         <rect :x="-pill(garrison) / 2" y="-14" :width="pill(garrison)" height="28" rx="14" class="badge" />
         <text class="badge-text">{{ garrison }}</text>
@@ -359,7 +366,7 @@ function lairText(id: string): string {
     >
       <ellipse class="spot-base" rx="44" ry="17" cy="24" />
       <ellipse class="spot-ring" rx="54" ry="23" cy="24" />
-      <text class="emoji" font-size="46">👑</text>
+      <MapEmoji class="emoji" icon="👑" :size="46" />
       <g transform="translate(34 -26)">
         <circle r="16" class="badge" :class="{ ready: heroes.ready }" />
         <text class="badge-text">{{ heroes.count }}</text>
@@ -382,13 +389,11 @@ function lairText(id: string): string {
       <ellipse class="spot-base siege-base" rx="70" ry="24" cy="26" />
       <ellipse class="spot-ring" rx="82" ry="31" cy="26" />
       <g :key="`siege-hit-${siege.city.round}`" :class="{ hit: siege.city.round > 0 }">
-        <text class="emoji" font-size="54" x="-28">{{ siege.icon }}</text>
+        <MapEmoji class="emoji" :icon="siege.icon" :size="54" :x="-28" />
       </g>
-      <text v-if="siege.foe.burned" :key="`siege-burned-${siege.city.round}`" class="emoji flame-burst" font-size="48" x="-28">
-        🔥
-      </text>
+      <MapEmoji v-if="siege.foe.burned" :key="`siege-burned-${siege.city.round}`" class="emoji flame-burst" icon="🔥" :size="48" :x="-28" />
       <g :key="`siege-bump-${siege.city.round}`" class="bump">
-        <text class="emoji" font-size="40" x="34" y="-6">⚔️</text>
+        <MapEmoji class="emoji" icon="⚔️" :size="40" :x="34" :y="-6" />
       </g>
       <text class="map-label siege-label" y="66">
         Siège · manche {{ siege.round }}{{ siege.raids > 1 ? ` · ${siege.raids} raids` : '' }}
@@ -413,9 +418,15 @@ function lairText(id: string): string {
         +{{ formatShort(siege.city.healed) }}
       </text>
       <!-- Les lanceurs de sorts de la cité viennent de lancer leurs sorts -->
-      <text v-if="siege.city.spells" :key="`siege-spells-${siege.city.round}`" class="emoji spell-burst" font-size="30" x="-74" y="-30">
-        ✨
-      </text>
+      <MapEmoji
+        v-if="siege.city.spells"
+        :key="`siege-spells-${siege.city.round}`"
+        class="emoji spell-burst"
+        icon="✨"
+        :size="30"
+        :x="-74"
+        :y="-30"
+      />
       <text
         v-if="siege.foe.taken > 0"
         :key="`siege-dealt-${siege.city.round}`"

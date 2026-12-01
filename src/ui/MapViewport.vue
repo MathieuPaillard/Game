@@ -1,3 +1,8 @@
+<script lang="ts">
+/** Chaque carte reçoit un numéro, pour la règle de style qui ne vaut que pour elle (voir plus bas). */
+let mapCount = 0
+</script>
+
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue'
 import type { Area, Point } from './maps'
@@ -212,11 +217,21 @@ onBeforeUnmount(() => observer?.disconnect())
 // Glisser ou zoomer la carte ne change que la place du calque : on la lui donne directement. Écrite dans
 // le gabarit (template), elle ferait refaire tout le dessin de la carte à chaque pixel, car Vue refait le
 // contenu d'un slot en même temps que le composant qui l'affiche.
-// Le calque donne aussi l'inverse du zoom (--inv-zoom) : ce qui doit garder sa taille à l'écran quand on
-// s'éloigne (les noms des régions, la cité vue de loin…) s'en sert dans son style.
+//
+// Ce qui doit garder sa taille à l'écran quand on s'éloigne (les noms des régions, la cité vue de loin…)
+// porte la classe `steady`, et reçoit l'inverse du zoom (--inv-zoom) d'une règle de style propre à cette
+// carte. Donné au calque, il passait à tout le dessin : à chaque cran de zoom, le navigateur recalculait le
+// style de milliers d'éléments. Par cette règle, il ne recalcule que ceux qui s'en servent.
+const mapId = `carte-${++mapCount}`
+const steadyStyle = document.createElement('style')
+steadyStyle.textContent = `[data-map="${mapId}"] .steady { --inv-zoom: 1; }`
+document.head.appendChild(steadyStyle)
+const steadyRule = steadyStyle.sheet?.cssRules[0] as CSSStyleRule | undefined
+onBeforeUnmount(() => steadyStyle.remove())
+
 watchEffect(() => {
   layer.value?.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.scale})`)
-  layer.value?.style.setProperty('--inv-zoom', String(1 / view.scale))
+  steadyRule?.style.setProperty('--inv-zoom', String(1 / view.scale))
 })
 
 /**
@@ -257,6 +272,7 @@ defineExpose({ centerOn, toWorld })
     ref="host"
     class="viewport"
     :class="{ grabbing }"
+    :data-map="mapId"
     tabindex="0"
     role="region"
     :aria-label="`${label}. Glisse pour te déplacer, pince ou utilise les boutons pour zoomer.`"

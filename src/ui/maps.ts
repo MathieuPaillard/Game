@@ -4,6 +4,7 @@
 import {
   BARRIERS,
   CAMP_CELL,
+  CAMP_KINDS,
   CIRQUE_WALL,
   WORLD,
   ZONES,
@@ -22,6 +23,11 @@ import {
 import { insideAny } from '../game/terrain'
 
 export type { Point }
+
+/** Le niveau d'une sorte de camp. */
+function campLevel(kind: string): number {
+  return CAMP_KINDS.find((def) => def.id === kind)?.level ?? 1
+}
 
 /** Un rectangle de la carte, en unités de la carte : par exemple ce que montre l'écran, avec une marge. */
 export interface Area {
@@ -88,6 +94,41 @@ export interface Patch {
   rx: number
   ry: number
   light: boolean
+}
+
+/**
+ * Les taches d'un carré de la carte, en deux chemins (les claires, les sombres) : quelques éléments à
+ * dessiner plutôt qu'un par tache, ce qui compte quand la carte en montre des centaines.
+ */
+export interface PatchTile extends Area {
+  key: string
+  light: string
+  dark: string
+}
+
+/** Une ellipse, en chemin SVG : deux demi-arcs. */
+function ellipsePath(cx: number, cy: number, rx: number, ry: number): string {
+  return `M${cx - rx} ${cy}a${rx} ${ry} 0 1 0 ${2 * rx} 0a${rx} ${ry} 0 1 0 ${-2 * rx} 0Z`
+}
+
+/** Les taches regroupées par carrés de ce côté (selon leur milieu), chacun avec le rectangle qu'elles couvrent. */
+function patchTiles(all: Patch[], tile: number): PatchTile[] {
+  const tiles = new Map<string, Patch[]>()
+  for (const patch of all) {
+    const key = `${Math.floor(patch.cx / tile)}-${Math.floor(patch.cy / tile)}`
+    const list = tiles.get(key)
+    if (list) list.push(patch)
+    else tiles.set(key, [patch])
+  }
+  return [...tiles.entries()].map(([key, list]) => ({
+    key,
+    left: Math.min(...list.map((p) => p.cx - p.rx)),
+    top: Math.min(...list.map((p) => p.cy - p.ry)),
+    right: Math.max(...list.map((p) => p.cx + p.rx)),
+    bottom: Math.max(...list.map((p) => p.cy + p.ry)),
+    light: list.filter((p) => p.light).map((p) => ellipsePath(p.cx, p.cy, p.rx, p.ry)).join(''),
+    dark: list.filter((p) => !p.light).map((p) => ellipsePath(p.cx, p.cy, p.rx, p.ry)).join(''),
+  }))
 }
 
 /** Des taches de terrain réparties sur toute la carte, toujours les mêmes. */
@@ -161,7 +202,8 @@ function outsideWall(p: Point) {
 
 export const CITY_DECOR = {
   river: 'M 0 800 C 300 740 560 880 780 830 S 1120 760 1400 820',
-  patches: patches(17, 18, 1400, 1000),
+  // Les taches du sol de la cité, d'un seul carré.
+  patches: patchTiles(patches(17, 18, 1400, 1000), 1400),
   fields: [
     { x: 400, y: 635, w: 120, h: 70 },
     { x: 530, y: 650, w: 80, h: 55 },
@@ -234,11 +276,57 @@ function barrierPeaks(): Mountain[] {
   return peaks.sort((a, b) => a.y - b.y || a.x - b.x)
 }
 
-export const WORLD_DECOR = {
-  patches: patches(23, Math.round((WORLD.width * WORLD.height) / PATCH_AREA), WORLD.width, WORLD.height),
-  /** Les sommets dessinés sur les barrières de montagnes infranchissables. */
-  peaks: barrierPeaks(),
+/**
+ * Une rangée de sommets, d'un bout à l'autre de la carte, en trois chemins : la roche, le versant éclairé et
+ * la neige. Avec son rectangle, pour ne dessiner que les rangées que montre la carte.
+ */
+export interface PeakRow extends Area {
+  key: number
+  rock: string
+  light: string
+  snow: string
 }
+
+/**
+ * Les sommets rangée par rangée, de la plus haute à la plus basse (celles de devant cachent celles de
+ * derrière) : trois chemins par rangée plutôt que trois polygones par sommet, soit des milliers d'éléments
+ * de moins à dessiner quand on regarde la carte de loin.
+ */
+function peakRows(peaks: Mountain[]): PeakRow[] {
+  const rows = new Map<number, Mountain[]>()
+  for (const peak of peaks) {
+    const row = rows.get(peak.y)
+    if (row) row.push(peak)
+    else rows.set(peak.y, [peak])
+  }
+  return [...rows.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([y, row]) => ({
+      key: y,
+      left: Math.min(...row.map((p) => p.x - p.w / 2)),
+      top: y - Math.max(...row.map((p) => p.h)),
+      right: Math.max(...row.map((p) => p.x + p.w / 2)),
+      bottom: y,
+      rock: row.map((p) => `M${mountainPoints(p)}Z`).join(''),
+      light: row.map((p) => `M${mountainLight(p)}Z`).join(''),
+      snow: row.map((p) => `M${mountainSnow(p)}Z`).join(''),
+    }))
+}
+
+/** Le décor fixe de la grande carte se regroupe par carrés de ce côté (ses taches de terrain). */
+const PATCH_TILE = 2000
+
+export const WORLD_DECOR = (() => {
+  const peaks = barrierPeaks()
+  return {
+    /** Les taches de terrain, par carrés. */
+    patches: patchTiles(patches(23, Math.round((WORLD.width * WORLD.height) / PATCH_AREA), WORLD.width, WORLD.height), PATCH_TILE),
+    /** Les sommets dessinés sur les barrières de montagnes infranchissables, un par un. */
+    peaks,
+    /** Les mêmes, rangée par rangée, comme on les dessine. */
+    peakRows: peakRows(peaks),
+  }
+})()
 
 // --- Les régions de la grande carte, et leur décor ---
 
@@ -327,6 +415,20 @@ export const REGION_SHAPES: RegionShape[] = ZONES.flatMap((zone, z) => {
     }
   })
 })
+
+/**
+ * De très loin, chaque camp n'est qu'un point de la couleur de son niveau : tous les camps d'un niveau en un
+ * seul chemin, un point par camp (un trait de longueur nulle, aux bouts arrondis), qui garde sa taille à
+ * l'écran par son trait. Cinq chemins plutôt que des centaines de cercles, et rien à recalculer au zoom.
+ */
+export const CAMP_DOTS: { level: number; d: string }[] = [...new Set(CAMPS.map((camp) => campLevel(camp.kind)))]
+  .sort((a, b) => a - b)
+  .map((level) => ({
+    level,
+    d: CAMPS.filter((camp) => campLevel(camp.kind) === level)
+      .map((camp) => `M${camp.position.x} ${camp.position.y}h0`)
+      .join(''),
+  }))
 
 /** Le décor de la grande carte se calcule par cases carrées de ce côté, la première fois qu'on les regarde. */
 export const DECOR_CELL = 500
