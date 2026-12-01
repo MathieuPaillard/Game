@@ -54,7 +54,7 @@ import {
   type Area,
   type Point,
 } from './maps'
-import { STATUS_ICONS, fightFx, monstersIcon, shot, type Selection } from './world'
+import { STATUS_ICONS, aim as aimAt, fightFx, monstersIcon, shot, strikerFamily, type Selection } from './world'
 
 // Les alentours de la cité : les camps, les gisements, les bandes qui patrouillent (avec la zone où
 // elles voient venir une armée, et leur poursuite), les raids qui marchent sur la cité, tes armées et
@@ -599,9 +599,37 @@ const clashes = computed(() =>
       const from = placed.value.get(fighter.ref)
       const to = placed.value.get(target.ref)
       if (!from || !to) return []
-      return [{ key: `${battle.id}-${fighter.ref}`, from, to, round: battle.round }]
+      return [
+        {
+          key: `${battle.id}-${fighter.ref}`,
+          from,
+          to,
+          round: battle.round,
+          // L'allure des coups de chacun : celle de la famille qui domine chez lui.
+          side: ('rounds' in fighter ? 'ally' : 'foe') as 'ally' | 'foe',
+          family: strikerFamily(fighter),
+          back: target.target === fighter.ref ? strikerFamily(target) : null,
+        },
+      ]
     }),
   ),
+)
+
+/**
+ * Les coups qui volent à chaque manche, de chaque combattant vers sa cible : des flèches pour les
+ * archers, des traînées pour une charge de cavaliers, un éclair pour les mages, des étincelles pour
+ * les guerriers ; dorés pour les tiens, rouges pour les monstres.
+ */
+const shots = computed(() =>
+  clashes.value
+    .filter((clash) => clash.round > 0)
+    .flatMap((clash) => {
+      const first = { key: `${clash.key}-aller`, round: clash.round, from: clash.from, to: clash.to, side: clash.side, family: clash.family }
+      if (!clash.back) return [first]
+      const side = clash.side === 'ally' ? ('foe' as const) : ('ally' as const)
+      return [first, { key: `${clash.key}-retour`, round: clash.round, from: clash.to, to: clash.from, side, family: clash.back }]
+    })
+    .map((one) => ({ ...one, angle: aimAt(one.from, one.to) })),
 )
 
 // Les épées croisées de chaque mêlée, avec le numéro de la manche : entre ta première troupe et sa
@@ -989,9 +1017,25 @@ const battles = computed(() =>
       <text v-if="band.sublabel" class="map-sublabel raid-state" y="72">{{ band.sublabel }}</text>
       <template v-if="band.fight">
         <HealthBar :ratio="band.fight.ratio" :y="-54" foe />
-        <text v-if="band.fight.taken > 0" :key="`band-dealt-${band.fight.round}`" class="float-damage foe" y="-70">
-          −{{ formatShort(band.fight.taken) }}
+        <text
+          v-if="band.fight.taken > 0"
+          :key="`band-dealt-${band.fight.round}`"
+          class="float-damage foe"
+          :class="{ crit: band.fight.crits > 0 }"
+          y="-70"
+        >
+          {{ band.fight.crits > 0 ? '💥 ' : '' }}−{{ formatShort(band.fight.taken) }}
         </text>
+        <text v-if="band.fight.dodged > 0" :key="`band-dodged-${band.fight.round}`" class="float-tag dodge" x="46" y="-40">
+          💨 ×{{ band.fight.dodged }}
+        </text>
+        <text v-if="band.fight.regen > 0" :key="`band-regen-${band.fight.round}`" class="float-damage regen" y="-94">
+          ♻️ +{{ formatShort(band.fight.regen) }}
+        </text>
+        <!-- Étourdie par la compétence d'un héros : elle ne frappe pas de la manche -->
+        <g v-if="band.fight.stunned" :key="`band-stun-${band.fight.round}`" class="stun" transform="translate(0 -34)">
+          <text class="emoji" font-size="24">💫</text>
+        </g>
         <!-- Le cône de flammes du dragon l'a touchée ; un dragon de Givre l'affaiblit pour la manche suivante -->
         <text v-if="band.fight.burned" :key="`band-burned-${band.fight.round}`" class="emoji flame-burst" font-size="46">
           🔥
@@ -1041,11 +1085,41 @@ const battles = computed(() =>
       <text class="map-label" y="-44">{{ army.size }}</text>
       <template v-if="army.fight">
         <HealthBar :ratio="army.fight.ratio" :y="-74" />
-        <text v-if="army.fight.taken > 0" :key="`army-taken-${army.fight.round}`" class="float-damage ally" y="-90">
-          −{{ formatShort(army.fight.taken) }}
+        <text
+          v-if="army.fight.taken > 0"
+          :key="`army-taken-${army.fight.round}`"
+          class="float-damage ally"
+          :class="{ crit: army.fight.crits > 0 }"
+          y="-90"
+        >
+          {{ army.fight.crits > 0 ? '💥 ' : '' }}−{{ formatShort(army.fight.taken) }}
         </text>
         <text v-if="army.fight.healed > 0" :key="`army-healed-${army.fight.round}`" class="float-damage heal" y="-114">
           +{{ formatShort(army.fight.healed) }}
+        </text>
+        <g v-if="army.fight.healed > 0" :key="`army-crosses-${army.fight.round}`" class="heal-rise">
+          <text class="cross" x="-20" y="-6">✚</text>
+          <text class="cross" x="14" y="-14">✚</text>
+          <text class="cross" x="2" y="8">✚</text>
+        </g>
+        <text v-if="army.fight.dodged > 0" :key="`army-dodged-${army.fight.round}`" class="float-tag dodge" x="-54" y="-58">
+          💨 ×{{ army.fight.dodged }}
+        </text>
+        <text v-if="army.fight.poisoned > 0" :key="`army-poison-${army.fight.round}`" class="float-tag poison" x="54" y="-58">
+          ☠️ −{{ formatShort(army.fight.poisoned) }}
+        </text>
+        <text v-if="army.fight.heroFell" :key="`army-hero-fell-${army.fight.round}`" class="float-tag hurt" x="30" y="-50">
+          🤕
+        </text>
+        <!-- La compétence de son héros : une bannière qui se déploie -->
+        <g v-if="army.fight.skill" transform="translate(0 -142)">
+          <g :key="`army-skill-${army.fight.round}`" class="skill-banner">
+            <rect x="-110" y="-17" width="220" height="34" rx="17" class="skill-ribbon" />
+            <text class="skill-text">{{ army.fight.skill.icon }} {{ army.fight.skill.name }} !</text>
+          </g>
+        </g>
+        <text v-if="army.fight.fled" :key="`army-fled-${army.fight.round}`" class="float-tag fled" y="-170">
+          🏳️ Ils fuient !
         </text>
         <!-- Ses lanceurs de sorts viennent de lancer leurs sorts -->
         <text v-if="army.fight.spells" :key="`army-spells-${army.fight.round}`" class="emoji spell-burst" font-size="24" x="-36" y="-30">
@@ -1055,11 +1129,34 @@ const battles = computed(() =>
       </g>
     </g>
 
-    <!-- Les mêlées en cours : les étincelles des coups, et les épées croisées avec le numéro de la manche -->
-    <g v-for="clash in clashes" :key="`sparks-${clash.key}`" class="battle" aria-hidden="true">
-      <g v-if="clash.round > 0" :key="`sparks-${clash.round}`">
-        <circle r="6" class="spark ally" :cx="clash.from.x" :cy="clash.from.y" :style="shot(clash.from, clash.to)" />
-        <circle r="6" class="spark foe" :cx="clash.to.x" :cy="clash.to.y" :style="shot(clash.to, clash.from)" />
+    <!-- Les mêlées en cours : les coups qui volent (selon qui frappe), et les épées croisées avec le numéro de la manche -->
+    <g v-for="one in shots" :key="`shot-${one.key}`" class="battle" aria-hidden="true">
+      <g :key="`shot-${one.round}`" :transform="`translate(${one.from.x} ${one.from.y})`" :class="one.side">
+        <!-- Des flèches -->
+        <template v-if="one.family === 'archer'">
+          <g v-for="i in 3" :key="i" class="shot-flight" :style="{ ...shot(one.from, one.to), animationDelay: `${(i - 1) * 0.12}s` }">
+            <g :transform="`rotate(${one.angle}) translate(0 ${(i - 2) * 7})`">
+              <path class="arrow" d="M-13 0 H9 M9 0 L3 -4 M9 0 L3 4" />
+            </g>
+          </g>
+        </template>
+        <!-- Une charge : des traînées qui filent vers la cible -->
+        <g v-else-if="one.family === 'rider'" class="shot-flight charge" :style="shot(one.from, one.to)">
+          <g :transform="`rotate(${one.angle})`">
+            <line class="streak" x1="-30" y1="-6" x2="0" y2="-6" />
+            <line class="streak" x1="-38" y1="5" x2="-6" y2="5" />
+          </g>
+        </g>
+        <!-- Un éclair de magie -->
+        <g v-else-if="one.family === 'mage'" class="shot-flight" :style="shot(one.from, one.to)">
+          <circle r="11" class="bolt-halo" />
+          <circle r="5" class="bolt-core" />
+        </g>
+        <!-- Des étincelles -->
+        <template v-else>
+          <circle r="6" class="spark" :style="shot(one.from, one.to)" />
+          <circle r="4" class="spark" :style="{ ...shot(one.from, one.to), animationDelay: '0.15s' }" />
+        </template>
       </g>
     </g>
     <g v-for="battle in battles" :key="`battle-${battle.key}`" class="battle" aria-hidden="true">

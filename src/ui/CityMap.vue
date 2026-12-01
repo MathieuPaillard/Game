@@ -157,6 +157,9 @@ const siege = computed(() => {
     foe: {
       ratio: start > 0 ? now / start : 0,
       taken: battle.round > 0 ? battle.foes.reduce((sum, foe) => sum + foe.taken, 0) : 0,
+      // Les coups critiques que les raids viennent de recevoir, et ceux qu'ils ont esquivés.
+      crits: battle.foes.reduce((sum, foe) => sum + fightFx(battle, foe).crits, 0),
+      dodged: battle.foes.reduce((sum, foe) => sum + fightFx(battle, foe).dodged, 0),
       // Le cône du dragon de la cité vient de toucher des raids.
       burned: battle.round > 0 && battle.foes.some((foe) => foe.burned === battle.round),
     },
@@ -393,8 +396,18 @@ function lairText(id: string): string {
       <!-- La vie des deux camps : tes défenseurs (en doré), puis les monstres (en rouge) -->
       <HealthBar :ratio="siege.city.ratio" :y="-72" :width="104" />
       <HealthBar :ratio="siege.foe.ratio" :y="-57" :width="104" foe />
-      <text v-if="siege.city.taken > 0" :key="`siege-taken-${siege.city.round}`" class="float-damage ally" x="-36" y="-92">
-        −{{ formatShort(siege.city.taken) }}
+      <text
+        v-if="siege.city.taken > 0"
+        :key="`siege-taken-${siege.city.round}`"
+        class="float-damage ally"
+        :class="{ crit: siege.city.crits > 0 }"
+        x="-36"
+        y="-92"
+      >
+        {{ siege.city.crits > 0 ? '💥 ' : '' }}−{{ formatShort(siege.city.taken) }}
+      </text>
+      <text v-if="siege.city.dodged > 0" :key="`siege-dodged-${siege.city.round}`" class="float-tag dodge" x="-100" y="-64">
+        💨 ×{{ siege.city.dodged }}
       </text>
       <text v-if="siege.city.healed > 0" :key="`siege-healed-${siege.city.round}`" class="float-damage heal" x="-36" y="-116">
         +{{ formatShort(siege.city.healed) }}
@@ -403,8 +416,18 @@ function lairText(id: string): string {
       <text v-if="siege.city.spells" :key="`siege-spells-${siege.city.round}`" class="emoji spell-burst" font-size="30" x="-74" y="-30">
         ✨
       </text>
-      <text v-if="siege.foe.taken > 0" :key="`siege-dealt-${siege.city.round}`" class="float-damage foe" x="36" y="-92">
-        −{{ formatShort(siege.foe.taken) }}
+      <text
+        v-if="siege.foe.taken > 0"
+        :key="`siege-dealt-${siege.city.round}`"
+        class="float-damage foe"
+        :class="{ crit: siege.foe.crits > 0 }"
+        x="36"
+        y="-92"
+      >
+        {{ siege.foe.crits > 0 ? '💥 ' : '' }}−{{ formatShort(siege.foe.taken) }}
+      </text>
+      <text v-if="siege.foe.dodged > 0" :key="`siege-foe-dodged-${siege.city.round}`" class="float-tag dodge" x="100" y="-64">
+        💨 ×{{ siege.foe.dodged }}
       </text>
     </g>
   </MapViewport>

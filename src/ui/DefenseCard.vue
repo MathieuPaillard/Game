@@ -21,6 +21,7 @@ import {
   type GameState,
   type Monsters,
 } from '../game/rules'
+import BattleScene from './BattleScene.vue'
 import { foeName } from './battleLog'
 import { formatAmount, formatArmy, formatDuration } from './format'
 import { bandName, incomingRaids, monstersIcon } from './world'
@@ -54,6 +55,8 @@ const siege = computed(() => {
   if (!battle || !city) return null
   const { troops, guards: guardsLeft } = allySurvivors(city)
   return {
+    battle,
+    city,
     raids: battle.foes.flatMap((foe) => (foe.band === null ? [] : [foe.band])),
     round: battle.round + 1,
     foe: battle.foes.map((foe) => foeName(foe.foe)).join(', '),
@@ -97,6 +100,7 @@ const aegis = computed(() => Math.round(spellBonus(props.state, 'siegeHealth') *
       <p>
         <strong>La cité est assiégée !</strong> {{ siege.foe }} · manche {{ siege.round }}.
       </p>
+      <BattleScene :battle="siege.battle" :ally="siege.city" />
       <p>
         Tes défenseurs : {{ siege.troops || 'plus aucune troupe' }}<template v-if="siege.guards">
           + 🧱 {{ siege.guards }} gardes</template

@@ -170,7 +170,7 @@ Boucle de jeu : récolter des ressources → construire et améliorer → entra�
 - **[Décidé]** **Un peu de hasard** : les coups portent ou manquent, sont esquivés ou critiques. Le hasard pèse sur les petites batailles, peu sur les grandes. Il est rejouable : le serveur et le navigateur tirent les mêmes nombres, et une partie avancée d'un coup ou seconde par seconde finit pareil (le 30 novembre 2026).
 - **[Décidé]** Les héros ont des **attributs à répartir**, une **compétence active**, et **se battent en personne** (le 30 novembre 2026).
 - **[Décidé]** Les héros portent de l'**équipement**, que laissent les monstres vaincus : du **butin rare** (le 30 novembre 2026).
-- **[Décidé]** À venir : des animations : une **scène de bataille**, des **coups propres à chaque troupe**, et des **chiffres qui parlent** (critiques, esquives, soins, états) (le 30 novembre 2026).
+- **[Décidé]** Les combats s'animent : une **scène de bataille**, des **coups propres à chaque troupe**, et des **chiffres qui parlent** (critiques, esquives, soins, états) (le 30 novembre 2026).
 - **[Proposition]** Les caractéristiques de chaque famille :
 
   | Famille | Armure | Résistance | Vitesse | Précision | Esquive | Critique |
@@ -217,6 +217,13 @@ Boucle de jeu : récolter des ressources → construire et améliorer → entra�
 - **[Proposition]** Le **coffre** garde 40 objets ; plein, il fond aussitôt les nouveaux en or. On peut aussi **fondre** un objet : 40 pièces d'or pour un commun, 120 pour un rare, 300 pour un épique, 800 pour un légendaire, au niveau 1 (25 % de plus par niveau). Fondre un objet épique ou légendaire demande un second toucher.
 - **[Proposition]** Un héros change d'équipement **à la cité**, pas pendant qu'il mène une armée : il prend un objet du coffre, et celui qu'il portait au même emplacement y retourne.
 - **[Proposition]** La fiche d'un héros montre son équipement, les objets du coffre qui pourraient aller à chaque emplacement (avec « Équiper »), et, dans ses attributs, la part qui vient de son équipement. Le coffre s'affiche sous les héros, avec « Fondre » pour chaque objet. Le rapport de bataille et le résumé « Bon retour » disent les objets trouvés.
+
+### Les animations des combats
+
+- **[Proposition]** La **scène de bataille** : en tête de la fiche d'une armée au combat (et de celle des Remparts pendant un siège), ton camp fait face à sa cible, groupe par groupe : chaque troupe, son effectif et une barre de vie, ton héros avec sa vie et sa rage (qui clignote quand elle est pleine), le dragon, et le moral des deux camps ; les monstres d'en face de même, avec leurs états (💫 étourdis, 🔥 brûlés, ❄️ gelés). À chaque manche, les pertes de chaque groupe s'envolent au-dessus de lui, et des étiquettes racontent la manche : la compétence du héros, les coups critiques, les esquives, le cône du dragon, les soins, le poison, les monstres étourdis ou qui se régénèrent, le héros qui tombe, les monstres qui fuient.
+- **[Proposition]** Les **coups propres à chaque troupe**, sur la carte : de chaque combattant vers sa cible volent, selon la famille qui domine chez lui, des **flèches** (archers), des **traînées** de charge (cavaliers), un **éclair** de magie (mages) ou des **étincelles** (guerriers) ; dorés pour les tiens, rouges pour les monstres. Des croix vertes ✚ montent d'une armée que ses soigneurs relèvent.
+- **[Proposition]** Les **chiffres qui parlent** : quand des coups critiques ont porté, les dégâts grossissent, dorés, avec 💥 ; les esquives (💨 ×N), le poison (☠️), la régénération (♻️), un monstre étourdi (💫 qui tournent), un héros qui tombe (🤕) et des monstres qui fuient (🏳️ « Ils fuient ! ») s'affichent sur la carte. La compétence d'un héros déploie une **bannière** à son nom au-dessus de son armée.
+- **[Proposition]** Pour qui préfère moins de mouvement (le réglage du téléphone), les coups qui volent et les croix disparaissent, et les chiffres et la bannière restent affichés, immobiles.
 
 ## 7. Le monde
 

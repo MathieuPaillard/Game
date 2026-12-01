@@ -17,6 +17,9 @@
   --heal: #8fd99b;
   /* Le mana des lanceurs de sorts. */
   --mana: #7fb4ff;
+  /* Le poison qui ronge une armée, et les monstres qui se régénèrent. */
+  --poison: #b5d94a;
+  --regen: #6fd1c4;
   /* Les raretés des objets : commun, rare, épique, légendaire. */
   --rarity-common: #b9b3a4;
   --rarity-rare: #6fa8ff;
@@ -689,6 +692,152 @@ textarea.text-input {
   fill: var(--heal);
 }
 
+/* Des coups critiques ont porté : le chiffre grossit, doré, et éclate. */
+.float-damage.crit {
+  font-size: 28px;
+  fill: var(--gilt);
+  animation: crit-pop 1.9s ease-out forwards;
+}
+
+@keyframes crit-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.6);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0) scale(1.25);
+  }
+  25% {
+    transform: translateY(-4px) scale(1);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-34px) scale(1);
+  }
+}
+
+/* Les monstres qui se régénèrent. */
+.float-damage.regen {
+  font-size: 18px;
+  fill: var(--regen);
+}
+
+/* Les petits mots d'une manche : les esquives, le poison, un héros à terre, des monstres qui fuient. */
+.float-tag {
+  font: 700 15px var(--font-body);
+  text-anchor: middle;
+  dominant-baseline: central;
+  paint-order: stroke;
+  stroke: var(--map-halo);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  fill: var(--parchment);
+  pointer-events: none;
+  animation: float-up 1.8s ease-out forwards;
+}
+
+.float-tag.dodge {
+  fill: var(--mana);
+}
+
+.float-tag.poison {
+  fill: var(--poison);
+}
+
+.float-tag.hurt {
+  font-size: 22px;
+}
+
+.float-tag.fled {
+  font-size: 18px;
+  fill: var(--gilt);
+}
+
+/* Étourdi : des étoiles qui tournent au-dessus de sa tête, le temps de la manche. */
+.stun {
+  pointer-events: none;
+}
+
+.stun .emoji {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: stun 1s linear infinite;
+}
+
+@keyframes stun {
+  0% {
+    transform: rotate(0deg) translateX(6px) rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg) translateX(6px) rotate(-360deg);
+  }
+}
+
+/* La compétence d'un héros : une bannière qui se déploie au-dessus de son armée, puis s'efface. */
+.skill-banner {
+  pointer-events: none;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: skill-banner 2.2s ease-out forwards;
+}
+
+.skill-ribbon {
+  fill: var(--gilt-deep);
+  stroke: var(--gilt);
+  stroke-width: 2px;
+}
+
+.skill-text {
+  font: 700 17px var(--font-body);
+  text-anchor: middle;
+  dominant-baseline: central;
+  fill: var(--gilt);
+}
+
+@keyframes skill-banner {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scaleX(0.3);
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(0) scaleX(1.05);
+  }
+  25% {
+    transform: scaleX(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+}
+
+/* Les soigneurs : des croix vertes qui montent de l'armée. */
+.heal-rise .cross {
+  font: 700 16px var(--font-body);
+  text-anchor: middle;
+  fill: var(--heal);
+  pointer-events: none;
+  opacity: 0;
+  animation: float-up 1.4s ease-out forwards;
+}
+
+.heal-rise .cross:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.heal-rise .cross:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
 /* Tes lanceurs de sorts viennent de lancer leurs sorts : une étincelle, qui s'envole comme la gerbe du dragon. */
 .spell-burst {
   pointer-events: none;
@@ -756,12 +905,64 @@ textarea.text-input {
   animation: shot 0.75s ease-in forwards;
 }
 
-.spark.ally {
+.spark.ally,
+.ally .spark {
   fill: var(--gilt);
 }
 
-.spark.foe {
+.spark.foe,
+.foe .spark {
   fill: var(--ember);
+}
+
+/* Les coups de chaque famille, qui volent comme les étincelles : des flèches (archers), des traînées
+   (une charge de cavaliers), un éclair (mages). Dorés pour les tiens, rouges pour les monstres. */
+.shot-flight {
+  pointer-events: none;
+  opacity: 0;
+  animation: shot 0.75s ease-in forwards;
+}
+
+.shot-flight.charge {
+  animation-duration: 0.5s;
+  animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
+}
+
+.arrow,
+.streak {
+  fill: none;
+  stroke-width: 3px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ally .arrow,
+.ally .streak {
+  stroke: var(--gilt);
+}
+
+.foe .arrow,
+.foe .streak {
+  stroke: var(--ember);
+}
+
+.streak {
+  stroke-width: 4px;
+  opacity: 0.8;
+}
+
+.bolt-halo {
+  opacity: 0.35;
+}
+
+.ally .bolt-halo,
+.ally .bolt-core {
+  fill: var(--mana);
+}
+
+.foe .bolt-halo,
+.foe .bolt-core {
+  fill: #c08cff;
 }
 
 @keyframes shot {
@@ -868,12 +1069,18 @@ textarea.text-input {
   }
 
   /* Sans mouvement, les dégâts de chaque manche restent affichés, immobiles (leur animation finissait
-     invisible) ; les étincelles et les nuages, qui ne sont que du mouvement, disparaissent. */
-  .float-damage {
+     invisible), comme les petits mots et la bannière d'un héros ; les étincelles, les coups qui volent,
+     les croix des soigneurs et les nuages, qui ne sont que du mouvement, disparaissent. */
+  .float-damage,
+  .float-tag,
+  .skill-banner {
     animation: none !important;
+    opacity: 1;
   }
 
   .spark,
+  .shot-flight,
+  .heal-rise,
   .cloud,
   .flame-burst,
   .spell-burst {

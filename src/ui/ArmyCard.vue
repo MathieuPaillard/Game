@@ -37,6 +37,7 @@ import {
   type Monsters,
   type Target,
 } from '../game/rules'
+import BattleScene from './BattleScene.vue'
 import ManaList from './ManaList.vue'
 import { foeName } from './battleLog'
 import { formatAmount, formatArmy, formatDuration } from './format'
@@ -184,6 +185,7 @@ const load = computed(() =>
       }}
     </p>
     <p v-if="eta !== null">Arrivée dans {{ formatDuration(eta) }}.</p>
+    <BattleScene v-if="fighting" :battle="fighting.battle" :ally="fighting.ally" />
     <div v-if="fight" class="fight">
       <p>
         <strong>Manche {{ fight.round + 1 }}</strong> : une manche toutes les quelques secondes, jusqu’à ce qu’un camp
