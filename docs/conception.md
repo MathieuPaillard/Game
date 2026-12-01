@@ -382,7 +382,9 @@ Puis, à la demande du propriétaire (le 29 novembre 2026), la **carte commune**
 5. Le territoire des guildes : les tours qui l'agrandissent ; les lieux saints à capturer et à défendre.
 6. Les attaques entre joueurs : les cités, les tours et les lieux saints.
 
-Ensuite : les éclaireurs et le brouillard de guerre, et le butin rare.
+Ensuite : les éclaireurs et le brouillard de guerre.
+
+Et, à la demande du propriétaire (le 30 novembre 2026), des **combats façon jeu de rôle**, en quatre étapes, toutes *faites* : les caractéristiques des troupes et des monstres, le moral et un peu de hasard ; les héros qui se battent en personne, avec leurs attributs et leur compétence active ; l'équipement des héros et le butin rare ; et les combats animés (la scène de bataille, les coups propres à chaque troupe, les chiffres qui parlent).
 
 - **[Décidé]** Pour les essais, un **mode d'essai** renforce les troupes du joueur, pour tester seul ce qui demande normalement plusieurs joueurs. Il ne sert qu'aux parties sans compte : le serveur le refuse.
 - **[Proposition]** Il s'active dans le Menu. Les troupes du joueur et son dragon frappent et encaissent alors 10 fois plus, y compris quand ils défendent la cité, et une étiquette « Essai ×10 » reste visible en haut de l'écran.
