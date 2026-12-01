@@ -12,6 +12,7 @@ import {
   type BuildingId,
   type AttributeId,
   type HeroId,
+  type SlotId,
   type SpellId,
   type TechId,
   type UnitId,
@@ -93,6 +94,9 @@ const emit = defineEmits<{
   recruit: [hero: HeroId]
   learn: [hero: HeroId, skill: string]
   raise: [hero: HeroId, attribute: AttributeId]
+  equip: [hero: HeroId, item: number]
+  unequip: [hero: HeroId, slot: SlotId]
+  salvage: [item: number]
   claim: [quest: string]
   cast: [spell: SpellId]
   hatch: []
@@ -671,7 +675,7 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="hud-btn"
-              :aria-label="heroesWaiting ? 'Héros (points de compétence à placer)' : 'Héros'"
+              :aria-label="heroesWaiting ? 'Héros (des points à placer)' : 'Héros'"
               :aria-pressed="panel?.kind === 'heroes'"
               @click="toggle('heroes')"
             >
@@ -796,6 +800,9 @@ onBeforeUnmount(() => {
           @recruit="(hero) => emit('recruit', hero)"
           @learn="(hero, skill) => emit('learn', hero, skill)"
           @raise="(hero, attribute) => emit('raise', hero, attribute)"
+          @equip="(hero, item) => emit('equip', hero, item)"
+          @unequip="(hero, slot) => emit('unequip', hero, slot)"
+          @salvage="(item) => emit('salvage', item)"
         />
 
         <TargetCard

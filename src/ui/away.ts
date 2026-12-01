@@ -10,10 +10,12 @@ import {
   freeBeds,
   getBuilding,
   getHeroDef,
+  getRarity,
   getSpell,
   getTech,
   getUnit,
   hospitalBeds,
+  itemName,
   questDone,
   siegeOf,
   type BattleReport,
@@ -99,6 +101,12 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
     if (was && hero.level > was.level) {
       events.push(`${getHeroDef(hero.id).name} atteint le niveau ${hero.level} : des points de compétence à placer.`)
     }
+  }
+  // Les objets trouvés par tes armées (et la cité), envoyés au coffre.
+  const found = after.reports.filter((report) => report.at > before.updatedAt).flatMap((report) => report.items ?? [])
+  if (found.length > 0) {
+    const names = found.map((item) => `${itemName(item)} (${getRarity(item.rarity).name.toLowerCase()})`)
+    events.push(`🎁 Trouvé${found.length > 1 ? 's' : ''}, au coffre : ${names.join(', ')}.`)
   }
   // Le dragon : il est né, ou il a grandi.
   if (before.dragon?.stage !== 'grown' && after.dragon?.stage === 'grown') {

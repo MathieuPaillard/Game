@@ -169,7 +169,8 @@ Boucle de jeu : récolter des ressources → construire et améliorer → entra�
 - **[Décidé]** Les combats font ressortir le côté jeu de rôle : chaque troupe et chaque monstre a des **caractéristiques** qui comptent au combat : la **défense** (l'armure) et la **résistance à la magie**, la **vitesse** (qui frappe le premier), la **précision**, l'**esquive** et les **coups critiques**, et le **moral** (le 30 novembre 2026).
 - **[Décidé]** **Un peu de hasard** : les coups portent ou manquent, sont esquivés ou critiques. Le hasard pèse sur les petites batailles, peu sur les grandes. Il est rejouable : le serveur et le navigateur tirent les mêmes nombres, et une partie avancée d'un coup ou seconde par seconde finit pareil (le 30 novembre 2026).
 - **[Décidé]** Les héros ont des **attributs à répartir**, une **compétence active**, et **se battent en personne** (le 30 novembre 2026).
-- **[Décidé]** À venir : de l'**équipement** pour les héros, avec du **butin rare** ; et des animations : une **scène de bataille**, des **coups propres à chaque troupe**, et des **chiffres qui parlent** (critiques, esquives, soins, états) (le 30 novembre 2026).
+- **[Décidé]** Les héros portent de l'**équipement**, que laissent les monstres vaincus : du **butin rare** (le 30 novembre 2026).
+- **[Décidé]** À venir : des animations : une **scène de bataille**, des **coups propres à chaque troupe**, et des **chiffres qui parlent** (critiques, esquives, soins, états) (le 30 novembre 2026).
 - **[Proposition]** Les caractéristiques de chaque famille :
 
   | Famille | Armure | Résistance | Vitesse | Précision | Esquive | Critique |
@@ -207,6 +208,15 @@ Boucle de jeu : récolter des ressources → construire et améliorer → entra�
   - 🧙‍♀️ Thalia, **Foudre en chaîne** ⚡ : 200 % de son attaque, par la magie, sur la cible et jusqu'à trois autres adversaires.
 - **[Proposition]** Quand le héros **tombe**, son armée perd 25 de moral d'un coup. Tombé, ou si toute son armée tombe, il se **repose 10 minutes** : il peut encore mener une armée (ses compétences comptent), mais sans se battre en personne.
 - **[Proposition]** La fiche d'un héros montre sa force au combat, sa compétence active, ses attributs (avec un bouton +1 par attribut) et ses compétences, et son repos s'il est blessé. Un point doré sur le bouton Héros signale des points à placer. La fiche d'une armée au combat montre la vie et la rage de son héros, et quand sa compétence part. Le journal du combat raconte chaque compétence et la chute du héros ; le rapport dit s'il est blessé. En composant une armée, un héros blessé porte 🤕, et la fiche prévient qu'il ne se battra pas.
+
+### L'équipement des héros
+
+- **[Proposition]** Un héros a trois **emplacements** : ⚔️ une arme, 🛡️ une armure et 💍 un bijou. Chaque objet donne des **points d'attributs**, selon sa sorte (une épée donne de la Force, un arc de l'Adresse, une robe de l'Esprit et un peu de Vigueur…) et sa **rareté** : **commun** (3 points), **rare** (6), **épique** (10) et **légendaire** (15), chacune de sa couleur. Son **niveau** est celui des monstres qui le gardaient : chaque niveau au-dessus du premier ajoute 25 % de ses points. Un objet légendaire porte un nom propre (la Lame de l'Aube, le Sceptre des Brumes…).
+- **[Proposition]** Douze sortes d'objets : l'Épée longue (Force), la Hache de guerre (Force et Vigueur), l'Arc de frêne (Adresse), le Bâton runique (Esprit) ; la Cotte de mailles (Vigueur), la Cuirasse (Vigueur et Force), la Cape de rôdeur (Adresse et Vigueur), la Robe d'arcaniste (Esprit et Vigueur) ; l'Anneau gravé (Esprit), l'Amulette de vie (Vigueur et Esprit), la Broche de faucon (Adresse) et le Talisman de guerre (Force et Adresse).
+- **[Proposition]** Le **butin** : un adversaire vaincu (ou qui fuit) laisse un objet avec une chance de 8 % pour une bande, 25 % pour un envahisseur, 15 % pour un raid, 40 % pour un camp, et toujours pour un raid du grand assaut et pour les chefs d'un grand campement (au moins rare ; épique ou mieux pour le seigneur). Sa rareté se tire au sort : 60 % commun, 28 % rare, 10 % épique, 2 % légendaire. L'objet revient à celui des tiens qui a le plus frappé l'adversaire ; il rejoint le **coffre de la cité** à la fin du combat, sauf si l'armée est anéantie (ou la cité pillée).
+- **[Proposition]** Le **coffre** garde 40 objets ; plein, il fond aussitôt les nouveaux en or. On peut aussi **fondre** un objet : 40 pièces d'or pour un commun, 120 pour un rare, 300 pour un épique, 800 pour un légendaire, au niveau 1 (25 % de plus par niveau). Fondre un objet épique ou légendaire demande un second toucher.
+- **[Proposition]** Un héros change d'équipement **à la cité**, pas pendant qu'il mène une armée : il prend un objet du coffre, et celui qu'il portait au même emplacement y retourne.
+- **[Proposition]** La fiche d'un héros montre son équipement, les objets du coffre qui pourraient aller à chaque emplacement (avec « Équiper »), et, dans ses attributs, la part qui vient de son équipement. Le coffre s'affiche sous les héros, avec « Fondre » pour chaque objet. Le rapport de bataille et le résumé « Bon retour » disent les objets trouvés.
 
 ## 7. Le monde
 

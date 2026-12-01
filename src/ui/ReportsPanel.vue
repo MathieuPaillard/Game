@@ -23,6 +23,7 @@ import {
 import { describeBattle, foesName, reportTitle } from './battleLog'
 import { formatAgo, formatAmount, formatArmy, formatDuration } from './format'
 import { heroWords } from './stats'
+import ItemLine from './ItemLine.vue'
 
 // Les derniers rapports de bataille, du plus récent au plus ancien, avec le journal de chaque combat.
 // Un siège se raconte du point de vue de la cité : ses défenseurs, ses gardes, ses blessés soignés.
@@ -170,6 +171,10 @@ function lootText(loot: Partial<Resources>): string {
           <p v-if="report.siege && lootText(report.siege.plunder)" class="lost">
             Pillé : {{ lootText(report.siege.plunder) }}
           </p>
+          <div v-if="report.items?.length" class="found">
+            <p class="won"><span aria-hidden="true">🎁</span> Trouvé, envoyé au coffre de la cité :</p>
+            <ItemLine v-for="item in report.items" :key="item.id" :item="item" />
+          </div>
           <p v-if="report.hero" :class="{ won: report.hero.levelsGained > 0, lost: report.hero.wounded }">{{ heroText(report.hero) }}</p>
           <p v-if="report.dragon" :class="{ won: report.dragon.levelsGained > 0, lost: report.dragon.wounded }">
             {{ dragonText(report) }}
@@ -196,6 +201,12 @@ function lootText(loot: Partial<Resources>): string {
 </template>
 
 <style scoped>
+.found {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
 .reports-panel {
   display: flex;
   flex-direction: column;

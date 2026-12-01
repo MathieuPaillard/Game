@@ -5,6 +5,8 @@ import {
   CAMP_KINDS,
   DRAGON_NATURES,
   GUILD_TECHS,
+  ITEM_KINDS,
+  RARITIES,
   GUILD_TECH_MAX_LEVEL,
   MORALE_MAX,
   QUESTS,
@@ -24,6 +26,7 @@ import {
   type Point,
   type RaceId,
   type Resources,
+  type SlotId,
 } from './config.ts'
 import { assaultAfter } from './events.ts'
 import { CAMPS, ENCAMPMENTS, GEOGRAPHY, soloStart } from './geography.ts'
@@ -35,6 +38,7 @@ import {
   emptyResources,
   emptyStats,
   emptyTechs,
+  getItemKind,
   getMonster,
   getUnit,
   noAttributes,
@@ -54,6 +58,7 @@ import {
   type GuildChange,
   type GuildLink,
   type Hero,
+  type Item,
   type ManaPool,
   type Monsters,
   type Siege,
@@ -109,7 +114,11 @@ const OLD_ENCAMPMENT: EncampmentId = 'crocs'
 
 /** Une partie enregistrée, peut-être par une version plus ancienne du jeu. */
 /** Un héros d'avant les attributs et les blessures. */
-type SavedHero = Omit<Hero, 'attributes' | 'restUntil'> & { attributes?: Partial<Attributes>; restUntil?: number | null }
+type SavedHero = Omit<Hero, 'attributes' | 'restUntil' | 'equipment'> & {
+  attributes?: Partial<Attributes>
+  restUntil?: number | null
+  equipment?: Partial<Record<SlotId, Item>>
+}
 
 type SavedState = Partial<Omit<GameState, 'reports' | 'bands' | 'battles' | 'armies' | 'heroes'>> & {
   heroes?: SavedHero[]
@@ -303,7 +312,11 @@ export function restoreState(saved: unknown): GameState | null {
         ...hero,
         attributes: { ...noAttributes(), ...hero.attributes },
         restUntil: hero.restUntil ?? null,
+        // Avant l'équipement, les héros ne portaient rien ; un objet qui n'existe plus est retiré.
+        equipment: restoreEquipment(hero.equipment),
       })),
+      // Avant l'équipement, le coffre était vide.
+      items: (state.items ?? []).filter(isItem),
       // Avant les créatures légendaires, personne n'avait de dragon.
       dragon: state.dragon ? withNature(state.dragon, state.seed ?? state.updatedAt | 0) : null,
       // Avant les héros, les armées partaient sans héros. Et avant les troupes propres à chaque race,
@@ -367,6 +380,28 @@ export function restoreState(saved: unknown): GameState | null {
     // Une partie abîmée (un champ qui n'a pas la bonne forme) : on ne peut pas la relire.
     return null
   }
+}
+
+/** Un objet relu : une sorte et une rareté qui existent, un numéro et un niveau entiers. */
+function isItem(item: unknown): item is Item {
+  if (!isObject(item)) return false
+  const { id, kind, rarity, level } = item as Partial<Item>
+  return (
+    Number.isInteger(id) &&
+    Number.isInteger(level) &&
+    (level ?? 0) >= 1 &&
+    ITEM_KINDS.some((def) => def.id === kind) &&
+    RARITIES.some((def) => def.id === rarity)
+  )
+}
+
+/** L'équipement d'un héros relu : seulement les objets qui existent encore, chacun à sa place. */
+function restoreEquipment(equipment: Partial<Record<SlotId, Item>> | undefined): Partial<Record<SlotId, Item>> {
+  const restored: Partial<Record<SlotId, Item>> = {}
+  for (const [slot, item] of Object.entries(equipment ?? {}) as [SlotId, unknown][]) {
+    if (isItem(item) && getItemKind(item.kind).slot === slot) restored[slot] = item
+  }
+  return restored
 }
 
 /**
@@ -640,6 +675,7 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
         poison: ally.poison ?? null,
         hero: ally.hero ?? null,
         inspired: ally.inspired ?? null,
+        found: (ally.found ?? []).filter(isItem),
       })),
       foes: battle.foes.map((foe) => ({
         ...foe,
@@ -687,6 +723,7 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
     poison: null,
     hero: null,
     inspired: null,
+    found: [],
   }
   const foe: FoeFighter = {
     ref: foeRef,

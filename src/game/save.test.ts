@@ -327,7 +327,7 @@ describe('restoreState', () => {
   it('un héros d’avant les attributs reçoit tous ses points ; dans une mêlée d’avant, il ne fait que commander', () => {
     const game = { ...newGame('humans', T0), bands: [], nextBandAt: null, encampments: {} }
     const ysolde = { id: 'ysolde' as const, level: 3, xp: 10, skills: { rally: 1 } }
-    const recruited = { ...game, heroes: [{ ...ysolde, attributes: noAttributes(), restUntil: null }] }
+    const recruited = { ...game, heroes: [{ ...ysolde, attributes: noAttributes(), restUntil: null, equipment: {} }] }
     const troops = { ...emptyArmy(), warrior: 30 }
     let fighting = startMarch({ ...recruited, troops }, { type: 'camp', camp: campNear('goblinCamp') }, troops, T0, 'ysolde')
     for (let t = T0 + 1000; fighting.battles.length === 0; t += 1000) fighting = advance(fighting, t)
@@ -339,7 +339,7 @@ describe('restoreState', () => {
       battles: [{ ...battle, allies: battle.allies.map(({ hero: _h, inspired: _i, ...ally }) => ally) }],
     }
     const restored = restoreState(JSON.parse(JSON.stringify(old)))!
-    expect(restored.heroes).toEqual([{ ...ysolde, attributes: noAttributes(), restUntil: null }])
+    expect(restored.heroes).toEqual([{ ...ysolde, attributes: noAttributes(), restUntil: null, equipment: {} }])
     expect(attributePoints(restored.heroes[0])).toBe(3 * HERO_ATTRIBUTE_POINTS)
     expect(restored.battles[0].allies[0]).toMatchObject({ hero: null, inspired: null })
     // Des attributs, un repos ou un héros au combat abîmés : la partie n'est pas reprise.
@@ -348,6 +348,32 @@ describe('restoreState', () => {
     expect(restoreState(JSON.parse(JSON.stringify(hurt({ restUntil: 'demain' }))))).toBeNull()
     const enraged = { ...fighting, battles: [{ ...battle, allies: [{ ...battle.allies[0], hero: { ...battle.allies[0].hero!, rage: 'pleine' } }] }] }
     expect(restoreState(JSON.parse(JSON.stringify(enraged)))).toBeNull()
+  })
+
+  it('l’équipement relu : les objets inconnus disparaissent, chacun reste à sa place ; avant, rien n’était trouvé', () => {
+    const game = newGame('humans', T0)
+    const sword = { id: 7, kind: 'sword' as const, rarity: 'rare' as const, level: 2 }
+    const old = {
+      ...game,
+      items: [sword, { id: 8, kind: 'trident', rarity: 'rare', level: 1 }, { id: 9, kind: 'ring', rarity: 'mythic', level: 1 }],
+      heroes: [
+        {
+          id: 'garrok' as const,
+          level: 2,
+          xp: 0,
+          skills: {},
+          // Une épée portée comme un bijou n'est pas à sa place.
+          equipment: { weapon: { ...sword, id: 10 }, jewel: { ...sword, id: 11 }, armor: { id: 12, kind: 'plate', rarity: 'epic', level: 'haut' } },
+        },
+      ],
+    }
+    const restored = restoreState(JSON.parse(JSON.stringify(old)))!
+    expect(restored.items).toEqual([sword])
+    expect(restored.heroes[0].equipment).toEqual({ weapon: { ...sword, id: 10 } })
+    // Une partie d'avant l'équipement : un coffre vide, des héros sans rien.
+    const before = restoreState(JSON.parse(JSON.stringify({ ...game, items: undefined, heroes: [{ id: 'thalia', level: 1, xp: 0, skills: {} }] })))!
+    expect(before.items).toEqual([])
+    expect(before.heroes[0].equipment).toEqual({})
   })
 
   it('oublie une bande sans monstres, qu’une ancienne version laissait parfois sur la carte', () => {

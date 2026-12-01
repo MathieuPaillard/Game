@@ -348,7 +348,7 @@ function lairText(id: string): string {
       :transform="`translate(${CITY_SPOTS.heroes.x} ${CITY_SPOTS.heroes.y})`"
       role="button"
       tabindex="0"
-      :aria-label="`Héros : ${heroes.count} à ton service${heroes.ready ? ', un point de compétence à placer' : ''}`"
+      :aria-label="`Héros : ${heroes.count} à ton service${heroes.ready ? ', des points à placer' : ''}`"
       :aria-pressed="selection?.kind === 'heroes'"
       @click.stop="emit('select', { kind: 'heroes' })"
       @keydown.enter.prevent="emit('select', { kind: 'heroes' })"

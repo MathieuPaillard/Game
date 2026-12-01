@@ -17,6 +17,11 @@
   --heal: #8fd99b;
   /* Le mana des lanceurs de sorts. */
   --mana: #7fb4ff;
+  /* Les raretés des objets : commun, rare, épique, légendaire. */
+  --rarity-common: #b9b3a4;
+  --rarity-rare: #6fa8ff;
+  --rarity-epic: #c08cff;
+  --rarity-legendary: #ffb347;
 
   --font-display: 'Grenze Gotisch', 'Palatino Linotype', Palatino, Georgia, serif;
   --font-body: 'Alegreya Sans', 'Segoe UI', system-ui, sans-serif;

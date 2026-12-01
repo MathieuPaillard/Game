@@ -1580,6 +1580,153 @@ export const HERO_FALL_MORALE = 25
 /** Tombé (ou resté sans armée), il se repose à la cité tout ce temps avant de se battre de nouveau en personne. */
 export const HERO_REST_SECONDS = 10 * 60
 
+// --- L'équipement des héros ---
+// Les monstres vaincus laissent parfois un objet : une arme, une armure ou un bijou, plus ou moins rare.
+// Il rejoint le coffre de la cité, et un héros l'équipe (à la cité) : chaque objet donne des points
+// d'attributs, d'autant plus qu'il est rare, et que les monstres qui le gardaient étaient forts.
+
+export type SlotId = 'weapon' | 'armor' | 'jewel'
+
+export interface SlotDef {
+  id: SlotId
+  name: string
+  icon: string
+  /** « Aucune arme », pour un emplacement vide. */
+  empty: string
+}
+
+/** Les trois emplacements d'un héros. */
+export const SLOTS: SlotDef[] = [
+  { id: 'weapon', name: 'Arme', icon: '⚔️', empty: 'Aucune arme' },
+  { id: 'armor', name: 'Armure', icon: '🛡️', empty: 'Aucune armure' },
+  { id: 'jewel', name: 'Bijou', icon: '💍', empty: 'Aucun bijou' },
+]
+
+export type RarityId = 'common' | 'rare' | 'epic' | 'legendary'
+
+export interface RarityDef {
+  id: RarityId
+  name: string
+  /** Les points d'attributs d'un objet de niveau 1 ; chaque niveau au-dessus en ajoute ITEM_LEVEL_STEP fois autant. */
+  points: number
+  /** Sa chance, quand un objet tombe (sans rareté minimale). */
+  chance: number
+  /** L'or qu'il rapporte, fondu, au niveau 1 (il grandit comme ses points). */
+  salvage: number
+}
+
+/** Les raretés, de la plus courante à la plus rare. */
+export const RARITIES: RarityDef[] = [
+  { id: 'common', name: 'Commun', points: 3, chance: 0.6, salvage: 40 },
+  { id: 'rare', name: 'Rare', points: 6, chance: 0.28, salvage: 120 },
+  { id: 'epic', name: 'Épique', points: 10, chance: 0.1, salvage: 300 },
+  { id: 'legendary', name: 'Légendaire', points: 15, chance: 0.02, salvage: 800 },
+]
+
+export type ItemKindId =
+  | 'sword'
+  | 'axe'
+  | 'bow'
+  | 'staff'
+  | 'mail'
+  | 'plate'
+  | 'cloak'
+  | 'robe'
+  | 'ring'
+  | 'amulet'
+  | 'brooch'
+  | 'talisman'
+
+export interface ItemKindDef {
+  id: ItemKindId
+  name: string
+  /** Le nom d'un objet légendaire de cette sorte : il n'y en a pas deux pareils. */
+  legend: string
+  icon: string
+  slot: SlotId
+  /** La part de ses points qui va à chaque attribut (leur somme fait 1). */
+  weights: Partial<Attributes>
+}
+
+export const ITEM_KINDS: ItemKindDef[] = [
+  // Les armes.
+  { id: 'sword', name: 'Épée longue', legend: 'Lame de l’Aube', icon: '🗡️', slot: 'weapon', weights: { strength: 1 } },
+  {
+    id: 'axe',
+    name: 'Hache de guerre',
+    legend: 'Fendeuse de montagnes',
+    icon: '🪓',
+    slot: 'weapon',
+    weights: { strength: 0.7, vigor: 0.3 },
+  },
+  { id: 'bow', name: 'Arc de frêne', legend: 'Arc du Vent d’Ouest', icon: '🏹', slot: 'weapon', weights: { agility: 1 } },
+  { id: 'staff', name: 'Bâton runique', legend: 'Sceptre des Brumes', icon: '🪄', slot: 'weapon', weights: { spirit: 1 } },
+  // Les armures.
+  { id: 'mail', name: 'Cotte de mailles', legend: 'Haubert des Sept Forges', icon: '⛓️', slot: 'armor', weights: { vigor: 1 } },
+  {
+    id: 'plate',
+    name: 'Cuirasse',
+    legend: 'Cuirasse du Dragon d’airain',
+    icon: '🛡️',
+    slot: 'armor',
+    weights: { vigor: 0.6, strength: 0.4 },
+  },
+  {
+    id: 'cloak',
+    name: 'Cape de rôdeur',
+    legend: 'Manteau d’Ombrefeuille',
+    icon: '🧥',
+    slot: 'armor',
+    weights: { agility: 0.6, vigor: 0.4 },
+  },
+  {
+    id: 'robe',
+    name: 'Robe d’arcaniste',
+    legend: 'Robe des Étoiles filantes',
+    icon: '👘',
+    slot: 'armor',
+    weights: { spirit: 0.7, vigor: 0.3 },
+  },
+  // Les bijoux.
+  { id: 'ring', name: 'Anneau gravé', legend: 'Anneau de la Lune pâle', icon: '💍', slot: 'jewel', weights: { spirit: 1 } },
+  {
+    id: 'amulet',
+    name: 'Amulette de vie',
+    legend: 'Cœur de la Forêt',
+    icon: '📿',
+    slot: 'jewel',
+    weights: { vigor: 0.5, spirit: 0.5 },
+  },
+  { id: 'brooch', name: 'Broche de faucon', legend: 'Plume du Grand Faucon', icon: '🪶', slot: 'jewel', weights: { agility: 1 } },
+  {
+    id: 'talisman',
+    name: 'Talisman de guerre',
+    legend: 'Talisman des Mille Batailles',
+    icon: '🧿',
+    slot: 'jewel',
+    weights: { strength: 0.5, agility: 0.5 },
+  },
+]
+
+/** Chaque niveau d'un objet au-dessus du premier ajoute cette part de ses points (et de sa valeur fondue). */
+export const ITEM_LEVEL_STEP = 0.25
+/**
+ * La chance qu'un adversaire vaincu laisse un objet, et sa rareté minimale : une bande, un envahisseur,
+ * un raid, un raid du grand assaut, un camp, un chef d'un grand campement (gardien, garde d'élite, tour),
+ * et son seigneur.
+ */
+export const ITEM_DROPS: Record<'band' | 'invader' | 'raid' | 'assault' | 'camp' | 'chief' | 'warlord', { chance: number; min: RarityId }> = {
+  band: { chance: 0.08, min: 'common' },
+  invader: { chance: 0.25, min: 'common' },
+  raid: { chance: 0.15, min: 'common' },
+  assault: { chance: 1, min: 'rare' },
+  camp: { chance: 0.4, min: 'common' },
+  chief: { chance: 1, min: 'rare' },
+  warlord: { chance: 1, min: 'epic' },
+}
+/** Le coffre de la cité garde au plus ce nombre d'objets ; plein, un objet trouvé est fondu aussitôt en or. */
+export const CHEST_MAX = 40
+
 // --- La carte des alentours ---
 
 /** Un point de la carte, en unités de carte. */

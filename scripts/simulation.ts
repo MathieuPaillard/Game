@@ -18,6 +18,7 @@ import {
   campEmptyUntil,
   checkAttribute,
   checkDragon,
+  checkEquip,
   checkHatch,
   checkHealing,
   checkMarch,
@@ -31,8 +32,11 @@ import {
   distance,
   dragonLevel,
   emptyArmy,
+  equipItem,
   getHero,
+  getItemKind,
   hatchEgg,
+  itemAttributes,
   learnSkill,
   maxTrainingBatch,
   netPerHour,
@@ -48,6 +52,7 @@ import {
   startHealing,
   startUpgrade,
   type GameState,
+  type Item,
   type Target,
 } from '../src/game/rules.ts'
 
@@ -154,6 +159,13 @@ function play(state: GameState, now: number): GameState {
   for (const [hero, attribute] of attributes) {
     if (getHero(g, hero) && checkAttribute(g, hero, attribute).ok) g = raiseAttribute(g, hero, attribute, now)
   }
+  // Son équipement : à la cité, Ysolde prend l'objet du coffre qui donne le plus de points, s'il vaut mieux que le sien.
+  const worth = (item: Item) => Object.values(itemAttributes(item)).reduce((sum, points) => sum + points, 0)
+  for (const item of [...g.items].sort((a, b) => worth(b) - worth(a))) {
+    const ysolde = getHero(g, 'ysolde')
+    const worn = ysolde?.equipment[getItemKind(item.kind).slot]
+    if (ysolde && (!worn || worth(worn) < worth(item)) && checkEquip(g, item.id, 'ysolde').ok) g = equipItem(g, item.id, 'ysolde', now)
+  }
 
   // Une recherche à la fois, la première possible.
   if (g.levels.academy > 0 && !g.research) {
@@ -234,6 +246,8 @@ for (let now = T0 + STEP; now <= T0 + LIMIT; now += STEP) {
 console.log(`\nFin : ${time(game.updatedAt - T0)} de jeu, ${game.quests.length} / ${QUESTS.length} objectifs.`)
 console.log('Bâtiments :', Object.entries(game.levels).map(([id, level]) => `${id} ${level}`).join(', '))
 console.log('Héros :', game.heroes.map((hero) => `${hero.id} niv. ${hero.level}`).join(', ') || 'aucun')
+const worn = game.heroes.flatMap((hero) => Object.values(hero.equipment).map((item) => `${hero.id} : ${item!.kind} ${item!.rarity} niv. ${item!.level}`))
+console.log('Équipement :', worn.join(', ') || 'aucun', `· coffre : ${game.items.length} objet(s)`)
 console.log(`Batailles gagnées : ${game.stats.victories} · bandes vaincues : ${game.stats.bandsDefeated}`)
 console.log(`Raids repoussés : ${game.stats.raidsRepelled} · pillages subis : ${pillages}`)
 console.log(`Dragon : ${game.dragon ? `${game.dragon.stage}, niveau ${dragonLevel(game)}` : 'aucun'}`)

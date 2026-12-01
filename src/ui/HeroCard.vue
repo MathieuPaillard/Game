@@ -8,8 +8,10 @@ import {
   RESOURCES,
   RESOURCE_IDS,
   SKILL_MAX_LEVEL,
+  SLOTS,
   type AttributeId,
   type HeroDef,
+  type SlotId,
 } from '../game/config'
 import {
   attributePoints,
@@ -17,27 +19,37 @@ import {
   checkRecruit,
   checkSkill,
   getHero,
+  getItemKind,
   getUnit,
   heroArmy,
   heroAttributes,
   heroFighting,
   heroResting,
   heroSteadiness,
+  itemAttributes,
   noAttributes,
   skillPoints,
   skillPower,
   xpToNextLevel,
   type GameState,
   type Hero,
+  type Item,
 } from '../game/rules'
+import ItemLine from './ItemLine.vue'
 import { formatAmount, formatDuration } from './format'
 import { heroWords, statLines } from './stats'
 import { armyStatusText } from './world'
 
 // La plaque d'un héros : à recruter, ou déjà à ton service, avec son expérience, sa force au combat,
-// sa compétence active, ses attributs et ses compétences.
+// sa compétence active, ses attributs, son équipement et ses compétences.
 const props = defineProps<{ hero: HeroDef; state: GameState; now: number }>()
-const emit = defineEmits<{ recruit: []; learn: [skill: string]; raise: [attribute: AttributeId] }>()
+const emit = defineEmits<{
+  recruit: []
+  learn: [skill: string]
+  raise: [attribute: AttributeId]
+  equip: [item: number]
+  unequip: [slot: SlotId]
+}>()
 
 const recruited = computed(() => getHero(props.state, props.hero.id))
 const locked = computed(() => !recruited.value && props.state.levels.castle < props.hero.castleLevel)
@@ -59,7 +71,8 @@ const rest = computed(() => {
 
 // Le héros tel qu'il est (ou tel qu'il arrivera, s'il n'est pas encore recruté).
 const shown = computed<Hero>(
-  () => recruited.value ?? { id: props.hero.id, level: 1, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null },
+  () =>
+    recruited.value ?? { id: props.hero.id, level: 1, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {} },
 )
 const fighting = computed(() => heroFighting(shown.value))
 const stats = computed(() => statLines({ family: fighting.value.family, stats: fighting.value.stats }))
@@ -72,12 +85,32 @@ const rageRounds = Math.ceil(RAGE_MAX / RAGE_PER_ROUND)
 
 const attributes = computed(() => {
   const values = heroAttributes(shown.value)
+  // Ce que lui apporte son équipement, attribut par attribut.
+  const worn = noAttributes()
+  for (const item of Object.values(shown.value.equipment)) {
+    if (!item) continue
+    const bonus = itemAttributes(item)
+    for (const attribute of ATTRIBUTES) worn[attribute.id] += bonus[attribute.id]
+  }
   return ATTRIBUTES.map((attribute) => ({
     attribute,
     value: values[attribute.id],
+    worn: worn[attribute.id],
     canRaise: recruited.value !== undefined && checkAttribute(props.state, props.hero.id, attribute.id).ok,
   }))
 })
+
+/** Les points d'un objet, pour classer ceux du coffre. */
+const worth = (item: Item) => Object.values(itemAttributes(item)).reduce((sum, points) => sum + points, 0)
+// Son équipement : un objet par emplacement, et ceux du coffre qui pourraient y aller. Il se change à la cité.
+const atHome = computed(() => recruited.value !== undefined && !army.value)
+const slots = computed(() =>
+  SLOTS.map((slot) => ({
+    slot,
+    item: recruited.value?.equipment[slot.id] ?? null,
+    choices: props.state.items.filter((item) => getItemKind(item.kind).slot === slot.id).sort((a, b) => worth(b) - worth(a)),
+  })),
+)
 
 const recruitCheck = computed(() => checkRecruit(props.state, props.hero.id))
 const cost = computed(() =>
@@ -176,7 +209,8 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
           <span class="skill-icon" aria-hidden="true">{{ item.attribute.icon }}</span>
           <div class="skill-text">
             <p>
-              <strong>{{ item.attribute.name }}</strong> {{ item.value }}
+              <strong>{{ item.attribute.name }}</strong> {{ item.value
+              }}<span v-if="item.worn > 0" class="muted"> (dont +{{ item.worn }} de son équipement)</span>
             </p>
             <p class="muted">{{ item.attribute.description }}</p>
           </div>
@@ -192,6 +226,38 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
         </li>
       </ul>
       <p v-if="steadiness > 0" class="muted">Son armée perd {{ percent(steadiness) }} de moral en moins.</p>
+    </section>
+
+    <section v-if="recruited" class="block" aria-label="Équipement">
+      <h4 class="block-title">Équipement</h4>
+      <ul class="slots">
+        <li v-for="entry in slots" :key="entry.slot.id" class="slot">
+          <p class="slot-name"><span aria-hidden="true">{{ entry.slot.icon }}</span> {{ entry.slot.name }}</p>
+          <ItemLine v-if="entry.item" :item="entry.item">
+            <button
+              v-if="atHome"
+              class="btn btn-small"
+              type="button"
+              :aria-label="`Retirer : ${entry.slot.name}`"
+              @click="emit('unequip', entry.slot.id)"
+            >
+              Retirer
+            </button>
+          </ItemLine>
+          <p v-else class="muted">{{ entry.slot.empty }}</p>
+          <details v-if="entry.choices.length && atHome" class="choices">
+            <summary>Dans le coffre ({{ entry.choices.length }})</summary>
+            <ul class="choice-list">
+              <li v-for="item in entry.choices" :key="item.id">
+                <ItemLine :item="item">
+                  <button class="btn btn-small" type="button" @click="emit('equip', item.id)">Équiper</button>
+                </ItemLine>
+              </li>
+            </ul>
+          </details>
+        </li>
+      </ul>
+      <p v-if="!atHome" class="reason">Dehors avec une armée : son équipement se change à la cité.</p>
     </section>
 
     <section class="block" aria-label="Compétences">
@@ -307,5 +373,43 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
   flex: none;
   min-width: 2.75rem;
   padding-inline: 0.6rem;
+}
+
+.slots,
+.choice-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.slot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.slot-name {
+  font-size: 0.85rem;
+  color: var(--faded);
+}
+
+.choices summary {
+  cursor: pointer;
+  color: var(--gilt);
+  font-size: 0.9rem;
+  padding-block: 0.2rem;
+}
+
+.choice-list {
+  margin-top: 0.35rem;
+}
+
+.btn-small {
+  flex: none;
+  padding: 0.3rem 0.6rem;
+  font-size: 0.85rem;
 }
 </style>

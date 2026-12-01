@@ -38,6 +38,10 @@ import {
   STRENGTH_ATTACK,
   VIGOR_DEFENSE,
   VIGOR_HEALTH,
+  CHEST_MAX,
+  ITEM_DROPS,
+  ITEM_LEVEL_STEP,
+  RARITIES,
   type CombatStats,
   type Resources,
   BAND_KINDS,
@@ -215,6 +219,16 @@ import {
   heroSteadiness,
   raiseAttribute,
   skillPower,
+  checkEquip,
+  checkUnequip,
+  equipItem,
+  foeLevel,
+  itemAttributes,
+  itemName,
+  salvageItem,
+  salvageValue,
+  unequipItem,
+  type Item,
   getMonster,
   getRace,
   getSpell,
@@ -249,7 +263,6 @@ import {
   raidMonsters,
   recruitHero,
   castleTier,
-  foeLevel,
   levelDuration,
   levelScale,
   plunderOf,
@@ -505,9 +518,9 @@ function withDragon(game: GameState, level = 1, nature: DragonNature = 'storm'):
   }
 }
 
-/** Un héros tout neuf : niveau 1, sans expérience, sans compétence ni attribut placé, en forme. */
+/** Un héros tout neuf : niveau 1, sans expérience, sans compétence ni attribut placé, en forme, sans équipement. */
 function newHero(id: HeroId, level = 1): Hero {
-  return { id, level, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null }
+  return { id, level, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {} }
 }
 
 /** Recrute un héros, avec ses compétences déjà apprises (sans dépendre de son expérience). */
@@ -3985,5 +3998,101 @@ describe('les héros au combat', () => {
     let step = start
     for (let t = start.updatedAt + 1000; t <= end; t += 1000) step = advance(step, t)
     expectSameGame(advance(start, end), step)
+  })
+})
+
+describe('l’équipement des héros', () => {
+  const sword: Item = { id: 901, kind: 'sword', rarity: 'common', level: 1 }
+  const axe: Item = { id: 902, kind: 'axe', rarity: 'rare', level: 1 }
+  const ring: Item = { id: 903, kind: 'ring', rarity: 'epic', level: 3 }
+  const points = (rarity: Item['rarity'], level = 1) =>
+    RARITIES.find((r) => r.id === rarity)!.points * (1 + ITEM_LEVEL_STEP * (level - 1))
+  /** La partie quand une armée de guerriers a vaincu une petite bande de cette sorte, posée près de la cité. */
+  function beat(kind: BandKindId, game = richGame({}, { warrior: 200 })): GameState {
+    const { game: placed, id } = withBand(game, nearCity(300), { goblin: 5 }, 1, kind)
+    return runUntil(quiet(startMarch(placed, toBand(id), army({ warrior: 200 }), T0)), (s) => s.reports.length > 0)
+  }
+
+  it('un objet donne des points d’attributs selon sa rareté, sa sorte et son niveau', () => {
+    expect(itemAttributes(sword)).toEqual({ ...noAttributes(), strength: Math.round(points('common')) })
+    // La hache partage les siens entre la Force et la Vigueur.
+    expect(itemAttributes(axe)).toEqual({
+      ...noAttributes(),
+      strength: Math.round(points('rare') * 0.7),
+      vigor: Math.round(points('rare') * 0.3),
+    })
+    expect(itemAttributes(ring).spirit).toBe(Math.round(points('epic', 3)))
+    // Un objet légendaire porte un nom propre ; fondu, un objet rapporte de l'or.
+    expect(itemName(sword)).toBe('Épée longue')
+    expect(itemName({ ...sword, rarity: 'legendary' })).toBe('Lame de l’Aube')
+    expect(salvageValue(ring).gold).toBeGreaterThan(salvageValue(sword).gold!)
+  })
+
+  it('un héros équipe un objet du coffre, à la cité ; celui qu’il portait y retourne', () => {
+    let game: GameState = { ...richGame({}, { warrior: 10 }), heroes: [newHero('garrok')], items: [sword, axe, ring] }
+    const born = heroAttributes(getHero(game, 'garrok')!)
+    game = equipItem(game, sword.id, 'garrok', T0)
+    expect(getHero(game, 'garrok')!.equipment).toEqual({ weapon: sword })
+    expect(game.items).toEqual([axe, ring])
+    expect(heroAttributes(getHero(game, 'garrok')!).strength).toBe(born.strength + itemAttributes(sword).strength)
+    expect(heroFighting(getHero(game, 'garrok')!).attack).toBeGreaterThan(heroFighting(newHero('garrok')).attack)
+    // Une autre arme : l'épée retourne au coffre.
+    game = equipItem(game, axe.id, 'garrok', T0)
+    expect(getHero(game, 'garrok')!.equipment).toEqual({ weapon: axe })
+    expect(game.items).toEqual([ring, sword])
+    game = equipItem(game, ring.id, 'garrok', T0)
+    expect(getHero(game, 'garrok')!.equipment).toEqual({ weapon: axe, jewel: ring })
+    // Il la rend.
+    game = unequipItem(game, 'garrok', 'weapon', T0)
+    expect(getHero(game, 'garrok')!.equipment).toEqual({ jewel: ring })
+    expect(game.items).toEqual([sword, axe])
+    expect(checkUnequip(game, 'garrok', 'weapon')).toEqual({ ok: false, reason: 'Rien à retirer' })
+    expect(checkEquip(game, 999, 'garrok')).toEqual({ ok: false, reason: 'Cet objet n’est pas dans le coffre' })
+    expect(checkEquip(game, sword.id, 'thalia')).toMatchObject({ ok: false })
+    // Dehors avec une armée, il ne change pas d'équipement.
+    const out = startMarch(game, toPoint(nearCity(100)), army({ warrior: 10 }), T0, 'garrok')
+    const away = { ok: false, reason: 'Garrok aux Deux Haches est dehors : son équipement se change à la cité' }
+    expect(checkEquip(out, sword.id, 'garrok')).toEqual(away)
+    expect(checkUnequip(out, 'garrok', 'jewel')).toEqual(away)
+  })
+
+  it('fondre un objet du coffre rapporte de l’or', () => {
+    const game: GameState = { ...richGame(), items: [sword, ring] }
+    const melted = salvageItem(game, ring.id, T0)
+    expect(melted.items).toEqual([sword])
+    expect(melted.resources.gold).toBe(game.resources.gold + salvageValue(ring).gold!)
+  })
+
+  it('un seigneur de guerre laisse toujours un objet épique ou mieux : il rejoint le coffre, et le rapport le dit', () => {
+    const end = beat('warlord')
+    expect(ITEM_DROPS.warlord.chance).toBe(1)
+    expect(end.items).toHaveLength(1)
+    const [item] = end.items
+    expect(['epic', 'legendary']).toContain(item.rarity)
+    expect(item.level).toBe(foeLevel('warlord', 1))
+    expect(end.reports[0].items).toEqual([item])
+    // Le même combat laisse le même objet.
+    expect(beat('warlord').items).toEqual(end.items)
+  })
+
+  it('plein, le coffre fond aussitôt les objets trouvés en or', () => {
+    const full = Array.from({ length: CHEST_MAX }, (_, i) => ({ ...sword, id: 1000 + i }))
+    const start = { ...richGame({}, { warrior: 200 }), items: full }
+    const end = beat('warlord', start)
+    expect(end.items).toEqual(full)
+    // (Le butin, lui, voyage avec l'armée jusqu'à la cité.)
+    const found = end.reports[0].items![0]
+    expect(end.resources.gold).toBeCloseTo(advance(start, end.updatedAt).resources.gold + salvageValue(found).gold!, 0)
+  })
+
+  it('anéantie, une armée perd les objets qu’elle avait trouvés', () => {
+    const { game, id } = withBand(richGame({}, { warrior: 30 }), nearCity(300), { troll: 30 }, 2, 'goblins')
+    const fighting = runUntil(quiet(startMarch(game, toBand(id), army({ warrior: 30 }), T0)), (s) => s.battles.length > 0)
+    const [battle] = fighting.battles
+    const holding = { ...fighting, battles: [{ ...battle, allies: [{ ...battle.allies[0], found: [ring] }] }] }
+    const end = withoutLuck(() => runUntil(allyBreath(holding), (s) => s.reports.length > 0))
+    expect(end.reports[0].outcome).toBe('defeat')
+    expect(end.reports[0].items).toBeUndefined()
+    expect(end.items).toEqual([])
   })
 })

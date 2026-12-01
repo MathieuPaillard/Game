@@ -31,6 +31,9 @@ const {
   recruit,
   learn,
   raise,
+  equip,
+  unequip,
+  salvage,
   claim,
   cast,
   hatch,
@@ -103,6 +106,9 @@ watch(
     @recruit="recruit"
     @learn="learn"
     @raise="raise"
+    @equip="equip"
+    @unequip="unequip"
+    @salvage="salvage"
     @claim="claim"
     @cast="cast"
     @hatch="hatch"

@@ -3,6 +3,7 @@
 // Le navigateur et le serveur utilisent exactement ces mêmes règles.
 
 import { counts, roundCap, statsOf, strike, total, type Stack, type StrikeResult } from './battle.ts'
+import { chance } from './chance.ts'
 import {
   CAMPS,
   ENCAMPMENTS,
@@ -226,6 +227,16 @@ import {
   type ActiveSkillDef,
   type AttributeId,
   type Attributes,
+  CHEST_MAX,
+  ITEM_DROPS,
+  ITEM_KINDS,
+  ITEM_LEVEL_STEP,
+  RARITIES,
+  type ItemKindDef,
+  type ItemKindId,
+  type RarityDef,
+  type RarityId,
+  type SlotId,
 } from './config.ts'
 
 // --- L'état de la partie ---
@@ -487,6 +498,16 @@ export interface Hero {
   attributes: Attributes
   /** Tombé au combat, il se repose jusqu'à cette heure (il mène encore une armée, sans se battre en personne) ; null s'il est en forme. */
   restUntil: number | null
+  /** Ce qu'il porte : un objet au plus par emplacement. */
+  equipment: Partial<Record<SlotId, Item>>
+}
+
+/** Un objet : une arme, une armure ou un bijou, de sa rareté et de son niveau (celui des monstres qui le gardaient). */
+export interface Item {
+  id: number
+  kind: ItemKindId
+  rarity: RarityId
+  level: number
 }
 
 /** Ce qu'a gagné le héros d'une armée dans une bataille. */
@@ -631,6 +652,8 @@ export interface AllyFighter extends FighterBase {
   hero: BattleHero | null
   /** Sa compétence active l'a inspirée : ses coups ont ce bonus jusqu'à la manche `until` comprise ; null sinon. */
   inspired: { attack: number; until: number } | null
+  /** Les objets qu'ont laissés les adversaires qu'elle a le plus frappés : ils rejoindront le coffre de la cité. */
+  found: Item[]
 }
 
 /** L'autre camp : une bande de monstres (ou un raid), ou les défenseurs d'un camp. */
@@ -716,6 +739,8 @@ export interface BattleReport {
   dragon: DragonGain | null
   /** À bout de moral, l'armée a fui : elle est rentrée à la cité avec ses survivants. */
   routed?: true
+  /** Les objets trouvés, envoyés au coffre de la cité (absent : aucun). */
+  items?: Item[]
 }
 
 /** Ce que le joueur a accompli depuis le début de la partie : les quêtes en tiennent compte. */
@@ -760,6 +785,8 @@ export interface GameState {
   trainings: Training[]
   /** Les héros recrutés, dans l'ordre de leur arrivée. */
   heroes: Hero[]
+  /** Le coffre de la cité : les objets qui attendent un héros (CHEST_MAX au plus). */
+  items: Item[]
   /** Le dragon (ou son œuf), une fois gagné par une quête ; null avant. */
   dragon: Dragon | null
   /** Les armées sorties de la cité, sur la carte des alentours : pas plus que maxArmies(). */
@@ -840,6 +867,7 @@ export function newGame(race: RaceId, now: number, seed = now): GameState {
     healing: null,
     trainings: [],
     heroes: [],
+    items: [],
     dragon: null,
     armies: [],
     battles: [],
@@ -1974,11 +2002,16 @@ export function noAttributes(): Attributes {
   return { strength: 0, agility: 0, spirit: 0, vigor: 0 }
 }
 
-/** Ses attributs : ceux de sa naissance, plus ceux qu'il a placés. */
+/** Ses attributs : ceux de sa naissance, ceux qu'il a placés, et ceux de son équipement. */
 export function heroAttributes(hero: Hero): Attributes {
   const born = getHeroDef(hero.id).attributes
   const attributes = noAttributes()
   for (const id of ATTRIBUTE_IDS) attributes[id] = born[id] + (hero.attributes[id] ?? 0)
+  for (const item of Object.values(hero.equipment)) {
+    if (!item) continue
+    const bonus = itemAttributes(item)
+    for (const id of ATTRIBUTE_IDS) attributes[id] += bonus[id]
+  }
   return attributes
 }
 
@@ -2060,6 +2093,162 @@ function battleHero(state: GameState, heroId: HeroId, healthFactor: number, at: 
   return { id: heroId, attack: fighting.attack, start: health, health, rage: 0 }
 }
 
+// --- L'équipement : les objets que laissent les monstres, le coffre de la cité, et ce que portent les héros ---
+
+export function getItemKind(id: ItemKindId): ItemKindDef {
+  return byId(ITEM_KINDS, id)
+}
+
+export function getRarity(id: RarityId): RarityDef {
+  return byId(RARITIES, id)
+}
+
+/** Le nom d'un objet : celui de sa sorte, ou, pour un objet légendaire, son nom propre. */
+export function itemName(item: Item): string {
+  const kind = getItemKind(item.kind)
+  return item.rarity === 'legendary' ? kind.legend : kind.name
+}
+
+/** Ce qu'un objet de cette rareté et de ce niveau vaut, par rapport au niveau 1 : 1, plus ITEM_LEVEL_STEP par niveau. */
+function itemGrowth(level: number): number {
+  return 1 + ITEM_LEVEL_STEP * (level - 1)
+}
+
+/** Les points d'attributs qu'un objet donne à celui qui le porte : ses points, partagés selon sa sorte. */
+export function itemAttributes(item: Item): Attributes {
+  const weights = getItemKind(item.kind).weights
+  const points = getRarity(item.rarity).points * itemGrowth(item.level)
+  const attributes = noAttributes()
+  for (const id of ATTRIBUTE_IDS) {
+    const weight = weights[id] ?? 0
+    if (weight > 0) attributes[id] = Math.max(1, Math.round(points * weight))
+  }
+  return attributes
+}
+
+/** L'or que rapporte un objet fondu. */
+export function salvageValue(item: Item): Partial<Resources> {
+  return { gold: Math.round(getRarity(item.rarity).salvage * itemGrowth(item.level)) }
+}
+
+/** Les chefs d'un grand campement (pas son seigneur, qui laisse mieux encore). */
+const CHIEF_KINDS: BandKindId[] = ['keeper', 'eliteGuard', 'watchtower']
+
+/**
+ * L'objet que laisse un adversaire vaincu, ou rien : tiré au sort (toujours le même pour la même
+ * bataille et le même adversaire), selon ITEM_DROPS. Son niveau est celui que voit le joueur.
+ */
+function itemDrop(state: GameState, battleId: number, foe: FoeFighter): Omit<Item, 'id'> | null {
+  const kind = foe.foe
+  let drop: { chance: number; min: RarityId }
+  let level: number
+  if (kind.type === 'camp') {
+    drop = ITEM_DROPS.camp
+    level = getCampKind(kind.kind).level
+  } else if (kind.type === 'band') {
+    level = foeLevel(kind.kind, kind.level)
+    drop = kind.assault
+      ? ITEM_DROPS.assault
+      : kind.raid
+        ? ITEM_DROPS.raid
+        : kind.invasion
+          ? ITEM_DROPS.invader
+          : kind.kind === 'warlord'
+            ? ITEM_DROPS.warlord
+            : CHIEF_KINDS.includes(kind.kind)
+              ? ITEM_DROPS.chief
+              : ITEM_DROPS.band
+  } else {
+    return null
+  }
+  const key = [state.seed, battleId, foe.ref]
+  if (chance(...key, 'objet') >= drop.chance) return null
+  // La rareté, parmi celles qui ne sont pas en dessous du minimum, selon leurs chances.
+  const rarities = RARITIES.slice(RARITIES.findIndex((rarity) => rarity.id === drop.min))
+  let roll = chance(...key, 'rareté') * rarities.reduce((sum, rarity) => sum + rarity.chance, 0)
+  let rarity = rarities[rarities.length - 1]
+  for (const candidate of rarities) {
+    if (roll < candidate.chance) {
+      rarity = candidate
+      break
+    }
+    roll -= candidate.chance
+  }
+  const itemKind = ITEM_KINDS[Math.floor(chance(...key, 'sorte') * ITEM_KINDS.length)]
+  return { kind: itemKind.id, rarity: rarity.id, level }
+}
+
+/** Des objets trouvés rejoignent le coffre de la cité ; plein (CHEST_MAX), chacun est fondu aussitôt en or. */
+function stash(state: GameState, items: Item[]): GameState {
+  let next = state
+  for (const item of items) {
+    next =
+      next.items.length < CHEST_MAX
+        ? { ...next, items: [...next.items, item] }
+        : { ...next, resources: addResources(next.resources, salvageValue(item)) }
+  }
+  return next
+}
+
+/** Un héros change d'équipement à la cité, pas pendant qu'il mène une armée. */
+function checkAtHome(state: GameState, heroId: HeroId): Check {
+  if (!getHero(state, heroId)) return { ok: false, reason: 'Recrute d’abord ce héros' }
+  if (heroArmy(state, heroId)) {
+    return { ok: false, reason: `${getHeroDef(heroId).name} est dehors : son équipement se change à la cité` }
+  }
+  return { ok: true }
+}
+
+export function checkEquip(state: GameState, itemId: number, heroId: HeroId): Check {
+  if (!state.items.some((item) => item.id === itemId)) return { ok: false, reason: 'Cet objet n’est pas dans le coffre' }
+  return checkAtHome(state, heroId)
+}
+
+/** Un héros prend un objet du coffre ; celui qu'il portait au même emplacement y retourne. */
+export function equipItem(state: GameState, itemId: number, heroId: HeroId, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkEquip(current, itemId, heroId)
+  if (!check.ok) throw new Error(check.reason)
+  const item = current.items.find((candidate) => candidate.id === itemId)!
+  const slot = getItemKind(item.kind).slot
+  const hero = getHero(current, heroId)!
+  const previous = hero.equipment[slot]
+  const items = [...current.items.filter((candidate) => candidate.id !== itemId), ...(previous ? [previous] : [])]
+  return updateHero({ ...current, items }, { ...hero, equipment: { ...hero.equipment, [slot]: item } })
+}
+
+export function checkUnequip(state: GameState, heroId: HeroId, slot: SlotId): Check {
+  if (!getHero(state, heroId)?.equipment[slot]) return { ok: false, reason: 'Rien à retirer' }
+  return checkAtHome(state, heroId)
+}
+
+/** Un héros rend un objet au coffre (même plein : rien ne se perd). */
+export function unequipItem(state: GameState, heroId: HeroId, slot: SlotId, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkUnequip(current, heroId, slot)
+  if (!check.ok) throw new Error(check.reason)
+  const hero = getHero(current, heroId)!
+  const { [slot]: item, ...equipment } = hero.equipment
+  return updateHero({ ...current, items: [...current.items, item!] }, { ...hero, equipment })
+}
+
+export function checkSalvage(state: GameState, itemId: number): Check {
+  return state.items.some((item) => item.id === itemId) ? { ok: true } : { ok: false, reason: 'Cet objet n’est pas dans le coffre' }
+}
+
+/** Fond un objet du coffre : il disparaît, et son or rejoint les réserves. */
+export function salvageItem(state: GameState, itemId: number, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkSalvage(current, itemId)
+  if (!check.ok) throw new Error(check.reason)
+  const item = current.items.find((candidate) => candidate.id === itemId)!
+  return {
+    ...current,
+    items: current.items.filter((candidate) => candidate.id !== itemId),
+    resources: addResources(current.resources, salvageValue(item)),
+  }
+}
+
 export function checkRecruit(state: GameState, heroId: HeroId): Check {
   const hero = getHeroDef(heroId)
   if (getHero(state, heroId)) return { ok: false, reason: 'Ce héros est déjà à ton service' }
@@ -2077,7 +2266,10 @@ export function recruitHero(state: GameState, heroId: HeroId, now: number): Game
   return {
     ...current,
     resources: addResources(current.resources, getHeroDef(heroId).cost, -1),
-    heroes: [...current.heroes, { id: heroId, level: 1, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null }],
+    heroes: [
+      ...current.heroes,
+      { id: heroId, level: 1, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {} },
+    ],
   }
 }
 
@@ -3077,6 +3269,7 @@ function armyFighter(state: GameState, army: FieldArmy, at: number, ambush: bool
     poison: null,
     hero: army.hero === null ? null : battleHero(state, army.hero, healthFactor, at),
     inspired: null,
+    found: [],
   }
   return { ...fighter, start: fighterHealth(fighter).now }
 }
@@ -3116,6 +3309,7 @@ function cityFighter(state: GameState, at: number): AllyFighter {
     poison: null,
     hero: null,
     inspired: null,
+    found: [],
   }
   return { ...fighter, start: fighterHealth(fighter).now }
 }
@@ -3874,10 +4068,21 @@ function foeFalls(state: GameState, battleId: number, ref: string, at: number): 
       },
     )
   }
-  let next = updateBattle(state, {
+  // Un objet, peut-être : il revient à celui des tiens qui l'a le plus frappé.
+  const drop = itemDrop(state, battleId, foe)
+  const finder = battle.allies.reduce<AllyFighter | undefined>(
+    (best, ally) => (!best || (foe.damageBy[ally.ref] ?? 0) > (foe.damageBy[best.ref] ?? 0) ? ally : best),
+    undefined,
+  )
+  const item: Item | null = drop && finder ? { id: state.nextId, ...drop } : null
+  let next = updateBattle(item ? { ...state, nextId: state.nextId + 1 } : state, {
     ...battle,
     foes: battle.foes.filter((f) => f.ref !== ref),
-    allies: battle.allies.map((ally, i) => ({ ...ally, loot: mergeLoot(ally.loot, shares[i]) })),
+    allies: battle.allies.map((ally, i) => ({
+      ...ally,
+      loot: mergeLoot(ally.loot, shares[i]),
+      found: item && ally.ref === finder?.ref ? [...ally.found, item] : ally.found,
+    })),
   })
   const stats = next.stats
   const kind = foe.foe
@@ -3959,7 +4164,10 @@ function leave(state: GameState, battleId: number, ref: string, at: number, outc
   }
   const room = army ? carryCapacity(next, survivors, army.hero) - loadSize(army.load) : 0
   const loot = outcome === 'defeat' ? {} : fitLoad(ally.loot, room)
-  const report = allyReport(ally, at, outcome, lost, hurt.wounded, enemyLost, loot, heroGain, withDragon.gain, null)
+  // Les objets trouvés partent au coffre de la cité ; anéantie, l'armée les perd.
+  const items = outcome === 'defeat' ? [] : ally.found
+  next = stash(next, items)
+  const report = allyReport(ally, at, outcome, lost, hurt.wounded, enemyLost, loot, heroGain, withDragon.gain, null, items)
   next = { ...next, reports: [report, ...next.reports].slice(0, MAX_REPORTS) }
   if (!army) return next
   if (armySize(survivors) === 0) {
@@ -3992,6 +4200,7 @@ function allyReport(
   hero: HeroGain | null,
   dragon: DragonGain | null,
   siege: SiegeReport | null,
+  items: Item[] = [],
 ): BattleReport {
   const foes = ally.met.map((m) => m.foe)
   return {
@@ -4014,6 +4223,7 @@ function allyReport(
     siege,
     dragon,
     ...(ally.routed && outcome === 'retreat' ? { routed: true as const } : {}),
+    ...(items.length > 0 ? { items } : {}),
   }
 }
 
@@ -4803,7 +5013,8 @@ function leaveCity(state: GameState, battle: Battle, ally: AllyFighter, at: numb
   const withDragon = dragonAfterBattle(state, ally, battleXp(enemyLost), at, outcome)
   const guards = ally.siege?.guards ?? 0
   const siege: SiegeReport = { guards, guardsLost: guards - guardsLeft, healed: emptyArmy(), plunder }
-  const report = allyReport(ally, at, outcome, lost, hurt.wounded, enemyLost, ally.loot, null, withDragon.gain, siege)
+  const items = outcome === 'defeat' ? [] : ally.found
+  const report = allyReport(ally, at, outcome, lost, hurt.wounded, enemyLost, ally.loot, null, withDragon.gain, siege, items)
   let next: GameState = {
     ...withDragon.state,
     troops,
@@ -4815,6 +5026,7 @@ function leaveCity(state: GameState, battle: Battle, ally: AllyFighter, at: numb
     nextRaidAt:
       outcome === 'defeat' ? Math.max(state.nextRaidAt ?? 0, at + RAID_RESPITE_SECONDS * SECOND) : state.nextRaidAt,
   }
+  next = stash(next, items)
   next = updateBattle(next, { ...battle, allies: battle.allies.filter((a) => a.ref !== CITY_REF) })
   if (outcome === 'victory') return next
   for (const other of battle.allies) if (other.ref !== CITY_REF) next = leave(next, battle.id, other.ref, at, 'draw')

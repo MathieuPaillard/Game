@@ -5,6 +5,7 @@ import {
   ATTRIBUTE_IDS,
   BUILDINGS,
   HEROES,
+  SLOTS,
   QUESTS,
   SPELLS,
   TECHS,
@@ -14,6 +15,7 @@ import {
   type AttributeId,
   type BuildingId,
   type HeroId,
+  type SlotId,
   type SpellId,
   type TechId,
   type UnitId,
@@ -24,6 +26,9 @@ import {
   castSpell,
   checkAttribute,
   checkCast,
+  checkEquip,
+  checkSalvage,
+  checkUnequip,
   checkClaim,
   checkDismiss,
   checkFinish,
@@ -39,6 +44,7 @@ import {
   claimQuest,
   dismissTroops,
   emptyArmy,
+  equipItem,
   finishNow,
   getHeroDef,
   hatchEgg,
@@ -46,12 +52,14 @@ import {
   orderArmy,
   raiseAttribute,
   recruitHero,
+  salvageItem,
   setTrial,
   startMarch,
   startHealing,
   startResearch,
   startTraining,
   startUpgrade,
+  unequipItem,
   type Check,
   type GameState,
   type Target,
@@ -70,6 +78,11 @@ export type Action =
   | { type: 'skill'; hero: HeroId; skill: string }
   /** Placer un point d'attribut d'un héros. */
   | { type: 'attribute'; hero: HeroId; attribute: AttributeId }
+  /** Un héros prend un objet du coffre (à la cité), ou en rend un. */
+  | { type: 'equip'; item: number; hero: HeroId }
+  | { type: 'unequip'; hero: HeroId; slot: SlotId }
+  /** Fondre un objet du coffre : il rapporte de l'or. */
+  | { type: 'salvage'; item: number }
   /** Recevoir la récompense d'un objectif atteint. */
   | { type: 'claim'; quest: string }
   /** Lancer un sort de la Tour des mages. */
@@ -116,6 +129,12 @@ export function checkAction(state: GameState, action: Action): Check {
       return checkSkill(state, action.hero, action.skill)
     case 'attribute':
       return checkAttribute(state, action.hero, action.attribute)
+    case 'equip':
+      return checkEquip(state, action.item, action.hero)
+    case 'unequip':
+      return checkUnequip(state, action.hero, action.slot)
+    case 'salvage':
+      return checkSalvage(state, action.item)
     case 'claim':
       return checkClaim(state, action.quest)
     case 'cast':
@@ -159,6 +178,12 @@ function run(state: GameState, action: Action, now: number): GameState {
       return learnSkill(state, action.hero, action.skill, now)
     case 'attribute':
       return raiseAttribute(state, action.hero, action.attribute, now)
+    case 'equip':
+      return equipItem(state, action.item, action.hero, now)
+    case 'unequip':
+      return unequipItem(state, action.hero, action.slot, now)
+    case 'salvage':
+      return salvageItem(state, action.item, now)
     case 'claim':
       return claimQuest(state, action.quest, now)
     case 'cast':
@@ -184,6 +209,7 @@ const CAMP_IDS = CAMPS.map((camp) => camp.id)
 const HERO_IDS = HEROES.map((hero) => hero.id)
 const QUEST_IDS = QUESTS.map((quest) => quest.id)
 const SPELL_IDS = SPELLS.map((spell) => spell.id)
+const SLOT_IDS = SLOTS.map((slot) => slot.id)
 /** Bien plus que ce qu'une armée peut compter : écarte seulement les nombres absurdes. */
 const MAX_COUNT = 1_000_000_000
 
@@ -227,6 +253,14 @@ export function parseAction(input: unknown): Action | null {
       return isOneOf(input.hero, HERO_IDS) && isOneOf(input.attribute, ATTRIBUTE_IDS)
         ? { type: 'attribute', hero: input.hero, attribute: input.attribute }
         : null
+    case 'equip':
+      return isCount(input.item) && isOneOf(input.hero, HERO_IDS) ? { type: 'equip', item: input.item, hero: input.hero } : null
+    case 'unequip':
+      return isOneOf(input.hero, HERO_IDS) && isOneOf(input.slot, SLOT_IDS)
+        ? { type: 'unequip', hero: input.hero, slot: input.slot }
+        : null
+    case 'salvage':
+      return isCount(input.item) ? { type: 'salvage', item: input.item } : null
     case 'hatch':
       return { type: 'hatch' }
     case 'march': {
