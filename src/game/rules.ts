@@ -237,6 +237,11 @@ import {
   type RarityDef,
   type RarityId,
   type SlotId,
+  MONSTER_ATTACK_SCALE,
+  MONSTER_CASTLE_POWER,
+  MONSTER_COUNT_SCALE,
+  MONSTER_GROWTH_MAX_CASTLE,
+  CAMP_CASTLE_OFFSET,
 } from './config.ts'
 
 // --- L'état de la partie ---
@@ -412,6 +417,12 @@ export interface Band {
   mana: ManaPool<MonsterId>
   /** Une bande d'invasion (elle s'en ira à la fin de l'invasion), ou null. */
   invasion: BandInvasion | null
+  /**
+   * Combien de fois plus de monstres qu'une bande (ou un raid) de sa sorte et de son niveau elle comptait en
+   * arrivant (bandGrowth, raidGrowth, ou MONSTER_COUNT_SCALE dans un grand campement) : chacun de ses monstres
+   * donne d'autant moins d'expérience.
+   */
+  growth: number
   /** Un raid du grand assaut de la semaine. */
   assault: boolean
 }
@@ -562,6 +573,8 @@ export interface BattleRound {
   skill?: { foes: number; damage: number }
   /** Son héros est tombé pendant la manche. */
   heroFell?: true
+  /** L'expérience que valent les monstres abattus pendant la manche (selon la taille de leur bande). */
+  xp?: number
 }
 
 /** Le héros dans une bataille : son attaque, sa vie au début de la bataille et ce qu'il en reste, sa rage. */
@@ -678,6 +691,8 @@ export interface FoeFighter extends FighterBase {
   regen: number
   /** La dernière manche où la compétence d'un héros l'a étourdi : il n'a pas frappé. */
   stunned?: number
+  /** Combien de fois plus de monstres que sa sorte et son niveau (Band.growth) : l'expérience qu'ils donnent en tient compte. */
+  growth: number
 }
 
 /** Une bataille en cours : une mêlée, avec une manche toutes les BATTLE_ROUND_SECONDS, jusqu'à ce qu'un camp tombe. */
@@ -3315,7 +3330,14 @@ function cityFighter(state: GameState, at: number): AllyFighter {
 }
 
 /** Des monstres qui entrent dans la mêlée, avec le mana de leurs lanceurs de sorts (au plein, pour un camp). */
-function monsterFighter(ref: string, foe: Foe, monsters: Monsters, at: number, mana = fullMana<MonsterId>(at)): FoeFighter {
+function monsterFighter(
+  ref: string,
+  foe: Foe,
+  monsters: Monsters,
+  at: number,
+  mana = fullMana<MonsterId>(at),
+  growth = 1,
+): FoeFighter {
   const enemies = standing(monsters)
   const health = monsterHealth(enemies)
   return {
@@ -3336,6 +3358,7 @@ function monsterFighter(ref: string, foe: Foe, monsters: Monsters, at: number, m
     crits: 0,
     evaded: 0,
     regen: 0,
+    growth,
   }
 }
 
@@ -3349,10 +3372,12 @@ function newFighter(state: GameState, ref: string, at: number, ambush: boolean):
   }
   if (kind === 'band') {
     const band = getBand(state, Number(id))
-    return band && monsterFighter(ref, bandFoe(band), band.monsters, at, band.mana)
+    return band && monsterFighter(ref, bandFoe(band), band.monsters, at, band.mana, band.growth)
   }
+  // Un camp : ses défenseurs, aussi nombreux que le veut sa sorte (campGrowth).
   const camp = getCamp(id)
-  return monsterFighter(ref, { type: 'camp', camp: camp.id, kind: camp.kind }, getCampKind(camp.kind).defenders, at)
+  const foe: Foe = { type: 'camp', camp: camp.id, kind: camp.kind }
+  return monsterFighter(ref, foe, campDefenders(camp.kind), at, fullMana<MonsterId>(at), campGrowth(camp.kind))
 }
 
 /** Ce combattant s'arrête pour se battre : une armée est au combat, une bande quitte sa ronde (ou sa marche). */
@@ -3439,6 +3464,15 @@ function battleXp(enemyLost: Monsters): number {
     (sum, [id, count]) => sum + count * getMonster(id).xp,
     0,
   )
+}
+
+/**
+ * L'expérience d'un combat, manche par manche : chaque monstre abattu vaut son expérience divisée par la
+ * taille de sa bande (FoeFighter.growth), si bien qu'une bande plus nombreuse n'en rapporte pas plus. Les
+ * manches d'avant cette règle (sans `xp`) comptent leurs monstres abattus entiers.
+ */
+function roundsXp(rounds: BattleRound[]): number {
+  return Math.round(rounds.reduce((sum, round) => sum + (round.xp ?? battleXp(round.enemyLost)), 0))
 }
 
 /** Les monstres présents : on oublie les sortes dont il ne reste personne. */
@@ -3592,7 +3626,7 @@ function foeStacks(foe: FoeFighter): { stacks: Stack[]; health: number[] } {
       const monster = getMonster(id)
       return {
         family: monster.family,
-        attack: monster.attack * spellPower(monster, foe.mana[id]),
+        attack: monster.attack * spellPower(monster, foe.mana[id]) * MONSTER_ATTACK_SCALE,
         health: monster.health,
         count: 0,
         stats: fightingStats(monster, foe.mana[id]),
@@ -3822,8 +3856,10 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
   // Ceux qui fuient à la fin de la manche, et ce que chacun des tiens combattait (pour son journal).
   const fleeing = new Set<string>()
 
-  // Les monstres reçoivent leurs coups ; ceux qu'ils perdent sont comptés à ceux des tiens qui les ont frappés.
+  // Les monstres reçoivent leurs coups ; ceux qu'ils perdent sont comptés à ceux des tiens qui les ont frappés,
+  // avec l'expérience qu'ils valent (selon la taille de leur bande).
   const kills = new Map<string, Monsters>()
+  const xpBy = new Map<string, number>()
   const foes = battle.foes.map((spent) => {
     const group = groups.get(spent.ref)!
     const ids = Object.keys(spent.enemies) as MonsterId[]
@@ -3840,6 +3876,7 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
         const tally = { ...(kills.get(strikers[k].from) ?? {}) }
         tally[id] = (tally[id] ?? 0) + count
         kills.set(strikers[k].from, tally)
+        xpBy.set(strikers[k].from, (xpBy.get(strikers[k].from) ?? 0) + (count * getMonster(id).xp) / spent.growth)
       })
     })
     // Les monstres qui se régénèrent (les trolls) : chacun de ceux qui sont encore debout retrouve une part
@@ -3929,6 +3966,7 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
       lost,
       enemyLost: kills.get(ally.ref) ?? {},
     }
+    if (kills.has(ally.ref)) played.xp = Math.round((xpBy.get(ally.ref) ?? 0) * 100) / 100
     const breath = breaths.get(ally.ref)
     if (breath) played.breath = { foes: breath.foes.length, damage: Math.round(breath.damage) }
     const skill = skills.get(ally.ref)
@@ -4143,7 +4181,7 @@ function leave(state: GameState, battleId: number, ref: string, at: number, outc
   const hurt = woundFallen(next, lost)
   next = hurt.state
   const enemyLost = addMonsters(ally.rounds.map((round) => round.enemyLost))
-  const xp = battleXp(enemyLost)
+  const xp = roundsXp(ally.rounds)
   const withDragon = dragonAfterBattle(next, ally, xp, at, outcome)
   next = withDragon.state
   const army = getArmy(next, ally.army)
@@ -4363,6 +4401,49 @@ export function aggroRadius(level: number): number {
 /** Les monstres d'une bande au complet, selon sa sorte et son niveau. */
 export function bandMonsters(kind: BandKindId, level: number): Monsters {
   return scaled(getBandKind(kind).monsters, BAND_GROWTH ** (level - 1))
+}
+
+/**
+ * Combien de fois plus de monstres une cité de ce Château trouve autour d'elle qu'au Château 1 (MONSTER_CASTLE_POWER),
+ * jusqu'au Château MONSTER_GROWTH_MAX_CASTLE.
+ */
+export function monsterGrowth(castle: number): number {
+  return levelScale(Math.min(castle, MONSTER_GROWTH_MAX_CASTLE), MONSTER_CASTLE_POWER)
+}
+
+/**
+ * Combien de fois plus de monstres que leur sorte et leur niveau comptent les bandes et les raids qui
+ * viennent autour de cette cité : MONSTER_COUNT_SCALE, et la croissance de la cité.
+ */
+export function bandGrowth(state: GameState): number {
+  return MONSTER_COUNT_SCALE * monsterGrowth(state.levels.castle)
+}
+
+/**
+ * Combien de fois plus de monstres que sa sorte compte un camp : il garde la force des monstres d'une cité au
+ * Château où on l'affronte d'ordinaire (son niveau + CAMP_CASTLE_OFFSET), quel que soit celui de la cité.
+ */
+export function campGrowth(kind: CampKindId): number {
+  return MONSTER_COUNT_SCALE * monsterGrowth(getCampKind(kind).level + CAMP_CASTLE_OFFSET)
+}
+
+/** Les défenseurs d'un camp de cette sorte. */
+export function campDefenders(kind: CampKindId): Monsters {
+  return scaled(getCampKind(kind).defenders, campGrowth(kind))
+}
+
+/**
+ * Combien de fois plus de monstres que raidMonsters compte un raid de cette cité : il a RAID_SIZE fois les
+ * monstres d'une bande de niveau 1 de son espèce, grandie avec la cité (bandGrowth). Son niveau, qui suit déjà
+ * le Château, ne le fait pas grandir une seconde fois ; seuls comptent les niveaux en plus du grand assaut.
+ */
+export function raidGrowth(state: GameState): number {
+  return bandGrowth(state) / BAND_GROWTH ** (raidLevel(state) - 1)
+}
+
+/** Les monstres d'une bande au complet, telle qu'elle est arrivée (selon sa taille, Band.growth). */
+export function fullBand(band: Band): Monsters {
+  return scaled(band.raid ? raidMonsters(band.kind, band.level) : bandMonsters(band.kind, band.level), band.growth)
 }
 
 /** Ce que rapporte la victoire sur une bande. */
@@ -4641,12 +4722,14 @@ function spawnBand(state: GameState, at: number): GameState {
         invader = { id: invasion.id, theme: invasion.theme.id, endsAt: invasion.endsAt }
       }
     }
+    const growth = bandGrowth(current)
     const band: Band = {
       id: current.nextId,
       kind,
       level,
       home: { ...home },
-      monsters: bandMonsters(kind, level),
+      monsters: scaled(bandMonsters(kind, level), growth),
+      growth,
       phase: values[3] * loopLength(patrolLoop(home)),
       since: at,
       direction: values[4] < 0.5 ? 1 : -1,
@@ -4705,7 +4788,8 @@ function placeEncampmentBand(state: GameState, id: EncampmentId, def: Encampment
     kind: def.kind,
     level: def.level,
     home: { ...def.home },
-    monsters: bandMonsters(def.kind, def.level),
+    monsters: scaled(bandMonsters(def.kind, def.level), MONSTER_COUNT_SCALE),
+    growth: MONSTER_COUNT_SCALE,
     phase: 0,
     since: at,
     direction: 1,
@@ -4853,7 +4937,8 @@ function spawnRaid(state: GameState, at: number): GameState {
     kind,
     level,
     home: { ...gate },
-    monsters: raidMonsters(kind, level),
+    monsters: scaled(raidMonsters(kind, level), raidGrowth(state)),
+    growth: raidGrowth(state),
     phase: 0,
     since: at,
     direction: 1,
@@ -4905,7 +4990,8 @@ function launchAssault(state: GameState, at: number): GameState {
       kind,
       level,
       home: { ...gate },
-      monsters: raidMonsters(kind, level),
+      monsters: scaled(raidMonsters(kind, level), raidGrowth(state)),
+      growth: raidGrowth(state),
       phase: 0,
       since: Math.max(at, since),
       direction: 1,
@@ -5010,7 +5096,7 @@ function leaveCity(state: GameState, battle: Battle, ally: AllyFighter, at: numb
   const hurt = woundFallen(state, lost)
   const enemyLost = addMonsters(ally.rounds.map((round) => round.enemyLost))
   const plunder = outcome === 'defeat' ? plunderOf(state, addMonsters(battle.foes.map(foeSurvivors))) : {}
-  const withDragon = dragonAfterBattle(state, ally, battleXp(enemyLost), at, outcome)
+  const withDragon = dragonAfterBattle(state, ally, roundsXp(ally.rounds), at, outcome)
   const guards = ally.siege?.guards ?? 0
   const siege: SiegeReport = { guards, guardsLost: guards - guardsLeft, healed: emptyArmy(), plunder }
   const items = outcome === 'defeat' ? [] : ally.found

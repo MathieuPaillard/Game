@@ -18,7 +18,6 @@ import {
   armySize,
   bandBattle,
   bandFoe,
-  bandMonsters,
   bandFighting,
   bandsNearPath,
   carryCapacity,
@@ -31,7 +30,9 @@ import {
   foeLevel,
   foeLoot,
   getBandKind,
+  campDefenders,
   campEmptyUntil,
+  fullBand,
   getCamp,
   getCampKind,
   getHeroDef,
@@ -42,7 +43,6 @@ import {
   heroResting,
   marchDuration,
   raidArrival,
-  raidMonsters,
   siegeOf,
   targetPosition,
   timeUntilFamine,
@@ -97,7 +97,7 @@ const info = computed(() => {
       kind: 'camp' as const,
       name: kind.name,
       level: kind.level,
-      monsters: kind.defenders,
+      monsters: campDefenders(camp.kind),
       loot: kind.loot,
       emptyUntil: campEmptyUntil(props.state, camp.id, props.now),
     }
@@ -105,7 +105,8 @@ const info = computed(() => {
   if (target.type === 'band') {
     const band = getBand(props.state, target.band)
     if (!band) return null
-    const full = band.raid ? raidMonsters(band.kind, band.level) : bandMonsters(band.kind, band.level)
+    // Ses monstres au complet, tels qu'elle est apparue : une bataille a pu en abattre.
+    const full = fullBand(band)
     return {
       key: `band-${band.id}`,
       kind: 'band' as const,

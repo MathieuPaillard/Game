@@ -2077,7 +2077,7 @@ export const CAMP_KINDS: CampKindDef[] = [
     id: 'wyvernNest',
     name: 'Nid de la vouivre',
     level: 5,
-    defenders: { wyvern: 4, boar: 16, troll: 3 },
+    defenders: { wyvern: 3, boar: 10, troll: 2 },
     loot: { food: 1500, wood: 1500, stone: 1500, gold: 800, mana: 500 },
   },
 ]
@@ -2376,6 +2376,35 @@ export const MAX_BAND_LEVEL = 5
  */
 export const BAND_TIER_LEVELS = 4
 export const BAND_GROWTH = 1.45
+
+// --- La force des monstres ---
+// Des réglages pour rendre les combats plus ou moins durs, sans toucher aux monstres un par un.
+// `npm run combats` montre ce que coûtent les combats typiques de chaque moment de la partie.
+
+/** Plus de monstres dans chaque bande, chaque camp, chaque raid et chaque grand campement : 2 = deux fois plus. */
+export const MONSTER_COUNT_SCALE = 2
+/** Les monstres frappent plus fort : 1.5 = 50 % de dégâts en plus. */
+export const MONSTER_ATTACK_SCALE = 1.5
+/**
+ * Les bandes et les raids qui viennent autour de la cité grandissent avec elle, comme les armées qu'elle lève :
+ * au Château n, ils comptent levelScale(n, MONSTER_CASTLE_POWER) fois plus de monstres qu'au Château 1 (en plus
+ * de MONSTER_COUNT_SCALE). Avec 2.5 : ×1,6 au Château 2, ×2,3 au Château 3, ×4,3 au Château 5, ×5,7 au Château 6,
+ * ×13 au Château 10. Un raid compte RAID_SIZE fois les monstres d'une bande de niveau 1 de son espèce, grandie
+ * avec la cité : son niveau, qui suit déjà le Château, ne le fait pas grandir une seconde fois (seuls comptent les
+ * niveaux en plus du grand assaut). L'expérience que donne un monstre est divisée d'autant : une bande plus
+ * nombreuse ne rapporte pas plus d'expérience.
+ */
+export const MONSTER_CASTLE_POWER = 2.5
+/**
+ * Au-delà de ce Château, la fin du premier palier, les monstres ne grandissent plus avec la cité : chaque palier
+ * amène des monstres plus forts, en bandes plus nombreuses, comme les rangs des troupes.
+ */
+export const MONSTER_GROWTH_MAX_CASTLE = RANK_STEP
+/**
+ * Un camp garde sa force, quel que soit le Château de la cité : celle des monstres d'une cité au Château
+ * (son niveau + CAMP_CASTLE_OFFSET), où on l'affronte d'ordinaire. Une cité plus grande finit par le dominer.
+ */
+export const CAMP_CASTLE_OFFSET = 1
 export const BAND_LOOT_GROWTH = 1.6
 /** Une bande sur quatre a un niveau de plus que ne le voudrait sa place (sans dépasser le plus fort de sa zone). */
 export const BAND_LEVEL_UP_CHANCE = 0.25

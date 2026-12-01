@@ -16,6 +16,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "simulation": "node --disable-warning=ExperimentalWarning scripts/simulation.ts",
+    "combats": "node --disable-warning=ExperimentalWarning scripts/combats.ts",
     "pacing": "node --disable-warning=ExperimentalWarning scripts/pacing.ts"
   },
   "dependencies": {

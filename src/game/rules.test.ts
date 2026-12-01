@@ -139,6 +139,12 @@ import {
   TRIAL_BOOST,
   CHASE_LEASH,
   CHASE_SPEED,
+  BAND_GROWTH,
+  CAMP_CASTLE_OFFSET,
+  MONSTER_ATTACK_SCALE,
+  MONSTER_CASTLE_POWER,
+  MONSTER_COUNT_SCALE,
+  MONSTER_GROWTH_MAX_CASTLE,
   ENCIRCLED_ATTACK_MALUS,
   MAX_ATTACKERS,
   REAR_ATTACK_BONUS,
@@ -152,9 +158,15 @@ import {
   aggroRadius,
   allySurvivors,
   armySize,
+  bandGrowth,
   bandLoot,
   bandMonsters,
   bandPosition,
+  campDefenders,
+  campGrowth,
+  fullBand,
+  monsterGrowth,
+  raidGrowth,
   bandsNearPath,
   buildingOutput,
   campEmptyUntil,
@@ -472,6 +484,7 @@ function withBand(
     mana: fullMana(game.updatedAt),
     invasion: null,
     assault: false,
+    growth: 1,
   }
   return { game: { ...game, bands: [...game.bands, band], nextId: game.nextId + 1 }, id: band.id }
 }
@@ -505,6 +518,7 @@ function withRaid(
     mana: fullMana(game.updatedAt),
     invasion: null,
     assault: false,
+    growth: 1,
   }
   return { game: { ...game, bands: [...game.bands, band], nextId: game.nextId + 1 }, id: band.id }
 }
@@ -1086,7 +1100,8 @@ describe('entretien des troupes', () => {
   it('une armée affamée se bat moins bien', () => {
     // Un adversaire assez fort pour que l'attaque compte à chaque manche (voir MIN_BATTLE_ROUNDS).
     const attack = (game: GameState) => {
-      const start = startMarch(game, toCamp(campOf('trollLair')), army({ warrior: 60 }), T0)
+      const { game: target, id } = withBand(game, nearCity(300), { troll: 2, goblin: 30, wolf: 15 }, 4, 'trolls')
+      const start = startMarch(target, toBand(id), army({ warrior: 60 }), T0)
       return runUntil(start, (s) => s.reports.length > 0).reports[0]
     }
     const hungry = attack(withFood(0, { warrior: 2060 }))
@@ -1193,7 +1208,7 @@ describe('les batailles', () => {
     expect(report.outcome).toBe('victory')
     expect(report.rounds.length).toBeGreaterThanOrEqual(MIN_BATTLE_ROUNDS)
     // Les loups tombent peu à peu : jamais plus d'un dixième de la meute à chaque manche.
-    const wolves = campKindOf(campOf('wolfDen')).defenders.wolf ?? 0
+    const wolves = campDefenders('wolfDen').wolf ?? 0
     for (const round of report.rounds) {
       expect(round.enemyLost.wolf ?? 0).toBeLessThanOrEqual(Math.ceil(wolves / MIN_BATTLE_ROUNDS))
     }
@@ -1276,9 +1291,10 @@ describe('les batailles', () => {
   })
 
   it('une armée ne rapporte que le butin qu’elle peut porter', () => {
-    const start = startMarch(richGame({}, { warrior: 30 }), toCamp(campOf('wolfDen')), army({ warrior: 30 }), T0)
+    // Une armée bien plus forte que la tanière : elle ne perd presque personne, donc presque pas de place.
+    const start = startMarch(richGame({}, { warrior: 1000 }), toCamp(campOf('wolfDen')), army({ warrior: 1000 }), T0)
     // Elle porte déjà presque tout ce qu'elle peut : il ne lui reste de la place que pour 200 ressources.
-    const capacity = carryCapacity(start, army({ warrior: 30 }))
+    const capacity = carryCapacity(start, army({ warrior: 1000 }))
     const loaded = { ...start, armies: start.armies.map((a) => ({ ...a, load: { stone: capacity - 200 } })) }
     const won = runUntil(loaded, (s) => s.reports.length > 0)
     const report = won.reports[0]
@@ -1310,7 +1326,7 @@ describe('les batailles', () => {
     const ally = allyIn(fighting)!
     const own = fighterHealth(ally)
     const foe = fighterHealth(foeIn(fighting)!)
-    const wolves = (campKindOf(campOf('wolfDen')).defenders.wolf ?? 0) * getMonster('wolf').health
+    const wolves = (campDefenders('wolfDen').wolf ?? 0) * getMonster('wolf').health
     expect(own.start).toBeCloseTo(30 * getUnit('warrior').health * ally.healthFactor)
     expect(foe.start).toBe(wolves)
     // Deux manches : chaque camp a perdu de la vie, jamais plus d'un dixième à chaque manche.
@@ -1352,7 +1368,7 @@ describe('les batailles', () => {
     const troops = army({ warrior: 20, archer: 10 })
     const start = startMarch(richGame({}, troops), toCamp(campOf('goblinCamp')), troops, T0)
     const report = runUntil(start, (s) => s.reports.length > 0).reports[0]
-    expect(report.enemies).toEqual(campKindOf(campOf('goblinCamp')).defenders)
+    expect(report.enemies).toEqual(campDefenders('goblinCamp'))
     expect(report.rounds.length).toBeGreaterThan(0)
     // Les pertes de chaque manche s'additionnent pour donner les pertes totales.
     for (const id of UNIT_IDS) {
@@ -1371,7 +1387,7 @@ describe('les batailles', () => {
     const kind = campKindOf(campOf('trollLair'))
     expect(won.reports[0]).toMatchObject({
       foe: { type: 'camp', camp: campOf('trollLair'), kind: kind.id },
-      enemies: kind.defenders,
+      enemies: campDefenders(kind.id),
       outcome: 'victory',
       loot: kind.loot,
     })
@@ -1528,7 +1544,9 @@ describe('les bandes de monstres', () => {
       expect([base, Math.min(levelRange(band.home)[1], base + 1)]).toContain(seen)
       expect(bandTierLevel(seen)).toEqual({ tier: getBandKind(band.kind).tier, level: band.level })
       expect(getBandKind(band.kind).minLevel).toBeLessThanOrEqual(band.level)
-      expect(band.monsters).toEqual(bandMonsters(band.kind, band.level))
+      // Autant de monstres que sa sorte à ce niveau, grandis avec la cité.
+      expect(band.growth).toBe(bandGrowth(game))
+      expect(band.monsters).toEqual(fullBand(band))
     }
     // Un repaire par endroit.
     expect(new Set(patrols(game).map((band) => `${band.home.x},${band.home.y}`)).size).toBe(START_BANDS)
@@ -1765,7 +1783,7 @@ describe('les raids et la défense de la cité', () => {
     const raided = advance(built, first)
     expect(raided.bands).toHaveLength(1)
     const raid = raided.bands[0]
-    expect(raid).toMatchObject({ raid: true, level: 1, monsters: raidMonsters(raid.kind, 1), since: first })
+    expect(raid).toMatchObject({ raid: true, level: 1, growth: raidGrowth(built), monsters: fullBand(raid), since: first })
     expect(raidGatesAround(built.city)).toContainEqual(raid.home)
     expect(bandPosition(raid, first)).toEqual(raid.home)
     // Le suivant est déjà prévu, et il ne prend la place d'aucune bande sur la carte.
@@ -2736,7 +2754,7 @@ describe('les paliers des monstres', () => {
     const game: GameState = { ...richGame({ castle: RANK_STEP + 1 }), nextRaidAt: T0 + 1000 }
     const raid = advance(game, T0 + 1000).bands.find((band) => band.raid)!
     expect(tierOf(raid)).toBe(2)
-    expect(raid).toMatchObject({ level: 1, monsters: raidMonsters(raid.kind, 1) })
+    expect(raid).toMatchObject({ level: 1, growth: raidGrowth(game), monsters: fullBand(raid) })
   })
 
   it('au-delà de la première barrière, les bandes sont de paliers plus hauts, ceux des niveaux de leur zone', () => {
@@ -3781,7 +3799,7 @@ describe('les caractéristiques au combat', () => {
     const fighting = runUntil(camp, (s) => (allyIn(s)?.rounds.length ?? 0) >= 3)
     expect(foeIn(fighting)!.morale).toBe(MORALE_MAX)
     const won = runUntil(camp, (s) => s.reports.length > 0)
-    expect(won.reports[0].enemyLost).toEqual(campKindOf(campOf('goblinCamp')).defenders)
+    expect(won.reports[0].enemyLost).toEqual(campDefenders('goblinCamp'))
   })
 
   it('le moral baisse avec les pertes ; ébranlée, une armée frappe moins fort', () => {
@@ -3910,7 +3928,7 @@ describe('les héros au combat', () => {
   })
 
   it('Ysolde lève sa bannière : son armée retrouve du moral et frappe plus fort deux manches', () => {
-    const fourth = after(heroBattle('ysolde', { warrior: 100 }, { troll: 30 }, 2), 4)
+    const fourth = after(heroBattle('ysolde', { warrior: 300 }, { troll: 30 }, 2), 4)
     const power = skillPower(getHero(fourth, 'ysolde')!)
     const fifth = (rage: number) => withoutLuck(() => allyIn(after(withRage(fourth, rage), 5))!)
     const banner = fifth(RAGE_MAX)
@@ -3966,7 +3984,7 @@ describe('les héros au combat', () => {
   })
 
   it('quand le héros tombe, son armée perd du moral ; il se repose ensuite, sans se battre en personne', () => {
-    const second = after(heroBattle('garrok', { warrior: 60 }, { goblin: 80 }), 1)
+    const second = after(heroBattle('garrok', { warrior: 200 }, { goblin: 80 }), 1)
     const [battle] = second.battles
     const ally = allyIn(second)!
     const play = (health: number) =>
@@ -4094,5 +4112,79 @@ describe('l’équipement des héros', () => {
     expect(end.reports[0].outcome).toBe('defeat')
     expect(end.reports[0].items).toBeUndefined()
     expect(end.items).toEqual([])
+  })
+})
+
+describe('la force des monstres', () => {
+  it('les bandes grandissent avec le Château, jusqu’à la fin du premier palier', () => {
+    expect(bandGrowth(richGame({ castle: 1 }))).toBeCloseTo(MONSTER_COUNT_SCALE)
+    for (const castle of [2, 6, MONSTER_GROWTH_MAX_CASTLE]) {
+      expect(bandGrowth(richGame({ castle }))).toBeCloseTo(MONSTER_COUNT_SCALE * levelScale(castle, MONSTER_CASTLE_POWER))
+    }
+    // Au-delà, chaque palier amène ses propres monstres : ils ne grandissent plus avec la cité.
+    expect(monsterGrowth(MONSTER_GROWTH_MAX_CASTLE + 7)).toBe(monsterGrowth(MONSTER_GROWTH_MAX_CASTLE))
+
+    // Une bande qui apparaît retient sa taille : sa sorte à son niveau, grandie avec la cité.
+    const game = { ...richGame({ castle: 6 }), nextBandAt: T0 + 1000 }
+    const band = advance(game, T0 + 1000).bands.find((one) => !one.raid)!
+    expect(band.growth).toBe(bandGrowth(game))
+    for (const [id, count] of Object.entries(bandMonsters(band.kind, band.level)) as [MonsterId, number][]) {
+      expect(band.monsters[id]).toBe(Math.max(1, Math.round(count * band.growth)))
+    }
+    expect(fullBand(band)).toEqual(band.monsters)
+  })
+
+  it('un raid grandit avec la cité comme une bande de niveau 1 : son niveau, qui suit le Château, ne compte pas deux fois', () => {
+    const game = richGame({ castle: 6 })
+    expect(raidLevel(game)).toBeGreaterThan(1)
+    expect(raidGrowth(game) * BAND_GROWTH ** (raidLevel(game) - 1)).toBeCloseTo(bandGrowth(game))
+    const raid = advance({ ...game, nextRaidAt: T0 + 1000 }, T0 + 1000).bands.find((band) => band.raid)!
+    expect(raid).toMatchObject({ level: raidLevel(game), growth: raidGrowth(game) })
+    for (const [id, count] of Object.entries(raidMonsters(raid.kind, raid.level)) as [MonsterId, number][]) {
+      expect(raid.monsters[id]).toBe(Math.max(1, Math.round(count * raid.growth)))
+    }
+  })
+
+  it('un camp garde sa force, celle d’une cité au Château de son niveau (plus CAMP_CASTLE_OFFSET), quelle que soit la cité', () => {
+    for (const kind of ['wolfDen', 'trollLair'] as const) {
+      const def = campKindOf(campOf(kind))
+      expect(campGrowth(kind)).toBeCloseTo(MONSTER_COUNT_SCALE * monsterGrowth(def.level + CAMP_CASTLE_OFFSET))
+      for (const [id, count] of Object.entries(def.defenders) as [MonsterId, number][]) {
+        expect(campDefenders(kind)[id]).toBe(Math.max(1, Math.round(count * campGrowth(kind))))
+      }
+    }
+    for (const castle of [1, 8]) {
+      const start = startMarch(richGame({ castle }, { warrior: 50 }), toCamp(campOf('wolfDen')), army({ warrior: 50 }), T0)
+      const foe = foeIn(runUntil(start, (s) => s.battles.length > 0))!
+      expect(foe.growth).toBe(campGrowth('wolfDen'))
+      expect(fighterHealth(foe).start).toBe((campDefenders('wolfDen').wolf ?? 0) * getMonster('wolf').health)
+    }
+  })
+
+  it('les monstres frappent MONSTER_ATTACK_SCALE fois leur attaque', () => {
+    const { game, id } = withBand(richGame({}, { warrior: 4000 }), nearCity(300), { goblin: 400 }, 1, 'goblins')
+    const start = quiet(startMarch(game, toBand(id), army({ warrior: 4000 }), T0))
+    const ally = withoutLuck(() => allyIn(runUntil(start, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!)
+    const goblin = getMonster('goblin')
+    const blow = meanBlow(statsOf(goblin), statsOf(getUnit('warrior')))
+    const expected = 400 * goblin.attack * MONSTER_ATTACK_SCALE * BATTLE_DAMAGE_SCALE * blow
+    expect(ally.rounds[0].taken / expected).toBeCloseTo(1, 2)
+  })
+
+  it('une bande plus nombreuse ne rapporte pas plus d’expérience', () => {
+    // Des squelettes, qui ne fuient jamais : l'armée les abat tous.
+    const fight = (count: number, growth: number) => {
+      const start = { ...richGame({}, { warrior: 1000 }), heroes: [newHero('ysolde')] }
+      const { game, id } = withBand(start, nearCity(300), { skeleton: count }, 2, 'skeletons')
+      const grown = { ...game, bands: game.bands.map((band) => (band.id === id ? { ...band, growth } : band)) }
+      const end = runUntil(quiet(startMarch(grown, toBand(id), army({ warrior: 1000 }), T0, 'ysolde')), (s) => s.reports.length > 0)
+      return end.reports[0]
+    }
+    const small = fight(10, 1)
+    const big = fight(40, 4)
+    expect(small.enemyLost.skeleton).toBe(10)
+    expect(big.enemyLost.skeleton).toBe(40)
+    expect(big.hero!.xp).toBeGreaterThan(0)
+    expect(big.hero!.xp).toBe(small.hero!.xp)
   })
 })

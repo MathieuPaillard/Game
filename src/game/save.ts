@@ -477,7 +477,8 @@ function isSound(state: GameState): boolean {
         battle.foes.every(
           (foe) =>
             typeof foe.ref === 'string' &&
-            [foe.start, foe.slot, foe.morale].every(finite) &&
+            [foe.start, foe.slot, foe.morale, foe.growth].every(finite) &&
+            foe.growth > 0 &&
             [foe.enemies, foe.health, foe.mana].every(isCounts) &&
             // Un camp en pleine bataille est sur la carte, et sa sorte connue (pour son butin).
             (foe.camp === null || CAMPS.some((camp) => camp.id === foe.camp)) &&
@@ -494,6 +495,8 @@ function isSound(state: GameState): boolean {
         (band.chase === null || (isObject(band.chase) && isPoint(band.chase.position) && finiteOrNull(band.chase.army))) &&
         (band.goal === null || isPoint(band.goal)) &&
         isPool(band.mana) &&
+        finite(band.growth) &&
+        band.growth > 0 &&
         (band.invasion === null || (isObject(band.invasion) && finite(band.invasion.endsAt))),
     ) &&
     state.nodes.every((node) => isObject(node) && finite(node.id) && isPoint(node.position) && finite(node.remaining)) &&
@@ -630,6 +633,8 @@ function upgradeBand(band: SavedBand, updatedAt: number, city: Point): Band {
       // Avant les événements, aucune bande n'était un envahisseur, ni un raid du grand assaut.
       invasion: band.invasion ?? null,
       assault: band.assault ?? false,
+      // Avant que les monstres grandissent avec la cité, une bande comptait les monstres de sa sorte et de son niveau.
+      growth: band.growth ?? 1,
     } as Band
   }
   return {
@@ -649,6 +654,7 @@ function upgradeBand(band: SavedBand, updatedAt: number, city: Point): Band {
     mana: { points: {}, at: updatedAt },
     invasion: null,
     assault: false,
+    growth: 1,
   }
 }
 
@@ -686,6 +692,7 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
         crits: foe.crits ?? 0,
         evaded: foe.evaded ?? 0,
         regen: foe.regen ?? 0,
+        growth: foe.growth ?? 1,
       })),
     }
   }
@@ -746,6 +753,7 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
     crits: 0,
     evaded: 0,
     regen: 0,
+    growth: 1,
   }
   return { id: battle.id, startedAt: battle.startedAt, round: rounds.length, allies: [ally], foes: [foe] }
 }

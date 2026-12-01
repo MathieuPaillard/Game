@@ -15,7 +15,11 @@ import { QUESTS, RACES, RESOURCE_IDS, type BuildingId, type CampKindId, type Rac
 import { CAMPS } from '../src/game/geography.ts'
 import {
   advance,
+  armySize,
   campEmptyUntil,
+  foeLevel,
+  getBandKind,
+  getCampKind,
   checkAttribute,
   checkDragon,
   checkEquip,
@@ -51,6 +55,7 @@ import {
   startTraining,
   startHealing,
   startUpgrade,
+  type BattleReport,
   type GameState,
   type Item,
   type Target,
@@ -215,13 +220,44 @@ let game = newGame(race, T0, seed)
 let lastClaim = T0
 let famine = 0
 let pillages = 0
+// La difficulté des combats dehors : les troupes envoyées et tombées (blessées comprises), les défaites et les
+// déroutes, et la pire bataille. `npm run simulation -- humans 42 combats` raconte chaque bataille.
+const VERBOSE = process.argv[4] === 'combats'
+const fights = { count: 0, sent: 0, lost: 0, wounded: 0, defeats: 0, routs: 0, worst: 0, worstFoe: '' }
+function foeName(foe: BattleReport['foe']): string {
+  if (foe.type === 'camp') return getCampKind(foe.kind).name
+  if (foe.type === 'band') return `${foe.raid ? 'raid ' : ''}${getBandKind(foe.kind).name} niv. ${foeLevel(foe.kind, foe.level)}`
+  return 'piège'
+}
+function countFight(report: BattleReport): void {
+  if (report.army === null || report.foe.type === 'trap') return
+  const sent = armySize(report.sent)
+  const lost = armySize(report.lost)
+  if (sent === 0) return
+  fights.count++
+  fights.sent += sent
+  fights.lost += lost
+  fights.wounded += armySize(report.wounded)
+  if (report.outcome === 'defeat') fights.defeats++
+  if (report.routed) fights.routs++
+  const share = lost / sent
+  if (share > fights.worst) {
+    fights.worst = share
+    fights.worstFoe = foeName(report.foe)
+  }
+  if (VERBOSE) {
+    const outcome = report.routed ? 'déroute' : report.outcome
+    console.log(`${time(report.at - T0).padStart(11)}     ${foeName(report.foe)} : ${lost}/${sent} tombés (${Math.round(share * 100)} %), ${outcome}`)
+  }
+}
 console.log(`Race : ${race} · graine du hasard : ${seed}\n`)
 for (let now = T0 + STEP; now <= T0 + LIMIT; now += STEP) {
   const before = game.updatedAt
   game = advance(game, now)
   if (game.resources.food < 1 && netPerHour(game).food < 0) famine += STEP
-  // Les sièges perdus depuis le dernier coup d'œil : la cité a été pillée.
+  // Les sièges perdus depuis le dernier coup d'œil : la cité a été pillée. Et les combats dehors, comptés.
   for (const report of game.reports) {
+    if (report.at > before) countFight(report)
     if (report.at > before && report.siege && report.outcome === 'defeat') {
       pillages++
       console.log(`${time(report.at - T0).padStart(11)}     (la cité est pillée par un raid de niveau ${report.foe.type === 'band' ? report.foe.level : '?'})`)
@@ -250,5 +286,11 @@ const worn = game.heroes.flatMap((hero) => Object.values(hero.equipment).map((it
 console.log('Équipement :', worn.join(', ') || 'aucun', `· coffre : ${game.items.length} objet(s)`)
 console.log(`Batailles gagnées : ${game.stats.victories} · bandes vaincues : ${game.stats.bandsDefeated}`)
 console.log(`Raids repoussés : ${game.stats.raidsRepelled} · pillages subis : ${pillages}`)
+const percent = (share: number) => `${Math.round(share * 1000) / 10} %`
+console.log(
+  `Combats dehors : ${fights.count} · troupes tombées : ${percent(fights.sent ? fights.lost / fights.sent : 0)} des envoyées` +
+    ` (dont ${percent(fights.lost ? fights.wounded / fights.lost : 0)} blessées) · pire : ${percent(fights.worst)} contre ${fights.worstFoe || '—'}` +
+    ` · défaites : ${fights.defeats} · déroutes : ${fights.routs}`,
+)
 console.log(`Dragon : ${game.dragon ? `${game.dragon.stage}, niveau ${dragonLevel(game)}` : 'aucun'}`)
 console.log(`Temps passé en famine : ${time(famine)}`)

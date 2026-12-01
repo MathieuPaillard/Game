@@ -283,8 +283,9 @@ describe('la partie', () => {
       mana: { points: {}, at: T0 },
       invasion: null,
       assault: false,
+      growth: 1,
     }
-    server.giveGame('Arthur', { ...game, bands: [raid], nextBandAt: null, troops: { ...emptyArmy(), warrior: 400 } })
+    server.giveGame('Arthur', { ...game, bands: [raid], nextBandAt: null, troops: { ...emptyArmy(), warrior: 1000 } })
     const march = { type: 'march', target: { type: 'camp', camp: DEN }, troops: { warrior: 10 } }
 
     server.wait(5000)

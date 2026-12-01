@@ -324,6 +324,23 @@ describe('restoreState', () => {
     expect(restoreState(JSON.parse(JSON.stringify(broken({ poison: { damage: 'beaucoup', rounds: 2 } }))))).toBeNull()
   })
 
+  it('une bande et une mêlée d’avant la force des monstres comptent leurs monstres une seule fois', () => {
+    const game = { ...newGame('humans', T0), bands: [], nextBandAt: null, encampments: {} }
+    let fighting = startMarch({ ...game, troops: { ...game.troops, warrior: 30 } }, { type: 'camp', camp: campNear('goblinCamp') }, { ...emptyArmy(), warrior: 30 }, T0)
+    for (let t = T0 + 1000; fighting.battles.length === 0; t += 1000) fighting = advance(fighting, t)
+    const battle = fighting.battles[0]
+    const band = newGame('humans', T0).bands[0]
+    const { growth: _g, ...oldBand } = band
+    const old = { ...fighting, bands: [oldBand], battles: [{ ...battle, foes: battle.foes.map(({ growth: _f, ...foe }) => foe) }] }
+    const restored = restoreState(JSON.parse(JSON.stringify(old)))!
+    expect(restored.bands).toEqual([{ ...band, growth: 1 }])
+    expect(restored.battles[0].foes[0].growth).toBe(1)
+    // Une taille abîmée : la partie n'est pas reprise.
+    for (const growth of ['grande', 0]) {
+      expect(restoreState(JSON.parse(JSON.stringify({ ...fighting, bands: [{ ...band, growth }] })))).toBeNull()
+    }
+  })
+
   it('un héros d’avant les attributs reçoit tous ses points ; dans une mêlée d’avant, il ne fait que commander', () => {
     const game = { ...newGame('humans', T0), bands: [], nextBandAt: null, encampments: {} }
     const ysolde = { id: 'ysolde' as const, level: 3, xp: 10, skills: { rally: 1 } }
