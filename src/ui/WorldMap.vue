@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { CITY_ACTIVITY_RADIUS, NODE_KINDS, PATROL_RADIUS, WATCH_RADIUS, type CampId } from '../game/config'
+import { NODE_KINDS, PATROL_RADIUS, WATCH_RADIUS, type CampId } from '../game/config'
 import { getInvasionTheme } from '../game/events'
-import { CAMPS, ENCAMPMENTS, GEOGRAPHY, MOUNTAINS } from '../game/geography'
+import { ENCAMPMENTS, GEOGRAPHY, MOUNTAINS } from '../game/geography'
 import {
   aggroRadius,
   armyBattle,
@@ -10,7 +10,6 @@ import {
   bandBattle,
   bandPosition,
   bandsNearPath,
-  campEmptyUntil,
   canChase,
   distance,
   encircled,
@@ -42,7 +41,7 @@ import MapGround from './MapGround.vue'
 import MapViewport from './MapViewport.vue'
 import { formatClock, formatDuration, formatShort } from './format'
 import {
-  CAMP_DOTS,
+  campDots,
   REGION_SHAPES,
   WORLD_DECOR,
   WORLD_MAP,
@@ -166,19 +165,21 @@ function inMeadow(point: Point): boolean {
   return ((point.x - city.value.x) / 300) ** 2 + ((point.y - city.value.y) / 230) ** 2 < 1
 }
 
-/** Ni sur le repaire d'une bande, ni sur un gisement : le décor s'écarte de ce qu'on peut toucher. */
+/** Ni sur le repaire d'une bande, ni sur un gisement, ni sur un camp (plus large) : le décor s'écarte de ce qu'on peut toucher. */
 const DECOR_SPOT_CLEAR = 70
+const DECOR_CAMP_CLEAR = 120
 
 const decor = computed(() => {
   const shownArea = area.value
   const level = lod.value
   const spots = [
-    ...props.state.bands.filter((band) => !band.raid).map((band) => band.home),
-    ...props.state.nodes.map((node) => node.position),
+    ...props.state.bands.filter((band) => !band.raid).map((band) => ({ ...band.home, clear: DECOR_SPOT_CLEAR })),
+    ...props.state.nodes.map((node) => ({ ...node.position, clear: DECOR_SPOT_CLEAR })),
+    ...props.state.camps.map((camp) => ({ ...camp.position, clear: DECOR_CAMP_CLEAR })),
   ]
   const free = (item: { x: number; y: number; w: number; h: number; kind: string }) => {
     const reach = item.kind === 'tree' ? 0 : Math.max(item.w, item.h) / 2
-    return spots.every((spot) => Math.abs(spot.x - item.x) > DECOR_SPOT_CLEAR + reach || Math.abs(spot.y - item.y) > DECOR_SPOT_CLEAR + reach)
+    return spots.every((spot) => Math.abs(spot.x - item.x) > spot.clear + reach || Math.abs(spot.y - item.y) > spot.clear + reach)
   }
   const items =
     shownArea && level !== 'far'
@@ -200,18 +201,6 @@ const decor = computed(() => {
 
 /** Les lieux saints que montre la carte. */
 const places = computed(() => GEOGRAPHY.places.filter((place) => shown(place.position.x, place.position.y)))
-
-/** Les chemins de la cité aux camps de ses alentours, quand ils passent sur la carte (pas de très loin). */
-const roads = computed(() =>
-  lod.value === 'far'
-    ? []
-    : CAMPS.filter(
-        (camp) =>
-          distance(camp.position, city.value) <= CITY_ACTIVITY_RADIUS &&
-          area.value !== null &&
-          overlaps(area.value, boundsOf([city.value, camp.position])),
-      ),
-)
 
 const CITY_TARGET: Target = { type: 'city' }
 const viewport = ref<InstanceType<typeof MapViewport> | null>(null)
@@ -409,25 +398,25 @@ const dangers = computed(() => {
 })
 
 const camps = computed(() =>
-  (lod.value === 'far' ? [] : CAMPS.filter((camp) => shown(camp.position.x, camp.position.y))).map((camp) => {
+  (lod.value === 'far' ? [] : props.state.camps.filter((camp) => shown(camp.position.x, camp.position.y))).map((camp) => {
     const target: Target = { type: 'camp', camp: camp.id }
     const kind = getCampKind(camp.kind)
-    // Vaincu, le camp reste vide un moment : on voit quand ses monstres reviennent.
-    const until = campEmptyUntil(props.state, camp.id, props.now)
     return {
       key: camp.id,
       target,
       ...camp.position,
       name: kind.name,
       level: kind.level,
-      icon: until === null ? monstersIcon(kind.defenders) : '⛺',
-      back: until === null ? null : until - props.now,
+      icon: monstersIcon(kind.defenders),
       selected: isSelectedTarget(target) || isOrdered(target),
       // Le cône du dragon vient de toucher ses défenseurs : la manche où il les a touchés, sinon null.
       flames: campFlames(camp.id),
     }
   }),
 )
+
+/** De très loin, les camps présents ne sont plus que des points, de la couleur de leur niveau. */
+const campDotPaths = computed(() => (lod.value === 'far' ? campDots(props.state.camps) : []))
 
 function campFlames(camp: CampId): number | null {
   for (const battle of props.state.battles) {
@@ -747,10 +736,6 @@ const battles = computed(() =>
         </text>
       </template>
     </template>
-    <g v-for="camp in roads" :key="`road-${camp.id}`">
-      <line :x1="city.x" :y1="city.y" :x2="camp.position.x" :y2="camp.position.y" class="trail-edge" />
-      <line :x1="city.x" :y1="city.y" :x2="camp.position.x" :y2="camp.position.y" class="trail" />
-    </g>
     <!-- Ce que voit la tour de guet de chaque grand campement : les armées qui y entrent mettent ses patrouilles en alerte -->
     <circle v-for="tower in towers" :key="`watch-${tower.key}`" :cx="tower.x" :cy="tower.y" :r="WATCH_RADIUS" class="watch-zone" />
     <!-- Les rondes des bandes, et le chemin des raids jusqu'à la cité -->
@@ -767,8 +752,8 @@ const battles = computed(() =>
 
     <!-- De très loin, les camps ne sont plus que des points, de la couleur de leur niveau (un chemin par niveau) -->
     <g v-if="lod === 'far'" class="steady" aria-hidden="true">
-      <path v-for="dots in CAMP_DOTS" :key="`camp-halo-${dots.level}`" :d="dots.d" class="camp-dot-halo" />
-      <path v-for="dots in CAMP_DOTS" :key="`camp-dot-${dots.level}`" :d="dots.d" class="camp-dot" :class="`level-${dots.level}`" />
+      <path v-for="dots in campDotPaths" :key="`camp-halo-${dots.level}`" :d="dots.d" class="camp-dot-halo" />
+      <path v-for="dots in campDotPaths" :key="`camp-dot-${dots.level}`" :d="dots.d" class="camp-dot" :class="`level-${dots.level}`" />
     </g>
 
     <!-- Les lieux saints, que les guildes captureront : on peut y envoyer une armée en touchant le sol tout près -->
@@ -895,11 +880,11 @@ const battles = computed(() =>
       v-for="camp in camps"
       :key="camp.key"
       class="spot camp"
-      :class="{ selected: camp.selected, empty: camp.back !== null }"
+      :class="{ selected: camp.selected }"
       :transform="`translate(${camp.x} ${camp.y})`"
       role="button"
       tabindex="0"
-      :aria-label="`${camp.name}, camp de niveau ${camp.level}${camp.back === null ? '' : `, vide : ses monstres reviennent dans ${formatDuration(camp.back)}`}`"
+      :aria-label="`${camp.name}, camp de niveau ${camp.level}`"
       :aria-pressed="camp.selected"
       :data-target="JSON.stringify(camp.target)"
       @click.stop="select({ kind: 'target', target: camp.target })"
@@ -911,7 +896,6 @@ const battles = computed(() =>
       <!-- Son feu de camp vacille de près ; d'assez loin, il reste immobile (on ne verrait pas la flamme bouger,
            et animer des dizaines de feux occuperait le téléphone sans cesse) -->
       <MapEmoji
-        v-if="camp.back === null"
         class="emoji"
         :class="{ campfire: lod === 'near' }"
         icon="🔥"
@@ -924,9 +908,7 @@ const battles = computed(() =>
       <MapEmoji v-if="camp.flames !== null" :key="`camp-burned-${camp.flames}`" class="emoji flame-burst" icon="🔥" :size="56" />
       <template v-if="lod !== 'mid'">
         <text class="map-label" y="74">{{ camp.name }}</text>
-        <text class="map-sublabel" y="98">
-          {{ camp.back === null ? `Niveau ${camp.level}` : `Vide · revient dans ${formatClock(camp.back)}` }}
-        </text>
+        <text class="map-sublabel" y="98">Niveau {{ camp.level }}</text>
       </template>
     </g>
 
@@ -1365,19 +1347,6 @@ const battles = computed(() =>
   stroke: #7d2f3c;
 }
 
-.trail {
-  stroke: var(--map-road);
-  stroke-width: 8;
-  stroke-linecap: round;
-  stroke-dasharray: 18 14;
-  opacity: 0.8;
-}
-
-/* Un camp vaincu, vide en attendant le retour de ses monstres : ses tentes pâlissent. */
-.camp.empty .camp-icon {
-  opacity: 0.55;
-}
-
 .camp-base {
   fill: var(--map-camp);
 }
@@ -1386,14 +1355,6 @@ const battles = computed(() =>
 .node-base {
   fill: var(--map-camp);
   opacity: 0.85;
-}
-
-/* Les chemins de terre, avec leurs bas-côtés. */
-.trail-edge {
-  stroke: var(--map-road-edge);
-  stroke-width: 14;
-  stroke-linecap: round;
-  opacity: 0.45;
 }
 
 /* Un feu de camp qui vacille. */

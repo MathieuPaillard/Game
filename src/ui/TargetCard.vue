@@ -31,7 +31,7 @@ import {
   foeLoot,
   getBandKind,
   campDefenders,
-  campEmptyUntil,
+  campFoe,
   fullBand,
   getCamp,
   getCampKind,
@@ -90,16 +90,19 @@ function total(monsters: Monsters): number {
 const info = computed(() => {
   const target = props.target
   if (target.type === 'camp') {
-    const camp = getCamp(target.camp)
+    const camp = getCamp(props.state, target.camp)
+    if (!camp) return null
     const kind = getCampKind(camp.kind)
     return {
       key: camp.id,
       kind: 'camp' as const,
       name: kind.name,
       level: kind.level,
-      monsters: campDefenders(camp.kind),
-      loot: kind.loot,
-      emptyUntil: campEmptyUntil(props.state, camp.id, props.now),
+      monsters: campDefenders(camp),
+      // Son butin grandit avec la force qu'il a prise en s'installant.
+      loot: foeLoot(campFoe(camp)),
+      // Il se bat contre une de tes armées : une autre peut le prendre à revers.
+      fighting: props.state.battles.some((battle) => battle.foes.some((foe) => foe.camp === camp.id)),
     }
   }
   if (target.type === 'band') {
@@ -308,10 +311,21 @@ const fieldArmies = computed(() =>
           >
         </p>
       </template>
-      <p v-else-if="info.kind === 'camp' && info.emptyUntil !== null" class="warning" role="status">
-        Ce camp est vide : tes troupes l’ont vaincu. Ses monstres reviendront dans
-        <strong>{{ formatDuration(info.emptyUntil - now) }}</strong>.
-      </p>
+      <template v-else-if="info.kind === 'camp'">
+        <p v-if="info.fighting" class="warning" role="status">
+          Il se bat contre une de tes armées. Envoie d’autres armées le frapper de côté (+{{ sidePercent }} %
+          d’attaque) ou de dos (+{{ rearPercent }} %) : jusqu’à {{ MAX_ATTACKERS }} troupes peuvent l’entourer.
+        </p>
+        <p class="warning">
+          Un camp de monstres : quand il s’installe, il est plus fort que toute l’armée de ta cité. Il garde cette
+          force : quand ta cité aura grandi, tu pourras le vaincre ; d’ici là, il faut des alliés. (Pour tester seul,
+          le mode d’essai du Menu renforce tes troupes.)
+        </p>
+        <p class="muted">
+          Ses défenseurs ne quittent pas leur camp et n’attaquent personne, mais chaque bataille les trouve au complet.
+          Vaincu, il disparaît, et un autre camp s’installera ailleurs.
+        </p>
+      </template>
       <template v-else-if="info.kind === 'band' && info.encampment">
         <p class="muted">{{ ENCAMPMENT_TEXTS[info.bandKind] ?? '' }}</p>
         <p v-if="info.hunting" class="warning" role="status">Elle poursuit une de tes armées !</p>
@@ -460,8 +474,7 @@ const fieldArmies = computed(() =>
         {{ info.kind === 'node' ? 'Récolter' : info.kind === 'band' && info.raid ? 'Intercepter' : 'Attaquer' }}
       </button>
     </form>
-    <!-- (Un camp vide le dit déjà plus haut.) -->
-    <p v-else-if="!(info.kind === 'camp' && info.emptyUntil !== null)" class="reason">{{ blocked }}</p>
+    <p v-else class="reason">{{ blocked }}</p>
   </article>
 </template>
 

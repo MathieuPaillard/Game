@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseAction, performAction, type Action } from './actions.ts'
 import { RESOURCE_IDS, type Army, type BuildingId } from './config.ts'
-import { CAMPS } from './geography.ts'
 import {
   claimQuest,
   emptyArmy,
@@ -20,10 +19,10 @@ import {
 } from './rules.ts'
 
 const T0 = Date.UTC(2026, 0, 1)
-/** Un camp de la carte : le plus proche de la cité des parties de ces tests. */
-const CITY = newGame('humans', T0).city
-const gap = (point: { x: number; y: number }) => Math.sqrt((point.x - CITY.x) ** 2 + (point.y - CITY.y) ** 2)
-const DEN = [...CAMPS].sort((a, b) => gap(a.position) - gap(b.position))[0].id
+/** Un camp de la carte : le plus proche de la cité des parties de ces tests (une partie neuve en a déjà). */
+const START = newGame('humans', T0)
+const gap = (point: { x: number; y: number }) => Math.sqrt((point.x - START.city.x) ** 2 + (point.y - START.city.y) ** 2)
+const DEN = [...START.camps].sort((a, b) => gap(a.position) - gap(b.position))[0].id
 
 /** Une partie aux ressources illimitées, pour tester sans dépendre de l'équilibrage. */
 function richGame(levels: Partial<Record<BuildingId, number>> = {}, troops: Partial<Army> = {}): GameState {
@@ -68,7 +67,7 @@ describe('parseAction', () => {
       { type: 'march', target: { type: 'node', node: 4 }, troops: army({ rider: 6 }) },
       { type: 'march', target: { type: 'point', x: 120.5, y: 900 }, troops: army({ mage: 1 }) },
       { type: 'march', target: { type: 'camp', camp: DEN }, troops: army({ warrior: 5 }), hero: 'ysolde' },
-      { type: 'march', target: { type: 'camp', camp: CAMPS[CAMPS.length - 1].id }, troops: army({ warrior: 5 }), dragon: true },
+      { type: 'march', target: { type: 'camp', camp: 'camp-123456' }, troops: army({ warrior: 5 }), dragon: true },
       { type: 'hatch' },
       { type: 'recruit', hero: 'durgan' },
       { type: 'skill', hero: 'thalia', skill: 'lightning' },
@@ -130,6 +129,9 @@ describe('parseAction', () => {
       { type: 'march', camp: DEN, troops: { warrior: 1 } },
       { type: 'march', target: DEN, troops: { warrior: 1 } },
       { type: 'march', target: { type: 'camp', camp: 'nowhere' }, troops: { warrior: 1 } },
+      // Un ancien camp de la carte, et un numéro sans son nom.
+      { type: 'march', target: { type: 'camp', camp: 'camp-12-3' }, troops: { warrior: 1 } },
+      { type: 'march', target: { type: 'camp', camp: 7 }, troops: { warrior: 1 } },
       { type: 'march', target: { type: 'band', band: -1 }, troops: { warrior: 1 } },
       { type: 'march', target: { type: 'band', band: 1.5 }, troops: { warrior: 1 } },
       { type: 'march', target: { type: 'dragon' }, troops: { warrior: 1 } },

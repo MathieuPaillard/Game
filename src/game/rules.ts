@@ -5,10 +5,11 @@
 import { counts, roundCap, statsOf, strike, total, type Stack, type StrikeResult } from './battle.ts'
 import { chance } from './chance.ts'
 import {
-  CAMPS,
   ENCAMPMENTS,
   MOUNTAINS,
   bandSpotsNear,
+  campKindAt,
+  campSpotsNear,
   levelOf,
   levelRange,
   nodeSpotsNear,
@@ -164,7 +165,6 @@ import {
   type BandKindId,
   type BuildingDef,
   type BuildingId,
-  type CampDef,
   type CampId,
   type CampKindDef,
   type CampKindId,
@@ -241,7 +241,14 @@ import {
   MONSTER_CASTLE_POWER,
   MONSTER_COUNT_SCALE,
   MONSTER_GROWTH_MAX_CASTLE,
-  CAMP_CASTLE_OFFSET,
+  BAND_SIZE,
+  CAMP_STRENGTH,
+  CAMP_LOOT,
+  CAMP_SPOT_CLEAR,
+  CAMP_SPAWN_SECONDS,
+  START_CAMPS,
+  CITY_CAMPS,
+  ARMY_CAMPS,
 } from './config.ts'
 
 // --- L'état de la partie ---
@@ -326,11 +333,12 @@ export type Target =
 
 /**
  * Contre qui une bataille a lieu, pour les rapports : un camp (et sa sorte, qui le nomme même s'il a
- * disparu de la carte), ou une sorte de bande et son niveau (`raid` : cette bande était un raid, en
- * marche vers la cité). Un piège du grand campement a aussi son rapport, sans bataille.
+ * disparu de la carte, et sa croissance, qui dit son butin), ou une sorte de bande et son niveau (`raid` :
+ * cette bande était un raid, en marche vers la cité). Un piège du grand campement a aussi son rapport, sans
+ * bataille.
  */
 export type Foe =
-  | { type: 'camp'; camp: CampId; kind: CampKindId }
+  | { type: 'camp'; camp: CampId; kind: CampKindId; growth: number }
   | {
       type: 'band'
       kind: BandKindId
@@ -435,6 +443,20 @@ export interface EncampmentState {
   resetAt: number
   gateOpen: boolean
   sprung: number[]
+}
+
+/**
+ * Un camp de monstres : il s'installe au hasard autour du joueur (dans une zone d'activité), et y reste
+ * jusqu'à ce qu'on le vainque, ou que plus personne ne passe par là. Ses défenseurs ne bougent pas, et
+ * n'attaquent pas les armées qui passent ; chaque bataille les trouve au complet.
+ */
+export interface Camp {
+  /** `camp-57` : son numéro, pris comme ceux des bandes et des gisements. */
+  id: CampId
+  kind: CampKindId
+  position: Point
+  /** Combien de fois plus de défenseurs que sa sorte il compte : la croissance de la cité quand il s'est installé (campGrowth). */
+  growth: number
 }
 
 /** Un gisement de ressources : champs, scierie, carrière, mine d'or ou source de mana. */
@@ -814,8 +836,6 @@ export interface GameState {
   stats: Stats
   /** Les quêtes dont la récompense a été reçue, dans l'ordre. */
   quests: string[]
-  /** Les camps vaincus, et l'heure où leurs monstres reviennent : d'ici là, le camp est vide. */
-  campsCleared: Partial<Record<CampId, number>>
   /** Le mode d'essai : les troupes du joueur sont bien plus fortes (parties sans compte seulement). */
   trial: boolean
   /** Les défis à paliers en cours (celui de la période, et celui d'une fête) où le joueur a gagné des points. */
@@ -845,9 +865,13 @@ export interface GameState {
   nodes: ResourceNode[]
   /** Quand le prochain gisement apparaîtra, ou null si la carte en a assez. */
   nextNodeAt: number | null
+  /** Les camps de monstres sur la carte des alentours. */
+  camps: Camp[]
+  /** Quand le prochain camp s'installera, ou null si la carte en a assez. */
+  nextCampAt: number | null
   /** La graine du hasard (voir random) : bandes et gisements sont tirés au sort, de façon reproductible. */
   seed: number
-  /** Le prochain numéro libre, pour les bandes, les gisements, les armées et les batailles. */
+  /** Le prochain numéro libre, pour les bandes, les gisements, les camps, les armées et les batailles. */
   nextId: number
   /** Le dernier pas du monde : tant que des armées sont dehors, il avance d'une seconde à la fois. */
   tickedAt: number
@@ -889,7 +913,6 @@ export function newGame(race: RaceId, now: number, seed = now): GameState {
     reports: [],
     stats: emptyStats(),
     quests: [],
-    campsCleared: {},
     trial: false,
     challenges: [],
     contracts: [],
@@ -903,14 +926,17 @@ export function newGame(race: RaceId, now: number, seed = now): GameState {
     nextRaidAt: null,
     nodes: [],
     nextNodeAt: null,
+    camps: [],
+    nextCampAt: null,
     seed: seed | 0,
     nextId: 1,
     tickedAt: Math.floor(now / TICK) * TICK,
     updatedAt: now,
   }
-  // Quelques bandes rôdent déjà, et quelques gisements attendent d'être récoltés.
+  // Quelques bandes rôdent déjà, quelques gisements attendent d'être récoltés, et des camps sont installés.
   for (let i = 0; i < START_BANDS; i++) state = spawnBand(state, now)
   for (let i = 0; i < START_NODES; i++) state = spawnNode(state, now)
+  for (let i = 0; i < START_CAMPS; i++) state = spawnCamp(state, now)
   // Les grands campements tout proches sont peuplés dès le début.
   return wakeEncampments(state, now)
 }
@@ -961,19 +987,14 @@ export function getMonster(id: MonsterId): MonsterDef {
   return byId(MONSTERS, id)
 }
 
-/** Un camp de la carte. */
-export function getCamp(id: CampId): CampDef {
-  return byId(CAMPS, id)
+/** Un camp de la carte, s'il est encore là. */
+export function getCamp(state: GameState, id: CampId): Camp | undefined {
+  return state.camps.find((camp) => camp.id === id)
 }
 
 /** Une sorte de camp : son nom, son niveau, ses défenseurs et son butin. */
 export function getCampKind(id: CampKindId): CampKindDef {
   return byId(CAMP_KINDS, id)
-}
-
-/** La sorte d'un camp de la carte. */
-export function campKindOf(id: CampId): CampKindDef {
-  return getCampKind(getCamp(id).kind)
 }
 
 export function getBandKind(id: BandKindId): BandKindDef {
@@ -1638,8 +1659,13 @@ export function questProgress(state: GameState, quest: QuestDef): { current: num
       return { current: Math.floor(state.stats.gathered + 1e-6), target: goal.amount }
     case 'raids':
       return { current: state.stats.raidsRepelled, target: goal.count }
-    case 'camp':
-      return { current: state.stats.campsDefeated[goal.camp] ?? 0, target: goal.count }
+    case 'camps': {
+      const won = CAMP_KINDS.filter((kind) => kind.level >= goal.level).reduce(
+        (sum, kind) => sum + (state.stats.campsDefeated[kind.id] ?? 0),
+        0,
+      )
+      return { current: won, target: goal.count }
+    }
     case 'dragonLevel':
       return { current: dragonLevel(state), target: goal.level }
   }
@@ -2372,24 +2398,28 @@ export function routeBetween(state: GameState, from: Point, to: Point): Point[] 
   return findRoute(from, to, MOUNTAINS, WORLD, closedFrom(state, from).gates)
 }
 
-// --- Les zones d'activité : là où apparaissent bandes et gisements ---
+// --- Les zones d'activité : là où apparaissent bandes, gisements et camps ---
 
-/** Une partie de la carte autour du joueur, et ce qu'elle peut accueillir de bandes et de gisements. */
+/** Une partie de la carte autour du joueur, et ce qu'elle peut accueillir de bandes, de gisements et de camps. */
 interface ActivityArea {
   center: Point
   radius: number
   bands: number
   nodes: number
+  camps: number
 }
 
 /**
  * Les zones d'activité : autour de la cité, et autour de chaque armée sortie qui s'en est éloignée.
- * Bandes et gisements n'apparaissent que là, et disparaissent quand plus aucune ne les entoure.
+ * Bandes, gisements et camps n'apparaissent que là, et disparaissent quand plus aucune ne les entoure.
  */
 function activityAreas(state: GameState): ActivityArea[] {
-  const city: ActivityArea = { center: state.city, radius: CITY_ACTIVITY_RADIUS, bands: MAX_BANDS, nodes: MAX_NODES }
+  const city: ActivityArea = { center: state.city, radius: CITY_ACTIVITY_RADIUS, bands: MAX_BANDS, nodes: MAX_NODES, camps: CITY_CAMPS }
   const far = state.armies.filter((army) => distance(army.position, state.city) > CITY_ACTIVITY_RADIUS)
-  return [city, ...far.map((army) => ({ center: army.position, radius: ARMY_ACTIVITY_RADIUS, bands: ARMY_BANDS, nodes: ARMY_NODES }))]
+  return [
+    city,
+    ...far.map((army) => ({ center: army.position, radius: ARMY_ACTIVITY_RADIUS, bands: ARMY_BANDS, nodes: ARMY_NODES, camps: ARMY_CAMPS })),
+  ]
 }
 
 /** Cet endroit est-il dans une zone d'activité (à `margin` près) ? */
@@ -2544,8 +2574,10 @@ export function targetPosition(state: GameState, target: Target, at = state.upda
   switch (target.type) {
     case 'point':
       return { x: target.x, y: target.y }
-    case 'camp':
-      return getCamp(target.camp).position
+    case 'camp': {
+      const camp = getCamp(state, target.camp)
+      return camp ? { ...camp.position } : null
+    }
     case 'band': {
       const band = getBand(state, target.band)
       return band ? bandPosition(band, at) : null
@@ -2600,11 +2632,7 @@ function checkTargetKind(state: GameState, target: Target, armyId: number | null
       return { ok: true }
     }
     case 'camp':
-      getCamp(target.camp)
-      if (campEmptyUntil(state, target.camp) !== null) {
-        return { ok: false, reason: 'Ce camp est vide : ses monstres ne sont pas encore revenus' }
-      }
-      return { ok: true }
+      return getCamp(state, target.camp) ? { ok: true } : { ok: false, reason: 'Ce camp n’est plus là' }
     case 'band':
       return getBand(state, target.band) ? { ok: true } : { ok: false, reason: 'Cette bande n’est plus là' }
     case 'node': {
@@ -2701,9 +2729,10 @@ export function startMarch(
     troops: home,
     armies: [...current.armies, army],
     nextId: current.nextId + 1,
-    // L'armée peut s'éloigner : bandes et gisements viendront aussi autour d'elle.
+    // L'armée peut s'éloigner : bandes, gisements et camps viendront aussi autour d'elle.
     nextBandAt: current.nextBandAt ?? now + BAND_SPAWN_SECONDS * SECOND,
     nextNodeAt: current.nextNodeAt ?? now + NODE_SPAWN_SECONDS * SECOND,
+    nextCampAt: current.nextCampAt ?? now + CAMP_SPAWN_SECONDS * SECOND,
   }
 }
 
@@ -2775,16 +2804,15 @@ function removeArmy(state: GameState, id: number): GameState {
 /** Tout le butin que laisse un adversaire vaincu : un camp, une bande ou un raid (un piège n'en laisse aucun). */
 export function foeLoot(foe: Foe): Partial<Resources> {
   if (foe.type === 'trap') return {}
-  if (foe.type === 'camp') return { ...getCampKind(foe.kind).loot }
+  if (foe.type === 'camp') return campLoot(foe.kind, foe.growth)
   if (foe.raid) return raidLoot(foe.kind, foe.level)
   // Un envahisseur porte deux fois plus de butin qu'une bande.
   return foe.invasion ? scaled(bandLoot(foe.kind, foe.level), INVASION_LOOT) : bandLoot(foe.kind, foe.level)
 }
 
-/** Le camp est vide (vaincu, ses monstres pas encore revenus) : jusqu'à quelle heure ? Sinon null. */
-export function campEmptyUntil(state: GameState, camp: CampId, at = state.updatedAt): number | null {
-  const back = state.campsCleared[camp]
-  return back !== undefined && back > at ? back : null
+/** Ce camp, tel qu'il apparaît dans une bataille et ses rapports. */
+export function campFoe(camp: Camp): Foe {
+  return { type: 'camp', camp: camp.id, kind: camp.kind, growth: camp.growth }
 }
 
 /** Le mode d'essai multiplie l'attaque et la vie des troupes du joueur (et de son dragon). */
@@ -2961,10 +2989,10 @@ function arrive(state: GameState, id: number, at: number): GameState {
     case 'city':
       return disband(state, army, at)
     case 'camp': {
-      const camp = getCamp(army.order.camp)
-      // Une autre armée l'a vidé entre-temps : il n'y a plus personne à combattre. Sinon, elle l'attaque
+      // D'autres armées l'ont vaincu entre-temps : il n'y a plus personne à combattre. Sinon, elle l'attaque
       // (avec les armées qui l'attaquent déjà) ; s'il n'y a plus de place autour du camp, elle attend.
-      if (campEmptyUntil(state, camp.id, at) !== null) return updateArmy(state, { ...army, order: null, status: 'idle' })
+      const camp = getCamp(state, army.order.camp)
+      if (!camp) return updateArmy(state, { ...army, order: null, status: 'idle' })
       return engage(state, armyRef(army.id), campRef(camp.id), at)
     }
     case 'node':
@@ -3127,7 +3155,7 @@ export function fighterPosition(state: GameState, ref: string, at = state.update
     const band = getBand(state, Number(id))
     return band ? bandPosition(band, at) : state.city
   }
-  if (kind === 'camp') return getCamp(id as CampId).position
+  if (kind === 'camp') return getCamp(state, id)?.position ?? state.city
   return state.city
 }
 
@@ -3374,10 +3402,9 @@ function newFighter(state: GameState, ref: string, at: number, ambush: boolean):
     const band = getBand(state, Number(id))
     return band && monsterFighter(ref, bandFoe(band), band.monsters, at, band.mana, band.growth)
   }
-  // Un camp : ses défenseurs, aussi nombreux que le veut sa sorte (campGrowth).
-  const camp = getCamp(id)
-  const foe: Foe = { type: 'camp', camp: camp.id, kind: camp.kind }
-  return monsterFighter(ref, foe, campDefenders(camp.kind), at, fullMana<MonsterId>(at), campGrowth(camp.kind))
+  // Un camp : ses défenseurs au complet, aussi nombreux que le veut sa croissance.
+  const camp = getCamp(state, id)
+  return camp && monsterFighter(ref, campFoe(camp), campDefenders(camp), at, fullMana<MonsterId>(at), camp.growth)
 }
 
 /** Ce combattant s'arrête pour se battre : une armée est au combat, une bande quitte sa ronde (ou sa marche). */
@@ -4089,8 +4116,8 @@ function settleRound(state: GameState, battleId: number, at: number): GameState 
 
 /**
  * Un adversaire tombe : il quitte la mêlée, et son butin se partage entre ceux des tiens qui l'ont
- * frappé, selon leurs coups. Une bande vaincue disparaît ; un camp vaincu reste vide un moment. Le
- * gardien de la clef la laisse à l'armée qui l'a frappé le plus fort.
+ * frappé, selon leurs coups. Une bande ou un camp vaincus disparaissent. Le gardien de la clef la laisse
+ * à l'armée qui l'a frappé le plus fort.
  */
 function foeFalls(state: GameState, battleId: number, ref: string, at: number): GameState {
   const battle = getBattle(state, battleId)
@@ -4127,10 +4154,9 @@ function foeFalls(state: GameState, battleId: number, ref: string, at: number): 
   if (kind.type === 'camp') {
     next = {
       ...next,
-      campsCleared: { ...next.campsCleared, [kind.camp]: at + CAMP_RESPAWN_SECONDS * SECOND },
       stats: { ...stats, campsDefeated: { ...stats.campsDefeated, [kind.kind]: (stats.campsDefeated[kind.kind] ?? 0) + 1 } },
     }
-    next = recordActivity(next, 'hunt', HUNT_POINTS.camp, at)
+    next = removeCamp(recordActivity(next, 'hunt', HUNT_POINTS.camp, at), kind.camp, at)
   } else if (kind.type === 'band') {
     // Un raid arrêté en chemin, ou aux portes, n'atteindra jamais la cité : il est repoussé.
     next = {
@@ -4412,33 +4438,50 @@ export function monsterGrowth(castle: number): number {
 }
 
 /**
- * Combien de fois plus de monstres que leur sorte et leur niveau comptent les bandes et les raids qui
- * viennent autour de cette cité : MONSTER_COUNT_SCALE, et la croissance de la cité.
+ * Combien de fois plus de monstres que leur sorte et leur niveau comptent les monstres qui viennent autour de
+ * cette cité : MONSTER_COUNT_SCALE, et la croissance de la cité.
  */
-export function bandGrowth(state: GameState): number {
+function cityMonsterGrowth(state: GameState): number {
   return MONSTER_COUNT_SCALE * monsterGrowth(state.levels.castle)
 }
 
-/**
- * Combien de fois plus de monstres que sa sorte compte un camp : il garde la force des monstres d'une cité au
- * Château où on l'affronte d'ordinaire (son niveau + CAMP_CASTLE_OFFSET), quel que soit celui de la cité.
- */
-export function campGrowth(kind: CampKindId): number {
-  return MONSTER_COUNT_SCALE * monsterGrowth(getCampKind(kind).level + CAMP_CASTLE_OFFSET)
+/** Combien de fois plus de monstres que leur sorte et leur niveau comptent les bandes qui viennent autour de cette cité (BAND_SIZE en plus). */
+export function bandGrowth(state: GameState): number {
+  return BAND_SIZE * cityMonsterGrowth(state)
 }
 
-/** Les défenseurs d'un camp de cette sorte. */
-export function campDefenders(kind: CampKindId): Monsters {
-  return scaled(getCampKind(kind).defenders, campGrowth(kind))
+/**
+ * Combien de fois plus de défenseurs que sa sorte compte un camp qui s'installe autour de cette cité :
+ * CAMP_STRENGTH fois la croissance des bandes de la cité. Il la garde ensuite.
+ */
+export function campGrowth(state: GameState): number {
+  return CAMP_STRENGTH * bandGrowth(state)
+}
+
+/** La croissance d'un camp qui s'installe autour d'une cité au Château 1. */
+export const CAMP_BASE_GROWTH = CAMP_STRENGTH * BAND_SIZE * MONSTER_COUNT_SCALE
+
+/** Les défenseurs d'un camp : ceux de sa sorte, autant de fois plus que le veut sa croissance. */
+export function campDefenders(camp: { kind: CampKindId; growth: number }): Monsters {
+  return scaled(getCampKind(camp.kind).defenders, camp.growth)
+}
+
+/**
+ * Le butin d'un camp : CAMP_LOOT fois celui de sa sorte pour un camp installé autour d'une cité au Château 1,
+ * et davantage à mesure que la cité grandit, comme ses défenseurs.
+ */
+export function campLoot(kind: CampKindId, growth: number): Partial<Resources> {
+  return scaled(getCampKind(kind).loot, (CAMP_LOOT * growth) / CAMP_BASE_GROWTH)
 }
 
 /**
  * Combien de fois plus de monstres que raidMonsters compte un raid de cette cité : il a RAID_SIZE fois les
- * monstres d'une bande de niveau 1 de son espèce, grandie avec la cité (bandGrowth). Son niveau, qui suit déjà
- * le Château, ne le fait pas grandir une seconde fois ; seuls comptent les niveaux en plus du grand assaut.
+ * monstres d'une bande de niveau 1 de son espèce, grandie avec la cité (sans BAND_SIZE, qui ne vaut que pour
+ * les bandes qui patrouillent). Son niveau, qui suit déjà le Château, ne le fait pas grandir une seconde fois ;
+ * seuls comptent les niveaux en plus du grand assaut.
  */
 export function raidGrowth(state: GameState): number {
-  return bandGrowth(state) / BAND_GROWTH ** (raidLevel(state) - 1)
+  return cityMonsterGrowth(state) / BAND_GROWTH ** (raidLevel(state) - 1)
 }
 
 /** Les monstres d'une bande au complet, telle qu'elle est arrivée (selon sa taille, Band.growth). */
@@ -4694,6 +4737,8 @@ function spawnBand(state: GameState, at: number): GameState {
   const freeIn = (area: ActivityArea) =>
     spotsIn(current, area, bandSpotsNear).filter((spot) => {
       if (current.bands.some((band) => distance(band.home, spot) < 1)) return false
+      // Sa ronde ne passe pas sur un camp.
+      if (nearCampOf(current, spot)) return false
       const radius = sightRadius(bandTierLevel(bandLevelAt(spot, true)).level)
       return current.armies.every((army) => patrolDistance(spot, army.position) > radius)
     })
@@ -5151,7 +5196,9 @@ function spawnNode(state: GameState, at: number): GameState {
   let next = despawnNodes(state, areas)
   const current = next
   const freeIn = (area: ActivityArea) =>
-    spotsIn(current, area, nodeSpotsNear).filter((spot) => !current.nodes.some((node) => distance(node.position, spot) < 1))
+    spotsIn(current, area, nodeSpotsNear).filter(
+      (spot) => !current.nodes.some((node) => distance(node.position, spot) < 1) && !nearCampOf(current, spot),
+    )
   const free =
     byRoom(areas, (area) => nodesIn(current, area), (area) => area.nodes)
       .map(freeIn)
@@ -5188,6 +5235,88 @@ function removeNode(state: GameState, id: number, at: number): GameState {
     ...state,
     nodes: state.nodes.filter((node) => node.id !== id),
     nextNodeAt: full || state.nextNodeAt === null ? at + NODE_SPAWN_SECONDS * SECOND : state.nextNodeAt,
+  }
+}
+
+// --- Les camps de monstres ---
+
+/** Les camps de cette zone d'activité. */
+function campsIn(state: GameState, area: ActivityArea): number {
+  return state.camps.filter((camp) => distance(camp.position, area.center) <= area.radius).length
+}
+
+/** Un camp est-il trop près de cet endroit (à moins de CAMP_SPOT_CLEAR) pour y poser un repaire ou un gisement ? */
+function nearCampOf(state: GameState, point: Point): boolean {
+  return state.camps.some((camp) => distance(camp.position, point) < CAMP_SPOT_CLEAR)
+}
+
+/** La mêlée où se défend ce camp, s'il se bat. */
+function campFighting(state: GameState, id: CampId): boolean {
+  return battleWith(state, campRef(id)) !== undefined
+}
+
+/**
+ * Les camps trop loin du joueur lèvent le camp : ceux qui se trouvent hors de toute zone d'activité (d'au
+ * moins ACTIVITY_MARGIN), sans se battre ni être visés par une armée.
+ */
+function despawnCamps(state: GameState, areas: ActivityArea[]): GameState {
+  const gone = state.camps.filter(
+    (camp) =>
+      !inActivity(areas, camp.position, ACTIVITY_MARGIN) &&
+      !campFighting(state, camp.id) &&
+      !state.armies.some((army) => army.order?.type === 'camp' && army.order.camp === camp.id),
+  )
+  return gone.length === 0 ? state : { ...state, camps: state.camps.filter((camp) => !gone.includes(camp)) }
+}
+
+/**
+ * Un nouveau camp s'installe sur une place libre, tirée au sort, dans la zone d'activité qui a le plus de
+ * place (d'abord, ceux qui se sont trop éloignés du joueur lèvent le camp) : jamais trop près d'un autre camp,
+ * du repaire d'une bande, d'un gisement ou d'une armée. Sa sorte est celle du niveau de l'endroit, et il prend
+ * la force des monstres de la cité à cet instant (campGrowth). Tant qu'une zone a de la place, ou qu'une armée
+ * est dehors, un autre viendra plus tard.
+ */
+function spawnCamp(state: GameState, at: number): GameState {
+  const areas = activityAreas(state)
+  let next = despawnCamps(state, areas)
+  const current = next
+  const freeIn = (area: ActivityArea) =>
+    spotsIn(current, area, campSpotsNear).filter(
+      (spot) =>
+        !nearCampOf(current, spot) &&
+        current.bands.every((band) => band.encampment !== null || distance(band.home, spot) >= CAMP_SPOT_CLEAR) &&
+        current.nodes.every((node) => distance(node.position, spot) >= CAMP_SPOT_CLEAR) &&
+        current.armies.every((army) => distance(army.position, spot) >= CAMP_SPOT_CLEAR),
+    )
+  const free =
+    byRoom(areas, (area) => campsIn(current, area), (area) => area.camps)
+      .map(freeIn)
+      .find((spots) => spots.length > 0) ?? []
+  if (free.length > 0) {
+    const { values, seed } = draws(current.seed, 1)
+    const position = free[Math.floor(values[0] * free.length)]
+    const camp: Camp = {
+      id: `camp-${current.nextId}`,
+      kind: campKindAt(position),
+      position: { ...position },
+      growth: campGrowth(current),
+    }
+    next = { ...current, camps: [...current.camps, camp], seed, nextId: current.nextId + 1 }
+  }
+  const room = areas.some((area) => area.camps > campsIn(next, area))
+  return { ...next, nextCampAt: room || next.armies.length > 0 ? at + CAMP_SPAWN_SECONDS * SECOND : null }
+}
+
+/**
+ * Un camp vaincu disparaît. Si les zones d'activité étaient pleines, un autre camp s'installera ailleurs,
+ * CAMP_SPAWN_SECONDS plus tard.
+ */
+function removeCamp(state: GameState, id: CampId, at: number): GameState {
+  const full = activityAreas(state).every((area) => campsIn(state, area) >= area.camps)
+  return {
+    ...state,
+    camps: state.camps.filter((camp) => camp.id !== id),
+    nextCampAt: full || state.nextCampAt === null ? at + CAMP_SPAWN_SECONDS * SECOND : state.nextCampAt,
   }
 }
 
@@ -5241,10 +5370,10 @@ interface PendingEvent {
 
 /**
  * Le prochain événement prévu : fin de chantier, de recherche, d'entraînement ou d'un sort,
- * apparition d'une bande ou d'un gisement, départ d'un raid ou son arrivée à la cité.
+ * apparition d'une bande, d'un gisement ou d'un camp, départ d'un raid ou son arrivée à la cité.
  */
 function nextEvent(state: GameState): PendingEvent | null {
-  const { constructions, research, spells, trainings, nextBandAt, nextNodeAt, nextRaidAt } = state
+  const { constructions, research, spells, trainings, nextBandAt, nextNodeAt, nextCampAt, nextRaidAt } = state
   const events: PendingEvent[] = []
   for (const active of spells) {
     events.push({
@@ -5295,6 +5424,7 @@ function nextEvent(state: GameState): PendingEvent | null {
   }
   if (nextBandAt !== null) events.push({ at: nextBandAt, apply: (s) => spawnBand(s, nextBandAt) })
   if (nextNodeAt !== null) events.push({ at: nextNodeAt, apply: (s) => spawnNode(s, nextNodeAt) })
+  if (nextCampAt !== null) events.push({ at: nextCampAt, apply: (s) => spawnCamp(s, nextCampAt) })
   if (nextRaidAt !== null) events.push({ at: nextRaidAt, apply: (s) => spawnRaid(s, nextRaidAt) })
   // Le grand assaut part à temps pour arriver à l'heure annoncée.
   const assaultLeaves = state.assaultAt - ASSAULT_MARCH

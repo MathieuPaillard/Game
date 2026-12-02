@@ -3,6 +3,7 @@
 
 import {
   CAMP_KINDS,
+  CAMP_LOOT,
   DRAGON_NATURES,
   GUILD_TECHS,
   ITEM_KINDS,
@@ -29,8 +30,9 @@ import {
   type SlotId,
 } from './config.ts'
 import { assaultAfter } from './events.ts'
-import { CAMPS, ENCAMPMENTS, GEOGRAPHY, soloStart } from './geography.ts'
+import { ENCAMPMENTS, GEOGRAPHY, soloStart } from './geography.ts'
 import {
+  CAMP_BASE_GROWTH,
   addResources,
   allySurvivors,
   armySize,
@@ -78,8 +80,11 @@ interface OldExpedition {
 /** Une bande d'avant les patrouilles : elle restait immobile, à `position`. */
 type SavedBand = Partial<Band> & { position?: { x: number; y: number } }
 
-/** Un adversaire enregistré : avant que les camps aient une sorte, un camp ne disait que son nom. */
-type SavedFoe = Exclude<Foe, { type: 'camp' }> | { type: 'camp'; camp: CampId; kind?: CampKindId }
+/**
+ * Un adversaire enregistré : avant que les camps aient une sorte, un camp ne disait que son nom ; avant les
+ * camps qui apparaissent au hasard, il n'avait pas de croissance.
+ */
+type SavedFoe = Exclude<Foe, { type: 'camp' }> | { type: 'camp'; camp: CampId; kind?: CampKindId; growth?: number }
 
 /** Une bataille d'avant les mêlées : une armée (ou la cité) contre une seule bande, ou un camp. */
 interface OldBattle {
@@ -179,25 +184,23 @@ function onSharedMap(state: GameState): GameState {
     battles: [],
     bands: [],
     nodes: [],
+    camps: [],
     nextBandAt: state.updatedAt,
     nextNodeAt: state.updatedAt,
+    nextCampAt: state.updatedAt,
     encampments: {},
-    campsCleared: {},
   }
 }
 
-/** Les camps de la carte, par leur nom. */
-const CAMP_IDS = new Set<string>(CAMPS.map((camp) => camp.id))
-
 /**
- * La carte a-t-elle changé au point qu'un camp où se bat la partie, ou que vise l'une de ses armées,
- * n'existe plus ? Ses armées rentrent alors, comme pour une partie des premiers alentours, et la carte
- * se remplit à nouveau autour de la cité, qui garde sa place (si c'en est toujours une).
+ * Un camp où se bat la partie n'est-il plus sur la carte ? Avant les camps qui apparaissent au hasard, les
+ * camps avaient leur place sur la carte commune ; ils n'y sont plus. Ses armées rentrent alors, comme pour une
+ * partie des premiers alentours, et la carte se remplit à nouveau autour de la cité, qui garde sa place (si
+ * c'en est toujours une). (Une armée qui marchait vers un camp disparu, elle, s'arrête simplement là où elle est.)
  */
 function onLostCamp(state: GameState): boolean {
-  return (
-    state.battles.some((battle) => battle.foes.some((foe) => foe.camp !== null && !CAMP_IDS.has(foe.camp))) ||
-    state.armies.some((army) => army.order?.type === 'camp' && !CAMP_IDS.has(army.order.camp))
+  return state.battles.some((battle) =>
+    battle.foes.some((foe) => foe.camp !== null && !state.camps.some((camp) => camp.id === foe.camp)),
   )
 }
 
@@ -340,8 +343,7 @@ export function restoreState(saved: unknown): GameState | null {
       // Avant les quêtes, rien n'était compté : les compteurs partent de zéro.
       stats: { ...emptyStats(), ...state.stats },
       quests: questChain(state.quests ?? []),
-      // Avant le repeuplement des camps, un camp vaincu restait là ; et le mode d'essai n'existait pas.
-      campsCleared: state.campsCleared ?? {},
+      // Avant le mode d'essai, personne ne l'avait.
       trial: state.trial ?? false,
       // Avant les événements, personne n'avait de points ni de récompense ; le premier grand assaut vient au samedi suivant.
       challenges: state.challenges ?? [],
@@ -369,6 +371,10 @@ export function restoreState(saved: unknown): GameState | null {
           : state.nextRaidAt,
       nodes: state.nodes ?? [],
       nextNodeAt: state.nextNodeAt === undefined ? state.updatedAt : state.nextNodeAt,
+      // Avant les camps qui apparaissent au hasard, ils avaient leur place sur la carte : les nouveaux
+      // s'installent dès la reprise, un à un. Un camp d'une sorte qui n'existe plus a disparu.
+      camps: (state.camps ?? []).filter((camp) => isCampKind(camp.kind)),
+      nextCampAt: state.nextCampAt === undefined ? state.updatedAt : state.nextCampAt,
       seed: state.seed ?? state.updatedAt | 0,
       nextId: state.nextId ?? 1,
       tickedAt: state.tickedAt ?? Math.floor(state.updatedAt / TICK) * TICK,
@@ -421,13 +427,13 @@ function isSound(state: GameState): boolean {
   return (
     [state.updatedAt, state.tickedAt, state.seed, state.nextId].every(finite) &&
     isPoint(state.city) &&
-    [state.nextBandAt, state.nextNodeAt, state.nextRaidAt].every(finiteOrNull) &&
+    [state.nextBandAt, state.nextNodeAt, state.nextCampAt, state.nextRaidAt].every(finiteOrNull) &&
     finite(state.assaultAt) &&
     state.guildChanges.every((change) => finite(change.at)) &&
     state.challenges.every((c) => isObject(c) && typeof c.id === 'string' && finite(c.points) && finite(c.tiers)) &&
     state.contracts.every((c) => isObject(c) && finite(c.day) && finite(c.progress)) &&
     Array.isArray(state.eventRewards) &&
-    [state.resources, state.levels, state.techs, state.troops, state.wounded, state.campsCleared, state.spellsReadyAt].every(isCounts) &&
+    [state.resources, state.levels, state.techs, state.troops, state.wounded, state.spellsReadyAt].every(isCounts) &&
     isPool(state.garrisonMana) &&
     (state.healing === null || (isCounts(state.healing.troops) && finite(state.healing.startedAt))) &&
     typeof state.trial === 'boolean' &&
@@ -481,8 +487,8 @@ function isSound(state: GameState): boolean {
             foe.growth > 0 &&
             [foe.enemies, foe.health, foe.mana].every(isCounts) &&
             // Un camp en pleine bataille est sur la carte, et sa sorte connue (pour son butin).
-            (foe.camp === null || CAMPS.some((camp) => camp.id === foe.camp)) &&
-            (foe.foe.type !== 'camp' || isCampKind(foe.foe.kind)),
+            (foe.camp === null || state.camps.some((camp) => camp.id === foe.camp)) &&
+            (foe.foe.type !== 'camp' || (isCampKind(foe.foe.kind) && finite(foe.foe.growth) && foe.foe.growth > 0)),
         ),
     ) &&
     state.bands.every(
@@ -500,6 +506,9 @@ function isSound(state: GameState): boolean {
         (band.invasion === null || (isObject(band.invasion) && finite(band.invasion.endsAt))),
     ) &&
     state.nodes.every((node) => isObject(node) && finite(node.id) && isPoint(node.position) && finite(node.remaining)) &&
+    state.camps.every(
+      (camp) => isObject(camp) && typeof camp.id === 'string' && isPoint(camp.position) && finite(camp.growth) && camp.growth > 0,
+    ) &&
     (dragon === null || (isObject(dragon) && finite(dragon.xp) && finiteOrNull(dragon.hatchAt) && finiteOrNull(dragon.restUntil)))
   )
 }
@@ -759,12 +768,19 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
 }
 
 /**
+ * La croissance d'un camp d'avant les camps qui apparaissent au hasard : celle qui lui donne le butin qu'il
+ * laissait alors (celui de sa sorte).
+ */
+const OLD_CAMP_GROWTH = CAMP_BASE_GROWTH / CAMP_LOOT
+
+/**
  * Avant que les camps aient une sorte, un camp n'était désigné que par son nom : chacun était alors
- * seul de sa sorte, et portait le nom de sa sorte.
+ * seul de sa sorte, et portait le nom de sa sorte. Avant les camps qui apparaissent au hasard, un camp
+ * n'avait pas de croissance : il laissait le butin de sa sorte.
  */
 function upgradeFoe(foe: SavedFoe): Foe {
-  if (foe.type !== 'camp' || foe.kind) return foe as Foe
-  return { ...foe, kind: CAMPS.find((camp) => camp.id === foe.camp)?.kind ?? (foe.camp as CampKindId) }
+  if (foe.type !== 'camp') return foe
+  return { ...foe, kind: foe.kind ?? (foe.camp as CampKindId), growth: foe.growth ?? OLD_CAMP_GROWTH }
 }
 
 /** Une sorte de camp connue (un camp d'un rapport ancien a pu disparaître, et sa sorte avec lui). */

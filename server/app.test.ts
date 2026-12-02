@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { RAID_SPEED } from '../src/game/config.ts'
-import { CAMPS, raidGatesAround } from '../src/game/geography.ts'
+import { raidGatesAround } from '../src/game/geography.ts'
 import {
   distance,
   emptyArmy,
@@ -16,10 +16,10 @@ import {
 import { LOGIN_LOCK_MS, LOGIN_MAX_FAILURES, SESSION_IDLE_MS } from './app.ts'
 import { richGame, T0, testServer } from './testServer.ts'
 
-/** La tanière de loups la plus proche de la cité d'une nouvelle partie. */
+/** Le camp le plus proche de la cité d'une nouvelle partie (ses camps sont tirés de sa graine du hasard). */
 const DEN = (() => {
-  const city = newGame('humans', T0).city
-  return [...CAMPS].filter((camp) => camp.kind === 'wolfDen').sort((a, b) => distance(a.position, city) - distance(b.position, city))[0].id
+  const { city, camps } = newGame('humans', T0)
+  return [...camps].sort((a, b) => distance(a.position, city) - distance(b.position, city))[0].id
 })()
 
 describe('les comptes', () => {

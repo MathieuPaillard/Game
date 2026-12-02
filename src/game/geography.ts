@@ -1,8 +1,8 @@
 // La géographie de la carte commune : ses zones en anneaux, leurs régions et leurs terrains, les
 // barrières de montagnes et leurs passages (chacun gardé par un grand campement), les places de départ
 // des cités et les lieux saints ; et ce qui la peuple : la force des monstres selon l'endroit, les
-// repaires des bandes, les places des gisements, les camps, les grands campements et les points d'où
-// partent les raids. Tout se calcule à partir des chiffres de config.ts, toujours de la même façon :
+// repaires des bandes, les places des gisements et celles des camps, les grands campements et les points
+// d'où partent les raids. Tout se calcule à partir des chiffres de config.ts, toujours de la même façon :
 // les coins des montagnes et les places sont arrondis à l'unité, pour que tous les navigateurs et le
 // serveur aient exactement la même carte.
 //
@@ -39,7 +39,6 @@ import {
   RIDGE_WIDTH_WAVE,
   SHRINE_KINDS,
   SHRINE_RING,
-  SOLO_CAMP_CLEAR,
   START_CAMP_CLEAR,
   START_CLEAR,
   START_INNER,
@@ -51,7 +50,7 @@ import {
   ZONES,
   ZONE_LEVELS,
   type BandKindId,
-  type CampDef,
+  type CampKindId,
   type EncampmentDef,
   type Point,
   type RegionDef,
@@ -569,42 +568,12 @@ function cellPoint(salt: number, cell: number, i: number, j: number): Point {
 const TOP_CAMP = Math.max(...CAMP_KINDS.map((kind) => kind.level))
 
 /**
- * Les camps de monstres : un par case d'une grille de CAMP_CELL, dans les Marches, sur une terre libre,
- * loin des places de départ (où se dresseront les cités), de la sorte qui correspond au niveau de
- * l'endroit (du niveau 1 au bord de la carte au niveau 5, plus près de la barrière). On essaie
- * quelques points par case ; une case où rien ne convient n'a pas de camp. (Les camps des zones plus
- * profondes viendront avec leurs monstres.)
+ * La sorte de camp qui s'installe à cet endroit : celle du niveau de l'endroit (du niveau 1 au bord de la
+ * carte au niveau 5, plus près de la barrière ; au-delà, des Nids de la vouivre).
  */
-function buildCamps(land: Land, starts: Point[]): CampDef[] {
-  // Les places de départ, rangées par case de leur nid d'abeilles, pour ne regarder que les plus proches.
-  const cellOf = (point: Point) => `${Math.floor(point.x / START_SPACING)},${Math.floor(point.y / START_SPACING)}`
-  const byCell = new Map<string, Point[]>()
-  for (const start of starts) byCell.set(cellOf(start), [...(byCell.get(cellOf(start)) ?? []), start])
-  const nearStart = (point: Point) => {
-    const i = Math.floor(point.x / START_SPACING)
-    const j = Math.floor(point.y / START_SPACING)
-    for (let dj = -1; dj <= 1; dj++) {
-      for (let di = -1; di <= 1; di++) {
-        if ((byCell.get(`${i + di},${j + dj}`) ?? []).some((start) => gap(point, start) < START_CAMP_CLEAR)) return true
-      }
-    }
-    return false
-  }
-  const camps: CampDef[] = []
-  const cells = Math.ceil(MAP_SIZE / CAMP_CELL)
-  for (let j = 0; j < cells; j++) {
-    for (let i = 0; i < cells; i++) {
-      for (let attempt = 0; attempt < 8; attempt++) {
-        const point = cellPoint(3 + attempt, CAMP_CELL, i, j)
-        if (levelZone(point) !== 0 || !freeLand(point, CAMP_SPOT_CLEAR, land) || nearStart(point)) continue
-        const level = Math.min(TOP_CAMP, levelOf(point))
-        const kind = CAMP_KINDS.find((def) => def.level === level) ?? CAMP_KINDS[0]
-        camps.push({ id: `camp-${i}-${j}`, kind: kind.id, position: point })
-        break
-      }
-    }
-  }
-  return camps
+export function campKindAt(point: Point): CampKindId {
+  const level = Math.min(TOP_CAMP, levelOf(point))
+  return (CAMP_KINDS.find((def) => def.level === level) ?? CAMP_KINDS[0]).id
 }
 
 // --- Les grands campements des passages ---
@@ -679,8 +648,6 @@ export interface Geography {
   starts: Point[]
   /** Les lieux saints. */
   places: Place[]
-  /** Les camps de monstres. */
-  camps: CampDef[]
   /** Le grand campement de chaque passage, dans le même ordre. */
   encampments: EncampmentDef[]
 }
@@ -699,7 +666,6 @@ function buildGeography(): Geography {
     passes,
     starts,
     places,
-    camps: buildCamps({ mountains, passes, places }, starts),
     encampments: passes.map(buildEncampment),
   }
 }
@@ -711,26 +677,8 @@ export const GEOGRAPHY: Geography = buildGeography()
 export const MOUNTAINS: Polygon[] = GEOGRAPHY.mountains
 /** Les grands campements, un par passage. */
 export const ENCAMPMENTS: EncampmentDef[] = GEOGRAPHY.encampments
-/** Les camps de monstres. */
-export const CAMPS: CampDef[] = GEOGRAPHY.camps
 
 // --- Ce que le jeu demande à la carte ---
-
-/** Les camps, par case de leur grille. */
-const CAMPS_BY_CELL = new Map(GEOGRAPHY.camps.map((camp) => [camp.id, camp]))
-
-/** Un camp est-il trop près (à moins de CAMP_SPOT_CLEAR) pour y poser un repaire ou un gisement ? */
-function nearCamp(point: Point): boolean {
-  const i = Math.floor(point.x / CAMP_CELL)
-  const j = Math.floor(point.y / CAMP_CELL)
-  for (let dj = -1; dj <= 1; dj++) {
-    for (let di = -1; di <= 1; di++) {
-      const camp = CAMPS_BY_CELL.get(`camp-${i + di}-${j + dj}`)
-      if (camp && gap(point, camp.position) < CAMP_SPOT_CLEAR) return true
-    }
-  }
-  return false
-}
 
 /** Les points d'une grille (un par case) à moins de `radius` de `center`, sur une terre libre, rangée par rangée. */
 function gridSpots(salt: number, cell: number, clearance: number, center: Point, radius: number): Point[] {
@@ -738,7 +686,7 @@ function gridSpots(salt: number, cell: number, clearance: number, center: Point,
   for (let j = Math.floor((center.y - radius) / cell); j <= Math.floor((center.y + radius) / cell); j++) {
     for (let i = Math.floor((center.x - radius) / cell); i <= Math.floor((center.x + radius) / cell); i++) {
       const point = cellPoint(salt, cell, i, j)
-      if (gap(point, center) <= radius && freeLand(point, clearance, GEOGRAPHY) && !nearCamp(point)) spots.push(point)
+      if (gap(point, center) <= radius && freeLand(point, clearance, GEOGRAPHY)) spots.push(point)
     }
   }
   return spots
@@ -752,6 +700,36 @@ export function bandSpotsNear(center: Point, radius: number): Point[] {
 /** Les places où un gisement peut apparaître, à moins de `radius` de `center`. */
 export function nodeSpotsNear(center: Point, radius: number): Point[] {
   return gridSpots(2, NODE_CELL, NODE_CLEAR, center, radius)
+}
+
+/** Les places de départ, rangées par case de leur nid d'abeilles, pour ne regarder que les plus proches d'un point. */
+const STARTS_BY_CELL = (() => {
+  const byCell = new Map<string, Point[]>()
+  for (const start of GEOGRAPHY.starts) {
+    const key = `${Math.floor(start.x / START_SPACING)},${Math.floor(start.y / START_SPACING)}`
+    byCell.set(key, [...(byCell.get(key) ?? []), start])
+  }
+  return byCell
+})()
+
+/** Une place de départ (où une cité pourra se dresser) est-elle trop près pour y installer un camp ? */
+function nearStart(point: Point): boolean {
+  const i = Math.floor(point.x / START_SPACING)
+  const j = Math.floor(point.y / START_SPACING)
+  for (let dj = -1; dj <= 1; dj++) {
+    for (let di = -1; di <= 1; di++) {
+      if ((STARTS_BY_CELL.get(`${i + di},${j + dj}`) ?? []).some((start) => gap(point, start) < START_CAMP_CLEAR)) return true
+    }
+  }
+  return false
+}
+
+/**
+ * Les places où un camp peut s'installer, à moins de `radius` de `center` : dans les Marches, sur une terre
+ * libre (CAMP_SPOT_CLEAR), loin des places de départ. (Les zones plus profondes auront leurs camps plus tard.)
+ */
+export function campSpotsNear(center: Point, radius: number): Point[] {
+  return gridSpots(3, CAMP_CELL, CAMP_SPOT_CLEAR, center, radius).filter((spot) => levelZone(spot) === 0 && !nearStart(spot))
 }
 
 /**
@@ -790,12 +768,10 @@ export function raidGatesAround(city: Point): Point[] {
   return [{ ...city }]
 }
 
-/** Les places de départ du bord des Marches, où les monstres sont les plus faibles, sans camp tout près. */
-const EDGE_STARTS = GEOGRAPHY.starts.filter(
-  (start) => levelOf(start) === 1 && GEOGRAPHY.camps.every((camp) => gap(camp.position, start) >= SOLO_CAMP_CLEAR),
-)
+/** Les places de départ du bord des Marches, où les monstres sont les plus faibles. */
+const EDGE_STARTS = GEOGRAPHY.starts.filter((start) => levelOf(start) === 1)
 
-/** La place d'une cité qui joue seule : une place du bord des Marches (sans camp tout près), tirée de la graine de sa partie. */
+/** La place d'une cité qui joue seule : une place du bord des Marches, tirée de la graine de sa partie. */
 export function soloStart(seed: number): Point {
   return { ...EDGE_STARTS[Math.floor(hashed(seed | 0, 11) * EDGE_STARTS.length)] }
 }

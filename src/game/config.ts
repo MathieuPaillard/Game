@@ -1925,18 +1925,19 @@ export const ZONE_LEVELS: [number, number][] = [
 ]
 
 /**
- * Les repaires possibles des bandes et les places des gisements : un par case de ces grilles, un peu
- * déplacé (toujours le même), sur une terre libre. Les camps de monstres : un par case de leur grille,
- * dans les Marches seulement pour l'instant, de la sorte qui correspond au niveau de l'endroit.
+ * Les repaires possibles des bandes, les places des gisements et celles des camps : un par case de ces
+ * grilles, un peu déplacé (toujours le même), sur une terre libre. Les camps n'ont de places que dans les
+ * Marches pour l'instant (les zones plus profondes auront les leurs, avec leurs monstres).
  */
 export const BAND_CELL = 200
 export const NODE_CELL = 240
-export const CAMP_CELL = 600
-/** Ce qui reste libre autour : d'un lieu saint, d'une place de départ (pour un camp), d'un camp (pour une bande ou un gisement). */
+export const CAMP_CELL = 300
+/**
+ * Ce qui reste libre autour : d'un lieu saint, d'une place de départ (pour un camp : une cité pourra s'y
+ * dresser), d'un camp (pour une bande, un gisement, une armée ou un autre camp).
+ */
 export const PLACE_CLEAR = 300
 export const START_CAMP_CLEAR = 110
-/** Une cité qui joue seule naît à une place sans camp aussi près (leurs dessins se chevaucheraient). */
-export const SOLO_CAMP_CLEAR = 220
 export const CAMP_SPOT_CLEAR = 150
 
 /** Les grands campements de la carte commune : le niveau de leurs bandes, selon leur barrière (leur seigneur en a un de plus). */
@@ -2043,33 +2044,38 @@ export interface CampKindDef {
   loot: Partial<Resources>
 }
 
+/**
+ * Les sortes de camps. Les défenseurs d'une sorte valent à peu près une bande de son niveau (une Tanière de
+ * loups, une Meute de loups ; un Nid de la vouivre, une bande de vouivres du niveau 5) : un camp en compte
+ * CAMP_STRENGTH fois plus, grandis comme les bandes de la cité (campGrowth).
+ */
 export const CAMP_KINDS: CampKindDef[] = [
   {
     id: 'wolfDen',
     name: 'Tanière de loups',
     level: 1,
-    defenders: { wolf: 8 },
+    defenders: { wolf: 5 },
     loot: { food: 250, wood: 150 },
   },
   {
     id: 'goblinCamp',
     name: 'Campement gobelin',
     level: 2,
-    defenders: { goblin: 14, shaman: 4 },
+    defenders: { goblin: 9, shaman: 3 },
     loot: { food: 400, wood: 400, stone: 250, gold: 80 },
   },
   {
     id: 'hauntedRuins',
     name: 'Ruines hantées',
     level: 3,
-    defenders: { skeleton: 26, shaman: 6 },
+    defenders: { skeleton: 20, shaman: 5 },
     loot: { stone: 700, gold: 250, mana: 100 },
   },
   {
     id: 'trollLair',
     name: 'Antre du troll',
     level: 4,
-    defenders: { troll: 2, goblin: 30, wolf: 15 },
+    defenders: { troll: 2, goblin: 28, wolf: 12 },
     loot: { food: 1200, wood: 1200, stone: 900, gold: 450, mana: 200 },
   },
   {
@@ -2077,25 +2083,28 @@ export const CAMP_KINDS: CampKindDef[] = [
     id: 'wyvernNest',
     name: 'Nid de la vouivre',
     level: 5,
-    defenders: { wyvern: 3, boar: 10, troll: 2 },
+    defenders: { wyvern: 3, boar: 11, troll: 2 },
     loot: { food: 1500, wood: 1500, stone: 1500, gold: 800, mana: 500 },
   },
 ]
 
-/** Le nom d'un camp de la carte (`camp-12-7` : celui de la case 12, 7 de leur grille). */
+/** Le nom d'un camp de la carte : `camp-57` (son numéro, pris comme ceux des bandes et des gisements). */
 export type CampId = string
 
-/** Un camp de la carte : sa sorte, et sa place. */
-export interface CampDef {
-  id: CampId
-  kind: CampKindId
-  position: Point
-}
-
+/**
+ * Les camps apparaissent au hasard autour du joueur, comme les bandes et les gisements : jusqu'à CITY_CAMPS
+ * dans la zone d'activité de la cité (START_CAMPS dès le début de la partie), et ARMY_CAMPS de plus autour
+ * de chaque armée qui s'en est éloignée. Tant qu'une zone a de la place, un nouveau camp s'installe toutes les
+ * CAMP_SPAWN_SECONDS ; un camp vaincu disparaît, et un autre viendra s'installer ailleurs.
+ */
+export const START_CAMPS = 3
+export const CITY_CAMPS = 3
+export const ARMY_CAMPS = 1
+export const CAMP_SPAWN_SECONDS = 30 * 60
 
 /**
- * Un camp vaincu reste vide un moment, puis ses monstres reviennent : toutes les 2 heures pendant
- * les essais (toutes les 8 heures une fois le jeu en ligne).
+ * Un grand campement se repeuple toutes les 2 heures pendant les essais (toutes les 8 heures une fois le
+ * jeu en ligne).
  */
 export const CAMP_RESPAWN_SECONDS = 2 * 60 * 60
 
@@ -2383,6 +2392,8 @@ export const BAND_GROWTH = 1.45
 
 /** Plus de monstres dans chaque bande, chaque camp, chaque raid et chaque grand campement : 2 = deux fois plus. */
 export const MONSTER_COUNT_SCALE = 2
+/** Les bandes qui patrouillent (et les envahisseurs) comptent encore autant de fois plus de monstres. */
+export const BAND_SIZE = 1.5
 /** Les monstres frappent plus fort : 1.5 = 50 % de dégâts en plus. */
 export const MONSTER_ATTACK_SCALE = 1.5
 /**
@@ -2401,10 +2412,14 @@ export const MONSTER_CASTLE_POWER = 2.5
  */
 export const MONSTER_GROWTH_MAX_CASTLE = RANK_STEP
 /**
- * Un camp garde sa force, quel que soit le Château de la cité : celle des monstres d'une cité au Château
- * (son niveau + CAMP_CASTLE_OFFSET), où on l'affronte d'ordinaire. Une cité plus grande finit par le dominer.
+ * Un camp est une épreuve plus forte que toute l'armée d'une cité quand il s'installe autour d'elle : il compte
+ * CAMP_STRENGTH fois les défenseurs de sa sorte (qui valent une bande de son niveau), grandis comme les bandes
+ * qui viennent alors autour de la cité (bandGrowth). Il garde cette force ensuite : quand la cité aura grandi,
+ * elle pourra le vaincre ; d'ici là, il faut des alliés, ou le mode d'essai. Son butin grandit avec la cité
+ * comme ses défenseurs, CAMP_LOOT fois celui de sa sorte au Château 1.
  */
-export const CAMP_CASTLE_OFFSET = 1
+export const CAMP_STRENGTH = 3
+export const CAMP_LOOT = 4
 export const BAND_LOOT_GROWTH = 1.6
 /** Une bande sur quatre a un niveau de plus que ne le voudrait sa place (sans dépasser le plus fort de sa zone). */
 export const BAND_LEVEL_UP_CHANCE = 0.25
@@ -2672,8 +2687,8 @@ export type QuestGoal =
   | { kind: 'gathered'; amount: number }
   /** Autant de raids repoussés aux portes de la cité. */
   | { kind: 'raids'; count: number }
-  /** Autant de victoires contre des camps de cette sorte. */
-  | { kind: 'camp'; camp: CampKindId; count: number }
+  /** Autant de victoires contre des camps de ce niveau ou plus (toutes sortes confondues). */
+  | { kind: 'camps'; level: number; count: number }
   /** Le dragon atteint ce niveau (le niveau 1 : il vient d'éclore). */
   | { kind: 'dragonLevel'; level: number }
 
@@ -2839,9 +2854,10 @@ export const QUESTS: QuestDef[] = [
   },
   {
     id: 'trollLair',
-    name: 'L’Antre du troll',
-    description: 'Remporte une victoire contre un Antre du troll.',
-    goal: { kind: 'camp', camp: 'trollLair', count: 1 },
+    name: 'Un camp de monstres',
+    description:
+      'Remporte une victoire contre un camp de monstres. Quand il s’installe, un camp est plus fort que toute ton armée ; mais il garde sa force, et ta cité grandit.',
+    goal: { kind: 'camps', level: 1, count: 1 },
     reward: { food: 1500, gold: 600 },
   },
   {
@@ -2855,8 +2871,8 @@ export const QUESTS: QuestDef[] = [
     id: 'dragonEgg',
     name: 'La légende du dragon',
     description:
-      'Les anciens parlent d’un œuf de dragon, gardé par les vouivres. Va le chercher dans un Nid de la vouivre, plus loin du bord de la carte.',
-    goal: { kind: 'camp', camp: 'wyvernNest', count: 1 },
+      'Les anciens parlent d’un œuf de dragon, caché dans un camp de monstres des alentours. Remporte trois victoires contre des camps : tu le trouveras.',
+    goal: { kind: 'camps', level: 1, count: 3 },
     reward: { gold: 1000, mana: 800 },
     gift: 'dragonEgg',
   },

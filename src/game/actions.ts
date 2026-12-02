@@ -20,7 +20,6 @@ import {
   type TechId,
   type UnitId,
 } from './config.ts'
-import { CAMPS } from './geography.ts'
 import {
   advance,
   castSpell,
@@ -205,7 +204,8 @@ function run(state: GameState, action: Action, now: number): GameState {
 
 const BUILDING_IDS = BUILDINGS.map((building) => building.id)
 const TECH_IDS = TECHS.map((tech) => tech.id)
-const CAMP_IDS = CAMPS.map((camp) => camp.id)
+/** Le nom d'un camp : `camp-57` (les règles vérifient ensuite qu'il est bien sur la carte). */
+const CAMP_ID = /^camp-\d{1,15}$/
 const HERO_IDS = HEROES.map((hero) => hero.id)
 const QUEST_IDS = QUESTS.map((quest) => quest.id)
 const SPELL_IDS = SPELLS.map((spell) => spell.id)
@@ -318,7 +318,7 @@ function parseTarget(value: unknown): Target | null {
         ? { type: 'point', x: value.x, y: value.y }
         : null
     case 'camp':
-      return isOneOf(value.camp, CAMP_IDS) ? { type: 'camp', camp: value.camp } : null
+      return typeof value.camp === 'string' && CAMP_ID.test(value.camp) ? { type: 'camp', camp: value.camp } : null
     case 'band':
       return isCount(value.band) ? { type: 'band', band: value.band } : null
     case 'node':

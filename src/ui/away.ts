@@ -9,6 +9,7 @@ import {
   emptyResources,
   freeBeds,
   getBuilding,
+  getCampKind,
   getHeroDef,
   getRarity,
   getSpell,
@@ -155,6 +156,12 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   const newNodes = after.nodes.filter((node) => !before.nodes.some((n) => n.id === node.id)).length
   if (newNodes === 1) events.push('Un nouveau gisement de ressources est apparu.')
   if (newNodes > 1) events.push(`${newNodes} nouveaux gisements de ressources sont apparus.`)
+  // Les camps qui se sont installés : on les nomme (il en vient peu).
+  const newCamps = after.camps.filter((camp) => !before.camps.some((c) => c.id === camp.id))
+  if (newCamps.length > 0) {
+    const names = newCamps.map((camp) => getCampKind(camp.kind).name).join(', ')
+    events.push(newCamps.length === 1 ? `Un camp de monstres s’est installé : ${names}.` : `Des camps de monstres se sont installés : ${names}.`)
+  }
   return { duration, gains, events }
 }
 

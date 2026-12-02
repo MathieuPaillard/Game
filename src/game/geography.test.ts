@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   BARRIERS,
   CAMP_KINDS,
-  CAMP_SPOT_CLEAR,
   COL_WIDTH,
   ENCAMPMENT_LEVELS,
   GREAT_TEMPLES,
@@ -19,6 +18,8 @@ import {
   GEOGRAPHY,
   MAP_CENTER,
   bandSpotsNear,
+  campKindAt,
+  campSpotsNear,
   levelOf,
   nodeSpotsNear,
   radiusOf,
@@ -31,7 +32,7 @@ import {
 import { clear, findRoute, insideAny, routeLength } from './terrain.ts'
 
 const BOUNDS = { width: MAP_SIZE, height: MAP_SIZE }
-const { mountains, passes, starts, places, camps, encampments } = GEOGRAPHY
+const { mountains, passes, starts, places, encampments } = GEOGRAPHY
 const gates = passes.map((pass) => pass.gate)
 /** Les montagnes et toutes les portes, fermées. */
 const closed = [...mountains, ...gates]
@@ -201,19 +202,28 @@ describe('la carte commune', () => {
     expect(levelOf(at(BARRIERS[1].inner - 10, 0.3))).toBe(ZONE_LEVELS[2][0])
   })
 
-  it('les camps : dans les Marches, sur des terres libres, loin des places de départ, de la sorte du niveau de l’endroit', () => {
-    expect(camps.length).toBeGreaterThan(200)
-    expect(new Set(camps.map((camp) => camp.id)).size).toBe(camps.length)
-    for (const camp of camps) {
-      expect(zoneAt(camp.position)).toBe(ZONES[0].id)
-      expect(insideAny(camp.position, closed)).toBe(false)
-      const kind = CAMP_KINDS.find((def) => def.id === camp.kind)!
-      expect(kind.level).toBe(Math.min(5, levelOf(camp.position)))
-      expect(starts.every((start) => distance(start, camp.position) >= START_CAMP_CLEAR)).toBe(true)
-      expect(places.every((place) => distance(place.position, camp.position) > 250)).toBe(true)
+  it('les places des camps : dans les Marches, sur des terres libres, loin des places de départ ; la sorte du niveau de l’endroit', () => {
+    // Autour de chaque place de départ du bord, assez de places pour quelques camps.
+    for (const city of [soloStart(1), soloStart(7), soloStart(42)]) {
+      const spots = campSpotsNear(city, 1000)
+      expect(spots.length).toBeGreaterThan(4)
+      expect(campSpotsNear(city, 1000)).toEqual(spots)
+      for (const spot of spots) {
+        expect(distance(spot, city)).toBeLessThanOrEqual(1000)
+        expect(zoneAt(spot)).toBe(ZONES[0].id)
+        expect(insideAny(spot, closed)).toBe(false)
+        expect(starts.every((start) => distance(start, spot) >= START_CAMP_CLEAR)).toBe(true)
+        expect(places.every((place) => distance(place.position, spot) > 250)).toBe(true)
+      }
     }
-    // Chaque sorte de camp a sa place sur la carte.
-    for (const kind of CAMP_KINDS) expect(camps.some((camp) => camp.kind === kind.id)).toBe(true)
+    // Au-delà de la première barrière, aucune place (les camps des zones profondes viendront plus tard).
+    const deeper = at(BARRIERS[0].inner - 600, 0.3)
+    expect(campSpotsNear(deeper, 400)).toEqual([])
+    // La sorte d'un camp : celle du niveau de l'endroit, jusqu'au Nid de la vouivre.
+    for (const point of [soloStart(1), at(BARRIERS[0].outer + 10, 0.3), at(BARRIERS[0].outer + 1500, 0.6)]) {
+      const kind = CAMP_KINDS.find((def) => def.id === campKindAt(point))!
+      expect(kind.level).toBe(Math.min(5, levelOf(point)))
+    }
   })
 
   it('chaque passage a son grand campement : ses bandes et ses pièges dans son cirque, et au-delà de sa porte, la zone suivante', () => {
@@ -241,7 +251,7 @@ describe('la carte commune', () => {
     })
   })
 
-  it('les repaires des bandes et les places des gisements : sur des terres libres, loin des camps, toujours les mêmes', () => {
+  it('les repaires des bandes et les places des gisements : sur des terres libres, toujours les mêmes', () => {
     const city = soloStart(7)
     const bands = bandSpotsNear(city, 1000)
     const nodes = nodeSpotsNear(city, 1000)
@@ -251,7 +261,6 @@ describe('la carte commune', () => {
     for (const spot of [...bands, ...nodes]) {
       expect(distance(spot, city)).toBeLessThanOrEqual(1000)
       expect(insideAny(spot, closed)).toBe(false)
-      expect(camps.every((camp) => distance(camp.position, spot) >= CAMP_SPOT_CLEAR)).toBe(true)
     }
     // Près d'un cirque, aucun repaire dedans : il n'appartient qu'à son grand campement.
     const pass = passes[5]

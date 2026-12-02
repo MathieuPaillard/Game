@@ -1,9 +1,8 @@
-// Les cartes du jeu : où se trouvent les bâtiments de la cité et les camps des alentours,
+// Les cartes du jeu : où se trouvent les bâtiments de la cité,
 // et le décor (forêts, montagnes, rivière…). Ce sont des choix d'affichage, pas des règles.
 
 import {
   BARRIERS,
-  CAMP_CELL,
   CAMP_KINDS,
   CIRQUE_WALL,
   WORLD,
@@ -13,7 +12,6 @@ import {
   type TerrainId,
 } from '../game/config'
 import {
-  CAMPS,
   ENCAMPMENTS,
   GEOGRAPHY,
   MAP_CENTER,
@@ -419,16 +417,19 @@ export const REGION_SHAPES: RegionShape[] = ZONES.flatMap((zone, z) => {
 /**
  * De très loin, chaque camp n'est qu'un point de la couleur de son niveau : tous les camps d'un niveau en un
  * seul chemin, un point par camp (un trait de longueur nulle, aux bouts arrondis), qui garde sa taille à
- * l'écran par son trait. Cinq chemins plutôt que des centaines de cercles, et rien à recalculer au zoom.
+ * l'écran par son trait.
  */
-export const CAMP_DOTS: { level: number; d: string }[] = [...new Set(CAMPS.map((camp) => campLevel(camp.kind)))]
-  .sort((a, b) => a - b)
-  .map((level) => ({
-    level,
-    d: CAMPS.filter((camp) => campLevel(camp.kind) === level)
-      .map((camp) => `M${camp.position.x} ${camp.position.y}h0`)
-      .join(''),
-  }))
+export function campDots(camps: { kind: string; position: Point }[]): { level: number; d: string }[] {
+  return [...new Set(camps.map((camp) => campLevel(camp.kind)))]
+    .sort((a, b) => a - b)
+    .map((level) => ({
+      level,
+      d: camps
+        .filter((camp) => campLevel(camp.kind) === level)
+        .map((camp) => `M${camp.position.x} ${camp.position.y}h0`)
+        .join(''),
+    }))
+}
 
 /** Le décor de la grande carte se calcule par cases carrées de ce côté, la première fois qu'on les regarde. */
 export const DECOR_CELL = 500
@@ -448,9 +449,8 @@ export interface DecorItem {
   icon: string
 }
 
-/** Rien du décor ne se pose aussi près d'un lieu saint ou d'un camp. (La carte l'écarte aussi des bandes et des gisements présents.) */
+/** Rien du décor ne se pose aussi près d'un lieu saint. (La carte l'écarte aussi des camps, des bandes et des gisements présents.) */
 const PLACE_DECOR_CLEAR = 170
-const CAMP_DECOR_CLEAR = 120
 
 /** Un nombre entre 0 et 1, toujours le même pour ces trois entiers : le décor ne change pas d'une visite à l'autre. */
 function hash01(a: number, b: number, c: number): number {
@@ -465,32 +465,16 @@ function gap(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y)
 }
 
-/** Les camps, par case de leur grille (leur nom la donne : `camp-12-3`). */
-const CAMP_AT = new Map(CAMPS.map((camp) => [camp.id, camp.position]))
-
-function nearCamp(point: Point, reach: number): boolean {
-  const i = Math.floor(point.x / CAMP_CELL)
-  const j = Math.floor(point.y / CAMP_CELL)
-  for (let dj = -1; dj <= 1; dj++) {
-    for (let di = -1; di <= 1; di++) {
-      const camp = CAMP_AT.get(`camp-${i + di}-${j + dj}`)
-      if (camp && gap(camp, point) < reach) return true
-    }
-  }
-  return false
-}
-
 /**
  * Un élément du décor de cette taille (`reach` : son rayon) peut-il se poser là ? Ni dans une montagne
- * ni dans un cirque, ni sur un lieu saint ou un camp.
+ * ni dans un cirque, ni sur un lieu saint.
  */
 function clearFor(point: Point, reach: number): boolean {
   if (point.x < reach || point.y < reach || point.x > WORLD.width - reach || point.y > WORLD.height - reach) return false
   const edges = [point, { x: point.x - reach, y: point.y }, { x: point.x + reach, y: point.y }, { x: point.x, y: point.y - reach }, { x: point.x, y: point.y + reach }]
   if (edges.some((edge) => insideAny(edge, MOUNTAINS))) return false
   if (ENCAMPMENTS.some((def) => gap(point, def.center) < def.radius + CIRQUE_WALL + reach)) return false
-  if (GEOGRAPHY.places.some((place) => gap(point, place.position) < PLACE_DECOR_CLEAR + reach)) return false
-  return !nearCamp(point, CAMP_DECOR_CLEAR + reach)
+  return !GEOGRAPHY.places.some((place) => gap(point, place.position) < PLACE_DECOR_CLEAR + reach)
 }
 
 /** Les chances qu'un élément du décor se trouve là, selon le terrain (aucune dans une barrière). */

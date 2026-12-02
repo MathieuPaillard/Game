@@ -1,22 +1,25 @@
 // Un banc d'essai des combats : à six moments d'une partie (du Château 2 au Château 15), les armées d'un
 // joueur prudent et d'un joueur qui entraîne sans cesse (comme celui de la simulation) affrontent les bandes,
 // les camps et les raids qu'ils croisent, chaque combat trois fois (le hasard change). On lit ce que coûte
-// chaque combat : la part des troupes tombées (blessées comprises), et qui l'emporte. Pratique après avoir
-// changé la force des monstres dans config.ts (MONSTER_COUNT_SCALE, MONSTER_ATTACK_SCALE, MONSTER_CASTLE_POWER,
-// MONSTER_GROWTH_MAX_CASTLE, CAMP_CASTLE_OFFSET). Les armées n'ont ni recherche ni équipement.
+// chaque combat : la part des troupes tombées (blessées comprises), et qui l'emporte. Un camp, trop fort pour
+// une seule armée, s'affronte aussi avec les mêmes troupes réparties en trois armées, qui l'entourent. Pratique
+// après avoir changé la force des monstres dans config.ts (MONSTER_COUNT_SCALE, BAND_SIZE, MONSTER_ATTACK_SCALE,
+// MONSTER_CASTLE_POWER, MONSTER_GROWTH_MAX_CASTLE, CAMP_STRENGTH). Les armées n'ont ni recherche ni équipement
+// (sauf le Commandement, pour sortir trois armées).
 //
 //   npm run combats
 //
 // Comme la simulation, il dépend des chiffres de l'équilibrage : ce n'est pas un test.
 
 import { RAID_SPEED, type Army, type BandKindId, type CampKindId } from '../src/game/config.ts'
-import { CAMPS, raidGatesAround } from '../src/game/geography.ts'
+import { raidGatesAround } from '../src/game/geography.ts'
 import {
   advance,
   armySize,
   bandGrowth,
   bandMonsters,
   campDefenders,
+  campGrowth,
   distance,
   dragonXpForLevel,
   emptyArmy,
@@ -28,6 +31,7 @@ import {
   startMarch,
   type Band,
   type BattleReport,
+  type Camp,
   type GameState,
   type Monsters,
 } from '../src/game/rules.ts'
@@ -51,7 +55,7 @@ interface Stage {
 
 type Foe =
   | { type: 'band'; kind: BandKindId; level: number }
-  | { type: 'camp'; kind: CampKindId }
+  | { type: 'camp'; kind: CampKindId; armies: 1 | 3 }
   | { type: 'raid'; kind: BandKindId; level: number }
 
 /** Une armée de n troupes de ce rang : surtout des guerriers, des archers, et quelques prêtres à partir de 100 troupes. */
@@ -63,13 +67,21 @@ function mix(count: number, rank = 1): Partial<Army> {
   return { [id('warrior')]: count - priest - archer, [id('archer')]: archer, [id('priest')]: priest }
 }
 
+/** Un camp de cette sorte : attaqué par une seule armée, puis par les mêmes troupes en trois armées. */
+function camp(kind: CampKindId): Foe[] {
+  return [
+    { type: 'camp', kind, armies: 1 },
+    { type: 'camp', kind, armies: 3 },
+  ]
+}
+
 const STAGES: { stage: Stage; foes: Foe[] }[] = [
   {
     stage: { name: 'Château 2, premiers combats', castle: 2, walls: 0, rank: 1, armies: { modest: mix(20), active: mix(50) }, hero: 1, dragon: null },
     foes: [
-      { type: 'camp', kind: 'wolfDen' },
       { type: 'band', kind: 'wolves', level: 1 },
       { type: 'band', kind: 'goblins', level: 1 },
+      ...camp('wolfDen'),
     ],
   },
   {
@@ -77,8 +89,8 @@ const STAGES: { stage: Stage; foes: Foe[] }[] = [
     foes: [
       { type: 'band', kind: 'wolves', level: 1 },
       { type: 'band', kind: 'skeletons', level: 2 },
-      { type: 'camp', kind: 'goblinCamp' },
       { type: 'raid', kind: 'goblins', level: 1 },
+      ...camp('goblinCamp'),
     ],
   },
   {
@@ -86,8 +98,8 @@ const STAGES: { stage: Stage; foes: Foe[] }[] = [
     foes: [
       { type: 'band', kind: 'goblins', level: 2 },
       { type: 'band', kind: 'boars', level: 3 },
-      { type: 'camp', kind: 'hauntedRuins' },
       { type: 'raid', kind: 'skeletons', level: 3 },
+      ...camp('hauntedRuins'),
     ],
   },
   {
@@ -95,9 +107,9 @@ const STAGES: { stage: Stage; foes: Foe[] }[] = [
     foes: [
       { type: 'band', kind: 'skeletons', level: 2 },
       { type: 'band', kind: 'trolls', level: 4 },
-      { type: 'camp', kind: 'trollLair' },
-      { type: 'camp', kind: 'wyvernNest' },
       { type: 'raid', kind: 'trolls', level: 4 },
+      ...camp('trollLair'),
+      ...camp('wyvernNest'),
     ],
   },
   {
@@ -108,6 +120,8 @@ const STAGES: { stage: Stage; foes: Foe[] }[] = [
       { type: 'band', kind: 'trolls', level: 4 },
       { type: 'band', kind: 'wyverns', level: 5 },
       { type: 'raid', kind: 'trolls', level: 5 },
+      ...camp('hauntedRuins'),
+      ...camp('wyvernNest'),
     ],
   },
   {
@@ -118,6 +132,7 @@ const STAGES: { stage: Stage; foes: Foe[] }[] = [
       { type: 'band', kind: 'spiders', level: 2 },
       { type: 'band', kind: 'wraiths', level: 3 },
       { type: 'raid', kind: 'bears', level: 3 },
+      ...camp('wyvernNest'),
     ],
   },
 ]
@@ -137,6 +152,8 @@ function setup(stage: Stage, troops: Partial<Army>, seed: number): GameState {
       dragonRoost: stage.dragon ?? 0,
     },
     resources: { food: 1e9, wood: 1e9, stone: 1e9, gold: 1e9, mana: 1e9 },
+    // Le Commandement, pour sortir jusqu'à trois armées contre un camp.
+    techs: { ...base.techs, command: 2 },
     troops: { ...emptyArmy(), ...troops },
     heroes:
       ysolde === null
@@ -157,11 +174,29 @@ function setup(stage: Stage, troops: Partial<Army>, seed: number): GameState {
       stage.dragon === null ? null : { stage: 'grown', hatchAt: null, xp: dragonXpForLevel(stage.dragon), restUntil: null, nature: 'scale' },
     bands: [],
     nodes: [],
+    camps: [],
     nextBandAt: null,
     nextNodeAt: null,
+    nextCampAt: null,
     nextRaidAt: null,
     quests: [],
   }
+}
+
+/** Un camp de cette sorte, installé tout près de la cité de la partie, avec la force qu'il y prendrait. */
+function placeCamp(game: GameState, kind: CampKindId): Camp {
+  return { id: 'camp-9000', kind, position: { x: game.city.x + 300, y: game.city.y }, growth: campGrowth(game) }
+}
+
+/** Des troupes partagées en `parts` armées à peu près égales. */
+function split(troops: Partial<Army>, parts: number): Partial<Army>[] {
+  return Array.from({ length: parts }, (_, i) => {
+    const part: Partial<Army> = {}
+    for (const [id, count] of Object.entries(troops) as [keyof Army, number][]) {
+      part[id] = Math.floor(count / parts) + (i < count % parts ? 1 : 0)
+    }
+    return part
+  })
 }
 
 /** Une bande des alentours (ou un raid aux portes de la cité), de la taille que lui donne la partie. */
@@ -194,30 +229,23 @@ function band(game: GameState, kind: BandKindId, level: number, raid: boolean): 
 
 const count = (monsters: Monsters) => Object.values(monsters).reduce<number>((sum, n) => sum + (n ?? 0), 0)
 
-/** Joue un combat jusqu'à son rapport (celui de l'armée, ou celui de la cité pendant un siège). */
+/** Joue un combat jusqu'à son rapport (celui de l'armée, ou celui de la cité pendant un siège ; contre un camp, ceux de toutes les armées). */
 function play(stage: Stage, army: Partial<Army>, foe: Foe, seed: number): { report: BattleReport; monsters: number } | null {
   let game = setup(stage, army, seed)
   const troops = { ...emptyArmy(), ...army }
   const hero = stage.hero === null ? null : 'ysolde'
+  if (foe.type === 'camp') return playCamp(game, stage, army, foe.kind, foe.armies)
   let monsters: Monsters
   if (foe.type === 'raid') {
     const raid = band(game, foe.kind, foe.level, true)
     monsters = raid.monsters
     game = { ...game, bands: [raid] }
-  } else if (foe.type === 'band') {
+  } else {
     const target = band(game, foe.kind, foe.level, false)
     monsters = target.monsters
     game = startMarch({ ...game, bands: [target] }, { type: 'band', band: target.id }, troops, T0, hero, stage.dragon !== null)
-  } else {
-    // Le camp de cette sorte le plus proche, et l'armée posée juste devant lui.
-    const camp = [...CAMPS]
-      .filter((c) => c.kind === foe.kind)
-      .sort((a, b) => distance(a.position, game.city) - distance(b.position, game.city))[0]
-    monsters = campDefenders(foe.kind)
-    game = startMarch(game, { type: 'camp', camp: camp.id }, troops, T0, hero, stage.dragon !== null)
-    game = { ...game, armies: game.armies.map((one) => ({ ...one, position: { x: camp.position.x - 40, y: camp.position.y } })) }
   }
-  game = { ...game, nextBandAt: null, nextNodeAt: null }
+  game = { ...game, nextBandAt: null, nextNodeAt: null, nextCampAt: null }
   for (let t = T0 + 1000; t <= T0 + 30 * 60_000; t += 1000) {
     game = advance(game, t)
     const report = game.reports.find((r) => r.foe.type !== 'trap')
@@ -226,8 +254,54 @@ function play(stage: Stage, army: Partial<Army>, foe: Foe, seed: number): { repo
   return null
 }
 
+/**
+ * Un camp attaqué par `parts` armées (le héros et le dragon avec la première), posées tout près de lui, de
+ * côtés différents : à l'ouest, au nord, puis à l'est. Le rapport additionne ceux de toutes les armées.
+ */
+function playCamp(start: GameState, stage: Stage, army: Partial<Army>, kind: CampKindId, parts: number): { report: BattleReport; monsters: number } | null {
+  const camp = placeCamp(start, kind)
+  let game: GameState = { ...start, camps: [camp] }
+  const sides = [
+    { x: -40, y: 0 },
+    { x: 0, y: -40 },
+    { x: 40, y: 0 },
+  ]
+  split(army, parts).forEach((part, i) => {
+    const troops = { ...emptyArmy(), ...part }
+    const lead = i === 0 && stage.hero !== null ? 'ysolde' : null
+    game = startMarch(game, { type: 'camp', camp: camp.id }, troops, T0, lead, i === 0 && stage.dragon !== null)
+    const id = game.armies[game.armies.length - 1].id
+    const at = { x: camp.position.x + sides[i].x, y: camp.position.y + sides[i].y }
+    game = { ...game, armies: game.armies.map((one) => (one.id === id ? { ...one, position: at } : one)) }
+  })
+  game = { ...game, nextBandAt: null, nextNodeAt: null, nextCampAt: null }
+  for (let t = T0 + 1000; t <= T0 + 30 * 60_000; t += 1000) {
+    game = advance(game, t)
+    const reports = game.reports.filter((r) => r.foe.type === 'camp')
+    if (reports.length < parts) continue
+    const sum = (pick: (r: BattleReport) => Partial<Army>) => {
+      const total = emptyArmy()
+      for (const r of reports) for (const [id, n] of Object.entries(pick(r)) as [keyof Army, number][]) total[id] += n
+      return total
+    }
+    const won = reports.some((r) => r.outcome === 'victory')
+    const { routed, ...first } = reports[0]
+    const report: BattleReport = {
+      ...first,
+      sent: sum((r) => r.sent),
+      lost: sum((r) => r.lost),
+      wounded: sum((r) => r.wounded),
+      outcome: won ? 'victory' : first.outcome,
+      // Une déroute, quand toutes les armées ont fui.
+      ...(!won && routed && reports.every((r) => r.routed) ? { routed } : {}),
+    }
+    return { report, monsters: count(campDefenders(camp)) }
+  }
+  return null
+}
+
 function foeLabel(foe: Foe): string {
-  if (foe.type === 'camp') return `camp ${foe.kind}`
+  if (foe.type === 'camp') return `camp ${foe.kind}${foe.armies > 1 ? ` (${foe.armies} armées)` : ''}`
   return `${foe.type === 'raid' ? 'raid' : 'bande'} ${foe.kind} niv. ${foe.level}`
 }
 
@@ -249,7 +323,8 @@ for (const { stage, foes } of STAGES) {
   const extra = `${stage.hero === null ? '' : `, Ysolde niv. ${stage.hero}`}${stage.dragon === null ? '' : `, dragon niv. ${stage.dragon}`}`
   console.log(`\n${stage.name}${extra}${stage.walls ? `, Remparts ${stage.walls}` : ''} : troupes tombées, avec ${modest} | ${active} troupes`)
   for (const foe of foes) {
-    const size = count(foe.type === 'camp' ? campDefenders(foe.kind) : band(setup(stage, {}, 1), foe.kind, foe.level, foe.type === 'raid').monsters)
+    const game = setup(stage, {}, 1)
+    const size = count(foe.type === 'camp' ? campDefenders(placeCamp(game, foe.kind)) : band(game, foe.kind, foe.level, foe.type === 'raid').monsters)
     console.log(
       `  ${foeLabel(foe).padEnd(26)} ${String(size).padStart(5)} monstres · ${summary(stage, stage.armies.modest, foe).padEnd(22)} | ${summary(stage, stage.armies.active, foe)}`,
     )

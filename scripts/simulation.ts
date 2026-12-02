@@ -7,16 +7,16 @@
 //
 // Ce joueur est simple : il construit ce que demande l'objectif (et économise pour ça), entraîne des
 // guerriers, recrute Ysolde et Durgan (et place leurs points), fait des recherches, et envoie son armée contre la bande la
-// plus proche (ou récolter, ou attaquer un camp, quand l'objectif le demande). Quand un raid marche
+// plus proche (ou récolter, quand l'objectif le demande), ou contre un camp qu'elle peut battre (un camp garde la force
+// qu'il avait en s'installant : la cité finit par le dépasser ; d'abord celui que demande l'objectif). Quand un raid marche
 // sur la cité, son armée part l'intercepter. Il couve l'œuf de dragon dès qu'il peut, et emmène le
 // dragon à chaque combat. Un vrai joueur fera mieux, ou moins bien.
 
-import { QUESTS, RACES, RESOURCE_IDS, type BuildingId, type CampKindId, type RaceId } from '../src/game/config.ts'
-import { CAMPS } from '../src/game/geography.ts'
+import { MONSTER_ATTACK_SCALE, QUESTS, RACES, RESOURCE_IDS, type BuildingId, type MonsterId, type RaceId } from '../src/game/config.ts'
 import {
   advance,
   armySize,
-  campEmptyUntil,
+  campDefenders,
   foeLevel,
   getBandKind,
   getCampKind,
@@ -39,6 +39,8 @@ import {
   equipItem,
   getHero,
   getItemKind,
+  getMonster,
+  getUnit,
   hatchEgg,
   itemAttributes,
   learnSkill,
@@ -115,20 +117,39 @@ function incomingRaid(state: GameState): Target | null {
   return raid ? { type: 'band', band: raid.id } : null
 }
 
-/** Le camp de cette sorte le plus proche de la cité, dont les monstres sont là. */
-function nearestCamp(state: GameState, kind: CampKindId): Target {
-  const camp = CAMPS.filter((c) => c.kind === kind && campEmptyUntil(state, c.id) === null).sort(
-    (a, b) => distance(state.city, a.position) - distance(state.city, b.position),
-  )[0]
-  return { type: 'camp', camp: camp.id }
+/**
+ * Le camp le plus proche de la cité, de ce niveau ou plus, que ses guerriers peuvent battre : leur attaque
+ * totale fois leur vie totale vaut au moins deux fois celle de ses défenseurs (une règle grossière).
+ */
+function beatableCamp(state: GameState, level: number): Target | null {
+  const warrior = getUnit('warrior')
+  const army = warrior.attack * state.troops.warrior * warrior.health * state.troops.warrior
+  const camp = state.camps
+    .filter((c) => getCampKind(c.kind).level >= level)
+    .filter((c) => {
+      let attack = 0
+      let health = 0
+      for (const [id, count] of Object.entries(campDefenders(c)) as [MonsterId, number][]) {
+        attack += getMonster(id).attack * MONSTER_ATTACK_SCALE * count
+        health += getMonster(id).health * count
+      }
+      return army >= 2 * attack * health
+    })
+    .sort((a, b) => distance(state.city, a.position) - distance(state.city, b.position))[0]
+  return camp ? { type: 'camp', camp: camp.id } : null
 }
 
-/** La bande la plus proche qu'une petite armée peut battre, sinon la Tanière de loups la plus proche. */
-function nearestTarget(state: GameState): Target {
+/** La bande la plus proche qu'une petite armée peut battre (sinon, l'armée reste à la cité). */
+function nearestTarget(state: GameState): Target | null {
   const bands = state.bands
     .filter((band) => !band.raid && band.level <= Math.max(1, state.levels.castle - 1) && band.since !== null)
     .sort((a, b) => distance(state.city, a.home) - distance(state.city, b.home))
-  return bands[0] ? { type: 'band', band: bands[0].id } : nearestCamp(state, 'wolfDen')
+  return bands[0] ? { type: 'band', band: bands[0].id } : null
+}
+
+/** La garde que le joueur veut avoir : 20 guerriers, et 15 de plus par niveau du Château. */
+function guard(state: GameState): number {
+  return 20 + 15 * state.levels.castle
 }
 
 function play(state: GameState, now: number): GameState {
@@ -187,7 +208,7 @@ function play(state: GameState, now: number): GameState {
   if (checkHatch(g).ok) g = hatchEgg(g, now)
 
   // Des guerriers, en gardant de quoi manger.
-  const count = Math.min(maxTrainingBatch(g), 20 + 15 * g.levels.castle - g.troops.warrior)
+  const count = Math.min(maxTrainingBatch(g), guard(g) - g.troops.warrior)
   if (count > 0 && g.resources.food > 600 && checkTraining(g, 'warrior', count).ok) {
     g = startTraining(g, 'warrior', count, now)
   }
@@ -199,19 +220,21 @@ function play(state: GameState, now: number): GameState {
   // Pour repousser un raid, l'armée l'attend à la cité tant qu'il n'est pas en vue.
   const raid = incomingRaid(g)
   const waitForRaid = currentQuest(g)?.goal.kind === 'raids' && !raid
-  if (g.armies.length === 0 && g.troops.warrior >= 20 && !waitForRaid) {
+  // Après des pertes, le joueur attend d'avoir reformé les trois cinquièmes de sa garde (sauf pour un raid).
+  const ready = g.troops.warrior >= Math.max(20, 0.6 * guard(g)) || (raid !== null && g.troops.warrior >= 20)
+  if (g.armies.length === 0 && ready && !waitForRaid) {
     const goal = currentQuest(g)?.goal
     const gathering = !raid && goal?.kind === 'gathered'
     const nodes = [...g.nodes].sort((a, b) => distance(g.city, a.position) - distance(g.city, b.position))
-    // Un camp à vaincre : l'armée y va, avec assez de guerriers pour avoir ses chances.
-    const camp: Target | null =
-      goal?.kind === 'camp' && g.troops.warrior >= 40 * g.levels.castle ? nearestCamp(g, goal.camp) : null
-    const target: Target =
+    // Un camp qu'elle peut battre : celui que demande l'objectif, sinon n'importe lequel (son butin est gros, et
+    // un autre camp viendra à sa place).
+    const camp: Target | null = (goal?.kind === 'camps' ? beatableCamp(g, goal.level) : null) ?? beatableCamp(g, 1)
+    const target: Target | null =
       raid ?? camp ?? (gathering && nodes[0] ? { type: 'node', node: nodes[0].id } : nearestTarget(g))
     const troops = { ...emptyArmy(), warrior: g.troops.warrior }
     const hero = gathering ? (getHero(g, 'durgan') ? 'durgan' : null) : getHero(g, 'ysolde') ? 'ysolde' : null
     const dragon = !gathering && checkDragon(g).ok
-    if (checkMarch(g, target, troops, hero, dragon).ok) g = startMarch(g, target, troops, now, hero, dragon)
+    if (target && checkMarch(g, target, troops, hero, dragon).ok) g = startMarch(g, target, troops, now, hero, dragon)
   }
   return g
 }
