@@ -20,6 +20,7 @@ import {
   encircled,
   fighterOf,
   flankOf,
+  frontLine,
   foeSurvivors,
   relativeSlot,
   dragonLevel,
@@ -130,6 +131,8 @@ const fight = computed(() => {
     attackers,
     // Ceux qui la frappent, sa cible mise à part : elle riposte contre eux aussi.
     riposte: attackers.some((attacker) => attacker.key !== ally.target),
+    // Son premier rang : ceux de ses soldats au corps à corps qui se battent, sur chaque pan au contact.
+    front: frontLine(props.state, battle, ally),
     encircled: encircled(battle, ally.ref),
     // D'autres adversaires dans la mêlée : on peut s'y tourner.
     others: battle.foes.length > 1,
@@ -230,8 +233,21 @@ const load = computed(() =>
         <template v-for="(attacker, i) in fight.attackers" :key="attacker.key"
           >{{ i > 0 ? ', ' : '' }}{{ attacker.name }} ({{ attacker.from }})</template
         >.<template v-if="fight.riposte">
-          Elle riposte contre chacun : ses coups se partagent entre tous ceux qu’elle combat, selon leur nombre.</template
+          Elle riposte contre chacun : chaque pan au contact frappe l’ennemi qui lui fait face, et ses archers et ses
+          mages partagent leurs coups entre tous, selon leur nombre.</template
         >
+      </p>
+      <p v-if="fight.front.melee > 0">
+        <span aria-hidden="true">🛡️</span> Premier rang :
+        <template v-if="fight.front.engaged < fight.front.melee">
+          {{ formatAmount(fight.front.engaged) }} de ses {{ formatAmount(fight.front.melee) }} soldats au corps à corps se
+          battent ({{ formatAmount(fight.front.width) }} au plus par pan au contact) ; les autres attendent leur tour, et
+          remplacent ceux qui tombent.</template
+        ><template v-else>
+          tous ses soldats au corps à corps se battent ({{ formatAmount(fight.front.width) }} au plus par pan au
+          contact).</template
+        >
+        Les archers, les mages et le héros frappent tous.
       </p>
       <p v-if="fight.encircled" class="warning" role="status">
         Encerclée : frappée d’au moins trois côtés, elle perd {{ malusPercent }} % de son attaque.

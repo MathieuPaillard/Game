@@ -29,6 +29,7 @@ import {
   getBand,
   foeLevel,
   foeLoot,
+  frontRank,
   getBandKind,
   campDefenders,
   campFoe,
@@ -248,6 +249,8 @@ const hungryOnArrival = computed(() => {
 })
 const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
 const sidePercent = Math.round(SIDE_ATTACK_BONUS * 100)
+// Le premier rang : combien de soldats au corps à corps se battent à la fois sur un pan.
+const width = computed(() => frontRank(props.state))
 const rearPercent = Math.round(REAR_ATTACK_BONUS * 100)
 const check = computed(() => checkMarch(props.state, props.target, { ...selection }, hero.value, takeDragon.value))
 
@@ -368,6 +371,11 @@ const fieldArmies = computed(() =>
           </span>
         </li>
       </ul>
+      <p class="muted">
+        <span aria-hidden="true">🛡️</span> Premier rang : au corps à corps, de chaque côté, seuls
+        {{ formatAmount(width) }} soldats par pan au contact se battent à la fois ; les autres attendent leur tour. Les
+        archers et les mages tirent tous. Plusieurs armées autour d’une cible apportent chacune leur premier rang.
+      </p>
       <template v-if="foeMana.length">
         <p class="hint">
           Ses lanceurs de sorts n’ont pas retrouvé tout leur mana : ils frapperont moins fort. C’est le moment

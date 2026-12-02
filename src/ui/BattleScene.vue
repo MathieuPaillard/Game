@@ -123,6 +123,7 @@ const events = computed(() => {
   if (last?.evaded) list.push({ key: 'evaded', text: `💨 ${last.evaded} esquivé${last.evaded > 1 ? 's' : ''}`, kind: 'dodge' })
   if (last?.breath) list.push({ key: 'breath', text: `🔥 Cône : ${last.breath.foes} touché${last.breath.foes > 1 ? 's' : ''}`, kind: 'crit' })
   if (last?.riposte) list.push({ key: 'riposte', text: `⚔️ Riposte contre ${last.riposte}`, kind: 'riposte' })
+  if (last?.front) list.push({ key: 'front', text: `🛡️ Au front : ${formatShort(last.front.engaged)} / ${formatShort(last.front.melee)}`, kind: 'front' })
   if (last?.healed) list.push({ key: 'healed', text: `✚ +${formatShort(last.healed)} soignés`, kind: 'heal' })
   if (last?.poisoned) list.push({ key: 'poison', text: `☠️ −${formatShort(last.poisoned)} poison`, kind: 'poison' })
   if (theirFx.value?.stunned) list.push({ key: 'stun', text: '💫 Étourdis', kind: 'skill' })

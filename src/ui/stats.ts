@@ -20,14 +20,23 @@ export function statLines(def: Fighter): string[] {
     `🎯 Précision ${percent(stats.precision)}`,
     `💨 Esquive ${percent(stats.dodge)}`,
     `💥 Critique ${percent(stats.critical)}`,
+    closeCombat(def.family)
+      ? '⚔️ Corps à corps : seul le premier rang de chaque pan se bat'
+      : '🏹 Frappe par-dessus le premier rang : tous frappent',
   ]
   return [...lines, ...traits(stats)]
+}
+
+/** Les guerriers et les cavaliers se battent au corps à corps : seul leur premier rang frappe (voir FRONT_RANK). */
+function closeCombat(family: Family): boolean {
+  return family === 'warrior' || family === 'rider'
 }
 
 /** Ce qui le distingue (ses traits, et ce qui sort de l'ordinaire), pour la ligne d'un monstre. */
 export function traitLines(def: Fighter): string[] {
   const stats = statsOf(def)
   const lines: string[] = []
+  if (!closeCombat(def.family)) lines.push('🏹 tirent tous, par-dessus le premier rang')
   if (stats.speed === 3) lines.push('⚡ rapide')
   if (stats.speed === 1) lines.push('🐢 lent')
   if (stats.defense >= 50) lines.push(`🛡️ armure ${stats.defense}`)

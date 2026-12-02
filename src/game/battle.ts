@@ -38,6 +38,8 @@ export interface Stack {
    * (1 sans précision ; un héros attire les coups : HERO_PRESENCE).
    */
   presence?: number
+  /** Il se bat au corps à corps : seul le premier rang de chaque pan au contact frappe (voir FRONT_RANK). */
+  front?: boolean
 }
 
 /** Un combattant simple : il touche toujours, n'esquive rien, sans armure ni coup critique. */
@@ -123,7 +125,8 @@ export interface StrikeResult {
  * cible, et riposte contre ceux qui la frappent) : chaque groupe frappe tous les groupes adverses, au
  * prorata de leur nombre. `cap` limite le total de ces dégâts (voir roundCap). `luck` : la clef du
  * hasard de ces coups ; sans elle, chaque coup compte pour sa moyenne. `share` : la part de ses coups
- * que le camp porte à celui-ci, quand il en frappe plusieurs (tous, sans précision).
+ * que le camp porte à celui-ci, quand il en frappe plusieurs (tous, sans précision), la même pour tous
+ * ses groupes ou une par groupe (au corps à corps, seul le premier rang se bat).
  */
 export function strike(
   from: Stack[],
@@ -132,7 +135,7 @@ export function strike(
   toHealth: number[],
   cap = Infinity,
   luck?: ChanceKey,
-  share = 1,
+  share: number | number[] = 1,
 ): StrikeResult {
   const fromCounts = counts(from, fromHealth)
   const toCounts = counts(to, toHealth)
@@ -148,7 +151,7 @@ export function strike(
     to.forEach((target, j) => {
       if (toCounts[j] === 0) return
       const t = target.stats ?? PLAIN_STATS
-      const aimed = (fromCounts[i] * share * weights[j]) / targets
+      const aimed = (fromCounts[i] * (typeof share === 'number' ? share : share[i]) * weights[j]) / targets
       const melee = attacker.family === 'warrior' || attacker.family === 'rider'
       const precision = a.sure ? 1 : a.precision * (t.flying && melee ? FLYING_PRECISION : 1)
       const key = (what: string) => luck && [...luck, i, j, what]

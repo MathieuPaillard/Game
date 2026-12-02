@@ -1,11 +1,11 @@
 // Un banc d'essai des combats : à six moments d'une partie (du Château 2 au Château 15), les armées d'un
 // joueur prudent et d'un joueur qui entraîne sans cesse (comme celui de la simulation) affrontent les bandes,
 // les camps et les raids qu'ils croisent, chaque combat trois fois (le hasard change). On lit ce que coûte
-// chaque combat : la part des troupes tombées (blessées comprises), et qui l'emporte. Un camp, trop fort pour
-// une seule armée, s'affronte aussi avec les mêmes troupes réparties en trois armées, qui l'entourent. Pratique
-// après avoir changé la force des monstres dans config.ts (MONSTER_COUNT_SCALE, BAND_SIZE, MONSTER_ATTACK_SCALE,
-// MONSTER_CASTLE_POWER, MONSTER_GROWTH_MAX_CASTLE, CAMP_STRENGTH). Les armées n'ont ni recherche ni équipement
-// (sauf le Commandement, pour sortir trois armées).
+// chaque combat : la part des troupes tombées (blessées comprises), qui l'emporte, et en combien de manches
+// (« m. »). Un camp, trop fort pour une seule armée, s'affronte aussi avec les mêmes troupes réparties en trois
+// armées, qui l'entourent. Pratique après avoir changé la force des monstres dans config.ts (MONSTER_COUNT_SCALE,
+// BAND_SIZE, MONSTER_ATTACK_SCALE, MONSTER_CASTLE_POWER, MONSTER_GROWTH_MAX_CASTLE, CAMP_STRENGTH) ou le premier
+// rang (FRONT_RANK). Les armées n'ont ni recherche ni équipement (sauf le Commandement, pour sortir trois armées).
 //
 //   npm run combats
 //
@@ -292,6 +292,8 @@ function playCamp(start: GameState, stage: Stage, army: Partial<Army>, kind: Cam
       lost: sum((r) => r.lost),
       wounded: sum((r) => r.wounded),
       outcome: won ? 'victory' : first.outcome,
+      // La durée du combat : celle de l'armée qui s'est battue le plus longtemps.
+      rounds: reports.reduce((longest, r) => (r.rounds.length > longest.length ? r.rounds : longest), first.rounds),
       // Une déroute, quand toutes les armées ont fui.
       ...(!won && routed && reports.every((r) => r.routed) ? { routed } : {}),
     }
@@ -307,14 +309,15 @@ function foeLabel(foe: Foe): string {
 
 const OUTCOMES: Record<string, string> = { victory: 'victoire', defeat: 'défaite', retreat: 'retraite', draw: 'nul' }
 
-/** Trois fois le même combat : la part moyenne des troupes tombées, et chaque issue. */
+/** Trois fois le même combat : la part moyenne des troupes tombées, chaque issue, et la durée moyenne (en manches). */
 function summary(stage: Stage, army: Partial<Army>, foe: Foe): string {
   const done = SEEDS.map((seed) => play(stage, army, foe, seed)).filter((r): r is NonNullable<typeof r> => r !== null)
   if (done.length === 0) return 'pas de rapport'
   const lost = done.map((r) => armySize(r.report.lost) / Math.max(1, armySize(r.report.sent)))
   const average = lost.reduce((a, b) => a + b, 0) / lost.length
   const outcomes = [...new Set(done.map((r) => (r.report.routed ? 'déroute' : (OUTCOMES[r.report.outcome] ?? r.report.outcome))))]
-  return `${String(Math.round(average * 100)).padStart(3)} % ${outcomes.join('/')}`
+  const rounds = Math.round(done.reduce((sum, r) => sum + r.report.rounds.length, 0) / done.length)
+  return `${String(Math.round(average * 100)).padStart(3)} % ${outcomes.join('/')} (${rounds} m.)`
 }
 
 for (const { stage, foes } of STAGES) {
@@ -326,7 +329,7 @@ for (const { stage, foes } of STAGES) {
     const game = setup(stage, {}, 1)
     const size = count(foe.type === 'camp' ? campDefenders(placeCamp(game, foe.kind)) : band(game, foe.kind, foe.level, foe.type === 'raid').monsters)
     console.log(
-      `  ${foeLabel(foe).padEnd(26)} ${String(size).padStart(5)} monstres · ${summary(stage, stage.armies.modest, foe).padEnd(22)} | ${summary(stage, stage.armies.active, foe)}`,
+      `  ${foeLabel(foe).padEnd(26)} ${String(size).padStart(5)} monstres · ${summary(stage, stage.armies.modest, foe).padEnd(30)} | ${summary(stage, stage.armies.active, foe)}`,
     )
   }
 }

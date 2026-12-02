@@ -173,7 +173,16 @@ export function describeBattle(report: BattleReport): BattleStory {
   const alone = report.foes.length <= 1
   // Le héros qui menait l'armée : sa compétence active, et sa chute.
   const leader = report.hero ? getHeroDef(report.hero.hero) : null
+  // Le premier rang : on le dit quand le nombre de ceux qui s'y battent change (au début, puis quand des pans
+  // s'ouvrent ou se ferment, ou que les rangs s'éclaircissent au point de ne plus le remplir).
+  let fronting: number | null = null
   const rounds = report.rounds.map((round, i) => {
+    const engaged = round.front?.engaged ?? null
+    const frontText =
+      round.front && engaged !== fronting
+        ? ` Au premier rang, ${formatAmount(round.front.engaged)} de tes ${formatAmount(round.front.melee)} soldats au corps à corps se battent ; les autres attendent leur tour.`
+        : ''
+    fronting = engaged
     const foeLosses = monsters
       .filter((id) => (round.enemyLost[id] ?? 0) > 0)
       .map((id) => {
@@ -248,7 +257,7 @@ export function describeBattle(report: BattleReport): BattleStory {
     return {
       title: `Manche ${i + 1}`,
       text:
-        `${skill}${side} ${formatAmount(round.dealt)} dégâts${flank}${riposte}${dealt}.${spellsText(round)}${breath} ` +
+        `${skill}${side} ${formatAmount(round.dealt)} dégâts${flank}${riposte}${dealt}.${frontText}${spellsText(round)}${breath} ` +
         `${strikers} infligent ${formatAmount(round.taken)} dégâts${taken}.${chance}${poisoned}${healing}${encircled}` +
         `${dragonFell}${heroFell}${morale}${fled}${routed}`,
     }

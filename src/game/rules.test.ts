@@ -149,6 +149,7 @@ import {
   CITY_CAMPS,
   START_CAMPS,
   MONSTER_ATTACK_SCALE,
+  FRONT_RANK,
   MONSTER_CASTLE_POWER,
   MONSTER_COUNT_SCALE,
   MONSTER_GROWTH_MAX_CASTLE,
@@ -181,6 +182,7 @@ import {
   buildingOutput,
   challengeProgress,
   foeLoot,
+  foeSurvivors,
   fighterHealth,
   carryCapacity,
   castSpell,
@@ -216,6 +218,7 @@ import {
   emptyTechs,
   finishNow,
   freeBeds,
+  frontRank,
   fullMana,
   hospitalBeds,
   startHealing,
@@ -631,6 +634,17 @@ function allyBreath(game: GameState): GameState {
   const faint = (health: Army): Army => Object.fromEntries(Object.entries(health).map(([id, hp]) => [id, hp > 0 ? 1 : 0])) as Army
   return { ...game, battles: [{ ...battle, allies: battle.allies.map((ally) => ({ ...ally, health: faint(ally.health) })) }, ...others] }
 }
+
+/** Dans la première mêlée, chaque groupe de monstres encore debout n'a plus qu'un souffle de vie : il tombera à la manche suivante. */
+function foeBreath(game: GameState): GameState {
+  const [battle, ...others] = game.battles
+  const faint = (health: Monsters): Monsters =>
+    Object.fromEntries(Object.entries(health).map(([id, hp]) => [id, (hp ?? 0) > 0 ? 1e-6 : 0])) as Monsters
+  return { ...game, battles: [{ ...battle, foes: battle.foes.map((foe) => ({ ...foe, health: faint(foe.health) })) }, ...others] }
+}
+
+/** Combien de soldats au corps à corps se battent sur un pan, dans les parties de test (au Château 1). */
+const WIDTH = frontRank(richGame())
 
 /**
  * Ce que vaut en moyenne un coup de `a` sur `t`, sans le hasard : sa précision, l'esquive de la cible, les
@@ -1085,14 +1099,16 @@ describe('entraînement', () => {
   it('une troupe de race se bat avec les forces de sa famille', () => {
     // Des Paladins (de la famille des Guerriers) dominent les loups, qui se battent comme des Cavaliers.
     expect(getUnit('paladin').family).toBe('warrior')
+    // Plus de Paladins que n'en tient le premier rang : face aux uns comme aux autres, il en reste assez debout
+    // pour le remplir.
+    const paladins = 5 * WIDTH
     const firstRound = (monsters: Monsters) =>
       withoutLuck(() => {
-        const { game, id } = withBand(richGame({}, { paladin: 10 }), nearCity(300), monsters)
-        const start = startMarch(game, toBand(id), army({ paladin: 10 }), T0)
+        const { game, id } = withBand(richGame({}, { paladin: paladins }), nearCity(300), monsters)
+        const start = startMarch(game, toBand(id), army({ paladin: paladins }), T0)
         return runUntil(start, (s) => s.reports.length > 0).reports[0].rounds[0]
       })
-    // Le bonus contre leur famille, et ce que changent l'armure et l'esquive de chaque monstre. (Les loups
-    // et les squelettes, aussi rapides l'un que l'autre, frappent avant les Paladins : autant de chaque côté.)
+    // Le bonus contre leur famille, et ce que changent l'armure et l'esquive de chaque monstre.
     const paladin = statsOf(getUnit('paladin'))
     const edge = meanBlow(paladin, statsOf(getMonster('wolf'))) / meanBlow(paladin, statsOf(getMonster('skeleton')))
     expect(firstRound({ wolf: 1000 }).dealt / firstRound({ skeleton: 1000 }).dealt).toBeCloseTo(COUNTER_BONUS * edge, 1)
@@ -1322,7 +1338,7 @@ describe('les batailles', () => {
     const normal = firstRound(false)
     const boosted = firstRound(true)
     expect(boosted.healthFactor).toBeCloseTo(normal.healthFactor * TRIAL_BOOST)
-    expect(boosted.rounds[0].dealt).toBeCloseTo(normal.rounds[0].dealt * TRIAL_BOOST, -1)
+    expect(boosted.rounds[0].dealt / normal.rounds[0].dealt).toBeCloseTo(TRIAL_BOOST, 0)
   })
 
   it('une armée ne rapporte que le butin qu’elle peut porter', () => {
@@ -1417,7 +1433,8 @@ describe('les batailles', () => {
   it('un camp est d’une sorte, qui donne ses défenseurs et son butin ; sa victoire compte pour sa sorte', () => {
     const lair = testCamp(campOf('trollLair'))
     const start = startMarch(richGame({}, { warrior: 1000 }), toCamp(lair.id), army({ warrior: 1000 }), T0)
-    const won = runUntil(start, (s) => s.reports.length > 0)
+    // Ses défenseurs n'ont plus qu'un souffle de vie : l'armée l'emporte.
+    const won = runUntil(foeBreath(runUntil(start, (s) => s.battles.length > 0)), (s) => s.reports.length > 0)
     expect(won.reports[0]).toMatchObject({
       foe: { type: 'camp', camp: lair.id, kind: 'trollLair', growth: lair.growth },
       enemies: campDefenders(lair),
@@ -1455,15 +1472,17 @@ describe('les batailles', () => {
   })
 
   it('on peut battre en retraite pendant la bataille', () => {
-    const { game, id } = withBand(richGame({}, { warrior: 200 }), nearCity(350), { troll: 40 }, 3, 'trolls')
+    const { game, id } = withBand(richGame({}, { warrior: 200 }), nearCity(350), { goblin: 400 }, 3, 'goblins')
     const start = startMarch(game, toBand(id), army({ warrior: 200 }), T0)
-    const fighting = runUntil(start, (s) => allyIn(s)?.rounds.length === 5)
+    // Elle se retire dès que la bande a perdu des monstres.
+    const fighting = runUntil(start, (s) => (s.battles[0]?.foes[0]?.taken ?? 0) > 0 && total(foeSurvivors(foeIn(s)!)) < 400)
+    const rounds = allyIn(fighting)!.rounds.length
     const fled = orderArmy(fighting, fighting.armies[0].id, CITY_TARGET, fighting.updatedAt)
     expect(fled.battles).toEqual([])
     expect(fled.reports[0]).toMatchObject({ outcome: 'retreat', loot: {} })
-    expect(fled.reports[0].rounds).toHaveLength(5)
+    expect(fled.reports[0].rounds).toHaveLength(rounds)
     // La bande garde ses pertes ; elle avait pris l'armée en chasse, et regagne sa ronde…
-    expect(total(fled.bands[0].monsters)).toBeLessThan(40)
+    expect(total(fled.bands[0].monsters)).toBeLessThan(400)
     expect(fled.bands[0].chase?.army).toBeNull()
     const back = runUntil(fled, (s) => s.bands[0].chase === null)
     expect(back.bands[0].since).toBe(back.updatedAt)
@@ -2067,7 +2086,8 @@ describe('les raids et la défense de la cité', () => {
   })
 
   it('un raid qui arrive pendant un siège s’y joint, et la cité les repousse tous les deux', () => {
-    const first = withRaid(richGame({}, { warrior: 500 }), { troll: 20 }, RAID_SPEED, 4, 'trolls')
+    // Le mode d'essai donne à la cité de quoi les repousser.
+    const first = withRaid({ ...richGame({}, { warrior: 500 }), trial: true }, { troll: 20 }, RAID_SPEED, 4, 'trolls')
     const second = withRaid(first.game, { goblin: 1 }, RAID_SPEED)
     const arrival = raidArrival(second.game.bands[0])!
     const besieged = advance(second.game, arrival)
@@ -3223,7 +3243,8 @@ describe('le mana des lanceurs de sorts', () => {
   })
 
   it('pendant un siège, les défenseurs dépensent leur mana, et le gardent ensuite', () => {
-    const { game } = withRaid(richGame({}, { warrior: 400, mage: 20 }), { troll: 30 }, RAID_SPEED, 2, 'trolls')
+    // Le mode d'essai garde les mages debout jusqu'à la fin du siège.
+    const { game } = withRaid({ ...richGame({}, { warrior: 400, mage: 20 }), trial: true }, { troll: 30 }, RAID_SPEED, 2, 'trolls')
     const end = runUntil(game, (s) => s.reports.length > 0)
     expect(end.reports[0].siege).not.toBeNull()
     expect(end.reports[0].rounds[0].spells).toContain('mage')
@@ -3372,15 +3393,17 @@ describe('les mêlées', () => {
     // Seule, la bande de l'est est face à l'armée ; avec celle de l'ouest, qui l'a attaquée d'abord, elle est dans son dos.
     const alone = firstRound(surrounded([EAST], [1000]))
     const both = firstRound(surrounded([WEST, EAST], [1000, 1000]))
-    expect(both.rounds[0].taken / alone.rounds[0].taken).toBeCloseTo(2 + REAR_ATTACK_BONUS, 2)
+    expect(both.taken / alone.taken).toBeCloseTo(2 + REAR_ATTACK_BONUS, 2)
   })
 
   it('attaquée de trois côtés, une armée est encerclée et frappe moins fort', () => {
-    const free = firstRound(surrounded([WEST], [1000]))
-    const caught = firstRound(surrounded([WEST, EAST, NORTH], [1000, 1000, 1000]))
-    expect(free.rounds[0].encircled).toBeUndefined()
-    expect(caught.rounds[0]).toMatchObject({ encircled: true, attackers: 3 })
-    expect(caught.rounds[0].dealt / free.rounds[0].dealt).toBeCloseTo(1 - ENCIRCLED_ATTACK_MALUS, 2)
+    // Pas plus de guerriers que n'en tient un pan : tous se battent, encerclés ou non.
+    const free = nextRound(surrounded([WEST], [1000], WIDTH))
+    const caught = nextRound(surrounded([WEST, EAST, NORTH], [1000, 1000, 1000], WIDTH))
+    expect(allyIn(free)!.rounds[0].encircled).toBeUndefined()
+    expect(allyIn(caught)!.rounds[0]).toMatchObject({ encircled: true, attackers: 3 })
+    const dealt = (game: GameState) => game.battles[0].foes.reduce((sum, foe) => sum + foe.taken, 0)
+    expect(dealt(caught) / dealt(free)).toBeCloseTo(1 - ENCIRCLED_ATTACK_MALUS, 2)
     // Le flanc seul ne suffit pas : deux côtés, ce n'est pas encore l'encerclement.
     expect(firstRound(surrounded([WEST, NORTH], [1000, 1000])).rounds[0].encircled).toBeUndefined()
   })
@@ -3388,7 +3411,25 @@ describe('les mêlées', () => {
   it('frapper de côté donne un bonus plus petit que de dos', () => {
     const alone = firstRound(surrounded([NORTH], [1000]))
     const side = firstRound(surrounded([WEST, NORTH], [1000, 1000]))
-    expect(side.rounds[0].taken / alone.rounds[0].taken).toBeCloseTo(2 + SIDE_ATTACK_BONUS, 2)
+    expect(side.taken / alone.taken).toBeCloseTo(2 + SIDE_ATTACK_BONUS, 2)
+  })
+
+  it('au corps à corps, seul le premier rang de chaque pan se bat ; les autres attendent', () => {
+    const dealt = (troops: Partial<Army>) => nextRound(surrounded([WEST], [1000], troops)).battles[0].foes[0].taken
+    // Trois fois plus de guerriers que n'en tient le pan : pas un coup de plus.
+    expect(dealt({ warrior: 3 * WIDTH }) / dealt({ warrior: WIDTH })).toBeCloseTo(1, 5)
+    // Les archers tirent par-dessus : tous frappent.
+    expect(dealt({ archer: 3 * WIDTH }) / dealt({ archer: WIDTH })).toBeCloseTo(3, 5)
+    // Les monstres aussi : une bande bien plus nombreuse que le pan ne frappe pas plus fort.
+    const taken = (goblins: number) => firstRound(surrounded([WEST], [goblins])).taken
+    expect(taken(4 * WIDTH) / taken(WIDTH)).toBeCloseTo(1, 5)
+    expect(taken(WIDTH / 2) / taken(WIDTH)).toBeCloseTo(1 / 2, 5)
+  })
+
+  it('le premier rang s’élargit quand la cité grandit, comme le nombre des monstres', () => {
+    expect(frontRank(richGame({ castle: 1 }))).toBe(Math.round(FRONT_RANK * monsterGrowth(1)))
+    expect(frontRank(richGame({ castle: 6 }))).toBe(Math.round(FRONT_RANK * monsterGrowth(6)))
+    expect(frontRank(richGame({ castle: 6 }))).toBeGreaterThan(frontRank(richGame({ castle: 1 })))
   })
 
   it('quand sa cible tombe, l’armée se tourne vers une bande qui la frappe', () => {
@@ -3456,7 +3497,8 @@ describe('les mêlées', () => {
   })
 
   it('attaque et contre-attaque : l’armée riposte contre chaque bande qui la frappe', () => {
-    const played = nextRound(surrounded([WEST, EAST], [1000, 1000]))
+    // Assez de guerriers pour remplir le premier rang de deux pans.
+    const played = nextRound(surrounded([WEST, EAST], [1000, 1000], 3 * WIDTH))
     const [battle] = played.battles
     const ally = battle.allies[0]
     const [west, east] = battle.foes
@@ -3467,15 +3509,19 @@ describe('les mêlées', () => {
     expect(east.taken).toBeGreaterThan(0)
     // Ce qu'elle lui inflige compte pour sa part du butin.
     expect(east.damageBy[ally.ref]).toBeCloseTo(east.taken, 5)
-    // Ses coups se partagent : les bandes sont aussi nombreuses, chacune en prend la moitié. Au total, rien ne change.
+    // Chaque pan au contact a son premier rang : deux fois plus de guerriers se battent que face à une seule bande.
     expect(east.taken / west.taken).toBeCloseTo(1, 5)
-    const alone = firstRound(surrounded([WEST], [1000]))
-    expect(ally.rounds[0].dealt / alone.rounds[0].dealt).toBeCloseTo(1, 2)
+    const alone = nextRound(surrounded([WEST], [1000], 3 * WIDTH)).battles[0].foes[0]
+    expect((west.taken + east.taken) / alone.taken).toBeCloseTo(2, 5)
   })
 
-  it('ses coups se partagent entre ceux qu’elle frappe selon leur nombre', () => {
-    const [west, east] = nextRound(surrounded([WEST, EAST], [1000, 3000])).battles[0].foes
-    expect(east.taken / west.taken).toBeCloseTo(3, 5)
+  it('chaque pan frappe l’ennemi qui lui fait face ; les flèches se partagent selon le nombre', () => {
+    // Au corps à corps, autant de coups pour la petite bande que pour la grande : chacune fait face à un pan.
+    const melee = nextRound(surrounded([WEST, EAST], [1000, 3000], 3 * WIDTH)).battles[0].foes
+    expect(melee[1].taken / melee[0].taken).toBeCloseTo(1, 5)
+    // Les archers tirent sur tous, selon leur nombre.
+    const shots = nextRound(surrounded([WEST, EAST], [1000, 3000], { archer: WIDTH })).battles[0].foes
+    expect(shots[1].taken / shots[0].taken).toBeCloseTo(3, 5)
   })
 
   it('une riposte frappe de face : seule sa cible compte la place de l’armée', () => {
@@ -3624,10 +3670,11 @@ describe('le grand campement', () => {
   })
 
   it('l’armée qui bat le gardien emporte la clef, et ouvre la porte en arrivant à son seuil', () => {
-    const game = withEncampment({ ...atCrocs(richGame({}, { warrior: 2000 })), trial: true })
+    const troops = { warrior: 2000, archer: 2000 }
+    const game = withEncampment({ ...atCrocs(richGame({}, troops)), trial: true })
     const keeper = keeperOf(game)!
     // L'armée est posée près du gardien, dans le cirque, pour ne pas avoir à traverser tout le campement.
-    const start = startMarch(game, toPoint(AWAY), army({ warrior: 2000 }), game.updatedAt)
+    const start = startMarch(game, toPoint(AWAY), army(troops), game.updatedAt)
     const placed: GameState = {
       ...start,
       armies: [{ ...start.armies[0], position: { x: keeper.home.x + 20, y: keeper.home.y }, order: null, status: 'idle' }],
@@ -4386,13 +4433,14 @@ describe('la force des monstres', () => {
   })
 
   it('les monstres frappent MONSTER_ATTACK_SCALE fois leur attaque', () => {
-    const { game, id } = withBand(richGame({}, { warrior: 4000 }), nearCity(300), { goblin: 400 }, 1, 'goblins')
+    // Juste assez de gobelins pour remplir le premier rang : tous frappent.
+    const { game, id } = withBand(richGame({}, { warrior: 4000 }), nearCity(300), { goblin: WIDTH }, 1, 'goblins')
     const start = quiet(startMarch(game, toBand(id), army({ warrior: 4000 }), T0))
     const ally = withoutLuck(() => allyIn(runUntil(start, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!)
     const goblin = getMonster('goblin')
     const blow = meanBlow(statsOf(goblin), statsOf(getUnit('warrior')))
-    const expected = 400 * goblin.attack * MONSTER_ATTACK_SCALE * BATTLE_DAMAGE_SCALE * blow
-    expect(ally.rounds[0].taken / expected).toBeCloseTo(1, 2)
+    const expected = WIDTH * goblin.attack * MONSTER_ATTACK_SCALE * BATTLE_DAMAGE_SCALE * blow
+    expect(ally.taken / expected).toBeCloseTo(1, 2)
   })
 
   it('une bande plus nombreuse ne rapporte pas plus d’expérience', () => {

@@ -1201,6 +1201,14 @@ export const REAR_ATTACK_BONUS = 0.3
  */
 export const ENCIRCLED_SIDES = 3
 export const ENCIRCLED_ATTACK_MALUS = 0.25
+/**
+ * Le premier rang : une troupe a huit pans, et tous ses soldats ne se battent jamais en même temps. Sur
+ * chaque pan au contact d'un ennemi, seuls FRONT_RANK soldats au corps à corps (guerriers, cavaliers, et les
+ * monstres de ces familles) se battent à la fois autour d'une cité au Château 1 ; la largeur d'un pan grandit
+ * ensuite avec la cité, comme le nombre des monstres (monsterGrowth). Les autres attendent, et remplacent
+ * ceux qui tombent. Les archers, les mages, le héros, le dragon et les gardes des Remparts frappent tous.
+ */
+export const FRONT_RANK = 40
 /** Troupes maximum par entraînement, pour chaque niveau de Caserne. */
 export const TRAINING_BATCH_PER_LEVEL = 20
 /**

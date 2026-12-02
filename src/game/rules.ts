@@ -53,6 +53,7 @@ import {
   CIRCLE_LEVEL_STEP,
   ENCIRCLED_ATTACK_MALUS,
   ENCIRCLED_SIDES,
+  FRONT_RANK,
   MAX_ATTACKERS,
   REAR_ATTACK_BONUS,
   SIDE_ATTACK_BONUS,
@@ -575,6 +576,11 @@ export interface BattleRound {
   attackers?: number
   /** Le nombre de ceux qui la frappaient (sa cible mise à part) contre qui elle a riposté. */
   riposte?: number
+  /**
+   * Son premier rang, quand tous ses soldats au corps à corps ne pouvaient pas se battre : ceux qui se sont
+   * battus (`engaged`), sur tous ceux qui étaient debout (`melee`).
+   */
+  front?: { engaged: number; melee: number }
   /** Ta troupe était encerclée : son attaque était réduite. */
   encircled?: true
   /** Le dragon a craché son cône de flammes : les adversaires touchés, et les dégâts. */
@@ -3198,12 +3204,49 @@ export function attackersOf(battle: Battle, ref: string): (AllyFighter | FoeFigh
 
 /**
  * Ceux que frappe ce combattant : sa cible d'abord, puis ceux qui le frappent, contre qui il riposte
- * (attaque et contre-attaque : chaque assaillant prend des coups).
+ * (attaque et contre-attaque : chaque assaillant prend des coups). Chacun touche un de ses pans.
  */
 export function opponentsOf(battle: Battle, fighter: FighterBase): (AllyFighter | FoeFighter)[] {
   const target = fighterOf(battle, fighter.target)
   const others = attackersOf(battle, fighter.ref).filter((attacker) => attacker.ref !== fighter.target)
   return target ? [target, ...others] : others
+}
+
+/** Une troupe (ou un monstre) de cette famille se bat-elle au corps à corps, au premier rang ? */
+function inFront(family: Family): boolean {
+  return family === 'warrior' || family === 'rider'
+}
+
+/**
+ * Combien de soldats au corps à corps se battent à la fois sur un pan, autour de cette cité : FRONT_RANK
+ * au Château 1, puis davantage à mesure que la cité grandit, comme le nombre des monstres (monsterGrowth).
+ */
+export function frontRank(state: GameState): number {
+  return Math.round(FRONT_RANK * monsterGrowth(state.levels.castle))
+}
+
+/**
+ * Le premier rang d'un combattant de la mêlée : la largeur d'un pan, ses pans au contact (un par adversaire
+ * encore debout), ses soldats au corps à corps encore debout, et combien d'entre eux se battent (les autres
+ * attendent leur tour).
+ */
+export function frontLine(
+  state: GameState,
+  battle: Battle,
+  fighter: AllyFighter | FoeFighter,
+): { width: number; pans: number; melee: number; engaged: number } {
+  const width = frontRank(state)
+  const standing = (other: AllyFighter | FoeFighter) => fighterHealth(other).now > 1e-9
+  const pans = opponentsOf(battle, fighter).filter(standing).length
+  let melee = 0
+  if (isAlly(fighter)) {
+    const troops = allySurvivors(fighter).troops
+    for (const id of UNIT_IDS) if (inFront(getUnit(id).family)) melee += troops[id]
+  } else {
+    const monsters = foeSurvivors(fighter)
+    for (const id of Object.keys(monsters) as MonsterId[]) if (inFront(getMonster(id).family)) melee += monsters[id] ?? 0
+  }
+  return { width, pans, melee, engaged: Math.min(melee, pans * width) }
 }
 
 /**
@@ -3562,6 +3605,7 @@ function allyStacks(state: GameState, ally: AllyFighter): { stacks: Stack[]; hea
       health: unit.health * ally.healthFactor,
       count: 0,
       stats: fightingStats(unit, ally.mana[id]),
+      front: inFront(unit.family),
     }
   })
   const health = UNIT_IDS.map((id) => ally.health[id])
@@ -3673,6 +3717,7 @@ function foeStacks(foe: FoeFighter): { stacks: Stack[]; health: number[] } {
         health: monster.health,
         count: 0,
         stats: fightingStats(monster, foe.mana[id]),
+        front: inFront(monster.family),
       }
     }),
     health: ids.map((id) => foe.health[id] ?? 0),
@@ -3862,19 +3907,29 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     return total(counts(stacks, current.get(ref)!).map((count, j) => count * (stacks[j].presence ?? 1)))
   }
 
+  // La largeur d'un pan : combien de soldats au corps à corps s'y battent à la fois.
+  const width = frontRank(state)
   const breaths = new Map<string, { foes: string[]; damage: number }>()
   for (const speed of [3, 2, 1]) {
     const blows: Blow[] = []
     for (const fighter of [...battle.allies, ...battle.foes]) {
       // Étourdi par la compétence d'un héros, il ne frappe pas de la manche.
       if (stunned.has(fighter.ref)) continue
-      // Sa cible, et ceux qui le frappent : il riposte contre chacun, et ses coups se partagent entre eux
-      // selon leur nombre (celui qui n'a plus personne debout n'en reçoit plus).
+      // Sa cible, et ceux qui le frappent : il riposte contre chacun (celui qui n'a plus personne debout
+      // n'en reçoit plus). Chacun touche un de ses pans.
       const opponents = opponentsOf(battle, fighter)
       const weights = opponents.map((opponent) => presenceOf(opponent.ref))
       const people = total(weights)
       if (people <= 0) continue
       const from = groups.get(fighter.ref)!
+      // Au corps à corps, seul le premier rang de chaque pan au contact se bat : `width` soldats au plus par
+      // pan, partagés également entre les pans (chaque pan frappe l'ennemi qui lui fait face) ; les autres
+      // attendent. Les archers, les mages, le héros, le dragon et les gardes tirent par-dessus : ils frappent
+      // tous, et leurs coups se partagent entre les adversaires selon leur nombre.
+      const standing = counts(from.stacks, current.get(fighter.ref)!)
+      const pans = weights.filter((weight) => weight > 0).length
+      const melee = total(from.stacks.map((stack, i) => (stack.front ? standing[i] : 0)))
+      const engaged = melee > 0 ? Math.min(1, (pans * width) / melee) : 0
       // Le dragon qui crache son cône ne mord pas : c'est le dernier groupe de son camp.
       const bite = breathing.has(fighter.ref) ? from.stacks.length - 1 : -1
       opponents.forEach((opponent, k) => {
@@ -3891,7 +3946,8 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
           ? [state.seed, battle.id, round, fighter.ref, speed]
           : [state.seed, battle.id, round, fighter.ref, speed, 'riposte', opponent.ref]
         const into = groups.get(opponent.ref)!.stacks
-        const result = strike(striking, current.get(fighter.ref)!, into, current.get(opponent.ref)!, cap, luck, weights[k] / people)
+        const share = from.stacks.map((stack) => (stack.front ? engaged / pans : weights[k] / people))
+        const result = strike(striking, current.get(fighter.ref)!, into, current.get(opponent.ref)!, cap, luck, share)
         blows.push({ from: fighter.ref, to: opponent.ref, result, extra: false })
       })
     }
@@ -4071,6 +4127,10 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     // Ceux contre qui elle a riposté (ceux qui la frappaient, sa cible mise à part), s'ils ont pris des coups.
     const riposte = new Set(strikes.filter((s) => s.from === ally.ref && !s.extra && s.to !== ally.target && s.damage > 0).map((s) => s.to))
     if (riposte.size > 0) played.riposte = riposte.size
+    // Son premier rang : ceux de ses soldats au corps à corps qui se sont battus, quand d'autres attendaient leur tour.
+    const melee = UNIT_IDS.reduce((sum, _, i) => (inFront(UNITS[i].family) ? sum + before[i] : sum), 0)
+    const fronting = Math.min(melee, opponentsOf(battle, ally).length * width)
+    if (fronting < melee) played.front = { engaged: fronting, melee }
     const surrounded = encircled(battle, ally.ref)
     if (surrounded) played.encircled = true
     // Les adversaires qu'elle combattait (sa cible, et ceux qui la frappaient) et qui s'enfuient.

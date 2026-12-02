@@ -285,7 +285,8 @@ describe('la partie', () => {
       assault: false,
       growth: 1,
     }
-    server.giveGame('Arthur', { ...game, bands: [raid], nextBandAt: null, troops: { ...emptyArmy(), warrior: 1000 } })
+    // Des archers avec les guerriers : au corps à corps, seul le premier rang se bat, mais tous les archers tirent.
+    server.giveGame('Arthur', { ...game, bands: [raid], nextBandAt: null, troops: { ...emptyArmy(), warrior: 500, archer: 500 } })
     const march = { type: 'march', target: { type: 'camp', camp: DEN }, troops: { warrior: 10 } }
 
     server.wait(5000)
