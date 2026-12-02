@@ -128,6 +128,8 @@ const fight = computed(() => {
       : null,
     flank,
     attackers,
+    // Ceux qui la frappent, sa cible mise à part : elle riposte contre eux aussi.
+    riposte: attackers.some((attacker) => attacker.key !== ally.target),
     encircled: encircled(battle, ally.ref),
     // D'autres adversaires dans la mêlée : on peut s'y tourner.
     others: battle.foes.length > 1,
@@ -227,7 +229,9 @@ const load = computed(() =>
         La frappent :
         <template v-for="(attacker, i) in fight.attackers" :key="attacker.key"
           >{{ i > 0 ? ', ' : '' }}{{ attacker.name }} ({{ attacker.from }})</template
-        >.
+        >.<template v-if="fight.riposte">
+          Elle riposte contre chacun : ses coups se partagent entre tous ceux qu’elle combat, selon leur nombre.</template
+        >
       </p>
       <p v-if="fight.encircled" class="warning" role="status">
         Encerclée : frappée d’au moins trois côtés, elle perd {{ malusPercent }} % de son attaque.

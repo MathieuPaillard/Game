@@ -120,9 +120,10 @@ export interface StrikeResult {
 
 /**
  * Les coups d'un seul camp sur un autre pendant une manche (dans une mêlée, chaque troupe frappe sa
- * propre cible) : chaque groupe frappe tous les groupes adverses, au prorata de leur nombre. `cap`
- * limite le total de ces dégâts (voir roundCap). `luck` : la clef du hasard de ces coups ; sans elle,
- * chaque coup compte pour sa moyenne.
+ * cible, et riposte contre ceux qui la frappent) : chaque groupe frappe tous les groupes adverses, au
+ * prorata de leur nombre. `cap` limite le total de ces dégâts (voir roundCap). `luck` : la clef du
+ * hasard de ces coups ; sans elle, chaque coup compte pour sa moyenne. `share` : la part de ses coups
+ * que le camp porte à celui-ci, quand il en frappe plusieurs (tous, sans précision).
  */
 export function strike(
   from: Stack[],
@@ -131,6 +132,7 @@ export function strike(
   toHealth: number[],
   cap = Infinity,
   luck?: ChanceKey,
+  share = 1,
 ): StrikeResult {
   const fromCounts = counts(from, fromHealth)
   const toCounts = counts(to, toHealth)
@@ -146,7 +148,7 @@ export function strike(
     to.forEach((target, j) => {
       if (toCounts[j] === 0) return
       const t = target.stats ?? PLAIN_STATS
-      const aimed = (fromCounts[i] * weights[j]) / targets
+      const aimed = (fromCounts[i] * share * weights[j]) / targets
       const melee = attacker.family === 'warrior' || attacker.family === 'rider'
       const precision = a.sure ? 1 : a.precision * (t.flying && melee ? FLYING_PRECISION : 1)
       const key = (what: string) => luck && [...luck, i, j, what]

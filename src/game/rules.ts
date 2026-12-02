@@ -556,7 +556,10 @@ export interface HeroGain {
 
 /** Une manche du combat d'une de tes troupes (une armée, ou la cité), telle que la raconte le journal. */
 export interface BattleRound {
-  /** Dégâts infligés par ta troupe à sa cible, puis par tous les monstres qui la frappaient. */
+  /**
+   * Dégâts infligés par ta troupe (à sa cible, et en ripostant contre ceux qui la frappaient), puis par
+   * tous les monstres qui la frappaient.
+   */
   dealt: number
   taken: number
   /** Pertes de la manche : les tiennes (seulement les troupes qui en ont eu), puis les monstres abattus par ta troupe. */
@@ -570,6 +573,8 @@ export interface BattleRound {
   flank?: 'side' | 'rear'
   /** Le nombre de monstres (bandes ou camp) qui la frappaient, quand ils étaient plusieurs. */
   attackers?: number
+  /** Le nombre de ceux qui la frappaient (sa cible mise à part) contre qui elle a riposté. */
+  riposte?: number
   /** Ta troupe était encerclée : son attaque était réduite. */
   encircled?: true
   /** Le dragon a craché son cône de flammes : les adversaires touchés, et les dégâts. */
@@ -630,8 +635,9 @@ export interface Siege {
 }
 
 /**
- * Ce qu'ont en commun les combattants d'une mêlée. Chacun frappe une seule cible, dans l'autre camp ;
- * plusieurs peuvent frapper la même, chacun à sa place autour d'elle (MAX_ATTACKERS au plus).
+ * Ce qu'ont en commun les combattants d'une mêlée. Chacun choisit une seule cible, dans l'autre camp ;
+ * plusieurs peuvent frapper la même, chacun à sa place autour d'elle (MAX_ATTACKERS au plus). Frappé
+ * par plusieurs, un combattant riposte contre chacun (opponentsOf).
  */
 export interface FighterBase {
   /** Son nom dans la mêlée : `army:12` (une armée), `city` (la cité), `band:34` (une bande) ou `camp:wolfDen`. */
@@ -3191,6 +3197,16 @@ export function attackersOf(battle: Battle, ref: string): (AllyFighter | FoeFigh
 }
 
 /**
+ * Ceux que frappe ce combattant : sa cible d'abord, puis ceux qui le frappent, contre qui il riposte
+ * (attaque et contre-attaque : chaque assaillant prend des coups).
+ */
+export function opponentsOf(battle: Battle, fighter: FighterBase): (AllyFighter | FoeFighter)[] {
+  const target = fighterOf(battle, fighter.target)
+  const others = attackersOf(battle, fighter.ref).filter((attacker) => attacker.ref !== fighter.target)
+  return target ? [target, ...others] : others
+}
+
+/**
  * La place libre la plus proche de `wanted` autour du combattant `ref`, ou null quand MAX_ATTACKERS
  * assaillants l'entourent déjà.
  */
@@ -3729,10 +3745,12 @@ function apportion(amount: number, weights: number[]): number[] {
  * Une manche. D'abord, les héros dont la rage est pleine lancent leur compétence active (un coup, un
  * étourdissement, la peur, un cri de ralliement…), qui agit aussitôt. Puis la manche se joue en trois
  * temps, des plus rapides aux plus lents (CombatStats.speed) : dans chaque temps, les groupes de cette
- * vitesse frappent la cible de leur combattant, tous ensemble, avec le bonus de leur place (de côté, de
- * dos), le malus de l'encerclement et du moral ébranlé ; ceux qu'un temps plus rapide a abattus ne
- * frappent plus, ni ceux qu'un héros a étourdis. Le hasard décide des coups qui portent, de ceux qu'on
- * esquive et des critiques (sa clef : la graine de la partie, la bataille, la manche, le combattant).
+ * vitesse frappent la cible de leur combattant, et ripostent contre tous ceux qui le frappent (attaque et
+ * contre-attaque) : ses coups se partagent entre eux selon leur nombre. Ils frappent tous ensemble, avec
+ * le bonus de leur place sur la cible (de côté, de dos ; une riposte frappe de face), le malus de
+ * l'encerclement et du moral ébranlé ; ceux qu'un temps plus rapide a abattus ne frappent plus, ni ceux
+ * qu'un héros a étourdis. Le hasard décide des coups qui portent, de ceux qu'on esquive et des critiques
+ * (sa clef : la graine de la partie, la bataille, la manche, le combattant, et celui qu'il frappe en riposte).
  * Chaque assaillant ne peut ôter à sa cible qu'une part de sa vie du début (roundCap) : face à un seul
  * adversaire, une bataille dure au moins MIN_BATTLE_ROUNDS manches ; face à plusieurs, bien plus vite.
  * À la fin de la manche, le poison ronge, les monstres qui le peuvent se régénèrent, les soigneurs
@@ -3823,11 +3841,11 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     skills.set(ally.ref, { foes: touched.length, damage })
   }
 
-  // Le facteur des coups d'un combattant : sa place, l'encerclement, le gel d'un cône de Givre, le moral,
-  // et l'élan que lui donne la compétence de son héros.
-  const factorOf = (fighter: AllyFighter | FoeFighter) => {
-    let factor =
-      (1 + flankBonus(relativeSlot(battle, fighter))) * (encircled(battle, fighter.ref) ? 1 - ENCIRCLED_ATTACK_MALUS : 1)
+  // Le facteur des coups d'un combattant : sa place (`flank` : son bonus de côté ou de dos, sur sa cible ;
+  // une riposte frappe de face, car l'assaillant regarde celui qu'il frappe), l'encerclement, le gel d'un
+  // cône de Givre, le moral, et l'élan que lui donne la compétence de son héros.
+  const factorOf = (fighter: AllyFighter | FoeFighter, flank: number) => {
+    let factor = (1 + flank) * (encircled(battle, fighter.ref) ? 1 - ENCIRCLED_ATTACK_MALUS : 1)
     if ('foe' in fighter && fighter.chilled === round) factor *= 1 - (nature?.chill ?? 0)
     if ((morale.get(fighter.ref) ?? fighter.morale) < MORALE_SHAKEN) factor *= 1 - MORALE_SHAKEN_MALUS
     if (isAlly(fighter)) {
@@ -3837,26 +3855,45 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     return factor
   }
 
+  // Combien un combattant a encore de monde debout (un héros attire les coups comme plusieurs) : quand un
+  // combattant en frappe plusieurs, ses coups se partagent d'après ce nombre.
+  const presenceOf = (ref: string) => {
+    const { stacks } = groups.get(ref)!
+    return total(counts(stacks, current.get(ref)!).map((count, j) => count * (stacks[j].presence ?? 1)))
+  }
+
   const breaths = new Map<string, { foes: string[]; damage: number }>()
   for (const speed of [3, 2, 1]) {
     const blows: Blow[] = []
     for (const fighter of [...battle.allies, ...battle.foes]) {
-      const target = fighterOf(battle, fighter.target)
       // Étourdi par la compétence d'un héros, il ne frappe pas de la manche.
-      if (!target || stunned.has(fighter.ref)) continue
+      if (stunned.has(fighter.ref)) continue
+      // Sa cible, et ceux qui le frappent : il riposte contre chacun, et ses coups se partagent entre eux
+      // selon leur nombre (celui qui n'a plus personne debout n'en reçoit plus).
+      const opponents = opponentsOf(battle, fighter)
+      const weights = opponents.map((opponent) => presenceOf(opponent.ref))
+      const people = total(weights)
+      if (people <= 0) continue
       const from = groups.get(fighter.ref)!
-      const factor = factorOf(fighter)
       // Le dragon qui crache son cône ne mord pas : c'est le dernier groupe de son camp.
       const bite = breathing.has(fighter.ref) ? from.stacks.length - 1 : -1
-      const striking = from.stacks.map((stack, i) => ({
-        ...stack,
-        attack: i === bite || (stack.stats?.speed ?? 2) !== speed ? 0 : stack.attack * factor,
-      }))
-      if (striking.every((stack) => stack.attack <= 0)) continue
-      const cap = Math.max(0, roundCap(target.start) - dealtTo(fighter.ref, target.ref))
-      const luck = [state.seed, battle.id, round, fighter.ref, speed]
-      const result = strike(striking, current.get(fighter.ref)!, groups.get(target.ref)!.stacks, current.get(target.ref)!, cap, luck)
-      blows.push({ from: fighter.ref, to: target.ref, result, extra: false })
+      opponents.forEach((opponent, k) => {
+        if (weights[k] <= 0) return
+        const aimed = opponent.ref === fighter.target
+        const factor = factorOf(fighter, aimed ? flankBonus(relativeSlot(battle, fighter)) : 0)
+        const striking = from.stacks.map((stack, i) => ({
+          ...stack,
+          attack: i === bite || (stack.stats?.speed ?? 2) !== speed ? 0 : stack.attack * factor,
+        }))
+        if (striking.every((stack) => stack.attack <= 0)) return
+        const cap = Math.max(0, roundCap(opponent.start) - dealtTo(fighter.ref, opponent.ref))
+        const luck = aimed
+          ? [state.seed, battle.id, round, fighter.ref, speed]
+          : [state.seed, battle.id, round, fighter.ref, speed, 'riposte', opponent.ref]
+        const into = groups.get(opponent.ref)!.stacks
+        const result = strike(striking, current.get(fighter.ref)!, into, current.get(opponent.ref)!, cap, luck, weights[k] / people)
+        blows.push({ from: fighter.ref, to: opponent.ref, result, extra: false })
+      })
     }
     // Le cône de flammes, au temps du dragon : il touche la cible de l'armée, puis les adversaires les
     // plus proches. Chaque adversaire touché ne perd qu'une part de sa vie, comme sous les coups d'un assaillant de plus.
@@ -3892,7 +3929,7 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     const ids = Object.keys(spent.enemies) as MonsterId[]
     const before = counts(group.stacks, group.health)
     // Ses lanceurs de sorts qui ont frappé de leur sort le paient ; tous récupèrent un peu de mana.
-    const cast = strikingCasters(ids, ids.map(getMonster), spent.mana, before, fighterOf(battle, spent.target) !== undefined)
+    const cast = strikingCasters(ids, ids.map(getMonster), spent.mana, before, opponentsOf(battle, spent).length > 0)
     const mana = manaAfterRound(spent.mana, monsterCastersIn(spent.enemies), cast, (id) => getMonster(id).spellCost ?? 0)
     const after = current.get(spent.ref)!
     const struck = counts(group.stacks, after)
@@ -3982,7 +4019,7 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
       if (left[i] > struck[i]) raised[id] = left[i] - struck[i]
     })
     // Ses lanceurs de sorts qui ont frappé de leur sort, ou soigné, le paient ; tous récupèrent un peu de mana.
-    const strikers = strikingCasters(UNIT_IDS, UNITS, ally.mana, before, fighterOf(battle, ally.target) !== undefined)
+    const strikers = strikingCasters(UNIT_IDS, UNITS, ally.mana, before, opponentsOf(battle, ally).length > 0)
     const spells = UNIT_IDS.filter((id) => strikers.includes(id) || healers.includes(id))
     const mana = manaAfterRound(ally.mana, castersIn(ally.sent), spells, (id) => getUnit(id).spellCost ?? 0)
     const drained = CASTER_IDS.filter((id) => before[UNIT_IDS.indexOf(id)] > 0 && !canCast(getUnit(id).spellCost, ally.mana[id]))
@@ -4031,6 +4068,9 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     if (flank !== 'front') played.flank = flank
     const attackers = battle.foes.filter((foe) => foe.target === ally.ref).length
     if (attackers > 1) played.attackers = attackers
+    // Ceux contre qui elle a riposté (ceux qui la frappaient, sa cible mise à part), s'ils ont pris des coups.
+    const riposte = new Set(strikes.filter((s) => s.from === ally.ref && !s.extra && s.to !== ally.target && s.damage > 0).map((s) => s.to))
+    if (riposte.size > 0) played.riposte = riposte.size
     const surrounded = encircled(battle, ally.ref)
     if (surrounded) played.encircled = true
     // Les adversaires qu'elle combattait (sa cible, et ceux qui la frappaient) et qui s'enfuient.

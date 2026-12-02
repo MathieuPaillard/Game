@@ -217,6 +217,10 @@ export function describeBattle(report: BattleReport): BattleStory {
         : round.flank === 'side'
           ? ` (de côté : +${Math.round(SIDE_ATTACK_BONUS * 100)} %)`
           : ''
+    // Elle riposte contre ceux qui la frappent, sa cible mise à part.
+    const riposte = round.riposte
+      ? `, en ripostant contre ${round.riposte > 1 ? `les ${round.riposte} troupes de monstres` : 'la troupe de monstres'} qui ${siege ? 'les' : 'la'} ${round.riposte > 1 ? 'frappent' : 'frappe'} aussi`
+      : ''
     const strikers = round.attackers ? `Les ${round.attackers} troupes de monstres qui la frappent` : 'Les monstres'
     const encircled = round.encircled
       ? ` Encerclée, ton armée frappe moins fort (−${Math.round(ENCIRCLED_ATTACK_MALUS * 100)} %).`
@@ -244,7 +248,7 @@ export function describeBattle(report: BattleReport): BattleStory {
     return {
       title: `Manche ${i + 1}`,
       text:
-        `${skill}${side} ${formatAmount(round.dealt)} dégâts${flank}${dealt}.${spellsText(round)}${breath} ` +
+        `${skill}${side} ${formatAmount(round.dealt)} dégâts${flank}${riposte}${dealt}.${spellsText(round)}${breath} ` +
         `${strikers} infligent ${formatAmount(round.taken)} dégâts${taken}.${chance}${poisoned}${healing}${encircled}` +
         `${dragonFell}${heroFell}${morale}${fled}${routed}`,
     }

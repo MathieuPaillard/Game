@@ -3132,11 +3132,12 @@ describe('le mana des lanceurs de sorts', () => {
   })
 
   it('un soigneur ne gaspille pas son sort quand personne n’est blessé', () => {
-    // Un loup qui ne frappe personne à la première manche : il attend sa place.
+    // À la première manche, l'armée et le loup attendent chacun sa place : personne ne frappe.
     const { game } = untilBattle({ warrior: 50, priest: 10 }, { wolf: 1 }, 1, 'wolves')
     const [battle] = game.battles
+    const allies = [{ ...battle.allies[0], target: null }]
     const foes = [{ ...battle.foes[0], target: null }]
-    const ally = allyIn(runUntil({ ...game, battles: [{ ...battle, foes }] }, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!
+    const ally = allyIn(runUntil({ ...game, battles: [{ ...battle, allies, foes }] }, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!
     expect(ally.rounds[0].taken).toBe(0)
     expect(ally.rounds[0].healed).toBeUndefined()
     expect(ally.rounds[0].spells).toBeUndefined()
@@ -3333,21 +3334,31 @@ describe('le cône de flammes et les natures du dragon', () => {
 describe('les mêlées', () => {
   const spot = nearCity(400)
 
-  /** Une armée qui attend à `spot`, et des bandes de gobelins tout près d'elle, dans l'ordre (à l'ouest, à l'est, au nord…). */
-  function surrounded(sides: Point[], goblins: number[], troops = 500): GameState {
-    let game = richGame({}, { warrior: troops })
+  /**
+   * Une armée qui attend à `spot` (des guerriers, ou les troupes données), et des bandes de gobelins tout
+   * près d'elle, dans l'ordre (à l'ouest, à l'est, au nord…).
+   */
+  function surrounded(sides: Point[], goblins: number[], troops: number | Partial<Army> = 500): GameState {
+    const sent = typeof troops === 'number' ? { warrior: troops } : troops
+    let game = richGame({}, sent)
     sides.forEach((side, i) => {
       // Au départ, une bande se trouve en haut de sa ronde : son repaire est donc juste en dessous.
       game = withBand(game, { x: spot.x + side.x, y: spot.y + side.y + PATROL_RADIUS }, { goblin: goblins[i] }, 1, 'goblins').game
     })
-    return placeArmy(startMarch(game, toPoint(nearCity(100)), army({ warrior: troops }), T0), spot)
+    return placeArmy(startMarch(game, toPoint(nearCity(100)), army(sent), T0), spot)
   }
   const WEST = { x: -30, y: 0 }
   const EAST = { x: 30, y: 0 }
   const NORTH = { x: 0, y: -30 }
 
+  /** La partie après la manche suivante de l'armée (sans le hasard). */
+  const nextRound = (game: GameState) => {
+    const played = allyIn(game)?.rounds.length ?? 0
+    return withoutLuck(() => runUntil(game, (s) => (allyIn(s)?.rounds.length ?? 0) > played))
+  }
+
   /** La première manche de l'armée. */
-  const firstRound = (game: GameState) => withoutLuck(() => allyIn(runUntil(game, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!)
+  const firstRound = (game: GameState) => allyIn(nextRound(game))!
 
   it('plusieurs bandes attaquent la même armée en même temps', () => {
     const fighting = firstRound(surrounded([WEST, EAST], [1000, 1000]))
@@ -3381,9 +3392,14 @@ describe('les mêlées', () => {
   })
 
   it('quand sa cible tombe, l’armée se tourne vers une bande qui la frappe', () => {
-    const start = surrounded([WEST, EAST], [3, 1000])
+    const start = surrounded([WEST, EAST], [1000, 1000])
     const ids = start.bands.map((band) => band.id)
-    const turned = runUntil(start, (s) => s.bands.length === 1 && s.battles.length > 0)
+    const fighting = runUntil(start, (s) => s.battles[0]?.foes.length === 2)
+    expect(allyIn(fighting)?.target).toBe(`band:${ids[0]}`)
+    // Sa cible n'a plus qu'un souffle de vie : elle tombe à la manche suivante.
+    const [battle] = fighting.battles
+    const foes = battle.foes.map((foe) => (foe.ref === `band:${ids[0]}` ? { ...foe, health: { goblin: 1e-6 } } : foe))
+    const turned = runUntil({ ...fighting, battles: [{ ...battle, foes }] }, (s) => s.bands.length === 1 && s.battles.length > 0)
     expect(allyIn(turned)?.target).toBe(`band:${ids[1]}`)
     // Elles se font face, maintenant.
     expect(foeIn(turned)?.target).toBe(allyIn(turned)?.ref)
@@ -3437,6 +3453,69 @@ describe('les mêlées', () => {
     const joined = runUntil(second, (s) => s.battles[0]?.allies.length === 2)
     expect(joined.battles).toHaveLength(1)
     expect(joined.battles[0].allies.every((ally) => ally.target === `band:${id}`)).toBe(true)
+  })
+
+  it('attaque et contre-attaque : l’armée riposte contre chaque bande qui la frappe', () => {
+    const played = nextRound(surrounded([WEST, EAST], [1000, 1000]))
+    const [battle] = played.battles
+    const ally = battle.allies[0]
+    const [west, east] = battle.foes
+    // Elle frappe sa cible, la bande de l'ouest ; celle de l'est la frappe dans le dos, et prend aussi des coups.
+    expect(ally.target).toBe(west.ref)
+    expect(east.target).toBe(ally.ref)
+    expect(ally.rounds[0]).toMatchObject({ attackers: 2, riposte: 1 })
+    expect(east.taken).toBeGreaterThan(0)
+    // Ce qu'elle lui inflige compte pour sa part du butin.
+    expect(east.damageBy[ally.ref]).toBeCloseTo(east.taken, 5)
+    // Ses coups se partagent : les bandes sont aussi nombreuses, chacune en prend la moitié. Au total, rien ne change.
+    expect(east.taken / west.taken).toBeCloseTo(1, 5)
+    const alone = firstRound(surrounded([WEST], [1000]))
+    expect(ally.rounds[0].dealt / alone.rounds[0].dealt).toBeCloseTo(1, 2)
+  })
+
+  it('ses coups se partagent entre ceux qu’elle frappe selon leur nombre', () => {
+    const [west, east] = nextRound(surrounded([WEST, EAST], [1000, 3000])).battles[0].foes
+    expect(east.taken / west.taken).toBeCloseTo(3, 5)
+  })
+
+  it('une riposte frappe de face : seule sa cible compte la place de l’armée', () => {
+    const start = runUntil(surrounded([WEST, EAST], [1000, 1000]), (s) => s.battles[0]?.foes.length === 2)
+    const [battle] = start.battles
+    expect(battle.round).toBe(0)
+    // Placée dans le dos de sa cible, l'armée la frappe de dos ; elle riposte de face contre l'autre bande.
+    const allies = [{ ...battle.allies[0], slot: battle.foes[0].slot }]
+    const played = nextRound({ ...start, battles: [{ ...battle, allies }] })
+    const [west, east] = played.battles[0].foes
+    expect(allyIn(played)!.rounds[0].flank).toBe('rear')
+    expect(west.taken / east.taken).toBeCloseTo(1 + REAR_ATTACK_BONUS, 5)
+  })
+
+  it('les monstres ripostent aussi : une bande frappée par deux armées les frappe toutes les deux', () => {
+    const { game, id } = withBand(withTechs(richGame({}, { warrior: 400 }), { command: 2 }), nearCity(350), { troll: 30 }, 2, 'trolls')
+    let start = startMarch(game, toBand(id), army({ warrior: 200 }), T0)
+    start = startMarch(start, toBand(id), army({ warrior: 200 }), T0)
+    const together = runUntil(start, (s) => s.battles[0]?.allies.length === 2)
+    const round = together.battles[0].round
+    const [battle] = runUntil(together, (s) => (s.battles[0]?.round ?? 0) > round).battles
+    // La bande ne vise qu'une des deux armées, mais l'autre, qui la frappe, prend aussi des coups.
+    expect(battle.allies.map((ally) => ally.ref)).toContain(battle.foes[0].target)
+    for (const ally of battle.allies) expect(ally.rounds[ally.rounds.length - 1].taken).toBeGreaterThan(0)
+  })
+
+  it('pendant un siège, la cité riposte contre chaque raid qui l’assiège', () => {
+    let game = richGame({}, { warrior: 300 })
+    game = withRaid(game, { goblin: 200 }, 10, 1, 'goblins').game
+    game = withRaid(game, { goblin: 200 }, 10, 1, 'goblins').game
+    const siege = siegeOf(runUntil(game, (s) => (siegeOf(s)?.round ?? 0) > 0))!
+    expect(siege.foes).toHaveLength(2)
+    expect(siege.foes.every((raid) => raid.target === 'city' && raid.taken > 0)).toBe(true)
+    expect(siege.allies[0].rounds[0].riposte).toBe(1)
+  })
+
+  it('un mage ne paie son sort qu’une fois par manche, même s’il frappe plusieurs bandes', () => {
+    const ally = firstRound(surrounded([WEST, EAST], [1000, 1000], { warrior: 300, mage: 40 }))
+    expect(ally.rounds[0]).toMatchObject({ riposte: 1, spells: ['mage'] })
+    expect(ally.mana.mage).toBe(Math.min(MANA_MAX, MANA_MAX - getUnit('mage').spellCost! + MANA_PER_ROUND))
   })
 
   it('donne le même résultat d’un coup ou seconde par seconde, en pleine mêlée', () => {

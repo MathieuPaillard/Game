@@ -567,7 +567,8 @@ const cityFight = computed(() => {
 
 /**
  * Les coups de chaque mêlée : une ligne entre chaque combattant et sa cible (une seule pour deux
- * combattants qui se font face), où volent les étincelles.
+ * combattants qui se font face), où volent les étincelles. Les coups y volent dans les deux sens :
+ * la cible riposte contre chacun de ceux qui la frappent.
  */
 const clashes = computed(() =>
   props.state.battles.flatMap((battle) =>
@@ -588,7 +589,7 @@ const clashes = computed(() =>
           // L'allure des coups de chacun : celle de la famille qui domine chez lui.
           side: ('rounds' in fighter ? 'ally' : 'foe') as 'ally' | 'foe',
           family: strikerFamily(fighter),
-          back: target.target === fighter.ref ? strikerFamily(target) : null,
+          back: strikerFamily(target),
         },
       ]
     }),
@@ -596,16 +597,15 @@ const clashes = computed(() =>
 )
 
 /**
- * Les coups qui volent à chaque manche, de chaque combattant vers sa cible : des flèches pour les
- * archers, des traînées pour une charge de cavaliers, un éclair pour les mages, des étincelles pour
- * les guerriers ; dorés pour les tiens, rouges pour les monstres.
+ * Les coups qui volent à chaque manche, de chaque combattant vers sa cible, et de la cible qui riposte :
+ * des flèches pour les archers, des traînées pour une charge de cavaliers, un éclair pour les mages,
+ * des étincelles pour les guerriers ; dorés pour les tiens, rouges pour les monstres.
  */
 const shots = computed(() =>
   clashes.value
     .filter((clash) => clash.round > 0)
     .flatMap((clash) => {
       const first = { key: `${clash.key}-aller`, round: clash.round, from: clash.from, to: clash.to, side: clash.side, family: clash.family }
-      if (!clash.back) return [first]
       const side = clash.side === 'ally' ? ('foe' as const) : ('ally' as const)
       return [first, { key: `${clash.key}-retour`, round: clash.round, from: clash.to, to: clash.from, side, family: clash.back }]
     })

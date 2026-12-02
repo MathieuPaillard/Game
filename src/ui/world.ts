@@ -12,6 +12,7 @@ import {
   getMonster,
   getNode,
   getUnit,
+  opponentsOf,
   raidArrival,
   type AllyFighter,
   type ArmyStatus,
@@ -105,8 +106,8 @@ export function fightFx(battle: Battle, fighter: AllyFighter | FoeFighter): Figh
   const foe = 'foe' in fighter ? fighter : null
   const last = ally?.rounds[ally.rounds.length - 1]
   const played = battle.round > 0
-  // Les coups critiques qu'il a reçus : ceux des combattants qui le frappent.
-  const strikers = (ally ? battle.foes : battle.allies).filter((other) => other.target === fighter.ref)
+  // Les coups critiques qu'il a reçus : ceux des combattants qui le frappent, et de sa cible, qui riposte.
+  const strikers = opponentsOf(battle, fighter)
   const hero = ally?.hero ? getHeroDef(ally.hero.id).active : null
   return {
     round: battle.round,
