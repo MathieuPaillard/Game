@@ -4,7 +4,7 @@ let mapCount = 0
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { Area, Point } from './maps'
 
 // Une carte qui remplit tout son cadre. On la fait glisser (doigt ou souris) et on la zoome
@@ -28,9 +28,14 @@ const emit = defineEmits<{ tap: [point: Point]; area: [area: Area] }>()
 
 const MAX_SCALE = 2.5
 const host = ref<HTMLDivElement | null>(null)
+/** Ce qui enveloppe le dessin : pendant un geste, on le déplace et on le zoome tel quel (voir `follow`). */
+const stage = ref<HTMLDivElement | null>(null)
 /** Le calque qui porte le dessin : on le déplace et on le zoome. */
 const layer = ref<SVGGElement | null>(null)
-const view = reactive({ x: 0, y: 0, scale: 1 })
+/** La vue que montre l'écran : elle suit le doigt. Ce qu'on voit, c'est le monde vu ainsi. */
+const view = { x: 0, y: 0, scale: 1 }
+/** La vue où le dessin est fait : le calque, ce qui garde sa taille à l'écran, et la partie dessinée. */
+const drawn = reactive({ x: 0, y: 0, scale: 1 })
 const grabbing = ref(false)
 /** La taille du cadre, en pixels. */
 const box = reactive({ width: 1, height: 1 })
@@ -74,6 +79,7 @@ function centerOn(point: Point) {
   view.x = box.width / 2 - point.x * view.scale
   view.y = box.height / 2 - point.y * view.scale
   clamp()
+  show()
 }
 
 /** Zoome en gardant immobile le point de l'écran (px, py). */
@@ -84,6 +90,7 @@ function zoomAt(px: number, py: number, factor: number) {
   view.x = px - worldX * view.scale
   view.y = py - worldY * view.scale
   clamp()
+  show()
 }
 
 function zoom(factor: number) {
@@ -103,7 +110,91 @@ function toWorld(clientX: number, clientY: number): Point {
   return { x: (clientX - rect.left - view.x) / view.scale, y: (clientY - rect.top - view.y) / view.scale }
 }
 
+// --- Montrer la vue : redessiner, ou suivre le geste avec le dessin qu'on a ---
+//
+// Redessiner la carte à une autre échelle coûte cher : le navigateur remet en page chacun de ses milliers
+// d'éléments. À chaque mouvement des doigts, un téléphone modeste n'y suffisait plus. Pendant un geste
+// (glisser, pincer, tourner la molette), on déplace et on zoome donc le dessin déjà fait, comme une image
+// (une transformation CSS de son enveloppe, que la carte graphique applique seule), et on ne le refait
+// qu'aux moments utiles : quand le geste s'arrête ou marque une pause, quand l'image a trop grossi ou trop
+// rétréci, ou, en glissant, quand il manquerait quelque chose au bord.
+
+/** Un geste en cours : la carte le suit sans se redessiner à chaque mouvement. */
+let moving = false
+/** Le moment de redessiner, après une pause du geste ou à la fin d'un coup de molette. */
+let pause: ReturnType<typeof setTimeout> | undefined
+/** Le dessin suit le geste tant qu'il n'est pas plus petit ou plus grand que cela par rapport à la vue. */
+const SHRINK_LIMIT = 0.65
+const GROW_LIMIT = 1.6
+/** Redessiner quand le geste s'interrompt depuis ce temps (en millisecondes). */
+const PAUSE_MS = 160
+
+/** La vue change : on la montre, en suivant le geste si on peut, sinon en redessinant. */
+function show() {
+  if (moving && !needsDrawing()) follow()
+  else commit()
+}
+
+/** Faut-il redessiner pour montrer la vue ? Seulement si l'image suivie ne suffit plus. */
+function needsDrawing(): boolean {
+  const ratio = view.scale / drawn.scale
+  if (ratio !== 1) return ratio < SHRINK_LIMIT || ratio > GROW_LIMIT
+  // On glisse sans zoomer : on redessine dès que ce qu'on voit sort de la partie dessinée.
+  const shownArea = area.value
+  if (!shownArea) return true
+  const left = -view.x / view.scale
+  const top = -view.y / view.scale
+  return (
+    left < shownArea.left ||
+    top < shownArea.top ||
+    left + box.width / view.scale > shownArea.right ||
+    top + box.height / view.scale > shownArea.bottom
+  )
+}
+
+/** L'enveloppe du dessin, déplacée et zoomée pour qu'on voie le monde selon la vue. */
+function follow() {
+  const ratio = view.scale / drawn.scale
+  const x = view.x - drawn.x * ratio
+  const y = view.y - drawn.y * ratio
+  if (stage.value) stage.value.style.transform = `translate(${x}px, ${y}px) scale(${ratio})`
+}
+
+/** Redessine la carte pour la vue, et remet son enveloppe en place. */
+function commit() {
+  if (drawn.x !== view.x || drawn.y !== view.y || drawn.scale !== view.scale) {
+    Object.assign(drawn, view)
+    layer.value?.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.scale})`)
+    steadyRule?.style.setProperty('--inv-zoom', String(1 / view.scale))
+  }
+  if (stage.value) stage.value.style.transform = ''
+}
+
+/** Un geste commence (ou continue) : la carte le suivra ; elle se redessinera après une pause. */
+function startMoving() {
+  // Pendant le geste, le dessin a sa propre couche, que la carte graphique déplace et zoome sans le refaire.
+  if (!moving && stage.value) stage.value.style.willChange = 'transform'
+  moving = true
+  clearTimeout(pause)
+  pause = setTimeout(rest, PAUSE_MS)
+}
+
+/** Le geste s'interrompt : on redessine. S'il est fini (plus aucun doigt posé), on cesse de le suivre. */
+function rest() {
+  clearTimeout(pause)
+  if (pointers.size === 0) {
+    moving = false
+    if (stage.value) stage.value.style.willChange = ''
+  }
+  commit()
+}
+
 // --- Glisser et pincer, avec les « pointer events » (souris, doigt, stylet) ---
+//
+// Les doigts posés sur la carte, et où ils sont. Un doigt se pose sur la carte, mais la suite de son geste
+// (glisser, se lever) s'écoute sur toute la fenêtre : il peut finir sur un bouton posé par-dessus la carte,
+// ou l'élément qu'il touchait peut disparaître quand la carte se redessine en dézoomant. Écoutée sur la
+// carte seule, sa levée se perdait : la carte croyait ce doigt toujours posé, et ne zoomait plus.
 
 const pointers = new Map<number, Point>()
 let start: Point = { x: 0, y: 0 }
@@ -114,12 +205,24 @@ function local(e: MouseEvent): Point {
   return { x: e.clientX - rect.left, y: e.clientY - rect.top }
 }
 
+/** Écoute (ou n'écoute plus) les doigts sur toute la fenêtre, le temps d'un geste. */
+function listen(on: boolean) {
+  const method = on ? window.addEventListener : window.removeEventListener
+  method('pointermove', onPointerMove)
+  method('pointerup', onPointerUp)
+  method('pointercancel', onPointerUp)
+}
+
 function onPointerDown(e: PointerEvent) {
+  // Le premier doigt d'un nouveau geste (ou la souris) : aucun autre n'est posé. On oublie ceux qu'on
+  // croirait encore là, au cas où leur levée se serait perdue malgré tout.
+  if (e.isPrimary) pointers.clear()
   pointers.set(e.pointerId, local(e))
   if (pointers.size === 1) {
     start = local(e)
     dragged = false
   }
+  listen(true)
 }
 
 function onPointerMove(e: PointerEvent) {
@@ -134,9 +237,11 @@ function onPointerMove(e: PointerEvent) {
       host.value?.setPointerCapture(e.pointerId)
     }
     if (dragged) {
+      startMoving()
       view.x += point.x - previous.x
       view.y += point.y - previous.y
       clamp()
+      show()
     }
   } else if (pointers.size === 2) {
     // Deux doigts : on zoome autour du point entre les deux.
@@ -145,6 +250,7 @@ function onPointerMove(e: PointerEvent) {
     if (other) {
       const before = Math.hypot(previous.x - other.x, previous.y - other.y)
       const after = Math.hypot(point.x - other.x, point.y - other.y)
+      startMoving()
       if (before > 0) zoomAt((point.x + other.x) / 2, (point.y + other.y) / 2, after / before)
     }
   }
@@ -153,7 +259,12 @@ function onPointerMove(e: PointerEvent) {
 
 function onPointerUp(e: PointerEvent) {
   pointers.delete(e.pointerId)
-  if (pointers.size === 0) grabbing.value = false
+  if (pointers.size === 0) {
+    grabbing.value = false
+    listen(false)
+    // Le geste est fini : la carte se redessine pour de bon.
+    if (moving) rest()
+  }
 }
 
 /** Après un glissement, le « clic » qui suit ne doit pas sélectionner ce qui est sous le doigt. */
@@ -172,6 +283,8 @@ function onClick(e: MouseEvent) {
 
 function onWheel(e: WheelEvent) {
   const point = local(e)
+  // Les crans de molette se suivent de près : c'est un geste, que la carte suit jusqu'à ce qu'il s'arrête.
+  startMoving()
   zoomAt(point.x, point.y, Math.exp(-e.deltaY * 0.0015))
 }
 
@@ -188,6 +301,7 @@ function onKeydown(e: KeyboardEvent) {
     view.x += move.x
     view.y += move.y
     clamp()
+    show()
   } else if (e.key === '+' || e.key === '=') zoom(1.25)
   else if (e.key === '-') zoom(0.8)
   else return
@@ -203,7 +317,10 @@ onMounted(() => {
   if (!el) return
   observer = new ResizeObserver(() => {
     if (!measure()) return
-    if (framed.value) return clamp()
+    if (framed.value) {
+      clamp()
+      return show()
+    }
     framed.value = true
     recenter()
     // Ce qu'on avait choisi avant que la carte s'affiche (une alerte touchée depuis l'autre carte…).
@@ -212,11 +329,15 @@ onMounted(() => {
   })
   observer.observe(el)
 })
-onBeforeUnmount(() => observer?.disconnect())
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  listen(false)
+  clearTimeout(pause)
+})
 
-// Glisser ou zoomer la carte ne change que la place du calque : on la lui donne directement. Écrite dans
-// le gabarit (template), elle ferait refaire tout le dessin de la carte à chaque pixel, car Vue refait le
-// contenu d'un slot en même temps que le composant qui l'affiche.
+// Glisser ou zoomer la carte ne change que la place du calque : `commit` la lui donne directement. Écrite
+// dans le gabarit (template), elle ferait refaire tout le dessin de la carte à chaque pixel, car Vue refait
+// le contenu d'un slot en même temps que le composant qui l'affiche.
 //
 // Ce qui doit garder sa taille à l'écran quand on s'éloigne (les noms des régions, la cité vue de loin…)
 // porte la classe `steady`, et reçoit l'inverse du zoom (--inv-zoom) d'une règle de style propre à cette
@@ -229,24 +350,19 @@ document.head.appendChild(steadyStyle)
 const steadyRule = steadyStyle.sheet?.cssRules[0] as CSSStyleRule | undefined
 onBeforeUnmount(() => steadyStyle.remove())
 
-watchEffect(() => {
-  layer.value?.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.scale})`)
-  steadyRule?.style.setProperty('--inv-zoom', String(1 / view.scale))
-})
-
 /**
- * La partie du monde que montre la carte, élargie jusqu'aux lignes d'une grille dont le pas suit le zoom
+ * La partie du monde que montre le dessin, élargie jusqu'aux lignes d'une grille dont le pas suit le zoom
  * (environ un huitième de ce qu'on voit) : quand on glisse la carte, elle ne change qu'en passant une
  * ligne, et c'est seulement alors qu'on redessine ce qui entre et ce qui sort (avant que l'écran ne
  * s'affiche : rien ne manque jamais au bord).
  */
 const area = computed<Area | null>((previous) => {
   if (!framed.value) return null
-  const width = box.width / view.scale
-  const height = box.height / view.scale
+  const width = box.width / drawn.scale
+  const height = box.height / drawn.scale
   const step = 2 ** Math.ceil(Math.log2(Math.max(width, height, 8) / 8))
-  const left = -view.x / view.scale
-  const top = -view.y / view.scale
+  const left = -drawn.x / drawn.scale
+  const top = -drawn.y / drawn.scale
   const next = {
     left: Math.floor(left / step) * step,
     top: Math.floor(top / step) * step,
@@ -277,20 +393,20 @@ defineExpose({ centerOn, toWorld })
     role="region"
     :aria-label="`${label}. Glisse pour te déplacer, pince ou utilise les boutons pour zoomer.`"
     @pointerdown="onPointerDown"
-    @pointermove="onPointerMove"
-    @pointerup="onPointerUp"
-    @pointercancel="onPointerUp"
     @click.capture="onClickCapture"
     @click="onClick"
     @wheel.prevent="onWheel"
     @keydown="onKeydown"
   >
-    <svg class="map" width="100%" height="100%">
-      <!-- Sa place (le glissement et le zoom) lui est donnée plus haut, par `watchEffect`. -->
-      <g ref="layer">
-        <slot />
-      </g>
-    </svg>
+    <!-- Pendant un geste, l'enveloppe suit le doigt (`follow`) ; sinon, elle reste en place. -->
+    <div ref="stage" class="stage">
+      <svg class="map" width="100%" height="100%">
+        <!-- Sa place (le glissement et le zoom) lui est donnée plus haut, par `commit`. -->
+        <g ref="layer">
+          <slot />
+        </g>
+      </svg>
+    </div>
     <!-- Par-dessus la carte : quelques nuages qui passent, et les bords assombris, comme vus de haut. -->
     <div class="sky" aria-hidden="true">
       <span class="cloud cloud-1"></span>
@@ -329,8 +445,18 @@ defineExpose({ centerOn, toWorld })
   outline-offset: -2px;
 }
 
+/* L'enveloppe du dessin : pendant un geste, on la déplace et on la zoome à partir de son coin. */
+.stage {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+
+/* Le dessin déborde du cadre du SVG : en glissant, on voit déjà ce qui était dessiné juste au-delà du bord
+   (le cadre de la carte, lui, coupe toujours ce qui dépasse). */
 .map {
   display: block;
+  overflow: visible;
 }
 
 /* Les nuages et le bord assombri ne gênent jamais le doigt. */

@@ -895,6 +895,9 @@ onBeforeUnmount(() => {
   flex-direction: column;
   overflow: hidden;
   background: var(--night);
+  /* Pincer l'écran de jeu ne zoome jamais la page elle-même (seulement la carte, qui gère ses doigts) ; on
+     peut toujours faire défiler les fiches. */
+  touch-action: pan-x pan-y;
 }
 
 /* Le registre des ressources, en haut de l'écran. */
