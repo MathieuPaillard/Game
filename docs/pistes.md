@@ -10,7 +10,7 @@ En novembre 2026, une équipe de six agents a testé le jeu et proposé des amé
 
 Ce document garde les **propositions qui restent à décider ou à faire**. Les bugs qu'ils ont trouvés sont déjà corrigés (voir la fin).
 
-Chaque piste a un identifiant. Pour en lancer une, il suffit de dire par exemple « fais I3 et D2 ». Quand une piste est décidée, elle passe dans `conception.md` (Décidé ou Proposition) et sort d'ici.
+Chaque piste a un identifiant. Pour en lancer une, il suffit de dire par exemple « fais I3 et D7 ». Quand une piste est décidée, elle passe dans `conception.md` (Décidé ou Proposition) et sort d'ici.
 
 Coût : **petit** (une séance), **moyen** (quelques séances), **gros** (un chantier). Les chiffres d'équilibrage viennent de simulations (`npm run simulation` et des scripts de l'agent des mécaniques).
 
@@ -26,19 +26,32 @@ Le propriétaire a répondu aux six questions. Les décisions sont dans `concept
 
 Il a aussi demandé un hôpital, des soigneurs pour chaque race, et un mode d'essai pour tester seul.
 
+## Tranché le 2 décembre 2026
+
+Le propriétaire a choisi, dans une nouvelle liste de suggestions :
+- **M1** (que chaque troupe serve) et **M5** (une deuxième série d'objectifs) ;
+- **D4** (le réglage des animations), **I9** (une seule étiquette pour les travaux), **I7** et **I1** (la fiche sans défiler) ;
+- le monde partagé, et ce rangement des pistes.
+
+Il a écarté le départ des camps : un camp reste jusqu'à ce qu'on le détruise. Il a ajouté :
+- le combat au premier rang : une armée a huit pans, et tous ses soldats ne se battent pas en même temps ;
+- la téléportation de la cité vers le territoire de sa guilde, avec un objet de voyage à gagner ;
+- des bâtiments d'alliance, sur la carte (tours et forts) et dans la cité (une Maison de la guilde).
+
+Ces décisions, et leur ordre, sont dans `conception.md` (§ 12). Sont aussi faits depuis la revue : M2 (les traits des monstres), M6 (les contrats du jour), le grand assaut de M9, D1 et D2 (le zoom et le glisser des cartes) et D6 (les étiquettes qui gardent leur taille).
+
 ## Interface (I)
 
 Les deux défauts principaux :
-- en paysage, le panneau cache l'action principale sous plusieurs écrans de défilement (la Caserne fait 7,5 écrans) ;
+- en paysage, le panneau cache l'action principale sous plusieurs écrans de défilement (la Caserne fait 7,5 écrans) ; c'est décidé (I1 et I7) ;
 - le jeu dit quoi faire, mais pas où.
 
-La maquette `maquettes/interface-panneau-caserne.png` montre I1, I2, I7 et I9.
+La maquette `maquettes/interface-panneau-caserne.png` montre I1, I2, I7 et I9 (I1, I7 et I9 sont décidés).
 
 ### Gains rapides
 
 | Id | Proposition | Coût |
 |---|---|---|
-| I1 | **L'action d'abord.** Dans le panneau d'un bâtiment, montrer d'abord sa fonction (entraîner, rechercher…), et replier l'amélioration en une ligne (« Niveau 4 · Améliorer (5 min) ▸ »). L'en-tête prend le nom du bâtiment, et les titres en double disparaissent (« RAPPORTS » + « Rapports de bataille »). | petit |
 | I2 | **Un objectif qui dit où aller.** L'étiquette montre l'action (« Construis la Mine d'or »), et la page de l'objectif gagne un bouton « Y aller » qui ouvre le bon bâtiment ou la bonne cible. | petit à moyen |
 | I3 | **Des cibles pour le doigt.** Étiquettes du HUD, choix du héros, réglettes et boutons d'au moins 44 px de haut (beaucoup font 30 à 34 px). Textes au moins 12 px (débits des ressources et libellés des boutons à 10–11 px). | petit |
 | I4 | **L'écran de compte en paysage.** « Jouer sans compte » devient un vrai bouton, visible sans défiler. Aujourd'hui, c'est un petit lien deux écrans plus bas. | petit |
@@ -49,8 +62,6 @@ La maquette `maquettes/interface-panneau-caserne.png` montre I1, I2, I7 et I9.
 
 | Id | Proposition | Coût |
 |---|---|---|
-| I7 | **Le panneau « une action sans défiler »** (maquette). Une barre collée en bas avec le coût et le bouton principal, et des onglets [Entraîner] [Améliorer]. La Caserne devient une rangée de tuiles d'unités, avec des raccourcis 10 / 25 / 50 / Max. Même modèle pour la fiche d'une cible et pour les héros. La Caserne passe de 2 214 px à environ 350 px. | moyen |
-| I9 | **La file des travaux.** Une seule étiquette résume les travaux (« 🔨 1/2 · ⚔️ 1 · 📜 1 »), qui se déplie en liste. Une étiquette dorée signale « Un chantier est libre ». Un message annonce « Ferme : niveau 3 terminé » quand un travail finit pendant qu'on joue. En milieu de partie, dix étiquettes d'émojis couvrent aujourd'hui la moitié de la carte. | moyen |
 | I10 | **Le doigt de l'objectif.** Pour les dix premiers objectifs, un repère doré « Ici » montre l'élément à toucher, puis le bouton. | moyen |
 | I11 | **La carte des alentours suit l'armée choisie.** Une flèche au bord de l'écran montre une bataille hors du cadre. | moyen |
 | I12 | **Des rapports compacts.** Une ligne par rapport, à déplier. « Bon retour » gagne des liens « Voir le rapport », « Voir le raid ». | moyen |
@@ -58,26 +69,22 @@ La maquette `maquettes/interface-panneau-caserne.png` montre I1, I2, I7 et I9.
 
 ## Mécaniques et équilibrage (M)
 
-Le constat général :
-- les 26 objectifs se terminent en 3 heures environ, avec des **guerriers seulement** ;
-- ni les contres entre familles, ni les unités de race, ni la Tour des mages ne servent ;
-- au-delà de 3 h 30, il reste peu à faire.
+Le constat de la revue :
+- les 26 objectifs se terminaient en 3 heures environ, avec des **guerriers seulement** (M1 et M5, décidés, y répondent) ;
+- ni les contres entre familles, ni les unités de race, ni la Tour des mages ne servaient ;
+- au-delà de 3 h 30, il restait peu à faire.
 
 | Id | Proposition | Coût |
 |---|---|---|
-| M1 | **Varier les troupes.** Le guerrier est le moins cher contre 20 cibles sur 22. La raison : une armée qui gagne perd à peu près la même chose quelle que soit sa taille, donc seule compte la vie achetée par ressource. Variante testée : `COUNTER_BONUS` 1,5 → 2, guerrier plus cher (40 nourriture + 20 bois), archers, cavaliers, mages, arbalétriers et druides plus résistants ou moins chers. La troupe la plus rentable dépend alors de la cible (archers sur 10 cibles, cavaliers sur 7…). Les mages et les arbalétriers demandent une seconde passe. | petit (chiffres) |
-| M2 | **Des traits de monstres** qui demandent une composition : squelettes qui résistent aux guerriers, vouivres volantes que seuls les archers et les mages touchent pleinement, trolls qui se régénèrent. | moyen |
-| M3 | **Des raids qui menacent vraiment** : chaque monstre emporte 120 ressources au lieu de 40, et les raids grossissent au-delà du Château 7. À reprendre avec la limite des réserves, désormais décidée. | petit |
-| M4 | **Le rythme.** Le bois manque bien plus que le reste (scierie un peu plus forte). Les objectifs « N victoires » et « N raids » sont souvent déjà remplis quand ils apparaissent : les compter à partir de leur apparition, ou relever les seuils. L'Antre du troll fait attendre jusqu'à 2 heures sans rien de neuf à faire. | petit |
-| M5 | **Une deuxième chaîne d'objectifs** : Château 7 à 10, la Tour des mages et un sort, l'unité de race, un deuxième héros, le Commandement, le dragon au niveau 5. | petit (données) |
-| M6 | **Des contrats du jour** : trois défis tirés chaque jour (une bande de niveau 3, une récolte, un raid, un sort…). Ils se gardent jusqu'à trois jours, pour ne pas punir l'absence. C'est une raison de revenir chaque jour, qui fait servir tout le contenu. | moyen |
+| M3 | **Des raids qui menacent vraiment** : chaque monstre emporte 120 ressources au lieu de 40. (Les raids grossissent déjà avec la cité, jusqu'au Château 10, puis avec les paliers.) | petit |
+| M4 | **Le rythme.** Le bois manque bien plus que le reste (scierie un peu plus forte). Les objectifs « N victoires » et « N raids » sont souvent déjà remplis quand ils apparaissent : les compter à partir de leur apparition, ou relever les seuils. | petit |
 | M7 | **La famine** n'arrive jamais : une Ferme de niveau 6 nourrit 2 000 guerriers. Elle pourrait aussi retirer de la vie, pas seulement de l'attaque. Et les bonus d'attaque ne servent plus contre un adversaire déjà écrasé. | petit |
 | M8 | **Les gisements** rapportent beaucoup (trois armées qui récoltent font 2,8 fois la cité) : les faire apparaître moins souvent. | petit |
-| M9 | **Pour le multijoueur** : un grand assaut chaque semaine, annoncé 24 heures à l'avance et défendu plus tard avec les alliés ; un bouclier pour les débutants, perdu si l'on attaque un joueur. | gros |
+| M9 | **Pour le multijoueur** : défendre le grand assaut avec les alliés ; un bouclier pour les débutants, perdu si l'on attaque un joueur. | gros |
 
 ## Design et animations (D)
 
-Les mesures ont été faites sur un téléphone d'entrée de gamme simulé (processeur ralenti 4 à 6 fois). Les pulsations du siège et des raids sont déjà allégées ; il reste surtout le zoom.
+Les mesures ont été faites sur un téléphone d'entrée de gamme simulé (processeur ralenti 4 à 6 fois). Le zoom et le glisser des cartes sont réglés (décembre 2026).
 
 La maquette `maquettes/cartes-quatre-pistes.png` montre D7 à D10.
 
@@ -85,12 +92,8 @@ La maquette `maquettes/cartes-quatre-pistes.png` montre D7 à D10.
 
 | Id | Proposition | Coût |
 |---|---|---|
-| D1 | **Le zoom saccade** (9 à 12 images par seconde au ralenti ×6). Chrome remet en page les quelque 110 émojis écrits en texte à chaque changement d'échelle. Dessiner les arbres avec un symbole SVG réutilisé (puis toutes les icônes, avec les futures images) fait remonter le zoom à 56–60 images par seconde. | petit, puis moyen |
-| D2 | **Glisser la carte** : déplacer un calque d'un bloc pendant le geste, et ne recalculer la vue qu'au lâcher (52 → 59 images par seconde). | moyen |
 | D3 | **Animer moins souvent** : une seule bouffée de ressource à la fois dans la cité (−54 % de travail), et des flammes en quelques pas. | petit |
-| D4 | **Un réglage « Animations : pleines / économes / aucune »** dans le menu. Le mode économe est choisi d'office sur les appareils modestes. | petit |
 | D5 | **Deux calques** : le décor fixe dessous, ce qui vit par-dessus. Les animations ne repeignent plus le décor. | moyen |
-| D6 | **Les étiquettes gardent la même taille à l'écran** quel que soit le zoom : elles font 6 à 9 px carte dézoomée et 66 px au zoom maximal. Les sous-étiquettes se cachent quand on dézoome. | petit |
 | D11 | **Avant l'appli Android.** Héberger les polices dans le projet : sans réseau, elles disparaissent. Les émojis 🪵 🪨 🪙 🪄 🪖 n'existent pas avant Android 11 et s'y afficheraient en carrés vides, ce qui pousse à passer vite aux images. Prévoir des images assez grandes (512 px pour les bâtiments). | petit |
 
 ### Artistique

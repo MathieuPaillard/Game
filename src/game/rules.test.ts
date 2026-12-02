@@ -1871,15 +1871,15 @@ describe('les camps de monstres', () => {
     expect(second.camps[1].growth).toBeGreaterThan(4 * second.camps[0].growth)
   })
 
-  it('un camp trop loin du joueur lève le camp, sauf si une armée le vise ou le combat', () => {
+  it('un camp reste jusqu’à ce qu’on le détruise, même loin du joueur', () => {
     // Un camp loin de la cité (hors de sa zone d'activité, et de la marge), sur une terre libre.
     const far = campSpotsNear(CITY, 3000).find((spot) => distance(spot, CITY) > CITY_ACTIVITY_RADIUS + ACTIVITY_MARGIN + 100)!
     const lost: Camp = { id: 'camp-8000', kind: campKindAt(far), position: far, growth: CAMP_BASE_GROWTH }
     const game: GameState = { ...richGame({}, { warrior: 10 }), camps: [lost], nextCampAt: T0 + 1000 }
-    expect(advance(game, T0 + 1000).camps.map((camp) => camp.id)).not.toContain(lost.id)
-    // Visé par une armée qui part le combattre, il reste.
-    const targeted = { ...startMarch(game, toCamp(lost.id), army({ warrior: 10 }), T0), nextCampAt: T0 + 1000 }
-    expect(advance(targeted, T0 + 1000).camps.map((camp) => camp.id)).toContain(lost.id)
+    // D'autres camps s'installent autour de la cité, des jours durant : le camp lointain ne bouge pas.
+    const later = advance(game, T0 + 3 * DAY)
+    expect(later.camps.length).toBeGreaterThan(1)
+    expect(later.camps.find((camp) => camp.id === lost.id)).toEqual(lost)
   })
 
   it('les bandes et les gisements ne s’installent jamais sur un camp', () => {

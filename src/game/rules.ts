@@ -5290,35 +5290,16 @@ function nearCampOf(state: GameState, point: Point): boolean {
   return state.camps.some((camp) => distance(camp.position, point) < CAMP_SPOT_CLEAR)
 }
 
-/** La mêlée où se défend ce camp, s'il se bat. */
-function campFighting(state: GameState, id: CampId): boolean {
-  return battleWith(state, campRef(id)) !== undefined
-}
-
-/**
- * Les camps trop loin du joueur lèvent le camp : ceux qui se trouvent hors de toute zone d'activité (d'au
- * moins ACTIVITY_MARGIN), sans se battre ni être visés par une armée.
- */
-function despawnCamps(state: GameState, areas: ActivityArea[]): GameState {
-  const gone = state.camps.filter(
-    (camp) =>
-      !inActivity(areas, camp.position, ACTIVITY_MARGIN) &&
-      !campFighting(state, camp.id) &&
-      !state.armies.some((army) => army.order?.type === 'camp' && army.order.camp === camp.id),
-  )
-  return gone.length === 0 ? state : { ...state, camps: state.camps.filter((camp) => !gone.includes(camp)) }
-}
-
 /**
  * Un nouveau camp s'installe sur une place libre, tirée au sort, dans la zone d'activité qui a le plus de
- * place (d'abord, ceux qui se sont trop éloignés du joueur lèvent le camp) : jamais trop près d'un autre camp,
- * du repaire d'une bande, d'un gisement ou d'une armée. Sa sorte est celle du niveau de l'endroit, et il prend
- * la force des monstres de la cité à cet instant (campGrowth). Tant qu'une zone a de la place, ou qu'une armée
- * est dehors, un autre viendra plus tard.
+ * place : jamais trop près d'un autre camp, du repaire d'une bande, d'un gisement ou d'une armée. Sa sorte
+ * est celle du niveau de l'endroit, et il prend la force des monstres de la cité à cet instant
+ * (campGrowth). Il reste ensuite jusqu'à ce qu'on le détruise, même loin du joueur. Tant qu'une zone a de
+ * la place, ou qu'une armée est dehors, un autre viendra plus tard.
  */
 function spawnCamp(state: GameState, at: number): GameState {
   const areas = activityAreas(state)
-  let next = despawnCamps(state, areas)
+  let next = state
   const current = next
   const freeIn = (area: ActivityArea) =>
     spotsIn(current, area, campSpotsNear).filter(
