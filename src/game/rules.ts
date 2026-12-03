@@ -3606,14 +3606,17 @@ function allyStacks(state: GameState, ally: AllyFighter): { stacks: Stack[]; hea
       count: 0,
       stats: fightingStats(unit, ally.mana[id]),
       front: inFront(unit.family),
+      exposed: inFront(unit.family),
     }
   })
   const health = UNIT_IDS.map((id) => ally.health[id])
   if (ally.hero) {
     const fighting = heroStack(state, ally.hero)
+    // Le héros se bat au premier rang : le corps à corps l'atteint avec ses soldats.
     stacks.push({
       ...fighting,
       attack: fighting.attack * (1 + attackBonus + heroBonus(state, ally.hero.id, 'familyAttack', fighting.family)) * hunger,
+      exposed: true,
     })
     health.push(ally.hero.health)
   }
@@ -3718,6 +3721,7 @@ function foeStacks(foe: FoeFighter): { stacks: Stack[]; health: number[] } {
         count: 0,
         stats: fightingStats(monster, foe.mana[id]),
         front: inFront(monster.family),
+        exposed: inFront(monster.family),
       }
     }),
     health: ids.map((id) => foe.health[id] ?? 0),

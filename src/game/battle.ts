@@ -40,6 +40,11 @@ export interface Stack {
   presence?: number
   /** Il se bat au corps à corps : seul le premier rang de chaque pan au contact frappe (voir FRONT_RANK). */
   front?: boolean
+  /**
+   * Il tient le premier rang (les soldats au corps à corps, et le héros qui se bat avec eux) : tant qu'il
+   * tient, les coups du corps à corps ne tombent que sur lui, et épargnent ceux qui attendent derrière.
+   */
+  exposed?: boolean
 }
 
 /** Un combattant simple : il touche toujours, n'esquive rien, sans armure ni coup critique. */
@@ -142,16 +147,23 @@ export function strike(
   // Chaque groupe adverse reçoit des coups selon son nombre (et ce qu'il attire : un héros compte pour plusieurs).
   const weights = to.map((target, j) => toCounts[j] * (target.presence ?? 1))
   const targets = total(weights)
+  // Au corps à corps, on frappe le premier rang adverse, tant qu'il tient (des soldats au corps à corps encore
+  // debout) : ceux qui attendent derrière lui (archers, mages, dragon, gardes) ne sont touchés que par les tirs.
+  const holds = to.some((target, j) => target.front && toCounts[j] > 0)
+  const close = to.map((target, j) => (!holds || target.exposed ? weights[j] : 0))
+  const closeTargets = total(close)
   const damage = to.map(() => 0)
   const result: StrikeResult = { damage, missed: 0, dodged: 0, crits: 0, poison: 0 }
   if (targets === 0) return result
   from.forEach((attacker, i) => {
     if (fromCounts[i] === 0 || attacker.attack <= 0) return
     const a = attacker.stats ?? PLAIN_STATS
+    const reach = attacker.front ? close : weights
+    const reachable = attacker.front ? closeTargets : targets
     to.forEach((target, j) => {
-      if (toCounts[j] === 0) return
+      if (toCounts[j] === 0 || reach[j] === 0) return
       const t = target.stats ?? PLAIN_STATS
-      const aimed = (fromCounts[i] * (typeof share === 'number' ? share : share[i]) * weights[j]) / targets
+      const aimed = (fromCounts[i] * (typeof share === 'number' ? share : share[i]) * reach[j]) / reachable
       const melee = attacker.family === 'warrior' || attacker.family === 'rider'
       const precision = a.sure ? 1 : a.precision * (t.flying && melee ? FLYING_PRECISION : 1)
       const key = (what: string) => luck && [...luck, i, j, what]

@@ -21,8 +21,8 @@ export function statLines(def: Fighter): string[] {
     `💨 Esquive ${percent(stats.dodge)}`,
     `💥 Critique ${percent(stats.critical)}`,
     closeCombat(def.family)
-      ? '⚔️ Corps à corps : seul le premier rang de chaque pan se bat'
-      : '🏹 Frappe par-dessus le premier rang : tous frappent',
+      ? '⚔️ Corps à corps : tient le premier rang (seul le premier rang de chaque pan se bat)'
+      : '🏹 Tire par-dessus le premier rang : tous frappent, à l’abri du corps à corps tant qu’il tient',
   ]
   return [...lines, ...traits(stats)]
 }

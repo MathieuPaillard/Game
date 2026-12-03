@@ -4054,8 +4054,9 @@ describe('les caractéristiques au combat', () => {
     expect(foeIn(midway)!.morale).toBe(MORALE_MAX)
     const end = runUntil(skeletons, (s) => s.reports.length > 0)
     expect(end.reports[0]).toMatchObject({ outcome: 'victory', enemyLost: { skeleton: 60 } })
-    // Un camp : ses défenseurs ne fuient pas.
-    const camp = startMarch(richGame({}, { warrior: 300 }), toCamp(campOf('goblinCamp')), army({ warrior: 300 }), T0)
+    // Un camp : ses défenseurs ne fuient pas, ils tombent tous (une armée renforcée par le mode essai en vient à bout).
+    const troops = { warrior: 300, archer: 300 }
+    const camp = startMarch({ ...richGame({}, troops), trial: true }, toCamp(campOf('goblinCamp')), army(troops), T0)
     const fighting = runUntil(camp, (s) => (allyIn(s)?.rounds.length ?? 0) >= 3)
     expect(foeIn(fighting)!.morale).toBe(MORALE_MAX)
     const won = runUntil(camp, (s) => s.reports.length > 0)

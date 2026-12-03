@@ -6,12 +6,14 @@
 // armées, qui l'entourent. Pratique après avoir changé la force des monstres dans config.ts (MONSTER_COUNT_SCALE,
 // BAND_SIZE, MONSTER_ATTACK_SCALE, MONSTER_CASTLE_POWER, MONSTER_GROWTH_MAX_CASTLE, CAMP_STRENGTH) ou le premier
 // rang (FRONT_RANK). Les armées n'ont ni recherche ni équipement (sauf le Commandement, pour sortir trois armées).
+// Avec « troupes », il compare plutôt des armées de même valeur faites de troupes différentes (voir plus bas).
 //
 //   npm run combats
+//   npm run combats -- troupes
 //
 // Comme la simulation, il dépend des chiffres de l'équilibrage : ce n'est pas un test.
 
-import { RAID_SPEED, type Army, type BandKindId, type CampKindId } from '../src/game/config.ts'
+import { RAID_SPEED, type Army, type BandKindId, type CampKindId, type ResourceId } from '../src/game/config.ts'
 import { raidGatesAround } from '../src/game/geography.ts'
 import {
   advance,
@@ -23,7 +25,9 @@ import {
   distance,
   dragonXpForLevel,
   emptyArmy,
+  frontRank,
   fullMana,
+  getUnit,
   newGame,
   noAttributes,
   raidGrowth,
@@ -58,13 +62,19 @@ type Foe =
   | { type: 'camp'; kind: CampKindId; armies: 1 | 3 }
   | { type: 'raid'; kind: BandKindId; level: number }
 
-/** Une armée de n troupes de ce rang : surtout des guerriers, des archers, et quelques prêtres à partir de 100 troupes. */
+/**
+ * Une armée de n troupes de ce rang, mêlée comme le veut le premier rang : des guerriers devant (un peu plus de
+ * la moitié), des archers derrière, et à partir de 100 troupes quelques prêtres, puis des mages à partir de 250.
+ */
 function mix(count: number, rank = 1): Partial<Army> {
   const id = (line: string) => (rank === 1 ? line : `${line}${rank}`) as keyof Army
-  if (count < 100) return { [id('warrior')]: count }
-  const priest = Math.round(count * 0.05)
-  const archer = Math.round(count * 0.2)
-  return { [id('warrior')]: count - priest - archer, [id('archer')]: archer, [id('priest')]: priest }
+  const priest = count >= 100 ? Math.round(count * 0.05) : 0
+  const mage = count >= 250 ? Math.round(count * 0.1) : 0
+  const archer = Math.round(count * 0.35)
+  const troops: Partial<Army> = { [id('warrior')]: count - priest - mage - archer, [id('archer')]: archer }
+  if (priest) troops[id('priest')] = priest
+  if (mage) troops[id('mage')] = mage
+  return troops
 }
 
 /** Un camp de cette sorte : attaqué par une seule armée, puis par les mêmes troupes en trois armées. */
@@ -320,16 +330,117 @@ function summary(stage: Stage, army: Partial<Army>, foe: Foe): string {
   return `${String(Math.round(average * 100)).padStart(3)} % ${outcomes.join('/')} (${rounds} m.)`
 }
 
-for (const { stage, foes } of STAGES) {
-  const modest = armySize({ ...emptyArmy(), ...stage.armies.modest })
-  const active = armySize({ ...emptyArmy(), ...stage.armies.active })
-  const extra = `${stage.hero === null ? '' : `, Ysolde niv. ${stage.hero}`}${stage.dragon === null ? '' : `, dragon niv. ${stage.dragon}`}`
-  console.log(`\n${stage.name}${extra}${stage.walls ? `, Remparts ${stage.walls}` : ''} : troupes tombées, avec ${modest} | ${active} troupes`)
-  for (const foe of foes) {
-    const game = setup(stage, {}, 1)
-    const size = count(foe.type === 'camp' ? campDefenders(placeCamp(game, foe.kind)) : band(game, foe.kind, foe.level, foe.type === 'raid').monsters)
-    console.log(
-      `  ${foeLabel(foe).padEnd(26)} ${String(size).padStart(5)} monstres · ${summary(stage, stage.armies.modest, foe).padEnd(30)} | ${summary(stage, stage.armies.active, foe)}`,
-    )
+/** Le banc d'essai : à chaque moment de la partie, ce que coûte chaque combat à l'armée prudente et à l'active. */
+function bench() {
+  for (const { stage, foes } of STAGES) {
+    const modest = armySize({ ...emptyArmy(), ...stage.armies.modest })
+    const active = armySize({ ...emptyArmy(), ...stage.armies.active })
+    const extra = `${stage.hero === null ? '' : `, Ysolde niv. ${stage.hero}`}${stage.dragon === null ? '' : `, dragon niv. ${stage.dragon}`}`
+    console.log(`\n${stage.name}${extra}${stage.walls ? `, Remparts ${stage.walls}` : ''} : troupes tombées, avec ${modest} | ${active} troupes`)
+    for (const foe of foes) {
+      const game = setup(stage, {}, 1)
+      const size = count(foe.type === 'camp' ? campDefenders(placeCamp(game, foe.kind)) : band(game, foe.kind, foe.level, foe.type === 'raid').monsters)
+      console.log(
+        `  ${foeLabel(foe).padEnd(26)} ${String(size).padStart(5)} monstres · ${summary(stage, stage.armies.modest, foe).padEnd(30)} | ${summary(stage, stage.armies.active, foe)}`,
+      )
+    }
   }
 }
+
+// --- Les compositions d'armée (npm run combats -- troupes) ---
+//
+// Contre chaque adversaire, des armées de même valeur (celle de l'armée active du banc), faites de troupes
+// différentes : on lit ce que chacune y perd, en valeur. La meilleure est marquée d'une étoile.
+
+/** La valeur d'une ressource : l'or et le mana, plus rares (les mines et les puits en produisent moins), comptent davantage. */
+const VALUE: Record<ResourceId, number> = { food: 1, wood: 1, stone: 1.2, gold: 2, mana: 3 }
+
+/** Ce que vaut une troupe : son coût, en valeur. */
+function unitValue(id: keyof Army): number {
+  return (Object.entries(getUnit(id).cost) as [ResourceId, number][]).reduce((sum, [resource, n]) => sum + n * VALUE[resource], 0)
+}
+
+/** Ce que valent des troupes. */
+function armyValue(troops: Partial<Army>): number {
+  return (Object.entries(troops) as [keyof Army, number][]).reduce((sum, [id, n]) => sum + n * unitValue(id), 0)
+}
+
+/**
+ * Une composition : au corps à corps, `ranks` premiers rangs d'un pan (une largeur de pan chacun) de la troupe
+ * `front` (toute l'armée si `ranks` est infini ; s'il est négatif, cette part de la valeur de l'armée), puis le
+ * reste en troupes qui tirent, selon leurs parts.
+ */
+interface Recipe {
+  name: string
+  front: string | null
+  ranks: number
+  ranged: [string, number][]
+}
+
+const RECIPES: Recipe[] = [
+  { name: 'guerriers', front: 'warrior', ranks: Infinity, ranged: [] },
+  { name: 'cavaliers', front: 'rider', ranks: Infinity, ranged: [] },
+  { name: 'archers', front: null, ranks: 0, ranged: [['archer', 1]] },
+  { name: 'mages', front: null, ranks: 0, ranged: [['mage', 1]] },
+  { name: 'moitié g+a', front: 'warrior', ranks: -0.5, ranged: [['archer', 1]] },
+  { name: '1 rang+arc', front: 'warrior', ranks: 1, ranged: [['archer', 1]] },
+  { name: '2 rangs+arc', front: 'warrior', ranks: 2, ranged: [['archer', 1]] },
+  { name: '1 rang+mag', front: 'warrior', ranks: 1, ranged: [['mage', 1]] },
+  { name: 'cav+arc', front: 'rider', ranks: 1, ranged: [['archer', 1]] },
+  { name: 'mixte', front: 'warrior', ranks: 1, ranged: [['archer', 2], ['mage', 1]] },
+  // Les troupes des races, au premier rang ou derrière.
+  { name: 'paladins+arc', front: 'paladin', ranks: 1, ranged: [['archer', 1]] },
+  { name: 'loups+arc', front: 'wolfRider', ranks: 1, ranged: [['archer', 1]] },
+  { name: 'rang+arbal', front: 'warrior', ranks: 1, ranged: [['crossbowman', 1]] },
+  { name: 'rang+arcan', front: 'warrior', ranks: 1, ranged: [['arcanist', 1]] },
+]
+
+/** L'armée d'une composition, pour cette valeur, ce premier rang et ce rang de troupes. */
+function build(recipe: Recipe, budget: number, width: number, rank: number): Partial<Army> {
+  const id = (line: string) => (rank === 1 ? line : `${line}${rank}`) as keyof Army
+  const troops: Partial<Army> = {}
+  let left = budget
+  if (recipe.front) {
+    const unit = id(recipe.front)
+    // Un nombre de rangs négatif : cette part de la valeur de l'armée, quel que soit le premier rang.
+    const wanted = recipe.ranks < 0 ? Math.floor((-recipe.ranks * budget) / unitValue(unit)) : Math.round(recipe.ranks * width)
+    const n = Math.min(Math.floor(left / unitValue(unit)), recipe.ranks === Infinity ? Infinity : wanted)
+    troops[unit] = n
+    left -= n * unitValue(unit)
+  }
+  const shares = recipe.ranged.reduce((sum, [, weight]) => sum + weight, 0)
+  for (const [line, weight] of recipe.ranged) troops[id(line)] = Math.floor((left * weight) / shares / unitValue(id(line)))
+  return troops
+}
+
+const SHORT: Record<string, string> = { victory: 'V', defeat: 'D', retreat: 'R', draw: 'N' }
+
+/** Ce que perd une composition contre un adversaire : la part de sa valeur tombée, et ses issues. */
+function cost(stage: Stage, troops: Partial<Army>, foe: Foe): { lost: number; text: string; won: boolean } {
+  const done = SEEDS.slice(0, 2)
+    .map((seed) => play(stage, troops, foe, seed))
+    .filter((r): r is NonNullable<typeof r> => r !== null)
+  if (done.length === 0) return { lost: Infinity, text: '   ?    ', won: false }
+  const lost = done.reduce((sum, r) => sum + armyValue(r.report.lost) / Math.max(1, armyValue(r.report.sent)), 0) / done.length
+  const outcomes = [...new Set(done.map((r) => (r.report.routed ? 'F' : (SHORT[r.report.outcome] ?? '?'))))].join('')
+  return { lost, text: `${String(Math.round(lost * 100)).padStart(3)} % ${outcomes.padEnd(2)}`, won: done.every((r) => r.report.outcome === 'victory') }
+}
+
+function compositions() {
+  for (const { stage, foes } of STAGES) {
+    const budget = armyValue(stage.armies.active)
+    const width = frontRank(setup(stage, {}, 1))
+    console.log(`\n${stage.name} : premier rang de ${width} par pan, armées de même valeur que l'active (${Math.round(budget)})`)
+    console.log(`  pertes en valeur · V victoire, D défaite, R retraite, F déroute, N nul · * la moins chère des victoires`)
+    console.log(`  ${''.padEnd(26)} ${RECIPES.map((r) => r.name.padStart(13)).join('')}`)
+    for (const foe of foes.filter((f) => f.type !== 'camp' || f.armies === 1)) {
+      const results = RECIPES.map((recipe) => cost(stage, build(recipe, budget, width, stage.rank), foe))
+      const best = results.reduce((b, r, i) => (r.won && (b < 0 || r.lost < results[b].lost) ? i : b), -1)
+      const cells = results.map((r, i) => `${i === best ? '*' : ' '}${r.text}`.padStart(13))
+      console.log(`  ${foeLabel(foe).padEnd(26)} ${cells.join('')}`)
+    }
+  }
+}
+
+if (process.argv[2] === 'troupes') compositions()
+else bench()

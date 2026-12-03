@@ -989,10 +989,10 @@ const LINES: LineDef[] = [
     icon: '🐎',
     description: 'Rapides et puissants, ils balaient les lignes d’archers.',
     family: 'rider',
-    attack: 16,
+    attack: 20,
     health: 60,
     strongAgainst: 'archer',
-    cost: { food: 50, wood: 10, gold: 15 },
+    cost: { food: 40, wood: 10, gold: 10 },
     trainingSeconds: 5,
     barracksLevel: 2,
     upkeepPerHour: 8,
@@ -1060,11 +1060,11 @@ const LINES: LineDef[] = [
     description: 'Des orcs juchés sur des loups géants : ils fondent sur les archers avant qu’ils ne tirent.',
     family: 'rider',
     race: 'orcs',
-    attack: 26,
+    attack: 32,
     health: 95,
     strongAgainst: 'archer',
     stats: { dodge: 0.2, critical: 0.12 },
-    cost: { food: 90, wood: 15, gold: 30 },
+    cost: { food: 70, wood: 15, gold: 20 },
     trainingSeconds: 8,
     barracksLevel: 4,
     upkeepPerHour: 12,
@@ -1165,8 +1165,8 @@ export const UNITS: UnitDef[] = LINES.flatMap((line) =>
 
 export const UNIT_IDS: UnitId[] = UNITS.map((unit) => unit.id)
 
-/** Une troupe inflige 1,5 fois plus de dégâts à la famille qu'elle domine. */
-export const COUNTER_BONUS = 1.5
+/** Une troupe inflige 2 fois plus de dégâts à la famille qu'elle domine. */
+export const COUNTER_BONUS = 2
 /** Quand les réserves de nourriture sont vides, les troupes ont faim : 0.3 = 30 % d'attaque en moins. */
 export const STARVATION_ATTACK_MALUS = 0.3
 /** Une manche de bataille se joue toutes les 2 secondes : une bataille dure un moment. */

@@ -374,7 +374,8 @@ const fieldArmies = computed(() =>
       <p class="muted">
         <span aria-hidden="true">🛡️</span> Premier rang : au corps à corps, de chaque côté, seuls
         {{ formatAmount(width) }} soldats par pan au contact se battent à la fois ; les autres attendent leur tour. Les
-        archers et les mages tirent tous. Plusieurs armées autour d’une cible apportent chacune leur premier rang.
+        archers et les mages tirent tous, et tant que les guerriers et les cavaliers tiennent le premier rang, le corps à
+        corps ennemi les épargne. Plusieurs armées autour d’une cible apportent chacune leur premier rang.
       </p>
       <template v-if="foeMana.length">
         <p class="hint">

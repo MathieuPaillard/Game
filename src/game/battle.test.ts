@@ -165,3 +165,29 @@ describe('les caractéristiques de combat', () => {
     expect(new Set(rolls.map((roll) => Math.round(roll))).size).toBeGreaterThan(1)
   })
 })
+
+describe('le premier rang', () => {
+  /** `warriors` guerriers qui tiennent le premier rang, et cent archers derrière eux. */
+  const line = (warriors: number): Stack[] => [
+    { family: 'warrior', count: warriors, attack: 10, health: 50, front: true, exposed: true },
+    { family: 'archer', count: 100, attack: 10, health: 50 },
+  ]
+  /** Les coups de cent combattants d'une famille sur cette ligne : au corps à corps (`front`), ou en tirant. */
+  const blows = (family: Family, front: boolean, to: Stack[]) =>
+    strike([{ family, count: 100, attack: 10, health: 50, front }], [5000], to, startingHealth(to)).damage
+  const all = 100 * 10 * BATTLE_DAMAGE_SCALE
+
+  it('tant qu’il tient, le corps à corps ne frappe que lui ; les tirs frappent tout le monde', () => {
+    const melee = blows('warrior', true, line(50))
+    expect(melee[0]).toBeCloseTo(all)
+    expect(melee[1]).toBe(0)
+    // Les tirs se partagent par le nombre : deux fois plus d'archers que de guerriers.
+    const shots = blows('archer', false, line(50))
+    expect(shots[0] + shots[1]).toBeCloseTo(all)
+    expect(shots[1]).toBeCloseTo(2 * shots[0])
+  })
+
+  it('une fois le premier rang tombé, le corps à corps atteint ceux qu’il abritait', () => {
+    expect(blows('warrior', true, line(0))[1]).toBeCloseTo(all)
+  })
+})

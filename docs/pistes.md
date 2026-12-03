@@ -38,7 +38,7 @@ Il a écarté le départ des camps : un camp reste jusqu'à ce qu'on le détruis
 - la téléportation de la cité vers le territoire de sa guilde, avec un objet de voyage à gagner ;
 - des bâtiments d'alliance, sur la carte (tours et forts) et dans la cité (une Maison de la guilde).
 
-Ces décisions, et leur ordre, sont dans `conception.md` (§ 12). Sont aussi faits depuis la revue : M2 (les traits des monstres), M6 (les contrats du jour), le grand assaut de M9, D1 et D2 (le zoom et le glisser des cartes) et D6 (les étiquettes qui gardent leur taille).
+Ces décisions, et leur ordre, sont dans `conception.md` (§ 12). Sont aussi faits depuis la revue : le combat au premier rang et M1 (chaque troupe utile), M2 (les traits des monstres), M6 (les contrats du jour), le grand assaut de M9, D1 et D2 (le zoom et le glisser des cartes) et D6 (les étiquettes qui gardent leur taille).
 
 ## Interface (I)
 
@@ -70,8 +70,8 @@ La maquette `maquettes/interface-panneau-caserne.png` montre I1, I2, I7 et I9 (I
 ## Mécaniques et équilibrage (M)
 
 Le constat de la revue :
-- les 26 objectifs se terminaient en 3 heures environ, avec des **guerriers seulement** (M1 et M5, décidés, y répondent) ;
-- ni les contres entre familles, ni les unités de race, ni la Tour des mages ne servaient ;
+- les 26 objectifs se terminaient en 3 heures environ, avec des **guerriers seulement** (M1, fait, et M5, décidé, y répondent) ;
+- ni les contres entre familles, ni les unités de race, ni la Tour des mages ne servaient (M1 a réglé les contres et les troupes : voir `conception.md`) ;
 - au-delà de 3 h 30, il restait peu à faire.
 
 | Id | Proposition | Coût |

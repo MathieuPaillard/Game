@@ -247,7 +247,8 @@ const load = computed(() =>
           tous ses soldats au corps à corps se battent ({{ formatAmount(fight.front.width) }} au plus par pan au
           contact).</template
         >
-        Les archers, les mages et le héros frappent tous.
+        Les archers, les mages et le héros frappent tous ; tant que le premier rang tient, le corps à corps ennemi épargne
+        ceux qui sont derrière lui.
       </p>
       <p v-if="fight.encircled" class="warning" role="status">
         Encerclée : frappée d’au moins trois côtés, elle perd {{ malusPercent }} % de son attaque.
