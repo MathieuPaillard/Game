@@ -2699,6 +2699,18 @@ export type QuestGoal =
   | { kind: 'camps'; level: number; count: number }
   /** Le dragon atteint ce niveau (le niveau 1 : il vient d'éclore). */
   | { kind: 'dragonLevel'; level: number }
+  /** Autant de sorts lancés depuis la Tour des mages. */
+  | { kind: 'spells'; count: number }
+  /** Une recherche atteint ce niveau (à l'Académie de la cité). */
+  | { kind: 'tech'; tech: TechId; level: number }
+  /** Autant de troupes de chacune des quatre familles, dans la cité et dehors (les soigneurs à part). */
+  | { kind: 'families'; count: number }
+  /** Autant de troupes de la troupe propre à la race du joueur (tous rangs), dans la cité et dehors. */
+  | { kind: 'raceTroops'; count: number }
+  /** Un héros porte un objet sur autant de ses emplacements. */
+  | { kind: 'equipped'; count: number }
+  /** Autant de contrats du jour remplis. */
+  | { kind: 'contracts'; count: number }
 
 export interface QuestDef {
   id: string
@@ -2911,6 +2923,130 @@ export const QUESTS: QuestDef[] = [
     description: 'Le dragon grandit en combattant, mais jamais au-delà du niveau de son aire : mène-le au niveau 3.',
     goal: { kind: 'dragonLevel', level: 3 },
     reward: { wood: 3000, stone: 3000, gold: 1500, mana: 1000 },
+  },
+  // Le premier palier : du Château 7 à la grande recherche du rang II, toutes les forces de la cité.
+  {
+    id: 'mageTower',
+    name: 'La tour des mages',
+    description: 'Construis la Tour des mages : ses sorts aident toute ta cité, ou toutes tes armées.',
+    goal: { kind: 'building', building: 'mageTower', level: 1 },
+    reward: { wood: 1500, stone: 2000, mana: 800 },
+  },
+  {
+    id: 'spell',
+    name: 'Premier sortilège',
+    description: 'Lance un sort depuis la Tour des mages : la Moisson abondante, par exemple, donne plus de nourriture pendant 40 minutes.',
+    goal: { kind: 'spells', count: 1 },
+    reward: { food: 2500, mana: 1200 },
+  },
+  {
+    id: 'castle7',
+    name: 'Une cité qui s’élève',
+    description: 'Améliore le Château au niveau 7.',
+    goal: { kind: 'building', building: 'castle', level: 7 },
+    reward: { food: 3000, wood: 3000, stone: 3000, gold: 1200 },
+  },
+  {
+    id: 'command',
+    name: 'Deux armées',
+    description: 'Termine la recherche Commandement, à l’Académie : une armée de plus pourra sortir de la cité.',
+    goal: { kind: 'tech', tech: 'command', level: 1 },
+    reward: { gold: 2000, mana: 800 },
+  },
+  {
+    id: 'hero2',
+    name: 'Un second chef',
+    description: 'Recrute un deuxième héros : il mènera ta seconde armée.',
+    goal: { kind: 'heroes', count: 2 },
+    reward: { gold: 2500 },
+  },
+  {
+    id: 'families',
+    name: 'Toutes les armes',
+    description:
+      'Rassemble au moins 50 troupes de chaque famille : guerriers, archers, cavaliers et mages (les troupes de ta race comptent dans leur famille). Chacune a ses proies : les cavaliers dominent les archers, les archers les mages, les mages les guerriers, et les guerriers les cavaliers.',
+    goal: { kind: 'families', count: 50 },
+    reward: { food: 4000, wood: 2000, gold: 1500 },
+  },
+  {
+    id: 'raceTroops',
+    name: 'Les troupes de ton peuple',
+    description: 'Rassemble 50 soldats de la troupe propre à ta race : elle s’entraîne à la Caserne niveau 4.',
+    goal: { kind: 'raceTroops', count: 50 },
+    reward: { food: 4000, gold: 2000, mana: 1000 },
+  },
+  {
+    id: 'castle8',
+    name: 'Une cité puissante',
+    description: 'Améliore le Château au niveau 8.',
+    goal: { kind: 'building', building: 'castle', level: 8 },
+    reward: { food: 4000, wood: 4000, stone: 4000, gold: 1600, mana: 800 },
+  },
+  {
+    id: 'camp3',
+    name: 'Un camp redoutable',
+    description:
+      'Remporte une victoire contre un camp de niveau 3 ou plus : Ruines hantées, Antre du troll ou Nid de la vouivre. Les plus forts s’installent loin de ta cité, vers le cœur des Marches : une armée qui s’arrête au loin en fait venir un près d’elle. Deux armées qui l’entourent y apportent chacune leur premier rang.',
+    goal: { kind: 'camps', level: 3, count: 1 },
+    reward: { gold: 3000, mana: 1500 },
+  },
+  {
+    id: 'equipped',
+    name: 'Une panoplie',
+    description:
+      'Équipe un héros d’une arme, d’une armure et d’un bijou : les monstres en laissent parfois en tombant. Un héros change d’équipement à la cité.',
+    goal: { kind: 'equipped', count: 3 },
+    reward: { gold: 2500, mana: 1200 },
+  },
+  {
+    id: 'contracts',
+    name: 'Les contrats du jour',
+    description: 'Remplis 6 contrats du jour : chaque jour en apporte trois nouveaux (touche « Événements »).',
+    goal: { kind: 'contracts', count: 6 },
+    reward: { food: 4000, wood: 4000, stone: 4000 },
+  },
+  {
+    id: 'castle9',
+    name: 'Une cité renommée',
+    description: 'Améliore le Château au niveau 9.',
+    goal: { kind: 'building', building: 'castle', level: 9 },
+    reward: { food: 5000, wood: 5000, stone: 5000, gold: 2000, mana: 1000 },
+  },
+  {
+    id: 'dragonLevel5',
+    name: 'Le dragon adulte',
+    description: 'Mène le dragon au niveau 5 : agrandis son aire, et emmène-le au combat.',
+    goal: { kind: 'dragonLevel', level: 5 },
+    reward: { wood: 6000, stone: 8000, gold: 3000, mana: 2000 },
+  },
+  {
+    id: 'heroLevel10',
+    name: 'Un héros de légende',
+    description: 'Fais monter un héros au niveau 10.',
+    goal: { kind: 'heroLevel', level: 10 },
+    reward: { gold: 3500, mana: 1500 },
+  },
+  {
+    id: 'research15',
+    name: 'Le savoir des anciens',
+    description: 'Termine 15 niveaux de recherche, toutes recherches confondues.',
+    goal: { kind: 'research', levels: 15 },
+    reward: { food: 6000, gold: 3000, mana: 1000 },
+  },
+  {
+    id: 'castle10',
+    name: 'Au seuil du palier',
+    description: 'Améliore le Château au niveau 10 : pour aller plus loin, il lui faudra la grande recherche du rang II.',
+    goal: { kind: 'building', building: 'castle', level: 10 },
+    reward: { food: 6000, wood: 6000, stone: 6000, gold: 3000, mana: 1500 },
+  },
+  {
+    id: 'rank2',
+    name: 'Le premier palier',
+    description:
+      'Termine la grande recherche du rang II, à l’Académie niveau 10, avec la Caserne au niveau 10 : elle ouvre les troupes du rang II, deux fois plus fortes, et le Château 11.',
+    goal: { kind: 'tech', tech: 'rank2', level: 1 },
+    reward: { food: 10000, wood: 10000, stone: 10000, gold: 5000, mana: 3000 },
   },
 ]
 

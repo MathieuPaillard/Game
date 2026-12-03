@@ -8,6 +8,7 @@ import {
   attributePoints,
   bandPosition,
   emptyArmy,
+  emptyStats,
   foeLoot,
   getCampKind,
   emptyTechs,
@@ -597,7 +598,7 @@ describe('restoreState', () => {
     const state = restoreState(old)!
     expect(state.nextRaidAt).toBe(T0 + RAID_FIRST_SECONDS * 1000)
     expect(state.bands).toEqual(game.bands)
-    expect(state.stats).toEqual({ victories: 2, bandsDefeated: 1, gathered: 0, raidsRepelled: 0, campsDefeated: {} })
+    expect(state.stats).toEqual({ ...emptyStats(), victories: 2, bandsDefeated: 1 })
     // La bataille d'une version d'avant les raids se livrait dehors.
     const fight = {
       id: 9,

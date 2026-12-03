@@ -40,8 +40,10 @@ import {
   VIGOR_HEALTH,
   CHEST_MAX,
   ITEM_DROPS,
+  ITEM_KINDS,
   ITEM_LEVEL_STEP,
   RARITIES,
+  SLOTS,
   type CombatStats,
   type Resources,
   BAND_KINDS,
@@ -2505,6 +2507,24 @@ function reach(game: GameState, quest: QuestDef): GameState {
     }
     case 'dragonLevel':
       return withDragon(game, goal.level)
+    case 'spells':
+      return { ...game, stats: { ...game.stats, spellsCast: goal.count } }
+    case 'tech':
+      return { ...game, techs: { ...game.techs, [goal.tech]: goal.level } }
+    case 'families':
+      return { ...game, troops: { ...game.troops, warrior: goal.count, archer: goal.count, rider: goal.count, mage: goal.count } }
+    case 'raceTroops': {
+      const unit = UNITS.find((def) => def.race === game.race && def.heal === undefined && def.rank === 1)!
+      return { ...game, troops: { ...game.troops, [unit.id]: goal.count } }
+    }
+    case 'equipped': {
+      // Un objet de chaque emplacement, aussi loin qu'il le faut.
+      const kinds = SLOTS.slice(0, goal.count).map((slot) => ITEM_KINDS.find((kind) => kind.slot === slot.id)!)
+      const equipment = Object.fromEntries(kinds.map((kind, i) => [kind.slot, { id: i + 1, kind: kind.id, rarity: 'common', level: 1 }]))
+      return { ...game, heroes: [{ ...newHero('ysolde'), equipment }] }
+    }
+    case 'contracts':
+      return { ...game, stats: { ...game.stats, contractsFilled: goal.count } }
   }
 }
 
@@ -2516,6 +2536,26 @@ describe('les quêtes', () => {
       expect(questDone(reach(game, quest), quest), quest.id).toBe(true)
       expect(questProgress(reach(game, quest), quest).current, quest.id).toBe(questProgress(game, quest).target)
     }
+  })
+
+  it('les troupes de chaque famille, celles de sa race et la panoplie d’un héros se comptent comme il faut', () => {
+    const quest = (kind: string) => QUESTS.find((q) => q.goal.kind === kind)!
+    // Les familles : celle qui en a le moins compte ; les troupes de race comptent dans leur famille, pas les soigneurs.
+    const troops = { warrior: 30, paladin: 20, archer: 60, rider: 55, rider2: 5, mage: 40, priest: 30 }
+    const game = richGame({}, troops)
+    expect(questProgress(game, quest('families')).current).toBe(40)
+    // Les troupes de sa race : sa troupe propre, de tous rangs, dans la cité et dehors, mais pas ses soigneurs.
+    const home = { ...game, troops: { ...game.troops, paladin: 17, paladin2: 3 } }
+    const outside = startMarch(home, toPoint(nearCity(200)), army({ paladin: 12, paladin2: 3 }), T0)
+    expect(outside.troops.paladin).toBe(5)
+    expect(questProgress(outside, quest('raceTroops')).current).toBe(20)
+    expect(questProgress({ ...game, race: 'dwarves' }, quest('raceTroops')).current).toBe(0)
+    // La panoplie : le héros qui porte le plus d'objets.
+    const dressed = reach(game, quest('equipped'))
+    const [hero] = dressed.heroes
+    const partly = { ...hero, id: 'durgan' as const, equipment: { weapon: hero.equipment.weapon } }
+    const two = { ...dressed, heroes: [partly, { ...hero, equipment: { ...hero.equipment, jewel: undefined } }] }
+    expect(questProgress(two, quest('equipped')).current).toBe(2)
   })
 
   it('les objectifs se suivent, un à la fois, dans l’ordre de la liste', () => {
@@ -2579,6 +2619,7 @@ describe('les sorts', () => {
     const cast = castSpell(game, 'harvest', T0)
     expect(cast.resources.mana).toBe(game.resources.mana - (harvest.cost.mana ?? 0))
     expect(cast.spells).toEqual([{ spell: 'harvest', endsAt: T0 + duration }])
+    expect(cast.stats.spellsCast).toBe(game.stats.spellsCast + 1)
     expect(checkCast(cast, 'harvest')).toEqual({ ok: false, reason: 'Ce sort agit déjà' })
     // Pendant le sort, les fermes produisent 25 % de plus.
     const base = productionPerHour(game).food
@@ -3865,6 +3906,8 @@ describe('les événements', () => {
     const rewards = two.eventRewards.filter((reward) => reward.kind === 'contract')
     expect(rewards).toHaveLength(Math.min(open.length, Math.floor(total / CONTRACT_GOALS.build)))
     expect(rewards).toHaveLength(build.filter((c) => c.done).length)
+    // Ils comptent pour l'objectif des contrats.
+    expect(two.stats.contractsFilled).toBe(rewards.length)
     if (rewards.length > 0) {
       const at = rewards[0].at
       const production = productionPerHour(at === first.ends ? one : two)

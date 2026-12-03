@@ -250,6 +250,7 @@ import {
   START_CAMPS,
   CITY_CAMPS,
   ARMY_CAMPS,
+  SLOTS,
 } from './config.ts'
 
 // --- L'état de la partie ---
@@ -804,6 +805,10 @@ export interface Stats {
   raidsRepelled: number
   /** Victoires contre chaque sorte de camp de monstres. */
   campsDefeated: Partial<Record<CampKindId, number>>
+  /** Sorts lancés depuis la Tour des mages. */
+  spellsCast: number
+  /** Contrats du jour remplis. */
+  contractsFilled: number
 }
 
 /** Tout ce qu'il faut savoir sur une partie. Les heures sont en millisecondes (comme Date.now()). */
@@ -958,7 +963,7 @@ export function emptyResources(): Resources {
 }
 
 export function emptyStats(): Stats {
-  return { victories: 0, bandsDefeated: 0, gathered: 0, raidsRepelled: 0, campsDefeated: {} }
+  return { victories: 0, bandsDefeated: 0, gathered: 0, raidsRepelled: 0, campsDefeated: {}, spellsCast: 0, contractsFilled: 0 }
 }
 
 export function emptyArmy(): Army {
@@ -1634,6 +1639,7 @@ export function castSpell(state: GameState, spellId: SpellId, now: number): Game
     ...current,
     resources: addResources(current.resources, spell.cost, -1),
     spells: [...current.spells, { spell: spellId, endsAt }],
+    stats: { ...current.stats, spellsCast: current.stats.spellsCast + 1 },
     // Un sort qui se recharge ne pourra être relancé qu'un moment après sa fin.
     spellsReadyAt: spell.rechargeSeconds
       ? { ...current.spellsReadyAt, [spellId]: endsAt + spell.rechargeSeconds * SECOND }
@@ -1680,7 +1686,33 @@ export function questProgress(state: GameState, quest: QuestDef): { current: num
     }
     case 'dragonLevel':
       return { current: dragonLevel(state), target: goal.level }
+    case 'spells':
+      return { current: state.stats.spellsCast, target: goal.count }
+    case 'tech':
+      return { current: state.techs[goal.tech], target: goal.level }
+    case 'families': {
+      // La famille qui en a le moins : il en faut autant de chacune.
+      const fewest = Math.min(...FAMILIES.map((family) => fightersOf(state, (unit) => unit.family === family)))
+      return { current: fewest, target: goal.count }
+    }
+    case 'raceTroops':
+      return { current: fightersOf(state, (unit) => unit.race === state.race), target: goal.count }
+    case 'equipped': {
+      const worn = state.heroes.map((hero) => SLOTS.filter((slot) => hero.equipment[slot.id]).length)
+      return { current: Math.max(0, ...worn), target: goal.count }
+    }
+    case 'contracts':
+      return { current: state.stats.contractsFilled, target: goal.count }
   }
+}
+
+/** Les quatre familles de troupes. */
+const FAMILIES: Family[] = ['warrior', 'archer', 'rider', 'mage']
+
+/** Combien de combattants (les soigneurs à part) de ces troupes, de tous rangs, dans la cité et dehors. */
+function fightersOf(state: GameState, which: (unit: UnitDef) => boolean): number {
+  const troops = allTroops(state)
+  return UNITS.filter((unit) => unit.heal === undefined && which(unit)).reduce((sum, unit) => sum + troops[unit.id], 0)
 }
 
 export function questDone(state: GameState, quest: QuestDef): boolean {
@@ -1783,6 +1815,7 @@ function advanceContracts(state: GameState, activity: ActivityId, amount: number
     if (done) {
       const resources = productionReward(next, CONTRACT_REWARD_HOURS)
       next = grantReward(next, { kind: 'contract', day, contract: activity, at, resources })
+      next = { ...next, stats: { ...next.stats, contractsFilled: next.stats.contractsFilled + 1 } }
     }
   }
   return { ...next, contracts }

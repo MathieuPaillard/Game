@@ -340,7 +340,8 @@ export function restoreState(saved: unknown): GameState | null {
         .filter((report) => isObject(report) && (report.foe || report.camp))
         .map(upgradeReport)
         .filter(namesFoes),
-      // Avant les quêtes, rien n'était compté : les compteurs partent de zéro.
+      // Avant les quêtes, rien n'était compté : les compteurs partent de zéro (comme, avant la deuxième série
+      // d'objectifs, les sorts lancés et les contrats remplis).
       stats: { ...emptyStats(), ...state.stats },
       quests: questChain(state.quests ?? []),
       // Avant le mode d'essai, personne ne l'avait.

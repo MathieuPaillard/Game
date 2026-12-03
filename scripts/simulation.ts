@@ -5,18 +5,41 @@
 //   npm run simulation              (Humains, graine 42)
 //   npm run simulation -- orcs 7    (une autre race, une autre graine du hasard)
 //
-// Ce joueur est simple : il construit ce que demande l'objectif (et économise pour ça), entraîne une garde mêlée
-// (des guerriers devant, des archers derrière : au corps à corps, seul le premier rang se bat), recrute Ysolde et
-// Durgan (et place leurs points), fait des recherches, et envoie son armée contre la bande la plus proche qu'elle
-// peut battre (ou récolter, quand l'objectif le demande), ou contre un camp qu'elle peut battre (un camp garde la force
-// qu'il avait en s'installant : la cité finit par le dépasser ; d'abord celui que demande l'objectif). Quand un raid marche
-// sur la cité, son armée part l'intercepter. Il couve l'œuf de dragon dès qu'il peut, et emmène le
-// dragon à chaque combat. Un vrai joueur fera mieux, ou moins bien.
+// Ce joueur est simple : il construit ce que demande l'objectif (et économise pour ça ; à partir du Château 6, il
+// prépare le palier avec l'Académie et la Caserne), entraîne une garde mêlée (des guerriers devant, des archers
+// derrière : au corps à corps, seul le premier rang se bat) et les troupes que demande l'objectif, recrute Ysolde et
+// Durgan (et place leurs points), fait des recherches (d'abord celle que demande l'objectif), lance la Moisson
+// abondante, et envoie toutes ses troupes contre la bande la plus proche qu'elle peut battre (ou récolter, quand
+// l'objectif le demande), ou contre un camp qu'elle peut battre (un camp garde la force qu'il avait en s'installant : la
+// cité finit par le dépasser ; d'abord celui que demande l'objectif). Quand l'objectif demande un camp fort et qu'il
+// n'y en a aucun à sa portée, son armée part au loin, vers le cœur des Marches, et attend qu'un camp s'installe près
+// d'elle (chaque fois dans une autre direction). Quand un raid marche sur la cité, son armée part l'intercepter. Il
+// couve l'œuf de dragon dès qu'il peut, et emmène le dragon à chaque combat. Un vrai joueur fera mieux, ou moins bien.
 
-import { MONSTER_ATTACK_SCALE, QUESTS, RACES, RESOURCE_IDS, type BuildingId, type MonsterId, type RaceId, type UnitId } from '../src/game/config.ts'
+import { MAP_CENTER } from '../src/game/geography.ts'
+import {
+  ACTIVITY_MARGIN,
+  ARMY_ACTIVITY_RADIUS,
+  CITY_ACTIVITY_RADIUS,
+  MONSTER_ATTACK_SCALE,
+  QUESTS,
+  RACES,
+  RESOURCE_IDS,
+  UNITS,
+  type Army,
+  type BuildingId,
+  type MonsterId,
+  type QuestGoal,
+  type RaceId,
+  type TechId,
+  type UnitId,
+} from '../src/game/config.ts'
 import {
   advance,
+  allTroops,
   armySize,
+  castSpell,
+  checkCast,
   campDefenders,
   foeLevel,
   getBandKind,
@@ -40,6 +63,7 @@ import {
   equipItem,
   getHero,
   getItemKind,
+  getTech,
   getMonster,
   getUnit,
   hatchEgg,
@@ -53,6 +77,7 @@ import {
   raiseAttribute,
   questProgress,
   recruitHero,
+  researchAcademyLevel,
   startMarch,
   startResearch,
   startTraining,
@@ -71,10 +96,13 @@ if (!RACES.some((r) => r.id === race)) throw new Error(`Race inconnue : ${race}`
 const T0 = Date.UTC(2026, 0, 1)
 /** Le joueur regarde la partie toutes les 10 secondes de jeu. */
 const STEP = 10_000
-/** Au-delà d'une journée de jeu, on s'arrête. */
-const LIMIT = 24 * 3600_000
-/** Un objectif qui n'avance plus pendant 4 heures de jeu est considéré comme bloquant. */
-const STUCK = 4 * 3600_000
+/** Au-delà d'une semaine de jeu, on s'arrête. */
+const LIMIT = 7 * 24 * 3600_000
+/**
+ * Un objectif qui n'avance plus pendant 24 heures de jeu est considéré comme bloquant (le Château 10 se bâtit en
+ * 6 heures, l'Académie 10 en 7 h 30, et la grande recherche du rang II dure 7 heures).
+ */
+const STUCK = 24 * 3600_000
 const ECONOMY: BuildingId[] = ['farm', 'sawmill', 'quarry', 'goldMine', 'manaWell']
 
 function time(ms: number): string {
@@ -100,12 +128,16 @@ function build(state: GameState, now: number): GameState {
   if (goal?.kind === 'building') wanted.push(nextStep(state, goal.building))
   // Le dragon ne dépasse pas le niveau de son aire : pour le faire grandir, on agrandit l'aire.
   if (goal?.kind === 'dragonLevel') wanted.push(nextStep(state, 'dragonRoost'))
-  if (goal && ['troops', 'victories', 'bands', 'heroLevel'].includes(goal.kind)) wanted.push('barracks')
-  if (goal?.kind === 'research') wanted.push('academy')
+  // La Caserne pour les troupes (celle de sa race en demande le niveau 4), et pour la grande recherche du rang II.
+  if (goal && ['troops', 'victories', 'bands', 'heroLevel', 'families', 'raceTroops', 'tech'].includes(goal.kind)) wanted.push('barracks')
+  if (goal?.kind === 'research' || goal?.kind === 'tech') wanted.push('academy')
   // La nourriture d'abord, quand l'armée mange presque tout ce que les fermes produisent.
   if (netPerHour(state).food < 200) wanted.push('farm')
   const economy = [...ECONOMY].sort((a, b) => state.levels[a] - state.levels[b])
-  for (const id of [...wanted, 'castle' as const, ...economy, 'barracks' as const, 'academy' as const]) {
+  // À partir du Château 6, il prépare le palier : l'Académie et la Caserne passent avant l'économie (pour la grande
+  // recherche du rang II, qui demande les deux au niveau 10).
+  const tier: BuildingId[] = state.levels.castle >= 6 ? ['academy', 'barracks'] : []
+  for (const id of [...wanted, 'castle' as const, ...tier, ...economy, 'barracks' as const, 'academy' as const]) {
     const next = upgrade(state, nextStep(state, id), now)
     if (next) return build(next, now)
   }
@@ -118,15 +150,20 @@ function incomingRaid(state: GameState): Target | null {
   return raid ? { type: 'band', band: raid.id } : null
 }
 
-/** La force de la garde, une règle grossière : l'attaque totale de ses troupes fois leur vie totale. */
-function guardStrength(state: GameState): number {
+/** La force de troupes, une règle grossière : leur attaque totale fois leur vie totale. */
+function troopStrength(troops: Partial<Record<UnitId, number>>): number {
   let attack = 0
   let health = 0
-  for (const [id, count] of Object.entries(state.troops) as [UnitId, number][]) {
+  for (const [id, count] of Object.entries(troops) as [UnitId, number][]) {
     attack += getUnit(id).attack * count
     health += getUnit(id).health * count
   }
   return attack * health
+}
+
+/** La force de la garde : les troupes de la cité. */
+function guardStrength(state: GameState): number {
+  return troopStrength(state.troops)
 }
 
 /** La force de monstres, de la même façon. */
@@ -140,13 +177,42 @@ function monsterStrength(monsters: Partial<Record<MonsterId, number>>): number {
   return attack * health
 }
 
-/** Le camp le plus proche de la cité, de ce niveau ou plus, que sa garde peut battre : deux fois plus forte que lui. */
-function beatableCamp(state: GameState, level: number): Target | null {
-  const army = guardStrength(state)
+/**
+ * Le camp le plus proche, de ce niveau ou plus, que ces troupes (la garde de la cité, sans précision) peuvent
+ * battre : deux fois plus fortes que lui.
+ */
+function beatableCamp(state: GameState, level: number, troops: Partial<Record<UnitId, number>> = state.troops): Target | null {
+  const army = troopStrength(troops)
   const camp = state.camps
     .filter((c) => getCampKind(c.kind).level >= level && army >= 2 * monsterStrength(campDefenders(c)))
     .sort((a, b) => distance(state.city, a.position) - distance(state.city, b.position))[0]
   return camp ? { type: 'camp', camp: camp.id } : null
+}
+
+/** Jusqu'où s'éloigne l'éclaireuse : assez loin de la cité pour que les camps s'installent autour d'elle. */
+const LOOKOUT_DISTANCE = CITY_ACTIVITY_RADIUS + 150
+/** Les éclaireuses déjà parties. */
+let lookouts = 0
+
+/**
+ * Un point au loin, vers le cœur des Marches, que ces troupes peuvent atteindre : une armée qui s'y arrête fait
+ * venir un camp près d'elle, plus fort que ceux qui entourent la cité.
+ */
+function lookout(state: GameState, troops: Army): Target | null {
+  const dx = MAP_CENTER.x - state.city.x
+  const dy = MAP_CENTER.y - state.city.y
+  const length = Math.sqrt(dx * dx + dy * dy)
+  // Chaque fois dans une autre direction : là où elle est déjà allée, un camp trop fort a peut-être pris la place.
+  const turns = [0, 0.5, -0.5, 1, -1]
+  for (let k = 0; k < turns.length; k++) {
+    const turn = turns[(lookouts + k) % turns.length]
+    const [cos, sin] = [Math.cos(turn), Math.sin(turn)]
+    const x = state.city.x + ((dx * cos - dy * sin) / length) * LOOKOUT_DISTANCE
+    const y = state.city.y + ((dx * sin + dy * cos) / length) * LOOKOUT_DISTANCE
+    const target: Target = { type: 'point', x: Math.round(x), y: Math.round(y) }
+    if (checkMarch(state, target, troops, null, false).ok) return target
+  }
+  return null
 }
 
 /**
@@ -169,13 +235,31 @@ function guard(state: GameState): number {
 /** La part des guerriers dans sa garde : ils tiennent le premier rang ; les archers tirent derrière eux. */
 const WARRIOR_SHARE = 0.55
 
+/** La troupe propre à sa race (pas ses soigneurs). */
+const RACE_UNIT = UNITS.find((unit) => unit.race === race && unit.heal === undefined && unit.rank === 1)!.id
+
+/**
+ * Le bâtiment que demande l'objectif : le sien, ou, pour une recherche, l'Académie (puis la Caserne, pour une
+ * grande recherche) tant qu'elle n'en a pas le niveau.
+ */
+function goalBuilding(state: GameState, goal: QuestGoal | undefined): BuildingId | null {
+  if (goal?.kind === 'building') return goal.building
+  if (goal?.kind === 'tech') {
+    const tech = getTech(goal.tech)
+    if (state.levels.academy < researchAcademyLevel(tech, state.techs[goal.tech] + 1)) return 'academy'
+    if (tech.barracksLevel && state.levels.barracks < tech.barracksLevel) return 'barracks'
+  }
+  return null
+}
+
 function play(state: GameState, now: number): GameState {
   let g = state
   const goal = currentQuest(g)?.goal
 
   // Un bâtiment demandé mais trop cher : le joueur économise pour lui, sans rien acheter d'autre.
-  if (goal?.kind === 'building' && g.constructions.length === 0 && !checkUpgrade(g, goal.building).ok) {
-    return upgrade(g, nextStep(g, goal.building), now) ?? g
+  const needed = goalBuilding(g, goal)
+  if (needed && g.constructions.length === 0 && !checkUpgrade(g, needed).ok) {
+    return upgrade(g, nextStep(g, needed), now) ?? g
   }
   g = build(g, now)
 
@@ -210,11 +294,11 @@ function play(state: GameState, now: number): GameState {
     if (ysolde && (!worn || worth(worn) < worth(item)) && checkEquip(g, item.id, 'ysolde').ok) g = equipItem(g, item.id, 'ysolde', now)
   }
 
-  // Une recherche à la fois, la première possible.
+  // Une recherche à la fois : celle que demande l'objectif, sinon la première possible.
   if (g.levels.academy > 0 && !g.research) {
-    const tech = (['agriculture', 'forge', 'tools', 'armor', 'command', 'alchemy', 'masonry', 'forcedMarch'] as const).find(
-      (id) => checkResearch(g, id).ok,
-    )
+    const asked: TechId[] = goal?.kind === 'tech' ? [goal.tech] : []
+    const techs: TechId[] = [...asked, 'agriculture', 'forge', 'tools', 'armor', 'command', 'alchemy', 'masonry', 'forcedMarch']
+    const tech = techs.find((id) => checkResearch(g, id).ok)
     if (tech) g = startResearch(g, tech, now)
   }
 
@@ -224,16 +308,38 @@ function play(state: GameState, now: number): GameState {
   // L'œuf de dragon : on le couve dès que l'aire est construite.
   if (checkHatch(g).ok) g = hatchEgg(g, now)
 
+  // La Moisson abondante, depuis la Tour des mages : quand l'objectif le demande, ou quand le mana abonde.
+  if ((goal?.kind === 'spells' || g.resources.mana > 3000) && checkCast(g, 'harvest').ok) g = castSpell(g, 'harvest', now)
+
   // Une garde mêlée, en gardant de quoi manger : des guerriers devant, des archers derrière.
   const warriors = Math.round(guard(g) * WARRIOR_SHARE)
   for (const [unit, wanted] of [['warrior', warriors], ['archer', guard(g) - warriors]] as const) {
     const count = Math.min(maxTrainingBatch(g), wanted - g.troops[unit])
     if (count > 0 && g.resources.food > 600 && checkTraining(g, unit, count).ok) g = startTraining(g, unit, count, now)
   }
+  // Les troupes que demande l'objectif : de chaque famille, ou la troupe propre à sa race.
+  const asked: [UnitId, number][] = []
+  if (goal?.kind === 'families') for (const unit of ['warrior', 'archer', 'rider', 'mage'] as const) asked.push([unit, goal.count])
+  if (goal?.kind === 'raceTroops') asked.push([RACE_UNIT, goal.count])
+  for (const [unit, wanted] of asked) {
+    const count = Math.min(maxTrainingBatch(g), wanted - allTroops(g)[unit])
+    if (count > 0 && checkTraining(g, unit, count).ok) g = startTraining(g, unit, count, now)
+  }
 
   // Une armée qui attend rentre à la cité ; la suivante part combattre, ou récolter si l'objectif le demande.
+  // Pour un camp fort que l'objectif demande et qui n'est pas encore là, l'éclaireuse attend au loin qu'il
+  // s'installe près d'elle, puis l'attaque si elle peut le battre.
+  const strong = goal?.kind === 'camps' && goal.level >= 3 ? goal.level : null
   for (const army of g.armies) {
-    if (army.status === 'idle') g = orderArmy(g, army.id, { type: 'city' }, now)
+    if (army.status !== 'idle') continue
+    const prey = strong ? beatableCamp(g, strong, army.troops) : null
+    // L'éclaireuse, au loin, tant qu'aucun camp ne s'est installé près d'elle.
+    const lonely =
+      strong !== null &&
+      distance(army.position, g.city) >= CITY_ACTIVITY_RADIUS &&
+      !g.camps.some((camp) => distance(camp.position, army.position) <= ARMY_ACTIVITY_RADIUS + ACTIVITY_MARGIN)
+    if (prey) g = orderArmy(g, army.id, prey, now)
+    else if (!lonely) g = orderArmy(g, army.id, { type: 'city' }, now)
   }
   // Pour repousser un raid, l'armée l'attend à la cité tant qu'il n'est pas en vue.
   const raid = incomingRaid(g)
@@ -244,15 +350,21 @@ function play(state: GameState, now: number): GameState {
     const goal = currentQuest(g)?.goal
     const gathering = !raid && goal?.kind === 'gathered'
     const nodes = [...g.nodes].sort((a, b) => distance(g.city, a.position) - distance(g.city, b.position))
-    // Un camp qu'elle peut battre : celui que demande l'objectif, sinon n'importe lequel (son butin est gros, et
-    // un autre camp viendra à sa place).
-    const camp: Target | null = (goal?.kind === 'camps' ? beatableCamp(g, goal.level) : null) ?? beatableCamp(g, 1)
+    // Toutes les troupes de la cité : des guerriers devant, et ce qu'il a entraîné d'autre.
+    const troops = { ...g.troops }
+    // Un camp qu'elle peut battre : celui que demande l'objectif ; s'il n'y en a aucun d'aussi fort, l'armée part
+    // au loin pour en faire venir un ; sinon n'importe quel camp (son butin est gros, et un autre viendra à sa place).
+    const asked = goal?.kind === 'camps' ? beatableCamp(g, goal.level) : null
+    const explore = strong !== null && !raid && !asked ? lookout(g, troops) : null
+    const camp = asked ?? explore ?? beatableCamp(g, 1)
     const target: Target | null =
       raid ?? camp ?? (gathering && nodes[0] ? { type: 'node', node: nodes[0].id } : nearestTarget(g))
-    const troops = { ...emptyArmy(), warrior: g.troops.warrior, archer: g.troops.archer }
     const hero = gathering ? (getHero(g, 'durgan') ? 'durgan' : null) : getHero(g, 'ysolde') ? 'ysolde' : null
     const dragon = !gathering && checkDragon(g).ok
-    if (target && checkMarch(g, target, troops, hero, dragon).ok) g = startMarch(g, target, troops, now, hero, dragon)
+    if (target && checkMarch(g, target, troops, hero, dragon).ok) {
+      g = startMarch(g, target, troops, now, hero, dragon)
+      if (target === explore) lookouts++
+    }
   }
   return g
 }
@@ -314,7 +426,7 @@ for (let now = T0 + STEP; now <= T0 + LIMIT; now += STEP) {
   }
   if (now - lastClaim > STUCK) {
     const { current, target } = questProgress(game, quest)
-    console.log(`\nBLOQUÉ depuis 4 h sur « ${quest.name} » : ${current} / ${target}`)
+    console.log(`\nBLOQUÉ depuis ${STUCK / 3600_000} h sur « ${quest.name} » : ${current} / ${target}`)
     break
   }
   game = play(game, now)
