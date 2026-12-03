@@ -143,6 +143,17 @@ export interface GuildFields {
   open: boolean
 }
 
+/** La cité d'un autre joueur, sur la grande carte : où elle est, son Château, sa guilde. */
+export interface Neighbour {
+  /** Le compte de son joueur. */
+  id: number
+  name: string
+  x: number
+  y: number
+  castle: number
+  guild: { id: number; name: string; tag: string; emblem: string } | null
+}
+
 /** La réponse d'une demande à la guilde : la partie, quand elle a changé (un don, une entrée, un départ…). */
 type WithGame = { game?: GameState; now: number }
 
@@ -182,4 +193,6 @@ export const server = {
   act: (token: string, action: Action) =>
     call<{ ok: boolean; reason?: string; game: GameState; now: number }>('POST', 'game/actions', { token, body: action }),
   restart: (token: string) => call<void>('DELETE', 'game', { token }),
+  /** Les cités des autres joueurs autour de la sienne. */
+  world: (token: string) => call<{ cities: Neighbour[]; now: number }>('GET', 'world', { token }),
 }

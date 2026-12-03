@@ -40,6 +40,7 @@ import {
   SHRINE_KINDS,
   SHRINE_RING,
   START_CAMP_CLEAR,
+  START_SPOT_CLEAR,
   START_CLEAR,
   START_INNER,
   START_JITTER,
@@ -692,14 +693,17 @@ function gridSpots(salt: number, cell: number, clearance: number, center: Point,
   return spots
 }
 
-/** Les repaires où une bande peut s'installer, à moins de `radius` de `center` (sa ronde y tient sans toucher de montagne). */
+/**
+ * Les repaires où une bande peut s'installer, à moins de `radius` de `center` (sa ronde y tient sans toucher de
+ * montagne), à l'écart des places de départ : la cité d'un autre joueur peut s'y dresser.
+ */
 export function bandSpotsNear(center: Point, radius: number): Point[] {
-  return gridSpots(1, BAND_CELL, BAND_CLEAR, center, radius)
+  return gridSpots(1, BAND_CELL, BAND_CLEAR, center, radius).filter((spot) => !nearStart(spot, START_SPOT_CLEAR))
 }
 
-/** Les places où un gisement peut apparaître, à moins de `radius` de `center`. */
+/** Les places où un gisement peut apparaître, à moins de `radius` de `center`, à l'écart des places de départ. */
 export function nodeSpotsNear(center: Point, radius: number): Point[] {
-  return gridSpots(2, NODE_CELL, NODE_CLEAR, center, radius)
+  return gridSpots(2, NODE_CELL, NODE_CLEAR, center, radius).filter((spot) => !nearStart(spot, START_SPOT_CLEAR))
 }
 
 /** Les places de départ, rangées par case de leur nid d'abeilles, pour ne regarder que les plus proches d'un point. */
@@ -712,13 +716,16 @@ const STARTS_BY_CELL = (() => {
   return byCell
 })()
 
-/** Une place de départ (où une cité pourra se dresser) est-elle trop près pour y installer un camp ? */
-function nearStart(point: Point): boolean {
+/**
+ * Une place de départ (où se dresse, ou pourra se dresser, la cité d'un joueur) est-elle à moins de `clear` de ce
+ * point ? (`clear` ne dépasse pas START_SPACING : on ne regarde que les cases voisines du nid d'abeilles.)
+ */
+function nearStart(point: Point, clear = START_CAMP_CLEAR): boolean {
   const i = Math.floor(point.x / START_SPACING)
   const j = Math.floor(point.y / START_SPACING)
   for (let dj = -1; dj <= 1; dj++) {
     for (let di = -1; di <= 1; di++) {
-      if ((STARTS_BY_CELL.get(`${i + di},${j + dj}`) ?? []).some((start) => gap(point, start) < START_CAMP_CLEAR)) return true
+      if ((STARTS_BY_CELL.get(`${i + di},${j + dj}`) ?? []).some((start) => gap(point, start) < clear)) return true
     }
   }
   return false
@@ -768,10 +775,30 @@ export function raidGatesAround(city: Point): Point[] {
   return [{ ...city }]
 }
 
+/** Le niveau des monstres à chaque place de départ, calculé une fois. */
+const START_LEVELS = GEOGRAPHY.starts.map((start) => levelOf(start))
 /** Les places de départ du bord des Marches, où les monstres sont les plus faibles. */
-const EDGE_STARTS = GEOGRAPHY.starts.filter((start) => levelOf(start) === 1)
+const EDGE_STARTS = GEOGRAPHY.starts.filter((_, i) => START_LEVELS[i] === 1)
 
 /** La place d'une cité qui joue seule : une place du bord des Marches, tirée de la graine de sa partie. */
 export function soloStart(seed: number): Point {
   return { ...EDGE_STARTS[Math.floor(hashed(seed | 0, 11) * EDGE_STARTS.length)] }
+}
+
+/** Comment on note une place, pour savoir si elle est prise : « x,y ». */
+export function placeKey(point: Point): string {
+  return `${point.x},${point.y}`
+}
+
+/**
+ * Une place libre pour une nouvelle cité du monde partagé : parmi les places de départ que personne n'a prises
+ * (`taken`, leurs clés : placeKey), celles où les monstres sont les plus faibles (au bord des Marches d'abord, puis
+ * de plus en plus près des barrières) ; l'une d'elles, tirée de `seed`. null quand toutes sont prises.
+ */
+export function freeStart(taken: ReadonlySet<string>, seed: number): Point | null {
+  const free = GEOGRAPHY.starts.flatMap((start, i) => (taken.has(placeKey(start)) ? [] : [{ start, level: START_LEVELS[i] }]))
+  if (free.length === 0) return null
+  const lowest = free.reduce((least, place) => Math.min(least, place.level), Infinity)
+  const calm = free.filter((place) => place.level === lowest)
+  return { ...calm[Math.floor(hashed(seed | 0, 13) * calm.length)].start }
 }

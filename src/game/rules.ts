@@ -904,12 +904,15 @@ const HOUR = 60 * 60 * SECOND
 const TICK = WORLD_TICK_SECONDS * SECOND
 const ROUND = BATTLE_ROUND_SECONDS * SECOND
 
-/** Une nouvelle partie. La graine du hasard vient par défaut de l'heure de création. */
-export function newGame(race: RaceId, now: number, seed = now): GameState {
+/**
+ * Une nouvelle partie. La graine du hasard vient par défaut de l'heure de création. `city` : sa place sur la carte.
+ * Une cité qui joue seule naît au bord des Marches, à une place tirée de la graine de sa partie ; en ligne, le serveur
+ * lui donne une place que personne n'a prise (freeStart).
+ */
+export function newGame(race: RaceId, now: number, seed = now, city: Point = soloStart(seed)): GameState {
   let state: GameState = {
     race,
-    // Une cité qui joue seule naît au bord des Marches, à une place tirée de la graine de sa partie.
-    city: soloStart(seed),
+    city: { ...city },
     resources: { ...START_RESOURCES },
     levels: { ...START_LEVELS },
     constructions: [],
@@ -950,12 +953,66 @@ export function newGame(race: RaceId, now: number, seed = now): GameState {
     tickedAt: Math.floor(now / TICK) * TICK,
     updatedAt: now,
   }
-  // Quelques bandes rôdent déjà, quelques gisements attendent d'être récoltés, et des camps sont installés.
-  for (let i = 0; i < START_BANDS; i++) state = spawnBand(state, now)
-  for (let i = 0; i < START_NODES; i++) state = spawnNode(state, now)
-  for (let i = 0; i < START_CAMPS; i++) state = spawnCamp(state, now)
-  // Les grands campements tout proches sont peuplés dès le début.
-  return wakeEncampments(state, now)
+  return populate(state, now)
+}
+
+/**
+ * Autour d'une cité qui vient de naître ou d'arriver : quelques bandes rôdent déjà, quelques gisements attendent
+ * d'être récoltés, des camps sont installés, et les grands campements tout proches sont peuplés.
+ */
+function populate(state: GameState, at: number): GameState {
+  let next = state
+  for (let i = 0; i < START_BANDS; i++) next = spawnBand(next, at)
+  for (let i = 0; i < START_NODES; i++) next = spawnNode(next, at)
+  for (let i = 0; i < START_CAMPS; i++) next = spawnCamp(next, at)
+  return wakeEncampments(next, at)
+}
+
+/**
+ * La cité change de place sur la carte : ses armées rentrent aussitôt, avec leurs survivants, leur mana et ce
+ * qu'elles portaient, les batailles cessent, et les monstres, les gisements, les camps et les grands campements de
+ * l'ancienne place s'effacent ; d'autres l'attendent autour de la nouvelle, comme pour une nouvelle partie. Le reste
+ * ne change pas : les bâtiments, les troupes, les héros, le dragon, les rapports, les objectifs. (Une partie d'avant
+ * la carte commune ; une cité dont un autre joueur avait déjà la place ; plus tard, la téléportation vers le
+ * territoire de sa guilde.)
+ */
+export function relocateCity(state: GameState, city: Point): GameState {
+  const at = state.updatedAt
+  // Les survivants de chaque armée en pleine bataille, avec le mana qui leur reste.
+  const fighting = new Map<number, { troops: Army; mana: ManaPool }>()
+  for (const battle of state.battles) {
+    for (const ally of battle.allies) {
+      if (ally.army === null) continue
+      const troops = allySurvivors(ally).troops
+      fighting.set(ally.army, { troops, mana: { points: keepMana(ally.mana, castersIn(troops)), at } })
+    }
+  }
+  let troops = state.troops
+  let garrisonMana = state.garrisonMana
+  let resources = state.resources
+  for (const army of state.armies) {
+    const back = fighting.get(army.id) ?? army
+    garrisonMana = mergeMana(garrisonMana, troops, back.mana, back.troops, at)
+    troops = addArmies(troops, back.troops)
+    resources = addResources(resources, army.load)
+  }
+  const moved: GameState = {
+    ...state,
+    city: { ...city },
+    troops,
+    garrisonMana,
+    resources,
+    armies: [],
+    battles: [],
+    bands: [],
+    nodes: [],
+    camps: [],
+    nextBandAt: null,
+    nextNodeAt: null,
+    nextCampAt: null,
+    encampments: {},
+  }
+  return populate(moved, at)
 }
 
 export function emptyResources(): Resources {

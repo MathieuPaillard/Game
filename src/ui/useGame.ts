@@ -7,7 +7,16 @@ import { onMounted, onUnmounted, shallowRef } from 'vue'
 import { performAction, type Action } from '../game/actions'
 import type { Army, AttributeId, BuildingId, HeroId, RaceId, SlotId, SpellId, TechId, UnitId } from '../game/config'
 import { advance, newGame, type GameState, type Target } from '../game/rules'
-import { guildServer, ONLINE_AVAILABLE, server, ServerError, serverNow, type GuildPage, type Session } from './api'
+import {
+  guildServer,
+  ONLINE_AVAILABLE,
+  server,
+  ServerError,
+  serverNow,
+  type GuildPage,
+  type Neighbour,
+  type Session,
+} from './api'
 import { makeAwayReport, type AwayReport } from './away'
 import type { GuildApi } from './guild'
 import { loadLocalGame, loadSession, saveLocalGame, saveSession, setAsideLocalGame } from './storage'
@@ -21,6 +30,8 @@ const SYNC_INTERVAL_MS = 60 * 1000
 const RETRY_INTERVAL_MS = 10 * 1000
 /** La page de la guilde est relue toutes les 30 secondes (plus souvent quand elle est ouverte). */
 const GUILD_INTERVAL_MS = 30 * 1000
+/** Les cités voisines, toutes les minutes : elles changent peu (une nouvelle venue, un Château qui grandit). */
+const WORLD_INTERVAL_MS = 60 * 1000
 
 const DAMAGED_SAVE =
   'Ta partie enregistrée sur cet appareil n’a pas pu être reprise : elle est abîmée, ou vient d’une version trop ' +
@@ -171,7 +182,7 @@ export function useGame() {
   let guildReadAt = 0
 
   /** Une lecture qui ne change pas la partie : hors de la file, pour ne pas retarder les ordres. */
-  async function readGuild<T>(request: (token: string) => Promise<T>): Promise<T | null> {
+  async function readServer<T>(request: (token: string) => Promise<T>): Promise<T | null> {
     if (!session) return null
     try {
       return await request(session.token)
@@ -184,7 +195,7 @@ export function useGame() {
 
   async function refreshGuild() {
     guildReadAt = Date.now()
-    const page = await readGuild((token) => guildServer.page(token))
+    const page = await readServer((token) => guildServer.page(token))
     if (page && session) guildPage.value = page
   }
 
@@ -207,7 +218,19 @@ export function useGame() {
     return answer.value
   }
 
-  const guild: GuildApi = { page: guildPage, refresh: refreshGuild, send: sendGuild, read: readGuild }
+  const guild: GuildApi = { page: guildPage, refresh: refreshGuild, send: sendGuild, read: readServer }
+
+  // --- Les cités voisines (en ligne) ---
+
+  /** Les cités des autres joueurs autour de la sienne, sur la grande carte (aucune sans compte). */
+  const neighbours = shallowRef<Neighbour[]>([])
+  let worldReadAt = 0
+
+  async function refreshWorld() {
+    worldReadAt = Date.now()
+    const answer = await readServer((token) => server.world(token))
+    if (answer && session) neighbours.value = answer.cities
+  }
 
   /** Applique un ordre du joueur, s'il est possible à cet instant. */
   function perform(action: Action) {
@@ -248,8 +271,10 @@ export function useGame() {
       screen.value = 'connecting'
     })
     if (session) {
+      // La place de la cité se décide en chargeant la partie : les voisines viennent après.
       await sync(true)
       void refreshGuild()
+      void refreshWorld()
     }
     busy.value = false
   }
@@ -262,6 +287,7 @@ export function useGame() {
     state.value = null
     awayReport.value = null
     guildPage.value = null
+    neighbours.value = []
     notice.value = message
     offline.value = false
     screen.value = 'account'
@@ -293,11 +319,12 @@ export function useGame() {
       window.setInterval(() => {
         if (!session || screen.value !== 'game' || offline.value || document.visibilityState !== 'visible') return
         if (Date.now() - guildReadAt >= GUILD_INTERVAL_MS) void refreshGuild()
+        if (state.value && Date.now() - worldReadAt >= WORLD_INTERVAL_MS) void refreshWorld()
       }, RETRY_INTERVAL_MS),
     ]
     document.addEventListener('visibilitychange', onVisibilityChange)
     if (session) {
-      void sync(true)
+      void sync(true).then(refreshWorld)
       void refreshGuild()
     } else if (screen.value === 'game') tabs?.postMessage('à moi')
   })
@@ -319,6 +346,7 @@ export function useGame() {
     busy,
     /** La guilde : seulement en ligne (sans compte, ses demandes ne font rien). */
     guild,
+    neighbours,
     login: (name: string, password: string) => enter(() => server.login(name, password)),
     register: (name: string, password: string) => enter(() => server.register(name, password)),
     logout,
@@ -346,6 +374,8 @@ export function useGame() {
       })
       // Refusé (une partie existe déjà, peut-être commencée sur un autre appareil) : on la charge.
       if (!state.value && session) await sync()
+      // La nouvelle cité a sa place : on regarde qui vit autour.
+      void refreshWorld()
       busy.value = false
     },
     upgrade: (building: BuildingId) => perform({ type: 'upgrade', building }),

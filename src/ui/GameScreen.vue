@@ -46,6 +46,7 @@ import {
   type Target,
 } from '../game/rules'
 import AccountLine from './AccountLine.vue'
+import type { Neighbour } from './api'
 import ArmyCard from './ArmyCard.vue'
 import type { AwayReport } from './away'
 import BuildingPanel from './BuildingPanel.vue'
@@ -65,6 +66,7 @@ import ResearchPanel from './ResearchPanel.vue'
 import ResourceBar from './ResourceBar.vue'
 import SidePanel from './SidePanel.vue'
 import SpellList from './SpellList.vue'
+import NeighbourCard from './NeighbourCard.vue'
 import TargetCard from './TargetCard.vue'
 import TrainingList from './TrainingList.vue'
 import WorldMap from './WorldMap.vue'
@@ -87,6 +89,8 @@ const props = defineProps<{
   offline: boolean
   /** Le joueur connecté, ou null pour une partie sans compte. */
   player: string | null
+  /** Les cités des autres joueurs autour de la sienne (en ligne). */
+  neighbours: Neighbour[]
 }>()
 const emit = defineEmits<{
   upgrade: [building: BuildingId]
@@ -126,6 +130,7 @@ const panel = computed<Panel | null>(() => {
   const current = opened.value
   if (!current) return null
   if (current.kind === 'army') return getArmy(props.state, current.id) ? current : null
+  if (current.kind === 'neighbour') return props.neighbours.some((city) => city.id === current.id) ? current : null
   if (current.kind === 'target') {
     const target = current.target
     if (target.type === 'band' && !getBand(props.state, target.band)) return null
@@ -142,17 +147,21 @@ const citySelection = computed<CitySelection | null>(() => {
 })
 const worldSelection = computed<Selection | null>(() => {
   const current = panel.value
-  return current && (current.kind === 'target' || current.kind === 'army') ? current : null
+  return current && (current.kind === 'target' || current.kind === 'army' || current.kind === 'neighbour') ? current : null
 })
 const buildingId = computed(() => (panel.value?.kind === 'building' ? panel.value.id : null))
 const target = computed(() => (panel.value?.kind === 'target' ? panel.value.target : null))
 const selectedArmy = computed(() => (panel.value?.kind === 'army' ? getArmy(props.state, panel.value.id) : undefined))
+const neighbour = computed(() => {
+  const current = panel.value
+  return current?.kind === 'neighbour' ? props.neighbours.find((city) => city.id === current.id) : undefined
+})
 
 /** Un panneau neuf à chaque nouveau contenu : il s'ouvre toujours en haut de sa page. */
 const panelKey = computed(() => {
   const current = panel.value
   if (!current) return ''
-  if (current.kind === 'building' || current.kind === 'army') return `${current.kind}-${current.id}`
+  if (current.kind === 'building' || current.kind === 'army' || current.kind === 'neighbour') return `${current.kind}-${current.id}`
   return current.kind === 'target' ? `target-${targetKey(current.target)}` : current.kind
 })
 
@@ -162,6 +171,7 @@ const PANEL_LABELS: Record<Panel['kind'], string> = {
   heroes: 'Héros',
   target: 'Aux alentours',
   army: 'Armée',
+  neighbour: 'Cité voisine',
   quest: 'Objectif',
   reports: 'Rapports',
   events: 'Événements',
@@ -193,7 +203,7 @@ function open(next: Panel | null) {
   opened.value = next
   if (!next) return
   if (next.kind === 'building' || next.kind === 'garrison') view.value = 'city'
-  if (next.kind === 'target' || next.kind === 'army') view.value = 'world'
+  if (next.kind === 'target' || next.kind === 'army' || next.kind === 'neighbour') view.value = 'world'
   if (next.kind === 'reports') seenReportAt.value = props.state.reports[0]?.at ?? 0
   if (next.kind === 'events') seenRewardAt.value = props.state.eventRewards[0]?.at ?? 0
 }
@@ -264,6 +274,9 @@ function selectInWorld(selection: Selection) {
   if (selection.kind === 'army') {
     // Toucher de nouveau l'armée choisie la lâche.
     open(army?.id === selection.id ? null : selection)
+  } else if (selection.kind === 'neighbour') {
+    // La cité d'un autre joueur : on ne peut pas encore y envoyer d'armée, on regarde qui y vit.
+    open(selection)
   } else if (army) {
     command(army.id, selection.target)
   } else if (selection.target.type === 'city') {
@@ -649,6 +662,8 @@ onBeforeUnmount(() => {
             :now="now"
             :selection="worldSelection"
             :city-name="cityName"
+            :neighbours="neighbours"
+            :guild="guildInfo?.id ?? null"
             @select="selectInWorld"
             @tap="tapWorld"
             @command="command"
@@ -920,6 +935,8 @@ onBeforeUnmount(() => {
           @march="(troops, hero, dragon) => march(target!, troops, hero, dragon)"
           @order="(army) => command(army, target!)"
         />
+
+        <NeighbourCard v-else-if="neighbour" :state="state" :city="neighbour" :guild="guildInfo?.id ?? null" />
 
         <ArmyCard
           v-else-if="selectedArmy"

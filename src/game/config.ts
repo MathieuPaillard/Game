@@ -1835,6 +1835,12 @@ export const ZONES: ZoneDef[] = [
 export const MAP_SIZE = 16000
 /** La taille de la carte, où marchent les armées. */
 export const WORLD: { width: number; height: number } = { width: MAP_SIZE, height: MAP_SIZE }
+/**
+ * Le monde partagé : la carte montre les cités des autres joueurs jusqu'à cette distance de la sienne, et au plus
+ * autant (les plus proches).
+ */
+export const NEIGHBOURS_RADIUS = 5000
+export const NEIGHBOURS_MAX = 400
 
 /**
  * Les barrières de montagnes entre les zones, de l'extérieur vers le centre : l'anneau qu'elles
@@ -1941,11 +1947,13 @@ export const BAND_CELL = 200
 export const NODE_CELL = 240
 export const CAMP_CELL = 300
 /**
- * Ce qui reste libre autour : d'un lieu saint, d'une place de départ (pour un camp : une cité pourra s'y
- * dresser), d'un camp (pour une bande, un gisement, une armée ou un autre camp).
+ * Ce qui reste libre autour : d'un lieu saint, d'une place de départ (chacune peut accueillir la cité d'un
+ * joueur : ni camp, ni repaire de bande, ni gisement n'y viennent), d'un camp (pour une bande, un gisement, une
+ * armée ou un autre camp).
  */
 export const PLACE_CLEAR = 300
 export const START_CAMP_CLEAR = 110
+export const START_SPOT_CLEAR = 120
 export const CAMP_SPOT_CLEAR = 150
 
 /** Les grands campements de la carte commune : le niveau de leurs bandes, selon leur barrière (leur seigneur en a un de plus). */

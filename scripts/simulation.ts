@@ -36,6 +36,8 @@ import {
 } from '../src/game/config.ts'
 import {
   advance,
+  constructionOf,
+  maxConstructions,
   allTroops,
   armySize,
   castSpell,
@@ -256,9 +258,10 @@ function play(state: GameState, now: number): GameState {
   let g = state
   const goal = currentQuest(g)?.goal
 
-  // Un bâtiment demandé mais trop cher : le joueur économise pour lui, sans rien acheter d'autre.
+  // Un bâtiment demandé mais trop cher, et un chantier libre pour lui : le joueur économise pour lui, sans rien
+  // acheter d'autre.
   const needed = goalBuilding(g, goal)
-  if (needed && g.constructions.length === 0 && !checkUpgrade(g, needed).ok) {
+  if (needed && g.constructions.length < maxConstructions(g) && !constructionOf(g, needed) && !checkUpgrade(g, needed).ok) {
     return upgrade(g, nextStep(g, needed), now) ?? g
   }
   g = build(g, now)
@@ -299,7 +302,12 @@ function play(state: GameState, now: number): GameState {
     const asked: TechId[] = goal?.kind === 'tech' ? [goal.tech] : []
     const techs: TechId[] = [...asked, 'agriculture', 'forge', 'tools', 'armor', 'command', 'alchemy', 'masonry', 'forcedMarch']
     const tech = techs.find((id) => checkResearch(g, id).ok)
-    if (tech) g = startResearch(g, tech, now)
+    if (tech) {
+      g = startResearch(g, tech, now)
+      if (process.argv[4] === 'recherches' && g.research) {
+        console.log(`${time(now - T0).padStart(11)}     (recherche : ${tech} niv. ${g.research.targetLevel}, ${time(g.research.endsAt - now)})`)
+      }
+    }
   }
 
   // Les blessés de l'hôpital : on les soigne tous dès qu'on le peut.
@@ -308,8 +316,10 @@ function play(state: GameState, now: number): GameState {
   // L'œuf de dragon : on le couve dès que l'aire est construite.
   if (checkHatch(g).ok) g = hatchEgg(g, now)
 
-  // La Moisson abondante, depuis la Tour des mages : quand l'objectif le demande, ou quand le mana abonde.
-  if ((goal?.kind === 'spells' || g.resources.mana > 3000) && checkCast(g, 'harvest').ok) g = castSpell(g, 'harvest', now)
+  // La Moisson abondante, depuis la Tour des mages : quand l'objectif le demande, ou quand le mana abonde ; mais pas
+  // quand l'objectif attend une recherche qui n'a pas encore commencé (son mana lui est réservé).
+  const saving = goal?.kind === 'tech' && g.research?.tech !== goal.tech
+  if ((goal?.kind === 'spells' || (g.resources.mana > 3000 && !saving)) && checkCast(g, 'harvest').ok) g = castSpell(g, 'harvest', now)
 
   // Une garde mêlée, en gardant de quoi manger : des guerriers devant, des archers derrière.
   const warriors = Math.round(guard(g) * WARRIOR_SHARE)
@@ -427,6 +437,13 @@ for (let now = T0 + STEP; now <= T0 + LIMIT; now += STEP) {
   if (now - lastClaim > STUCK) {
     const { current, target } = questProgress(game, quest)
     console.log(`\nBLOQUÉ depuis ${STUCK / 3600_000} h sur « ${quest.name} » : ${current} / ${target}`)
+    // Une recherche demandée : celle en cours, ou ce qui l'empêche de commencer.
+    if (quest.goal.kind === 'tech') {
+      const research = game.research
+      const check = checkResearch(game, quest.goal.tech)
+      if (research) console.log(`Recherche en cours : ${research.tech}, finie dans ${time(research.endsAt - game.updatedAt)}`)
+      else console.log(`La recherche ne peut pas commencer : ${check.ok ? '(elle le peut)' : check.reason}`)
+    }
     break
   }
   game = play(game, now)

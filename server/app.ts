@@ -9,6 +9,7 @@
 //   POST   /api/game               commencer une partie   { race } → { game, now }
 //   POST   /api/game/actions       donner un ordre        un ordre (voir actions.ts) → { ok, reason?, game, now }
 //   DELETE /api/game               effacer la partie, pour recommencer
+//   GET    /api/world              les cités des autres joueurs autour de la sienne → { cities, now }
 // Toutes, sauf les deux premières, demandent le jeton de session dans l'en-tête
 // « Authorization: Bearer <jeton> ». `now` est l'heure du serveur : c'est elle qui fait foi.
 
@@ -18,8 +19,9 @@ import { bodyLimit } from 'hono/body-limit'
 import { createMiddleware } from 'hono/factory'
 import { secureHeaders } from 'hono/secure-headers'
 import { parseAction, performAction } from '../src/game/actions.ts'
-import { RACES } from '../src/game/config.ts'
-import { advance, newGame, type GameState } from '../src/game/rules.ts'
+import { NEIGHBOURS_MAX, NEIGHBOURS_RADIUS, RACES } from '../src/game/config.ts'
+import { freeStart, soloStart } from '../src/game/geography.ts'
+import { advance, newGame, relocateCity, type GameState } from '../src/game/rules.ts'
 import { restoreState } from '../src/game/save.ts'
 import {
   PASSWORD_HASHING,
@@ -157,7 +159,18 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
 
   /** La partie du joueur, ou null s'il n'a pas encore choisi sa race. */
   function loadGame(account: Account): GameState | null {
-    return restoreState(store.loadGame(account.id))
+    const game = restoreState(store.loadGame(account.id))
+    return game && ownPlace(account, game)
+  }
+
+  /**
+   * Deux cités ne partagent jamais une place : quand un joueur plus ancien a déjà la sienne là (des parties d'avant
+   * le monde partagé tiraient leur place au hasard), celle-ci en reçoit une libre ; ses armées rentrent.
+   */
+  function ownPlace(account: Account, game: GameState): GameState {
+    if (!store.placeHeldBefore(game.city, account.id)) return game
+    const place = freeStart(store.takenPlaces(), game.seed)
+    return place ? relocateCity(game, place) : game
   }
 
   app.get('/api/game', signedIn, (c) => {
@@ -179,8 +192,10 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
     if (loadGame(account)) return c.json({ error: 'Tu as déjà une partie en cours.' }, 409)
 
     const now = clock()
+    // Le monde partagé : la cité prend une place que personne n'a, là où les monstres sont les plus faibles.
+    const place = freeStart(store.takenPlaces(), now) ?? soloStart(now)
     // Un membre d'une guilde qui recommence garde sa guilde : sa nouvelle cité profite de ses recherches.
-    const game = withGuild(store, account.id, newGame(race.id, now), now)
+    const game = withGuild(store, account.id, newGame(race.id, now, now, place), now)
     store.saveGame(account.id, game, now)
     return c.json({ game, now }, 201)
   })
@@ -204,6 +219,16 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
   app.delete('/api/game', signedIn, (c) => {
     store.deleteGame(c.get('account').id)
     return c.body(null, 204)
+  })
+
+  // --- Le monde partagé ---
+
+  /** Les cités des autres joueurs autour de la sienne : leur joueur, leur place, leur Château et leur guilde. */
+  app.get('/api/world', signedIn, (c) => {
+    const account = c.get('account')
+    const place = store.placeOf(account.id)
+    const cities = place ? store.neighbours(place, account.id, NEIGHBOURS_RADIUS, NEIGHBOURS_MAX) : []
+    return c.json({ cities, now: clock() })
   })
 
   guildRoutes(app, { store, clock, signedIn })

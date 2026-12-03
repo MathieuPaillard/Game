@@ -288,6 +288,7 @@ import {
   raidLoot,
   raidMonsters,
   recruitHero,
+  relocateCity,
   castleTier,
   levelDuration,
   levelScale,
@@ -1510,6 +1511,44 @@ describe('la place de la cité', () => {
     const idle = runUntil(raided, (s) => s.armies[0]?.status === 'idle')
     const home = runUntil(orderArmy(idle, idle.armies[0].id, CITY_TARGET, idle.updatedAt), (s) => s.armies.length === 0)
     expect(home.troops.warrior).toBeGreaterThanOrEqual(10)
+  })
+
+  /** Une place du bord des Marches, loin de la cité des tests. */
+  const elsewhere = GEOGRAPHY.starts.find((start) => levelOf(start) === 1 && distance(start, CITY) > 4 * CITY_ACTIVITY_RADIUS)!
+
+  it('une nouvelle partie naît à la place qu’on lui donne, entourée de monstres, de gisements et de camps', () => {
+    const born = newGame('humans', T0, T0, elsewhere)
+    expect(born.city).toEqual(elsewhere)
+    expect(patrols(born).length).toBeGreaterThan(0)
+    expect(born.nodes.length).toBeGreaterThan(0)
+    for (const band of patrols(born)) expect(distance(band.home, elsewhere)).toBeLessThanOrEqual(CITY_ACTIVITY_RADIUS)
+    for (const node of born.nodes) expect(distance(node.position, elsewhere)).toBeLessThanOrEqual(CITY_ACTIVITY_RADIUS)
+    for (const camp of born.camps) expect(distance(camp.position, elsewhere)).toBeLessThanOrEqual(CITY_ACTIVITY_RADIUS)
+  })
+
+  it('une cité qui change de place y rentre avec ses armées, leur mana et leur chargement ; la carte change avec elle', () => {
+    // Une armée attend dehors avec ce qu'elle a ramassé, ses mages à bout de mana ; cinq mages, reposés, gardent la cité.
+    const { game } = withBand(richGame({}, { warrior: 30, mage: 15 }), nearCity(-400), { wolf: 2 })
+    const out = placeArmy(startMarch(game, toPoint(nearCity(300)), army({ warrior: 20, mage: 10 }), T0), nearCity(300))
+    const tired = { ...out, armies: [{ ...out.armies[0], load: { wood: 500 }, mana: { points: { mage: 0 }, at: T0 } }] }
+    const moved = relocateCity(tired, elsewhere)
+    expect(moved.city).toEqual(elsewhere)
+    expect(moved.armies).toEqual([])
+    expect(moved.troops).toEqual(army({ warrior: 30, mage: 15 }))
+    expect(moved.resources.wood).toBe(tired.resources.wood + 500)
+    // Ses mages partagent leur mana avec ceux de la garnison : un tiers du plein.
+    expect(manaAt(moved.garrisonMana, 'mage', T0)).toBeCloseTo(MANA_MAX / 3)
+    // Les monstres et les camps de l'ancienne place se sont effacés ; d'autres l'attendent autour de la nouvelle.
+    expect(moved.bands.some((band) => tired.bands.some((old) => old.id === band.id))).toBe(false)
+    expect(moved.camps.some((camp) => TEST_CAMPS.some((old) => old.id === camp.id))).toBe(false)
+    expect(patrols(moved).length).toBeGreaterThan(0)
+    for (const band of patrols(moved)) expect(distance(band.home, elsewhere)).toBeLessThanOrEqual(CITY_ACTIVITY_RADIUS)
+    // Le reste ne change pas.
+    expect(moved.levels).toEqual(tired.levels)
+    expect(moved.heroes).toEqual(tired.heroes)
+    // Et la partie continue là-bas : une armée en part et y rentre.
+    const marched = startMarch(moved, toPoint({ x: elsewhere.x + 150, y: elsewhere.y }), army({ warrior: 5 }), T0)
+    expect(marched.armies[0].position).toEqual(elsewhere)
   })
 })
 

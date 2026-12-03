@@ -3,6 +3,7 @@
 
 import { DatabaseSync } from 'node:sqlite'
 import type { GameState } from '../src/game/rules.ts'
+import type { Point } from '../src/game/config.ts'
 import { GUILD_TABLES, guildStore } from './guildStore.ts'
 
 /**
@@ -31,7 +32,27 @@ const MIGRATIONS = [
    );`,
   // Les guildes : leurs membres, les demandes d'entrée, la discussion et l'entraide.
   GUILD_TABLES,
+  // Le monde partagé : la place de chaque cité et le niveau de son Château, tirés de sa partie, pour trouver vite
+  // les places prises et les voisins d'un joueur.
+  `ALTER TABLE games ADD COLUMN city_x INTEGER;
+   ALTER TABLE games ADD COLUMN city_y INTEGER;
+   ALTER TABLE games ADD COLUMN castle INTEGER NOT NULL DEFAULT 0;
+   UPDATE games SET
+     city_x = json_extract(state, '$.city.x'),
+     city_y = json_extract(state, '$.city.y'),
+     castle = coalesce(json_extract(state, '$.levels.castle'), 0);
+   CREATE INDEX games_by_place ON games (city_x, city_y);`,
 ]
+
+/** La cité d'un autre joueur, sur la carte du monde partagé : son compte, son nom, sa place, son Château et sa guilde. */
+export interface Neighbour {
+  id: number
+  name: string
+  x: number
+  y: number
+  castle: number
+  guild: { id: number; name: string; tag: string; emblem: string } | null
+}
 
 export interface Account {
   id: number
@@ -62,8 +83,23 @@ export function openStore(file: string) {
     deleteOldSessions: db.prepare('DELETE FROM sessions WHERE used_at < ?'),
     loadGame: db.prepare('SELECT state FROM games WHERE account_id = ?'),
     saveGame: db.prepare(
-      `INSERT INTO games (account_id, state, saved_at) VALUES (?, ?, ?)
-       ON CONFLICT (account_id) DO UPDATE SET state = excluded.state, saved_at = excluded.saved_at`,
+      `INSERT INTO games (account_id, state, saved_at, city_x, city_y, castle) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (account_id) DO UPDATE SET state = excluded.state, saved_at = excluded.saved_at,
+         city_x = excluded.city_x, city_y = excluded.city_y, castle = excluded.castle`,
+    ),
+    takenPlaces: db.prepare('SELECT city_x, city_y FROM games WHERE city_x IS NOT NULL'),
+    placeHolder: db.prepare(
+      'SELECT account_id FROM games WHERE city_x = ? AND city_y = ? AND account_id < ? ORDER BY account_id LIMIT 1',
+    ),
+    placeOf: db.prepare('SELECT city_x, city_y FROM games WHERE account_id = ? AND city_x IS NOT NULL'),
+    neighbours: db.prepare(
+      `SELECT accounts.id, accounts.name, games.city_x, games.city_y, games.castle,
+         guilds.id AS guild_id, guilds.name AS guild_name, guilds.tag, guilds.emblem
+       FROM games
+       JOIN accounts ON accounts.id = games.account_id
+       LEFT JOIN guild_members ON guild_members.account_id = games.account_id
+       LEFT JOIN guilds ON guilds.id = guild_members.guild_id
+       WHERE games.account_id != ? AND games.city_x BETWEEN ? AND ? AND games.city_y BETWEEN ? AND ?`,
     ),
     deleteGame: db.prepare('DELETE FROM games WHERE account_id = ?'),
   }
@@ -110,7 +146,45 @@ export function openStore(file: string) {
     },
 
     saveGame(accountId: number, state: GameState, now: number) {
-      sql.saveGame.run(accountId, JSON.stringify(state), now)
+      sql.saveGame.run(accountId, JSON.stringify(state), now, state.city.x, state.city.y, state.levels.castle)
+    },
+
+    /** Les places où se dresse déjà une cité (leurs clés « x,y »). */
+    takenPlaces(): Set<string> {
+      return new Set(sql.takenPlaces.all().map((row) => `${row.city_x},${row.city_y}`))
+    },
+
+    /** Un joueur plus ancien a-t-il déjà sa cité à cette place ? Alors elle est à lui. */
+    placeHeldBefore(place: Point, accountId: number): boolean {
+      return sql.placeHolder.get(place.x, place.y, accountId) !== undefined
+    },
+
+    /** La place de la cité d'un joueur, telle qu'elle est enregistrée (null sans partie). */
+    placeOf(accountId: number): Point | null {
+      const row = sql.placeOf.get(accountId)
+      return row ? { x: Number(row.city_x), y: Number(row.city_y) } : null
+    },
+
+    /** Les cités des autres joueurs autour d'une place, des plus proches aux plus lointaines. */
+    neighbours(place: Point, accountId: number, radius: number, max: number): Neighbour[] {
+      const rows = sql.neighbours.all(accountId, place.x - radius, place.x + radius, place.y - radius, place.y + radius)
+      const near = rows
+        .map((row) => ({
+          id: Number(row.id),
+          name: String(row.name),
+          x: Number(row.city_x),
+          y: Number(row.city_y),
+          castle: Number(row.castle),
+          guild:
+            row.guild_id === null
+              ? null
+              : { id: Number(row.guild_id), name: String(row.guild_name), tag: String(row.tag), emblem: String(row.emblem) },
+          distance: Math.sqrt((Number(row.city_x) - place.x) ** 2 + (Number(row.city_y) - place.y) ** 2),
+        }))
+        .filter((city) => city.distance <= radius)
+        .sort((a, b) => a.distance - b.distance || a.id - b.id)
+        .slice(0, max)
+      return near.map(({ distance: _distance, ...city }) => city)
     },
 
     deleteGame(accountId: number) {

@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
-  HERO_ATTRIBUTE_POINTS, MORALE_MAX, DRAGON_NATURES, QUESTS, RAID_CASTLE_LEVEL, RAID_FIRST_SECONDS, START_LEVELS, CAMP_LOOT, type CampKindId } from './config.ts'
+  CITY_ACTIVITY_RADIUS, HERO_ATTRIBUTE_POINTS, MORALE_MAX, DRAGON_NATURES, QUESTS, RAID_CASTLE_LEVEL, RAID_FIRST_SECONDS, START_LEVELS, CAMP_LOOT, type CampKindId } from './config.ts'
 import { ENCAMPMENTS, GEOGRAPHY, soloStart } from './geography.ts'
 import {
   CAMP_BASE_GROWTH,
   advance,
   attributePoints,
   bandPosition,
+  distance,
   emptyArmy,
   emptyStats,
   foeLoot,
@@ -29,6 +30,11 @@ const CITY = newGame('humans', T0).city
 const CAMP_ID = 'camp-9001'
 /** La croissance d'un camp d'avant les camps qui apparaissent au hasard : il laissait le butin de sa sorte. */
 const OLD_CAMP_GROWTH = CAMP_BASE_GROWTH / CAMP_LOOT
+
+/** La partie, sans bande de monstres : aucune ne vient se mêler d'une bataille contre un camp. */
+function withoutBands<T extends GameState>(game: T): T {
+  return { ...game, bands: [], nextBandAt: null }
+}
 
 /** La partie, avec un camp de cette sorte (CAMP_ID) tout près de sa cité. */
 function withCamp<T extends GameState>(game: T, kind: CampKindId): T {
@@ -195,16 +201,14 @@ describe('restoreState', () => {
     expect(restored.troops.warrior).toBeGreaterThan(10 + 10)
     expect(restored.troops.warrior).toBeLessThanOrEqual(10 + 50 + 10)
     expect(restored.resources.wood).toBe(fighting.resources.wood + 300)
-    // La carte s'est vidée : bandes, gisements et camps reviendront autour de la nouvelle place.
-    expect(restored).toMatchObject({
-      bands: [],
-      nodes: [],
-      camps: [],
-      encampments: {},
-      nextBandAt: old.updatedAt,
-      nextNodeAt: old.updatedAt,
-      nextCampAt: old.updatedAt,
-    })
+    // Les monstres, gisements et camps de l'ancienne place se sont effacés ; d'autres l'attendent autour de la nouvelle.
+    const ids = (list: { id: number | string }[]) => list.map((item) => item.id)
+    expect(ids(restored.bands).some((id) => ids(fighting.bands).includes(id))).toBe(false)
+    expect(ids(restored.nodes).some((id) => ids(fighting.nodes).includes(id))).toBe(false)
+    expect(restored.bands.length).toBeGreaterThan(0)
+    expect(restored.nodes.length).toBeGreaterThan(0)
+    for (const band of restored.bands) expect(distance(band.home, restored.city)).toBeLessThanOrEqual(CITY_ACTIVITY_RADIUS)
+    for (const node of restored.nodes) expect(distance(node.position, restored.city)).toBeLessThanOrEqual(CITY_ACTIVITY_RADIUS)
     // Ce qu'elle a vécu reste : ses rapports (un camp d'alors laissait le butin de sa sorte), ses bâtiments.
     expect(restored.reports[0].foe).toEqual({ type: 'camp', camp: 'trollLair', kind: 'trollLair', growth: OLD_CAMP_GROWTH })
     const loot = foeLoot(restored.reports[0].foe)
@@ -220,7 +224,7 @@ describe('restoreState', () => {
   })
 
   it('une partie qui se battait contre un camp qui n’est plus sur la carte garde sa place : ses armées rentrent', () => {
-    const game = withCamp(newGame('humans', T0), 'wolfDen')
+    const game = withCamp(withoutBands(newGame('humans', T0)), 'wolfDen')
     let fighting = startMarch({ ...game, troops: { ...emptyArmy(), warrior: 60 } }, { type: 'camp', camp: CAMP_ID }, { ...emptyArmy(), warrior: 50 }, T0)
     for (let t = T0 + 1000; fighting.battles.length === 0 || fighting.battles[0].round < 1; t += 1000) fighting = advance(fighting, t)
     // Le camp n'est plus sur la carte : avant les camps qui apparaissent au hasard, ils avaient leur place sur la carte commune.
@@ -483,11 +487,10 @@ describe('restoreState', () => {
       dragon: null,
       wounded: emptyArmy(),
     })
-    // Avant les bandes et les gisements, la carte était vide : ils arrivent peu à peu.
-    expect(state).toMatchObject({ bands: [], nextBandAt: T0, nodes: [], nextNodeAt: T0, nextId: 1 })
-    const later = advance(state!, T0 + 1000)
-    expect(later.bands.filter((band) => !band.encampment)).toHaveLength(1)
-    expect(later.nodes).toHaveLength(1)
+    // Avant les bandes et les gisements, la carte était vide : arrivée sur la carte commune, la cité en trouve autour
+    // d'elle, comme une nouvelle partie.
+    expect(state!.bands.filter((band) => !band.encampment).length).toBeGreaterThan(0)
+    expect(state!.nodes.length).toBeGreaterThan(0)
     // Ce qui n'existe plus dans le jeu est oublié.
     expect(state).not.toHaveProperty('desertions')
     expect(state).not.toHaveProperty('training')
@@ -534,7 +537,7 @@ describe('restoreState', () => {
 
   it('une bataille d’avant les troupes de race continue, sans troupe de race', () => {
     const four = { warrior: 30, archer: 0, rider: 0, mage: 0 }
-    const game = withCamp(newGame('humans', T0), 'wolfDen')
+    const game = withCamp(withoutBands(newGame('humans', T0)), 'wolfDen')
     const den = game.camps.find((camp) => camp.id === CAMP_ID)!
     const battle = {
       id: 9,

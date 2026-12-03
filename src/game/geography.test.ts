@@ -8,6 +8,7 @@ import {
   MAP_SIZE,
   START_CAMP_CLEAR,
   START_CLEAR,
+  START_SPOT_CLEAR,
   START_INNER,
   RIDGE_COLS,
   START_MOUNTAIN_CLEAR,
@@ -20,8 +21,10 @@ import {
   bandSpotsNear,
   campKindAt,
   campSpotsNear,
+  freeStart,
   levelOf,
   nodeSpotsNear,
+  placeKey,
   radiusOf,
   raidGatesAround,
   regionAt,
@@ -251,16 +254,19 @@ describe('la carte commune', () => {
     })
   })
 
-  it('les repaires des bandes et les places des gisements : sur des terres libres, toujours les mêmes', () => {
+  it('les repaires des bandes et les places des gisements : sur des terres libres, loin des places des cités, toujours les mêmes', () => {
     const city = soloStart(7)
     const bands = bandSpotsNear(city, 1000)
     const nodes = nodeSpotsNear(city, 1000)
-    expect(bands.length).toBeGreaterThan(20)
-    expect(nodes.length).toBeGreaterThan(15)
+    // Assez pour remplir la zone d'une cité (8 bandes, 10 gisements au plus), même autour de ses voisines.
+    expect(bands.length).toBeGreaterThan(14)
+    expect(nodes.length).toBeGreaterThan(14)
     expect(bandSpotsNear(city, 1000)).toEqual(bands)
     for (const spot of [...bands, ...nodes]) {
       expect(distance(spot, city)).toBeLessThanOrEqual(1000)
       expect(insideAny(spot, closed)).toBe(false)
+      // Chaque place de départ peut accueillir la cité d'un joueur : ni bande ni gisement ne s'y installe.
+      expect(starts.every((start) => distance(start, spot) >= START_SPOT_CLEAR)).toBe(true)
     }
     // Près d'un cirque, aucun repaire dedans : il n'appartient qu'à son grand campement.
     const pass = passes[5]
@@ -285,5 +291,22 @@ describe('la carte commune', () => {
     expect(levelOf(city)).toBe(1)
     const seen = new Set([1, 2, 3, 4, 5, 6, 7, 8].map((seed) => JSON.stringify(soloStart(seed))))
     expect(seen.size).toBeGreaterThan(4)
+  })
+
+  it('une cité du monde partagé prend une place libre, au bord des Marches tant qu’il en reste', () => {
+    const first = freeStart(new Set(), 42)!
+    expect(freeStart(new Set(), 42)).toEqual(first)
+    expect(starts).toContainEqual(first)
+    expect(levelOf(first)).toBe(1)
+    // Une place prise ne se donne plus.
+    expect(placeKey(freeStart(new Set([placeKey(first)]), 42)!)).not.toBe(placeKey(first))
+    // Quand le bord est plein, la place suivante est un peu plus loin dans les Marches.
+    const edge = new Set(starts.filter((start) => levelOf(start) === 1).map(placeKey))
+    const next = freeStart(edge, 42)!
+    expect(starts).toContainEqual(next)
+    expect(levelOf(next)).toBe(Math.min(...starts.filter((start) => !edge.has(placeKey(start))).map(levelOf)))
+    expect(levelOf(next)).toBeGreaterThan(1)
+    // Plus aucune place : pas de place.
+    expect(freeStart(new Set(starts.map(placeKey)), 42)).toBeNull()
   })
 })

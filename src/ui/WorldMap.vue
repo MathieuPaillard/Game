@@ -35,6 +35,7 @@ import {
   type GameState,
   type Target,
 } from '../game/rules'
+import type { Neighbour } from './api'
 import HealthBar from './HealthBar.vue'
 import MapEmoji from './MapEmoji'
 import MapGround from './MapGround.vue'
@@ -58,9 +59,19 @@ import { STATUS_ICONS, aim as aimAt, fightFx, monstersIcon, shot, strikerFamily,
 
 // Les alentours de la cité : les camps, les gisements, les bandes qui patrouillent (avec la zone où
 // elles voient venir une armée, et leur poursuite), les raids qui marchent sur la cité, tes armées et
-// leurs batailles. Toucher un repère le choisit ; toucher le fond de la carte donne un endroit. On peut
-// aussi tirer une armée du doigt jusqu'à un endroit ou une cible : en relâchant, elle reçoit cet ordre.
-const props = defineProps<{ state: GameState; now: number; selection: Selection | null; cityName: string }>()
+// leurs batailles, et les cités des autres joueurs. Toucher un repère le choisit ; toucher le fond de la
+// carte donne un endroit. On peut aussi tirer une armée du doigt jusqu'à un endroit ou une cible : en
+// relâchant, elle reçoit cet ordre.
+const props = defineProps<{
+  state: GameState
+  now: number
+  selection: Selection | null
+  cityName: string
+  /** Les cités des autres joueurs autour de la sienne (en ligne ; aucune sans compte). */
+  neighbours: Neighbour[]
+  /** La guilde du joueur (null : sans guilde) : les cités de sa guilde ressortent. */
+  guild: number | null
+}>()
 
 /** L'insigne des chefs des grands campements, et de leur tour de guet. */
 const CHIEF_BADGES: Partial<Record<string, string>> = { keeper: '🗝️', eliteGuard: '🛡️', warlord: '👑', watchtower: '👁️' }
@@ -165,7 +176,10 @@ function inMeadow(point: Point): boolean {
   return ((point.x - city.value.x) / 300) ** 2 + ((point.y - city.value.y) / 230) ** 2 < 1
 }
 
-/** Ni sur le repaire d'une bande, ni sur un gisement, ni sur un camp (plus large) : le décor s'écarte de ce qu'on peut toucher. */
+/**
+ * Ni sur le repaire d'une bande, ni sur un gisement, ni sur un camp ou la cité d'un autre joueur (plus larges) :
+ * le décor s'écarte de ce qu'on peut toucher.
+ */
 const DECOR_SPOT_CLEAR = 70
 const DECOR_CAMP_CLEAR = 120
 
@@ -176,6 +190,7 @@ const decor = computed(() => {
     ...props.state.bands.filter((band) => !band.raid).map((band) => ({ ...band.home, clear: DECOR_SPOT_CLEAR })),
     ...props.state.nodes.map((node) => ({ ...node.position, clear: DECOR_SPOT_CLEAR })),
     ...props.state.camps.map((camp) => ({ ...camp.position, clear: DECOR_CAMP_CLEAR })),
+    ...props.neighbours.map((other) => ({ x: other.x, y: other.y, clear: DECOR_CAMP_CLEAR })),
   ]
   const free = (item: { x: number; y: number; w: number; h: number; kind: string }) => {
     const reach = item.kind === 'tree' ? 0 : Math.max(item.w, item.h) / 2
@@ -282,7 +297,9 @@ function focus(selection: Selection | null) {
   const point =
     selection.kind === 'army'
       ? getArmy(props.state, selection.id)?.position
-      : targetPosition(props.state, selection.target, props.now)
+      : selection.kind === 'neighbour'
+        ? props.neighbours.find((city) => city.id === selection.id)
+        : targetPosition(props.state, selection.target, props.now)
   if (point) viewport.value?.centerOn(point)
 }
 watch(() => props.selection, focus, { flush: 'post' })
@@ -364,7 +381,7 @@ const route = computed<{ from: Point; to: Point; target: Target | null } | null>
     return army ? { from: army.position, to: aim.value.to, target: null } : null
   }
   const selection = props.selection
-  if (!selection) return null
+  if (!selection || selection.kind === 'neighbour') return null
   if (selection.kind === 'army') {
     const army = selectedArmy.value
     if (!army?.order || army.status !== 'marching') return null
@@ -417,6 +434,36 @@ const camps = computed(() =>
 
 /** De très loin, les camps présents ne sont plus que des points, de la couleur de leur niveau. */
 const campDotPaths = computed(() => (lod.value === 'far' ? campDots(props.state.camps) : []))
+
+/** Une cité de la guilde du joueur. */
+function allied(city: Neighbour): boolean {
+  return city.guild !== null && city.guild.id === props.guild
+}
+
+/** Les cités des autres joueurs que montre la carte, de près et d'assez loin. */
+const neighbourCities = computed(() =>
+  lod.value === 'far'
+    ? []
+    : props.neighbours
+        .filter((city) => shown(city.x, city.y))
+        .map((city) => ({
+          key: city.id,
+          x: city.x,
+          y: city.y,
+          name: city.name,
+          castle: city.castle,
+          guild: city.guild,
+          allied: allied(city),
+          selected: props.selection?.kind === 'neighbour' && props.selection.id === city.id,
+        })),
+)
+
+/** De très loin, les cités des autres joueurs ne sont plus que des points (celles de ta guilde à part). */
+const neighbourDots = computed(() => {
+  if (lod.value !== 'far') return null
+  const dots = (cities: Neighbour[]) => cities.map((city) => `M${city.x} ${city.y}h0`).join('')
+  return { others: dots(props.neighbours.filter((city) => !allied(city))), allies: dots(props.neighbours.filter(allied)) }
+})
 
 function campFlames(camp: CampId): number | null {
   for (const battle of props.state.battles) {
@@ -756,6 +803,13 @@ const battles = computed(() =>
       <path v-for="dots in campDotPaths" :key="`camp-dot-${dots.level}`" :d="dots.d" class="camp-dot" :class="`level-${dots.level}`" />
     </g>
 
+    <!-- De très loin, les cités des autres joueurs ne sont plus que des points ; celles de ta guilde, en vert -->
+    <g v-if="neighbourDots" class="steady" aria-hidden="true">
+      <path :d="neighbourDots.others + neighbourDots.allies" class="neighbour-dot-halo" />
+      <path :d="neighbourDots.others" class="neighbour-dot" />
+      <path :d="neighbourDots.allies" class="neighbour-dot allied" />
+    </g>
+
     <!-- Les lieux saints, que les guildes captureront : on peut y envoyer une armée en touchant le sol tout près -->
     <g
       v-for="place in places"
@@ -842,6 +896,34 @@ const battles = computed(() =>
           />
         </template>
       </g>
+    </g>
+
+    <!-- Les cités des autres joueurs : on les touche pour voir qui y vit (sans pouvoir encore les attaquer) -->
+    <g
+      v-for="other in neighbourCities"
+      :key="`neighbour-${other.key}`"
+      class="spot neighbour"
+      :class="{ selected: other.selected, allied: other.allied }"
+      :transform="`translate(${other.x} ${other.y})`"
+      role="button"
+      tabindex="0"
+      :aria-label="`Cité de ${other.name}${other.guild ? `, guilde ${other.guild.name}` : ''}, Château niveau ${other.castle}`"
+      :aria-pressed="other.selected"
+      @click.stop="select({ kind: 'neighbour', id: other.key })"
+      @keydown.enter.prevent="select({ kind: 'neighbour', id: other.key })"
+      @keydown.space.prevent="select({ kind: 'neighbour', id: other.key })"
+    >
+      <ellipse class="spot-base neighbour-base" rx="60" ry="23" cy="34" />
+      <ellipse class="spot-ring" rx="72" ry="30" cy="34" />
+      <MapEmoji class="emoji" icon="🏰" :size="76" />
+      <g transform="translate(40 -30)">
+        <circle r="15" class="badge neighbour-badge" />
+        <text class="badge-text">{{ other.castle }}</text>
+      </g>
+      <MapEmoji v-if="other.guild" class="emoji" :icon="other.guild.emblem" :size="26" :x="-40" :y="-30" />
+      <text v-if="lod === 'near'" class="map-label neighbour-name" y="74">
+        <tspan v-if="other.guild" class="neighbour-tag">[{{ other.guild.tag }}] </tspan>{{ other.name }}
+      </text>
     </g>
 
     <!-- Les gisements -->
@@ -1349,6 +1431,49 @@ const battles = computed(() =>
 
 .camp-base {
   fill: var(--map-camp);
+}
+
+/* Les cités des autres joueurs : un parvis bleu nuit ; celles de ta guilde, vert sombre, et leur sigle en vert. */
+.neighbour-base {
+  fill: #2f3b58;
+}
+
+.neighbour.allied .neighbour-base {
+  fill: #2c4a37;
+}
+
+.neighbour.allied .neighbour-badge {
+  stroke: var(--heal);
+}
+
+.neighbour-tag {
+  fill: #9ec0e6;
+}
+
+.neighbour.allied .neighbour-tag {
+  fill: var(--heal);
+}
+
+/* De très loin, une cité voisine n'est qu'un point bleu (vert pour ta guilde), comme les camps. */
+.neighbour-dot-halo,
+.neighbour-dot {
+  fill: none;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.neighbour-dot-halo {
+  stroke: var(--map-halo);
+  stroke-width: min(calc(var(--inv-zoom, 1) * 9px), 160px);
+}
+
+.neighbour-dot {
+  stroke: #9ec0e6;
+  stroke-width: min(calc(var(--inv-zoom, 1) * 6.5px), 115px);
+}
+
+.neighbour-dot.allied {
+  stroke: var(--heal);
 }
 
 .band-base,

@@ -17,6 +17,7 @@ const {
   elsewhere,
   busy,
   guild,
+  neighbours,
   login,
   register,
   logout,
@@ -100,6 +101,7 @@ watch(
     :notice="notice"
     :offline="offline"
     :player="player"
+    :neighbours="neighbours"
     @upgrade="upgrade"
     @research="research"
     @train="train"

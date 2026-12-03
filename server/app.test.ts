@@ -3,12 +3,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { RAID_SPEED } from '../src/game/config.ts'
-import { raidGatesAround } from '../src/game/geography.ts'
+import { GEOGRAPHY, freeStart, levelOf, placeKey, raidGatesAround } from '../src/game/geography.ts'
 import {
+  armySize,
   distance,
   emptyArmy,
   getBuilding,
   newGame,
+  startMarch,
   upgradeDuration,
   type Band,
   type GameState,
@@ -177,7 +179,8 @@ describe('la partie', () => {
 
     const started = await server.call('POST', '/api/game', { token, body: { race: 'elves' } })
     expect(started.status).toBe(201)
-    expect(started.data.game).toEqual(newGame('elves', T0))
+    // Sa cité prend la place libre que lui donne le monde partagé.
+    expect(started.data.game).toEqual(newGame('elves', T0, T0, freeStart(new Set(), T0)!))
     expect((await server.call('POST', '/api/game', { token, body: { race: 'orcs' } })).status).toBe(409)
     expect((await server.call('GET', '/api/game', { token })).data.game.race).toBe('elves')
   })
@@ -361,6 +364,73 @@ describe('la partie', () => {
       race: 'elves',
       constructions: [],
     })
+  })
+})
+
+describe('le monde partagé', () => {
+  it('chaque nouvelle cité prend une place libre, là où les monstres sont les plus faibles', async () => {
+    const server = testServer()
+    const places: string[] = []
+    for (const name of ['Arthur', 'Merlin', 'Viviane', 'Perceval']) {
+      const token = await server.register(name)
+      const started = await server.call('POST', '/api/game', { token, body: { race: 'humans' } })
+      const city = started.data.game.city
+      expect(GEOGRAPHY.starts.some((start) => placeKey(start) === placeKey(city))).toBe(true)
+      expect(levelOf(city)).toBe(1)
+      places.push(placeKey(city))
+    }
+    expect(new Set(places).size).toBe(places.length)
+  })
+
+  it('deux cités ne partagent pas une place : la plus récente en reçoit une autre, et ses armées rentrent', async () => {
+    const server = testServer()
+    const arthur = await server.register('Arthur')
+    const merlin = await server.register('Merlin')
+    // Deux parties d'avant le monde partagé, à la même place ; celle de Merlin a une armée dehors.
+    const game = { ...richGame({ castle: 3 }), troops: { ...emptyArmy(), warrior: 50 } }
+    const out = startMarch(game, { type: 'point', x: game.city.x + 200, y: game.city.y }, { ...emptyArmy(), warrior: 30 }, T0)
+    server.giveGame('Arthur', game)
+    server.giveGame('Merlin', out)
+    const kept = (await server.call('GET', '/api/game', { token: arthur })).data.game as GameState
+    expect(kept.city).toEqual(game.city)
+    const moved = (await server.call('GET', '/api/game', { token: merlin })).data.game as GameState
+    expect(placeKey(moved.city)).not.toBe(placeKey(game.city))
+    expect(GEOGRAPHY.starts.some((start) => placeKey(start) === placeKey(moved.city))).toBe(true)
+    // Ses armées sont rentrées avec leurs troupes ; le reste n'a pas bougé.
+    expect(moved.armies).toEqual([])
+    expect(armySize(moved.troops)).toBe(50)
+    expect(moved.levels).toEqual(out.levels)
+    // Une fois partie, elle garde sa nouvelle place.
+    const again = (await server.call('GET', '/api/game', { token: merlin })).data.game as GameState
+    expect(again.city).toEqual(moved.city)
+  })
+
+  it('chaque joueur voit les cités de ses voisins, avec leur Château et leur guilde', async () => {
+    const server = testServer()
+    const tokens: Record<string, string> = {}
+    for (const name of ['Arthur', 'Merlin', 'Viviane']) {
+      tokens[name] = await server.register(name)
+      await server.call('POST', '/api/game', { token: tokens[name], body: { race: 'humans' } })
+    }
+    // Merlin agrandit son Château et fonde une guilde.
+    const merlin = (await server.call('GET', '/api/game', { token: tokens.Merlin })).data.game as GameState
+    server.giveGame('Merlin', { ...merlin, resources: { ...merlin.resources, gold: 1e6 }, levels: { ...merlin.levels, castle: 5 } })
+    const guild = { name: 'Les Compagnons', tag: 'ABC', emblem: '🦁', description: '', open: true }
+    expect((await server.call('POST', '/api/guilds', { token: tokens.Merlin, body: guild })).status).toBe(201)
+
+    const seen = await server.call('GET', '/api/world', { token: tokens.Arthur })
+    expect(seen.status).toBe(200)
+    const cities = seen.data.cities as { name: string; x: number; y: number; castle: number; guild: unknown }[]
+    // Pas la sienne : celles des autres, chacune à sa place.
+    expect(cities.map((city) => city.name).sort()).toEqual(['Merlin', 'Viviane'])
+    expect(cities.find((city) => city.name === 'Merlin')).toMatchObject({
+      x: merlin.city.x,
+      y: merlin.city.y,
+      castle: 5,
+      guild: { name: 'Les Compagnons', tag: 'ABC', emblem: '🦁' },
+    })
+    expect(cities.find((city) => city.name === 'Viviane')?.guild).toBeNull()
+    expect((await server.call('GET', '/api/world')).status).toBe(401)
   })
 })
 

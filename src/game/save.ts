@@ -34,7 +34,6 @@ import { ENCAMPMENTS, GEOGRAPHY, soloStart } from './geography.ts'
 import {
   CAMP_BASE_GROWTH,
   addResources,
-  allySurvivors,
   armySize,
   emptyArmy,
   emptyResources,
@@ -44,6 +43,7 @@ import {
   getMonster,
   getUnit,
   noAttributes,
+  relocateCity,
   type AllyFighter,
   type Band,
   type Battle,
@@ -163,33 +163,7 @@ const STARTS = new Set(GEOGRAPHY.starts.map((start) => `${start.x},${start.y}`))
 function onSharedMap(state: GameState): GameState {
   const placed = STARTS.has(`${state.city.x},${state.city.y}`)
   if (placed && !onLostCamp(state)) return state
-  // Les survivants de chaque armée en pleine bataille.
-  const survivors = new Map<number, Army>()
-  for (const battle of state.battles) {
-    for (const ally of battle.allies) if (ally.army !== null) survivors.set(ally.army, allySurvivors(ally).troops)
-  }
-  const troops = { ...state.troops }
-  let resources = state.resources
-  for (const army of state.armies) {
-    const back = survivors.get(army.id) ?? army.troops
-    for (const id of UNIT_IDS) troops[id] += back[id]
-    resources = addResources(resources, army.load)
-  }
-  return {
-    ...state,
-    city: placed ? state.city : soloStart(state.seed),
-    troops,
-    resources,
-    armies: [],
-    battles: [],
-    bands: [],
-    nodes: [],
-    camps: [],
-    nextBandAt: state.updatedAt,
-    nextNodeAt: state.updatedAt,
-    nextCampAt: state.updatedAt,
-    encampments: {},
-  }
+  return relocateCity(state, placed ? state.city : soloStart(state.seed))
 }
 
 /**

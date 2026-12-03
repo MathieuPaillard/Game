@@ -26,8 +26,11 @@ import {
 } from '../game/rules'
 import { foeName } from './battleLog'
 
-/** Ce qui est choisi sur la carte : une cible (camp, bande, gisement), ou une de tes armées. */
-export type Selection = { kind: 'target'; target: Target } | { kind: 'army'; id: number }
+/**
+ * Ce qui est choisi sur la carte : une cible (camp, bande, gisement), une de tes armées, ou la cité d'un autre
+ * joueur (par son compte).
+ */
+export type Selection = { kind: 'target'; target: Target } | { kind: 'army'; id: number } | { kind: 'neighbour'; id: number }
 
 export const STATUS_ICONS: Record<ArmyStatus, string> = {
   marching: '🚩',
