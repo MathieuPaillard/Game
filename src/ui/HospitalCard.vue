@@ -99,7 +99,7 @@ function heal() {
       <p class="works-label">En soins : {{ healing.troops }} · {{ formatDuration(healing.left) }}</p>
     </div>
 
-    <form v-if="woundedIds.length" class="heal-form" @submit.prevent="heal">
+    <form v-if="woundedIds.length" id="heal-form" class="heal-form" @submit.prevent="heal">
       <h4 class="group-title">Blessés qui attendent</h4>
       <div v-for="id in woundedIds" :key="id" class="pick">
         <label :for="`heal-${id}`">
@@ -113,19 +113,25 @@ function heal() {
           :label="`${getUnit(id).name} à soigner`"
         />
       </div>
-      <ul v-if="count > 0" class="cost" aria-label="Coût des soins">
-        <li v-for="c in cost" :key="c.id" :class="{ short: state.resources[c.id] < c.amount }">
-          <span aria-hidden="true">{{ RESOURCES[c.id].icon }}</span> {{ formatAmount(c.amount) }}
-          <span class="sr-only">{{ RESOURCES[c.id].name }}</span>
-        </li>
-        <li class="muted"><span aria-hidden="true">⏱</span> {{ formatDuration(duration) }}</li>
-      </ul>
-      <p v-if="!check.ok" class="reason">{{ check.reason }}</p>
-      <button class="btn" type="submit" :disabled="!check.ok">
-        Soigner{{ count > 0 ? ` ${count} blessé${count > 1 ? 's' : ''}` : '' }}
-      </button>
     </form>
     <p v-else-if="!healing" class="muted">Aucun blessé pour l’instant.</p>
+
+    <!-- Les soins : leur coût et leur bouton, collés en bas du panneau -->
+    <div v-if="woundedIds.length" class="action-bar">
+      <div class="action-info">
+        <ul v-if="count > 0" class="cost" aria-label="Coût des soins">
+          <li v-for="c in cost" :key="c.id" :class="{ short: state.resources[c.id] < c.amount }">
+            <span aria-hidden="true">{{ RESOURCES[c.id].icon }}</span> {{ formatAmount(c.amount) }}
+            <span class="sr-only">{{ RESOURCES[c.id].name }}</span>
+          </li>
+          <li class="muted"><span aria-hidden="true">⏱</span> {{ formatDuration(duration) }}</li>
+        </ul>
+        <p v-if="!check.ok" class="reason">{{ check.reason }}</p>
+      </div>
+      <button class="btn" type="submit" form="heal-form" :disabled="!check.ok">
+        Soigner{{ count > 0 ? ` ${count} blessé${count > 1 ? 's' : ''}` : '' }}
+      </button>
+    </div>
   </section>
 </template>
 

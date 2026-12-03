@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { MAX_RANK, RANK_STEP, RESOURCES, RESOURCE_IDS, type BuildingDef } from '../game/config'
+import { MAX_RANK, RANK_STEP, RESOURCES, RESOURCE_IDS, SECOND_CONSTRUCTION_CASTLE_LEVEL, type BuildingDef } from '../game/config'
 import {
   buildingOutput,
   checkUpgrade,
   constructionOf,
+  getRace,
+  maxConstructions,
   maxLevelOf,
   rankNumeral,
   rankOpen,
@@ -16,8 +18,11 @@ import {
 } from '../game/rules'
 import { formatAmount, formatDuration } from './format'
 
+// Ce qu'un bâtiment fait et ce que son amélioration apporte ; son coût et son bouton dans la barre d'action, collée en
+// bas du panneau. Son nom et son niveau sont dans l'en-tête du panneau.
 const props = defineProps<{ building: BuildingDef; state: GameState; now: number }>()
 const emit = defineEmits<{ upgrade: [] }>()
+const race = computed(() => getRace(props.state.race))
 
 const level = computed(() => props.state.levels[props.building.id])
 const target = computed(() => level.value + 1)
@@ -59,16 +64,9 @@ const palier = computed(() => {
 </script>
 
 <template>
-  <article class="plaque" :class="{ empty: level === 0, working: works, wide: building.id === 'castle' }">
-    <header class="plaque-head">
-      <span class="plaque-icon" aria-hidden="true">{{ building.icon }}</span>
-      <div>
-        <h2 class="plaque-name">{{ building.name }}</h2>
-        <p class="plaque-level">{{ level > 0 ? `Niveau ${level}` : 'Pas encore construit' }}</p>
-      </div>
-    </header>
-
+  <article class="plaque" :class="{ empty: level === 0, working: works }">
     <p class="muted">{{ building.description }}</p>
+    <p v-if="level === 0" class="plaque-level">Pas encore construit</p>
 
     <p v-if="building.produces" class="plaque-output">
       {{ RESOURCES[building.produces].icon }} {{ formatAmount(outputNow) }}/h
@@ -83,8 +81,19 @@ const palier = computed(() => {
       À l’abri des pillards : <strong>{{ formatAmount(safeNow) }}</strong> de chaque ressource
       <span v-if="!maxed" class="muted">→ {{ formatAmount(safeNext) }} au niveau {{ target }}</span>
     </p>
+    <template v-if="building.id === 'castle'">
+      <p>
+        Chantiers en cours :
+        <strong>{{ state.constructions.length }} / {{ maxConstructions(state) }}</strong
+        ><template v-if="maxConstructions(state) === 1">
+          · un second chantier s’ouvrira au Château niveau {{ SECOND_CONSTRUCTION_CASTLE_LEVEL }}</template
+        >.
+      </p>
+      <p class="muted">{{ race.name }} : {{ race.bonuses.join(' · ') }}</p>
+    </template>
 
-    <div class="plaque-foot">
+    <!-- L'action principale, collée en bas du panneau : le chantier en cours, ou son coût et son bouton -->
+    <div class="action-bar">
       <div v-if="works" class="works" role="status">
         <div class="progress"><span class="progress-fill" :style="{ width: `${progress * 100}%` }"></span></div>
         <p class="works-label">Niveau {{ works.targetLevel }} en construction · {{ formatDuration(remaining) }}</p>
@@ -93,15 +102,17 @@ const palier = computed(() => {
       <p v-else-if="maxed" class="muted">Niveau maximum atteint</p>
 
       <template v-else>
-        <ul class="cost" aria-label="Coût">
-          <li v-for="item in cost" :key="item.id" :class="{ short: state.resources[item.id] < item.amount }">
-            <span aria-hidden="true">{{ RESOURCES[item.id].icon }}</span>
-            {{ formatAmount(item.amount) }}
-            <span class="sr-only">{{ RESOURCES[item.id].name }}</span>
-          </li>
-          <li class="muted"><span aria-hidden="true">⏱</span> {{ formatDuration(duration) }}</li>
-        </ul>
-        <p v-if="reason" class="reason">{{ reason }}</p>
+        <div class="action-info">
+          <ul class="cost" aria-label="Coût">
+            <li v-for="item in cost" :key="item.id" :class="{ short: state.resources[item.id] < item.amount }">
+              <span aria-hidden="true">{{ RESOURCES[item.id].icon }}</span>
+              {{ formatAmount(item.amount) }}
+              <span class="sr-only">{{ RESOURCES[item.id].name }}</span>
+            </li>
+            <li class="muted"><span aria-hidden="true">⏱</span> {{ formatDuration(duration) }}</li>
+          </ul>
+          <p v-if="reason" class="reason">{{ reason }}</p>
+        </div>
         <button class="btn" type="button" :disabled="!check.ok" @click="emit('upgrade')">
           {{ level === 0 ? 'Construire' : `Améliorer au niveau ${target}` }}
         </button>
@@ -111,15 +122,6 @@ const palier = computed(() => {
 </template>
 
 <style scoped>
-/* Le Château, cœur de la cité, occupe toute une rangée. */
-.plaque.wide {
-  grid-column: 1 / -1;
-}
-
-.plaque.wide .plaque-foot {
-  max-width: 26rem;
-}
-
 .plaque-output {
   font-variant-numeric: tabular-nums;
 }

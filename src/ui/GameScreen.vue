@@ -7,7 +7,6 @@ import {
   RESOURCE_IDS,
   ASSAULT_NOTICE_HOURS,
   RAID_CASTLE_LEVEL,
-  SECOND_CONSTRUCTION_CASTLE_LEVEL,
   type Army,
   type BuildingId,
   type AttributeId,
@@ -35,6 +34,7 @@ import {
   getUnit,
   maxArmies,
   maxConstructions,
+  constructionOf,
   netPerHour,
   questProgress,
   siegeOf,
@@ -48,7 +48,7 @@ import {
 import AccountLine from './AccountLine.vue'
 import ArmyCard from './ArmyCard.vue'
 import type { AwayReport } from './away'
-import BuildingCard from './BuildingCard.vue'
+import BuildingPanel from './BuildingPanel.vue'
 import CityMap from './CityMap.vue'
 import DefenseCard from './DefenseCard.vue'
 import DragonCard from './DragonCard.vue'
@@ -69,6 +69,7 @@ import TargetCard from './TargetCard.vue'
 import TrainingList from './TrainingList.vue'
 import WorldMap from './WorldMap.vue'
 import { formatAmount, formatClock, formatDuration } from './format'
+import { MOTIONS, chooseMotion, motion } from './motion'
 import { resourcesText, rewardTitle } from './events'
 import { festivalAt } from '../game/events'
 import type { Point } from './maps'
@@ -167,6 +168,25 @@ const PANEL_LABELS: Record<Panel['kind'], string> = {
   guild: 'Guilde',
   menu: 'Menu',
 }
+
+/** Ce que fait chaque bâtiment qui a une fonction : le nom de son premier onglet. */
+const BUILDING_TASKS: Partial<Record<BuildingId, string>> = {
+  barracks: 'Entraîner',
+  academy: 'Rechercher',
+  mageTower: 'Sorts',
+  walls: 'Défense',
+  hospital: 'Soins',
+  dragonRoost: 'Dragon',
+}
+
+/** L'en-tête du panneau d'un bâtiment : son nom, et son niveau. */
+const panelTitle = computed(() => {
+  const id = buildingId.value
+  if (!id) return null
+  const building = getBuilding(id)
+  const level = props.state.levels[id]
+  return { title: `${building.icon} ${building.name}`, badge: level > 0 ? `niv. ${level}` : 'à construire' }
+})
 
 /** Ouvre un panneau, et montre la carte qui va avec. */
 function open(next: Panel | null) {
@@ -441,6 +461,77 @@ const activities = computed(() => {
   return list
 })
 
+/** Les travaux tiennent en une étiquette, qui se déplie en liste d'un toucher. */
+const worksOpen = ref(false)
+
+/**
+ * Le résumé des travaux : les chantiers occupés sur ceux de la cité, les entraînements, la recherche, les soins,
+ * l'éclosion et les sorts, puis la fin la plus proche.
+ */
+const works = computed(() => {
+  const state = props.state
+  const parts: { icon: string; count: string; words: string }[] = []
+  const plural = (count: number, word: string) => `${count} ${word}${count > 1 ? 's' : ''}`
+  const slots = maxConstructions(state)
+  if (state.constructions.length) {
+    parts.push({ icon: '🔨', count: `${state.constructions.length}/${slots}`, words: `${plural(state.constructions.length, 'chantier')} sur ${slots}` })
+  }
+  if (state.trainings.length) parts.push({ icon: '⚔️', count: `${state.trainings.length}`, words: plural(state.trainings.length, 'entraînement') })
+  if (state.research) parts.push({ icon: '📜', count: '', words: 'une recherche' })
+  if (state.healing) parts.push({ icon: '🩹', count: '', words: 'des soins' })
+  if (state.dragon?.stage === 'hatching') parts.push({ icon: DRAGON_EGG_ICON, count: '', words: 'une éclosion' })
+  if (state.spells.length) parts.push({ icon: '🪄', count: `${state.spells.length}`, words: plural(state.spells.length, 'sort') })
+  const soonest = Math.min(...activities.value.map((activity) => activity.endsAt))
+  return { parts, soonest, words: parts.map((part) => part.words).join(', ') }
+})
+
+/** Les chantiers libres : la cité peut lancer une construction de plus. */
+const freeSlots = computed(() => maxConstructions(props.state) - props.state.constructions.length)
+
+/** Un chantier libre, touché : le bâtiment que demande l'objectif, sinon le Château. */
+function openFreeSlot() {
+  const goal = quest.value?.def.goal
+  const id: BuildingId = goal?.kind === 'building' && !constructionOf(props.state, goal.building) ? goal.building : 'castle'
+  open({ kind: 'building', id })
+}
+
+/** Ce qui peut se terminer pendant qu'on joue, et ce qu'on en dit alors. */
+function worksOf(state: GameState): { key: string; endsAt: number; done: string }[] {
+  const list: { key: string; endsAt: number; done: string }[] = []
+  for (const works of state.constructions) {
+    const building = getBuilding(works.building)
+    list.push({ key: `build-${building.id}-${works.targetLevel}`, endsAt: works.endsAt, done: `🔨 ${building.name} : niveau ${works.targetLevel} terminé` })
+  }
+  if (state.research) {
+    const tech = getTech(state.research.tech)
+    list.push({
+      key: `research-${tech.id}-${state.research.targetLevel}`,
+      endsAt: state.research.endsAt,
+      done: `📜 ${tech.name}${tech.maxLevel > 1 ? ` : niveau ${state.research.targetLevel}` : ''} trouvé`,
+    })
+  }
+  for (const training of state.trainings) {
+    const unit = getUnit(training.unit)
+    list.push({ key: `train-${unit.id}-${training.endsAt}`, endsAt: training.endsAt, done: `⚔️ ${unit.name} : +${formatAmount(training.count)}` })
+  }
+  if (state.healing) {
+    const count = armySize(state.healing.troops)
+    list.push({ key: `heal-${state.healing.endsAt}`, endsAt: state.healing.endsAt, done: `🩹 ${count} blessé${count > 1 ? 's' : ''} guéri${count > 1 ? 's' : ''}` })
+  }
+  return list
+}
+
+// Un travail qui se termine pendant qu'on joue s'annonce : « 🔨 Ferme : niveau 3 terminé ».
+watch(
+  () => props.state,
+  (state, before) => {
+    if (!before || state === before) return
+    const left = new Set(worksOf(state).map((work) => work.key))
+    const done = worksOf(before).filter((work) => !left.has(work.key) && work.endsAt <= state.updatedAt)
+    if (done.length) flash(done.map((work) => work.done).join(' · '), true)
+  },
+)
+
 const armies = computed(() =>
   props.state.armies.map((army) => ({
     id: army.id,
@@ -608,7 +699,33 @@ onBeforeUnmount(() => {
               <span class="text">Tourne l’écran : jeu en paysage</span>
               <span class="tag" aria-hidden="true">✕</span>
             </button>
-            <ul v-if="activities.length" class="activities" aria-label="En cours dans la cité">
+            <!-- Les travaux : une étiquette qui les résume (dépliée, une étiquette par travail), et les chantiers libres -->
+            <div v-if="activities.length || freeSlots > 0 || (state.trial && canFinish)" class="hud-works">
+              <button
+                v-if="activities.length"
+                type="button"
+                class="hud-chip works-chip"
+                :aria-expanded="worksOpen"
+                :aria-label="`En cours : ${works.words}. Le prochain finit dans ${formatDuration(works.soonest - now)}`"
+                @click="worksOpen = !worksOpen"
+              >
+                <span v-for="part in works.parts" :key="part.icon" class="works-part" aria-hidden="true">
+                  {{ part.icon }}<span v-if="part.count" class="works-count">{{ part.count }}</span>
+                </span>
+                <span class="tag" aria-hidden="true">{{ formatClock(works.soonest - now) }}</span>
+                <span class="tag" aria-hidden="true">{{ worksOpen ? '▴' : '▾' }}</span>
+              </button>
+              <button v-if="freeSlots > 0" type="button" class="hud-chip free-slot" @click="openFreeSlot">
+                <span aria-hidden="true">＋</span>
+                <span class="text">{{ freeSlots > 1 ? `${freeSlots} chantiers sont libres` : 'Un chantier est libre' }}</span>
+              </button>
+              <!-- Le mode d'essai : achever tout de suite les chantiers, recherches, entraînements, soins et l'éclosion -->
+              <button v-if="state.trial && canFinish" type="button" class="hud-chip trial-finish" @click="emit('finish')">
+                <span aria-hidden="true">⏩</span>
+                <span class="text">Tout terminer</span>
+              </button>
+            </div>
+            <ul v-if="worksOpen && activities.length" class="activities" aria-label="En cours dans la cité">
               <li v-for="activity in activities" :key="activity.key">
                 <button
                   type="button"
@@ -619,13 +736,6 @@ onBeforeUnmount(() => {
                 >
                   <span aria-hidden="true">{{ activity.icon }}</span>
                   <span class="tag">{{ formatClock(activity.endsAt - now) }}</span>
-                </button>
-              </li>
-              <!-- Le mode d'essai : achever tout de suite les chantiers, recherches, entraînements, soins et l'éclosion -->
-              <li v-if="state.trial && canFinish">
-                <button type="button" class="hud-chip trial-finish" @click="emit('finish')">
-                  <span aria-hidden="true">⏩</span>
-                  <span class="text">Tout terminer</span>
                 </button>
               </li>
             </ul>
@@ -731,46 +841,42 @@ onBeforeUnmount(() => {
         </div>
       </main>
 
-      <SidePanel v-if="panel" :key="panelKey" class="side" :label="PANEL_LABELS[panel.kind]" @close="open(null)">
-        <template v-if="buildingId">
-          <BuildingCard
-            :key="buildingId"
-            :building="getBuilding(buildingId)"
-            :state="state"
-            :now="now"
-            @upgrade="emit('upgrade', buildingId)"
-          />
-          <template v-if="buildingId === 'castle'">
-            <p>
-              Chantiers en cours :
-              <strong>{{ state.constructions.length }} / {{ maxConstructions(state) }}</strong
-              ><template v-if="maxConstructions(state) === 1">
-                · un second chantier s’ouvrira au Château niveau {{ SECOND_CONSTRUCTION_CASTLE_LEVEL }}</template
-              >.
-            </p>
-            <p class="muted">{{ race.name }} : {{ race.bonuses.join(' · ') }}</p>
-          </template>
+      <SidePanel
+        v-if="panel"
+        :key="panelKey"
+        class="side"
+        :label="PANEL_LABELS[panel.kind]"
+        :title="panelTitle?.title"
+        :badge="panelTitle?.badge"
+        @close="open(null)"
+      >
+        <!-- Un bâtiment : sa fonction d'abord, puis son amélioration, dans deux onglets -->
+        <BuildingPanel
+          v-if="buildingId"
+          :key="buildingId"
+          :building="getBuilding(buildingId)"
+          :state="state"
+          :now="now"
+          :task="BUILDING_TASKS[buildingId]"
+          :task-at-zero="buildingId === 'walls' || buildingId === 'dragonRoost'"
+          @upgrade="emit('upgrade', buildingId)"
+        >
           <TrainingList
-            v-else-if="buildingId === 'barracks' && state.levels.barracks > 0"
+            v-if="buildingId === 'barracks'"
             :state="state"
             :now="now"
             @train="(unit, count) => emit('train', unit, count)"
           />
           <ResearchPanel
-            v-else-if="buildingId === 'academy' && state.levels.academy > 0"
+            v-else-if="buildingId === 'academy'"
             :state="state"
             :now="now"
             @research="(tech) => emit('research', tech)"
           />
-          <SpellList
-            v-else-if="buildingId === 'mageTower' && state.levels.mageTower > 0"
-            :state="state"
-            :now="now"
-            @cast="(spell) => emit('cast', spell)"
-          />
+          <SpellList v-else-if="buildingId === 'mageTower'" :state="state" :now="now" @cast="(spell) => emit('cast', spell)" />
           <DefenseCard v-else-if="buildingId === 'walls'" :state="state" :now="now" @show-raid="showRaid" />
           <HospitalCard
-            v-else-if="buildingId === 'hospital' && state.levels.hospital > 0"
+            v-else-if="buildingId === 'hospital'"
             :state="state"
             :now="now"
             @heal="(troops) => emit('heal', troops)"
@@ -782,7 +888,7 @@ onBeforeUnmount(() => {
             @hatch="emit('hatch')"
             @show-army="(id) => open({ kind: 'army', id })"
           />
-        </template>
+        </BuildingPanel>
 
         <GarrisonCard
           v-else-if="panel.kind === 'garrison'"
@@ -844,6 +950,22 @@ onBeforeUnmount(() => {
           <button v-if="canFullscreen" class="btn" type="button" @click="toggleFullscreen">
             {{ fullscreen ? 'Quitter le plein écran' : 'Plein écran' }}
           </button>
+          <div class="motion" role="group" aria-labelledby="motion-title">
+            <p id="motion-title" class="motion-title">Animations</p>
+            <div class="motion-choices">
+              <button
+                v-for="choice in MOTIONS"
+                :key="choice.id"
+                class="motion-choice"
+                type="button"
+                :aria-pressed="motion === choice.id"
+                @click="chooseMotion(choice.id)"
+              >
+                {{ choice.label }}
+              </button>
+            </div>
+            <p class="muted">{{ MOTIONS.find((choice) => choice.id === motion)?.hint }}</p>
+          </div>
           <div v-if="player === null" class="trial">
             <p class="muted">
               Mode d’essai : tes troupes et ton dragon frappent et encaissent {{ TRIAL_BOOST }} fois plus, pour tester
@@ -1024,6 +1146,36 @@ onBeforeUnmount(() => {
 .trial-finish {
   border-color: var(--gilt);
   color: var(--gilt);
+}
+
+/* Les travaux : leur résumé, les chantiers libres, et « Tout terminer » en mode d'essai, l'un sous l'autre. */
+.hud-works {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  max-width: 100%;
+}
+
+.works-chip {
+  gap: 0.5rem;
+}
+
+.works-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  white-space: nowrap;
+}
+
+.works-count {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Un chantier libre : une étiquette dorée en pointillés, qui invite à bâtir. */
+.hud-chip.free-slot {
+  color: var(--gilt);
+  border: 1px dashed var(--gilt);
 }
 
 .activities,
@@ -1244,6 +1396,42 @@ onBeforeUnmount(() => {
   padding-top: 0.6rem;
   border-top: 1px solid var(--seam);
   width: 100%;
+}
+
+/* Le réglage des animations : trois boutons côte à côte, celui du moment en or. */
+.motion {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  width: 100%;
+}
+
+.motion-title {
+  font-weight: 700;
+}
+
+.motion-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.motion-choice {
+  min-height: 44px;
+  padding: 0.4rem 0.9rem;
+  color: var(--parchment);
+  background: var(--stone-raised);
+  border: 1px solid var(--seam);
+  border-radius: 999px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.motion-choice[aria-pressed='true'] {
+  color: var(--gilt-deep);
+  background: var(--gilt);
+  border-color: var(--gilt);
 }
 
 /* --- « Bon retour » --- */

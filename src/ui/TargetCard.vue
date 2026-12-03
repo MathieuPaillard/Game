@@ -253,6 +253,8 @@ const sidePercent = Math.round(SIDE_ATTACK_BONUS * 100)
 const width = computed(() => frontRank(props.state))
 const rearPercent = Math.round(REAR_ATTACK_BONUS * 100)
 const check = computed(() => checkMarch(props.state, props.target, { ...selection }, hero.value, takeDragon.value))
+/** Les troupes choisies pour la nouvelle armée. */
+const sentCount = computed(() => armySize({ ...selection }))
 
 function send() {
   if (check.value.ok) emit('march', { ...selection }, hero.value, takeDragon.value)
@@ -274,7 +276,7 @@ const fieldArmies = computed(() =>
 </script>
 
 <template>
-  <article v-if="info" class="plaque">
+  <article v-if="info" class="plaque target-card">
     <header class="plaque-head">
       <span class="plaque-icon" aria-hidden="true">
         {{ info.kind === 'node' ? NODE_KINDS[info.resource].icon : foes[0]?.monster.icon }}
@@ -412,7 +414,7 @@ const fieldArmies = computed(() =>
       </ul>
     </section>
 
-    <form v-if="!blocked" class="send" @submit.prevent="send">
+    <form v-if="!blocked" :id="`send-${info.key}`" class="send" @submit.prevent="send">
       <h3 class="sub-title">Nouvelle armée, depuis la cité</h3>
       <fieldset v-if="freeHeroes.length" class="hero-pick">
         <legend>Héros à sa tête</legend>
@@ -478,16 +480,25 @@ const fieldArmies = computed(() =>
         </p>
         <ManaList :casters="sentMana" />
       </template>
-      <p v-if="!check.ok" class="reason">{{ check.reason }}</p>
-      <button class="btn" type="submit" :disabled="!check.ok">
-        {{ info.kind === 'node' ? 'Récolter' : info.kind === 'band' && info.raid ? 'Intercepter' : 'Attaquer' }}
-      </button>
     </form>
     <p v-else class="reason">{{ blocked }}</p>
+
+    <!-- Le départ de la nouvelle armée, collé en bas du panneau : on le voit sans défiler -->
+    <div v-if="!blocked" class="action-bar">
+      <p class="reason">{{ check.ok ? `${formatAmount(sentCount)} troupe${sentCount > 1 ? 's' : ''}` : check.reason }}</p>
+      <button class="btn" type="submit" :form="`send-${info.key}`" :disabled="!check.ok">
+        {{ info.kind === 'node' ? 'Récolter' : info.kind === 'band' && info.raid ? 'Intercepter' : 'Attaquer' }}
+      </button>
+    </div>
   </article>
 </template>
 
 <style scoped>
+/* La fiche remplit le panneau : la barre d'action se pose en bas, et y reste quand il défile. */
+.target-card {
+  flex: 1 0 auto;
+}
+
 .foes {
   list-style: none;
   margin: 0;

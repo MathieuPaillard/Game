@@ -1,14 +1,19 @@
 <script setup lang="ts">
 // Le panneau qui s'ouvre à côté de la carte (ou sous elle, quand l'écran est tenu en hauteur) :
-// il montre ce qu'on vient de toucher, et ce qu'on peut en faire.
-defineProps<{ label: string }>()
+// il montre ce qu'on vient de toucher, et ce qu'on peut en faire. Son en-tête dit ce qu'il montre : le nom de ce
+// qu'on a touché (et son niveau) quand on le donne, sinon sa sorte (« Bâtiment », « Rapports »…).
+defineProps<{ label: string; title?: string; badge?: string }>()
 const emit = defineEmits<{ close: [] }>()
 </script>
 
 <template>
-  <aside class="panel" :aria-label="label">
+  <aside class="panel" :aria-label="title ?? label">
     <header class="panel-head">
-      <p class="eyebrow">{{ label }}</p>
+      <h2 v-if="title" class="panel-title">
+        <span class="panel-name">{{ title }}</span>
+        <span v-if="badge" class="panel-badge">{{ badge }}</span>
+      </h2>
+      <p v-else class="eyebrow">{{ label }}</p>
       <button class="panel-close" type="button" aria-label="Fermer le panneau" @click="emit('close')">✕</button>
     </header>
     <div class="panel-body">
@@ -38,6 +43,30 @@ const emit = defineEmits<{ close: [] }>()
   padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
   background: var(--stone-raised);
   border-bottom: 1px solid var(--seam);
+}
+
+.panel-title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.panel-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 700 1.35rem/1.15 var(--font-display);
+}
+
+.panel-badge {
+  flex: none;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faded);
 }
 
 .panel-close {

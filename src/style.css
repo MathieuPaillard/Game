@@ -334,6 +334,82 @@ button:focus-visible {
   font: 700 1.6rem/1.1 var(--font-display);
 }
 
+/* --- La fiche sans défiler : des onglets en haut du panneau, la barre d'action collée en bas --- */
+
+/* Les onglets d'un panneau (la fonction d'un bâtiment, puis son amélioration) restent en haut quand il défile. */
+.tabs {
+  position: sticky;
+  top: -0.9rem;
+  z-index: 2;
+  display: flex;
+  margin: -0.9rem -0.9rem 0;
+  background: var(--stone);
+  border-bottom: 1px solid var(--seam);
+}
+
+.tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 44px;
+  padding: 0.4rem 0.6rem;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--faded);
+  font: 700 0.95rem/1.2 var(--font-body);
+  cursor: pointer;
+}
+
+.tab[aria-selected='true'] {
+  color: var(--parchment);
+  border-bottom-color: var(--gilt);
+}
+
+/* Un point doré : il y a quelque chose à faire dans cet onglet (une amélioration possible, par exemple). */
+.tab-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--gilt);
+}
+
+/* La barre d'action d'un panneau : ce que coûte l'action principale, et son bouton, toujours visibles en bas du
+   panneau, même quand il défile. Elle se pose au bas du panneau quand il ne défile pas. */
+.action-bar {
+  position: sticky;
+  bottom: -0.9rem;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.8rem;
+  margin: auto -0.9rem -0.9rem;
+  padding: 0.6rem 0.9rem;
+  padding-bottom: max(0.6rem, env(safe-area-inset-bottom, 0px));
+  background: var(--stone-raised);
+  border-top: 1px solid var(--seam);
+  box-shadow: 0 -6px 14px rgba(0, 0, 0, 0.35);
+}
+
+.action-bar .action-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.action-bar .btn {
+  margin-left: auto;
+}
+
+.action-bar .works {
+  flex: 1;
+}
+
 .notice {
   padding: 1rem;
   border: 1px dashed var(--seam);
@@ -1069,30 +1145,35 @@ svg.map text {
   color: var(--gilt);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    transition-duration: 0ms !important;
-    animation-duration: 0ms !important;
-  }
+/* Les animations, réglées dans le Menu (voir motion.ts, qui pose `data-motion` sur la page).
+   « Économes » : les boucles du décor s'arrêtent (elles occupent un téléphone modeste sans arrêt) ; ce qui
+   renseigne s'anime encore : les combats (dégâts, coups, flammes, soins) et les alertes (siège, raid, armée
+   encerclée). Les nuages, les fumées et les étincelles, qui ne sont que du décor, disparaissent. */
+:root[data-motion='light']
+  :is(.river-light, .campfire, .walker.walking, .swing, .hammer, .mana-glow, .busy, .festive, .breathe, .wobble, .zzz, .spot-ring, .chase-line) {
+  animation: none !important;
+}
 
-  /* Sans mouvement, les dégâts de chaque manche restent affichés, immobiles (leur animation finissait
-     invisible), comme les petits mots et la bannière d'un héros ; les étincelles, les coups qui volent,
-     les croix des soigneurs et les nuages, qui ne sont que du mouvement, disparaissent. */
-  .float-damage,
-  .float-tag,
-  .skill-banner {
-    animation: none !important;
-    opacity: 1;
-  }
+:root[data-motion='light'] :is(.cloud, .puff, .spark) {
+  display: none;
+}
 
-  .spark,
-  .shot-flight,
-  .heal-rise,
-  .cloud,
-  .flame-burst,
-  .spell-burst {
-    display: none;
-  }
+/* « Aucune » (choisi d'office quand le téléphone demande moins d'animations) : plus rien ne bouge. Les dégâts
+   de chaque manche restent affichés, immobiles (leur animation finissait invisible), comme les petits mots et
+   la bannière d'un héros ; les étincelles, les coups qui volent, les croix des soigneurs et les nuages, qui ne
+   sont que du mouvement, disparaissent. */
+:root[data-motion='none'] *,
+:root[data-motion='none'] *::before,
+:root[data-motion='none'] *::after {
+  transition-duration: 0ms !important;
+  animation-duration: 0ms !important;
+}
+
+:root[data-motion='none'] :is(.float-damage, .float-tag, .skill-banner) {
+  animation: none !important;
+  opacity: 1;
+}
+
+:root[data-motion='none'] :is(.spark, .shot-flight, .heal-rise, .cloud, .flame-burst, .spell-burst) {
+  display: none;
 }
