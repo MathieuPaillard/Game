@@ -37,7 +37,8 @@ const race = (process.argv[3] ?? 'humans') as RaceId
 if (!RACES.some((r) => r.id === race)) throw new Error(`Race inconnue : ${race}`)
 
 /** Les bâtiments utiles au bâtisseur : tous, sauf l'Aire du dragon (elle ne sert qu'au dragon). */
-const OTHERS = BUILDINGS.map((b) => b.id).filter((id) => id !== 'castle' && id !== 'dragonRoost')
+// (La Maison de la guilde ne sert qu'en guilde : un bâtisseur seul ne la monte pas.)
+const OTHERS = BUILDINGS.map((b) => b.id).filter((id) => id !== 'castle' && id !== 'dragonRoost' && id !== 'guildHall')
 
 function upgrade(state: GameState, id: BuildingId, now: number): GameState | null {
   return checkUpgrade(state, id).ok ? startUpgrade(state, id, now) : null

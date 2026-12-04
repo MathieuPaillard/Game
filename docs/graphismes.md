@@ -49,6 +49,7 @@ Pour chaque image : le nom du fichier à utiliser, puis ce qu'il faut écrire ap
 | `batiment-aire-dragon.png` | Bâtiment : un piton rocheux sombre, creusé d'une grande alcôve où rougeoient des braises, avec un nid de branches calcinées. |
 | `batiment-hopital.png` | Bâtiment : une longue maison de pierre blanche au toit d'ardoise, une bannière à croix rouge au-dessus de la porte, des lits de paille sous un auvent et des herbes qui sèchent. |
 | `batiment-entrepot.png` | Bâtiment : un grand entrepôt de bois et de pierre au toit de tuiles, portes ouvertes sur des sacs de grain, des tonneaux, des rondins et des caisses. |
+| `batiment-maison-guilde.png` | Bâtiment : une grande halle de pierre et de bois à colombages, aux portes larges ouvertes, des bannières de couleurs différentes pendues à sa façade, une longue table visible à l'intérieur. |
 
 ### Races
 
@@ -126,6 +127,10 @@ Et pour les grandes recherches qui ouvrent ces rangs :
 | `lieu-temple.png` | Élément de carte, vu de trois quarts : un temple de pierre blanche à colonnes, coiffé d'un dôme de bronze, sur une terrasse dallée. |
 | `lieu-grand-temple.png` | Élément de carte, vu de trois quarts : un grand temple aux toits dorés, avec des escaliers monumentaux et deux statues de gardiens. |
 | `lieu-autel.png` | Élément de carte, vu de trois quarts : l'Autel des Anciens, un bloc de pierre veiné d'or, d'où monte une colonne de lumière dorée. |
+| `guilde-fort.png` | Élément de carte, vu de trois quarts : un fort carré de pierre grise, à quatre tours crénelées, une grande bannière vierge au sommet (le blason de la guilde s'y posera). |
+| `guilde-tour.png` | Élément de carte, vu de trois quarts : une tour de guet élancée en pierre et en bois, coiffée d'un toit pointu, une bannière vierge flottant au vent. |
+| `guilde-chantier.png` | Élément de carte, vu de trois quarts : des échafaudages de bois autour de premières pierres, une grue et des outils, pour un fort ou une tour en chantier. |
+| `pierre-passage.png` | Objet : une pierre ronde et lisse, bleu nuit, gravée d'une spirale de runes argentées qui luisent doucement. |
 
 ### Créatures légendaires
 

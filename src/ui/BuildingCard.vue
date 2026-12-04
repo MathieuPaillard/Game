@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { MAX_RANK, RANK_STEP, RESOURCES, RESOURCE_IDS, SECOND_CONSTRUCTION_CASTLE_LEVEL, type BuildingDef } from '../game/config'
+import {
+  GUILD_HALL_BOOST,
+  MAX_RANK,
+  RANK_STEP,
+  RESOURCES,
+  RESOURCE_IDS,
+  SECOND_CONSTRUCTION_CASTLE_LEVEL,
+  type BuildingDef,
+} from '../game/config'
+import { guildHallHelps } from '../game/guilds'
 import {
   buildingOutput,
   checkUpgrade,
@@ -48,6 +57,16 @@ const outputNow = computed(() => buildingOutput(props.state, props.building, lev
 const outputNext = computed(() => buildingOutput(props.state, props.building, target.value))
 // L'Entrepôt : ce qu'il met à l'abri des pillards, de chaque ressource, maintenant et au niveau suivant.
 const safeNow = computed(() => protectedAmount(props.state))
+
+/** Ce que la Maison de la guilde ajoute aux recherches de la guilde, à ce niveau (0,05 : 5 %). */
+function hallBoost(at: number): number {
+  return GUILD_HALL_BOOST * at
+}
+
+/** 0,075 → « 7,5 % », à la française. */
+function formatPercent(share: number): string {
+  return `${(Math.round(share * 1000) / 10).toLocaleString('fr-FR')} %`
+}
 const safeNext = computed(() => protectedAmount(props.state, target.value))
 /**
  * Le Château : le prochain palier (les niveaux 10, 20, 30 et 40), que seul passe le Château dont la
@@ -77,6 +96,17 @@ const palier = computed(() => {
       recherche « {{ palier.tech.name }} », à l’Académie niveau {{ palier.level }} avec la Caserne au même niveau. Elle
       ouvre le rang {{ rankNumeral(palier.rank) }} de tes troupes.
     </p>
+    <template v-if="building.id === 'guildHall'">
+      <p class="plaque-output">
+        Aides par demande d’entraide : <strong>+{{ guildHallHelps(level) }}</strong>
+        <span v-if="!maxed" class="muted">→ +{{ guildHallHelps(target) }} au niveau {{ target }}</span>
+      </p>
+      <p class="plaque-output">
+        Recherches de la guilde : <strong>+{{ formatPercent(hallBoost(level)) }}</strong>
+        <span v-if="!maxed" class="muted">→ +{{ formatPercent(hallBoost(target)) }} au niveau {{ target }}</span>
+      </p>
+      <p v-if="!state.guild" class="muted">Tu n’es dans aucune guilde : pour l’instant, elle ne te sert à rien.</p>
+    </template>
     <p v-if="building.id === 'warehouse'" class="plaque-output">
       À l’abri des pillards : <strong>{{ formatAmount(safeNow) }}</strong> de chaque ressource
       <span v-if="!maxed" class="muted">→ {{ formatAmount(safeNext) }} au niveau {{ target }}</span>

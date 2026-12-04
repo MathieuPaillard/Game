@@ -4,7 +4,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { GameState } from '../src/game/rules.ts'
 import type { Point } from '../src/game/config.ts'
-import { GUILD_TABLES, guildStore } from './guildStore.ts'
+import { GUILD_TABLES, TERRITORY_TABLES, guildStore } from './guildStore.ts'
 
 /**
  * Les versions successives de la base. Pour la faire évoluer, on ajoute une étape à la fin de
@@ -42,6 +42,10 @@ const MIGRATIONS = [
      city_y = json_extract(state, '$.city.y'),
      castle = coalesce(json_extract(state, '$.levels.castle'), 0);
    CREATE INDEX games_by_place ON games (city_x, city_y);`,
+  // Le territoire des guildes : leurs forts et leurs tours.
+  TERRITORY_TABLES,
+  // Les aides en plus que donne la Maison de la guilde de celui qui demande, retenues avec sa demande.
+  'ALTER TABLE guild_helps ADD COLUMN hall_helps INTEGER NOT NULL DEFAULT 0;',
 ]
 
 /** La cité d'un autre joueur, sur la carte du monde partagé : son compte, son nom, sa place, son Château et sa guilde. */

@@ -39,6 +39,9 @@ import {
   INVASION_SHARE,
   MAX_EVENT_REWARDS,
   TIER_REWARD_HOURS,
+  TIER_STONES,
+  GUILD_HALL_BOOST,
+  TRAVEL_STONE,
   type ActivityId,
   type InvasionThemeId,
   BAND_AGGRO_MAX_LEVEL,
@@ -230,6 +233,7 @@ import {
   type Attributes,
   CHEST_MAX,
   ITEM_DROPS,
+  STONE_DROPS,
   ITEM_KINDS,
   ITEM_LEVEL_STEP,
   RARITIES,
@@ -375,7 +379,7 @@ export interface ContractProgress {
 }
 
 /** Une récompense d'événement reçue : un palier d'un défi, un contrat rempli, ou un raid du grand assaut repoussé. */
-export type EventReward = { at: number; resources: Partial<Resources> } & (
+export type EventReward = { at: number; resources: Partial<Resources>; /** Des pierres de passage en plus. */ stones?: number } & (
   | { kind: 'tier'; challenge: string; tier: number }
   | { kind: 'contract'; day: number; contract: ActivityId }
   | { kind: 'assault' }
@@ -841,6 +845,8 @@ export interface GameState {
   heroes: Hero[]
   /** Le coffre de la cité : les objets qui attendent un héros (CHEST_MAX au plus). */
   items: Item[]
+  /** Les pierres de passage de la cité : chacune la téléporte une fois sur le territoire de sa guilde (TRAVEL_STONE). */
+  travelStones: number
   /** Le dragon (ou son œuf), une fois gagné par une quête ; null avant. */
   dragon: Dragon | null
   /** Les armées sorties de la cité, sur la carte des alentours : pas plus que maxArmies(). */
@@ -927,6 +933,7 @@ export function newGame(race: RaceId, now: number, seed = now, city: Point = sol
     trainings: [],
     heroes: [],
     items: [],
+    travelStones: 0,
     dragon: null,
     armies: [],
     battles: [],
@@ -1013,6 +1020,25 @@ export function relocateCity(state: GameState, city: Point): GameState {
     encampments: {},
   }
   return populate(moved, at)
+}
+
+/**
+ * Se téléporter sur le territoire de sa guilde : il faut une pierre de passage, des armées toutes rentrées, et une
+ * cité qui n'est pas assiégée. (Le serveur choisit la place, sur le territoire : voir territory.ts.)
+ */
+export function checkTeleport(state: GameState): Check {
+  if (state.travelStones < 1) return { ok: false, reason: `Il te faut une ${TRAVEL_STONE.name.toLowerCase()}` }
+  if (siegeOf(state)) return { ok: false, reason: 'La cité est assiégée' }
+  if (state.armies.length > 0) return { ok: false, reason: 'Tes armées doivent d’abord rentrer à la cité' }
+  return { ok: true }
+}
+
+/** La cité se téléporte à cette place : elle y prend sa nouvelle place (relocateCity), et use une pierre de passage. */
+export function teleportCity(state: GameState, place: Point, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkTeleport(current)
+  if (!check.ok) throw new Error(check.reason)
+  return { ...relocateCity(current, place), travelStones: current.travelStones - 1 }
 }
 
 export function emptyResources(): Resources {
@@ -1299,17 +1325,23 @@ export function techBonus(state: GameState, kind: TechEffect['kind'], resource?:
     if (effect.kind === 'production' && (!resource || !effect.resources.includes(resource))) continue
     total += effect.perLevel * state.techs[tech.id]
   }
-  // Les recherches de la guilde comptent comme celles de l'Académie.
+  // Les recherches de la guilde comptent comme celles de l'Académie, renforcées par la Maison de la guilde.
   const guild = state.guild
   if (guild) {
+    const boost = guildHallBoost(state)
     for (const tech of GUILD_TECHS) {
       const effect = tech.effect
       if (effect.kind !== kind || effect.kind === 'rank') continue
       if (effect.kind === 'production' && (!resource || !effect.resources.includes(resource))) continue
-      total += effect.perLevel * (guild.techs[tech.id] ?? 0)
+      total += effect.perLevel * (guild.techs[tech.id] ?? 0) * boost
     }
   }
   return total
+}
+
+/** Ce que la Maison de la guilde multiplie dans les recherches de la guilde : 1 hors de toute guilde, ou sans Maison. */
+export function guildHallBoost(state: GameState): number {
+  return state.guild ? 1 + GUILD_HALL_BOOST * state.levels.guildHall : 1
 }
 
 /**
@@ -1803,6 +1835,7 @@ export function claimQuest(state: GameState, questId: string, now: number): Game
   return {
     ...current,
     resources: addResources(current.resources, quest.reward),
+    travelStones: current.travelStones + (quest.stones ?? 0),
     quests: [...current.quests, questId],
     dragon: egg,
   }
@@ -1821,11 +1854,12 @@ export function productionReward(state: GameState, hours: number): Partial<Resou
   return reward
 }
 
-/** Une récompense d'événement rejoint les réserves, et la liste des dernières récompenses. */
+/** Une récompense d'événement rejoint les réserves (et ses pierres de passage, la cité), et la liste des dernières récompenses. */
 function grantReward(state: GameState, reward: EventReward): GameState {
   return {
     ...state,
     resources: addResources(state.resources, reward.resources),
+    travelStones: state.travelStones + (reward.stones ?? 0),
     eventRewards: [reward, ...state.eventRewards].slice(0, MAX_EVENT_REWARDS),
   }
 }
@@ -1840,8 +1874,10 @@ function addChallengePoints(state: GameState, challenge: ChallengeInstance, amou
   let next = state
   while (tiers < thresholds.length && points >= thresholds[tiers] - 1e-9) {
     const resources = productionReward(next, TIER_REWARD_HOURS[tiers] * boost)
+    // Le dernier palier donne aussi une pierre de passage.
+    const stones = TIER_STONES[tiers] ?? 0
     tiers++
-    next = grantReward(next, { kind: 'tier', challenge: challenge.id, tier: tiers, at, resources })
+    next = grantReward(next, { kind: 'tier', challenge: challenge.id, tier: tiers, at, resources, ...(stones > 0 ? { stones } : {}) })
   }
   // On ne garde que les défis encore en cours.
   const live = new Set(challengesAt(at).map((c) => c.id))
@@ -2319,6 +2355,23 @@ function itemDrop(state: GameState, battleId: number, foe: FoeFighter): Omit<Ite
   }
   const itemKind = ITEM_KINDS[Math.floor(chance(...key, 'sorte') * ITEM_KINDS.length)]
   return { kind: itemKind.id, rarity: rarity.id, level }
+}
+
+/**
+ * Un camp, un chef ou le seigneur d'un grand campement vaincu laisse-t-il une pierre de passage ? Tiré au sort
+ * (toujours le même pour la même bataille et le même adversaire), selon STONE_DROPS. Elle rejoint aussitôt la cité.
+ */
+function stoneDrop(state: GameState, battleId: number, foe: FoeFighter): boolean {
+  const kind = foe.foe
+  const odds =
+    kind.type === 'camp'
+      ? STONE_DROPS.camp
+      : kind.type === 'band' && kind.kind === 'warlord'
+        ? STONE_DROPS.warlord
+        : kind.type === 'band' && CHIEF_KINDS.includes(kind.kind)
+          ? STONE_DROPS.chief
+          : 0
+  return odds > 0 && chance(state.seed, battleId, foe.ref, 'pierre') < odds
 }
 
 /** Des objets trouvés rejoignent le coffre de la cité ; plein (CHEST_MAX), chacun est fondu aussitôt en or. */
@@ -4334,7 +4387,9 @@ function foeFalls(state: GameState, battleId: number, ref: string, at: number): 
     undefined,
   )
   const item: Item | null = drop && finder ? { id: state.nextId, ...drop } : null
-  let next = updateBattle(item ? { ...state, nextId: state.nextId + 1 } : state, {
+  // Une pierre de passage, plus rarement : elle rejoint aussitôt la cité.
+  const stones = state.travelStones + (stoneDrop(state, battleId, foe) ? 1 : 0)
+  let next = updateBattle(item ? { ...state, nextId: state.nextId + 1, travelStones: stones } : { ...state, travelStones: stones }, {
     ...battle,
     foes: battle.foes.filter((f) => f.ref !== ref),
     allies: battle.allies.map((ally, i) => ({

@@ -6,21 +6,24 @@ import GuildChat from './GuildChat.vue'
 import GuildHelp from './GuildHelp.vue'
 import GuildJoin from './GuildJoin.vue'
 import GuildMembers from './GuildMembers.vue'
+import GuildTerritory from './GuildTerritory.vue'
 import GuildTreasury from './GuildTreasury.vue'
 import { useGuild } from './guild'
 
 // La page de la guilde (en ligne seulement) : sans guilde, en trouver ou en fonder une ; dans une guilde,
-// ses onglets Membres, Discussion, Entraide et Trésor. Ouverte, elle se relit toutes les 5 secondes.
+// ses onglets Membres, Discussion, Entraide, Trésor et Territoire. Ouverte, elle se relit toutes les 5 secondes.
 defineProps<{ state: GameState; now: number }>()
+const emit = defineEmits<{ showStructure: [id: number] }>()
 const guild = useGuild()
 const page = computed(() => guild?.page.value ?? null)
 
-type Tab = 'members' | 'chat' | 'help' | 'treasury'
+type Tab = 'members' | 'chat' | 'help' | 'treasury' | 'territory'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'members', label: 'Membres' },
   { id: 'chat', label: 'Discussion' },
   { id: 'help', label: 'Entraide' },
   { id: 'treasury', label: 'Trésor' },
+  { id: 'territory', label: 'Territoire' },
 ]
 const tab = ref<Tab>('members')
 
@@ -78,7 +81,8 @@ onUnmounted(() => window.clearInterval(timer))
       <GuildMembers v-if="tab === 'members'" :page="page" :now="now" />
       <GuildChat v-else-if="tab === 'chat'" :messages="page.messages" />
       <GuildHelp v-else-if="tab === 'help'" :page="page" :state="state" :now="now" />
-      <GuildTreasury v-else :page="page" :state="state" :now="now" />
+      <GuildTreasury v-else-if="tab === 'treasury'" :page="page" :state="state" :now="now" />
+      <GuildTerritory v-else :page="page" :state="state" :now="now" @show="(id) => emit('showStructure', id)" />
     </template>
   </section>
 </template>

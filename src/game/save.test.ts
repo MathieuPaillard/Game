@@ -76,6 +76,8 @@ describe('restoreState', () => {
       { ...game, camps: [{ ...game.camps[0], growth: 'beaucoup' }] },
       { ...game, camps: [{ ...game.camps[0], position: { x: 'loin', y: 3 } }] },
       { ...game, nextCampAt: 'bientôt' },
+      { ...game, travelStones: 'deux' },
+      { ...game, travelStones: -1 },
     ]
     for (const saved of broken) expect(restoreState(JSON.parse(JSON.stringify(saved)))).toBeNull()
   })
@@ -469,6 +471,8 @@ describe('restoreState', () => {
       // Avant l'hôpital, personne n'était blessé.
       wounded: emptyArmy(),
       healing: null,
+      // Avant les pierres de passage, personne n'en avait.
+      travelStones: 0,
     })
     expect(state?.reports[0]).toMatchObject({
       // Avant que les camps aient une sorte, chacun était seul de la sienne, et portait son nom.

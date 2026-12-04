@@ -1,9 +1,10 @@
 // Les échanges avec le serveur du jeu (voir server/app.ts pour la liste des adresses).
 
 import type { Action } from '../game/actions'
-import type { GuildRankId, GuildTechId, RaceId, Resources } from '../game/config'
+import type { GuildRankId, GuildTechId, Point, RaceId, Resources, StructureKind } from '../game/config'
 import type { GuildResearch } from '../game/guilds'
 import type { GameState, HelpWork } from '../game/rules'
+import type { GuildStructure } from '../game/territory'
 
 /** L'adresse du serveur. Vide (le cas normal) : le serveur est sur le même site que le jeu. */
 const SERVER_URL: string = import.meta.env.VITE_SERVER_URL ?? ''
@@ -132,6 +133,8 @@ export type GuildPage =
       requests: { id: number; name: string; at: number }[]
       helps: GuildHelp[]
       messages: GuildMessage[]
+      /** Le territoire de la guilde : son fort et ses tours, finis ou en chantier. */
+      structures: GuildStructure[]
     }
 
 /** Ce qu'on choisit en fondant une guilde, ou en changeant ses réglages. */
@@ -152,6 +155,13 @@ export interface Neighbour {
   y: number
   castle: number
   guild: { id: number; name: string; tag: string; emblem: string } | null
+}
+
+/** Un fort ou une tour d'une guilde sur la carte, avec de quoi la reconnaître : son nom, son sigle, son blason. */
+export interface MapStructure extends GuildStructure {
+  guildName: string
+  tag: string
+  emblem: string
 }
 
 /** La réponse d'une demande à la guilde : la partie, quand elle a changé (un don, une entrée, un départ…). */
@@ -180,6 +190,13 @@ export const guildServer = {
   helpAll: (token: string) => call<WithGame & { helped: number }>('POST', 'guild/help-all', { token, body: {} }),
   give: (token: string, resources: Partial<Resources>) => call<WithGame>('POST', 'guild/treasury', { token, body: { resources } }),
   research: (token: string, tech: GuildTechId) => call<WithGame>('POST', 'guild/research', { token, body: { tech } }),
+  /** Mettre en chantier le fort ou une tour, à cet endroit. */
+  build: (token: string, kind: StructureKind, place: Point) =>
+    call<WithGame & { id: number }>('POST', 'guild/structures', { token, body: { kind, x: place.x, y: place.y } }),
+  demolish: (token: string, id: number) => call<WithGame>('DELETE', `guild/structures/${id}`, { token }),
+  /** Installer sa cité sur le territoire, à la place libre la plus proche de cet endroit (une pierre de passage). */
+  teleport: (token: string, place: Point) =>
+    call<WithGame>('POST', 'guild/teleport', { token, body: { x: Math.round(place.x), y: Math.round(place.y) } }),
 }
 
 export const server = {
@@ -193,6 +210,6 @@ export const server = {
   act: (token: string, action: Action) =>
     call<{ ok: boolean; reason?: string; game: GameState; now: number }>('POST', 'game/actions', { token, body: action }),
   restart: (token: string) => call<void>('DELETE', 'game', { token }),
-  /** Les cités des autres joueurs autour de la sienne. */
-  world: (token: string) => call<{ cities: Neighbour[]; now: number }>('GET', 'world', { token }),
+  /** Autour de sa cité : celles des autres joueurs, et les forts et les tours des guildes. */
+  world: (token: string) => call<{ cities: Neighbour[]; structures: MapStructure[]; now: number }>('GET', 'world', { token }),
 }

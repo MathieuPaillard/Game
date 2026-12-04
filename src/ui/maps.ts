@@ -163,6 +163,8 @@ export const CITY_PLOTS: Record<BuildingId, Point> = {
   warehouse: { x: 840, y: 165 },
   // L'Hôpital, au sud-ouest, près des champs, au calme hors de l'enceinte.
   hospital: { x: 300, y: 610 },
+  // La Maison de la guilde, à l'ouest, au bout d'une route qui passe entre la Caserne et la Scierie.
+  guildHall: { x: 200, y: 290 },
 }
 
 /** Dans la cité, on peut aussi toucher la garnison (les troupes au repos) et le quartier des héros. */
@@ -221,7 +223,12 @@ export const CITY_DECOR = {
     ...scatter(11, 18, 760, 880, 520, 110),
   ]
     .filter(outsideWall)
-    .filter(farFrom([CITY_PLOTS.sawmill, CITY_PLOTS.quarry, CITY_PLOTS.dragonRoost, CITY_PLOTS.warehouse, CITY_PLOTS.hospital], 100))
+    .filter(
+      farFrom(
+        [CITY_PLOTS.sawmill, CITY_PLOTS.quarry, CITY_PLOTS.dragonRoost, CITY_PLOTS.warehouse, CITY_PLOTS.hospital, CITY_PLOTS.guildHall],
+        100,
+      ),
+    )
     .sort((a, b) => a.y - b.y),
 }
 

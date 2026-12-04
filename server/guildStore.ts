@@ -1,11 +1,12 @@
 // Les guildes dans la base du serveur : les guildes elles-mêmes (avec leur trésor et leurs recherches),
-// leurs membres, les demandes d'entrée, la discussion et les demandes d'aide. Les tables sont créées par
-// la deuxième étape de MIGRATIONS, dans db.ts.
+// leurs membres, les demandes d'entrée, la discussion, les demandes d'aide, et leur territoire (leurs forts et
+// leurs tours). Les tables sont créées par la deuxième et la quatrième étape de MIGRATIONS, dans db.ts.
 
 import type { DatabaseSync } from 'node:sqlite'
-import { GUILD_MESSAGES_KEPT, type GuildRankId, type GuildTechId, type Resources } from '../src/game/config.ts'
+import { GUILD_MESSAGES_KEPT, type GuildRankId, type GuildTechId, type Point, type Resources, type StructureKind } from '../src/game/config.ts'
 import type { GuildResearch } from '../src/game/guilds.ts'
 import type { HelpWork } from '../src/game/rules.ts'
+import type { GuildStructure } from '../src/game/territory.ts'
 
 export const GUILD_TABLES = `
   CREATE TABLE guilds (
@@ -58,6 +59,28 @@ export const GUILD_TABLES = `
   );
   CREATE INDEX guild_helps_by_guild ON guild_helps (guild_id);
 `
+
+/** Le territoire des guildes : leurs forts et leurs tours, sur la carte commune. */
+export const TERRITORY_TABLES = `
+  CREATE TABLE guild_structures (
+    id INTEGER PRIMARY KEY,
+    guild_id INTEGER NOT NULL REFERENCES guilds (id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    x INTEGER NOT NULL,
+    y INTEGER NOT NULL,
+    started_at INTEGER NOT NULL,
+    ends_at INTEGER NOT NULL
+  );
+  CREATE INDEX guild_structures_by_guild ON guild_structures (guild_id);
+  CREATE INDEX guild_structures_by_place ON guild_structures (x, y);
+`
+
+/** Un bâtiment d'une guilde, avec de quoi la reconnaître sur la carte : son nom, son sigle, son blason. */
+export interface MapStructure extends GuildStructure {
+  guildName: string
+  tag: string
+  emblem: string
+}
 
 export interface Guild {
   id: number
@@ -113,6 +136,8 @@ export interface HelpRequest {
   endsAt: number
   /** Les comptes qui ont déjà aidé. */
   helpers: number[]
+  /** Les aides en plus que donne la Maison de la guilde de celui qui demande (au moment de sa demande). */
+  hallHelps: number
   createdAt: number
 }
 
@@ -146,6 +171,18 @@ function toMember(row: Row): Member {
   }
 }
 
+function toStructure(row: Row): GuildStructure {
+  return {
+    id: Number(row.id),
+    guild: Number(row.guild_id),
+    kind: String(row.kind) as StructureKind,
+    x: Number(row.x),
+    y: Number(row.y),
+    startedAt: Number(row.started_at),
+    endsAt: Number(row.ends_at),
+  }
+}
+
 function toHelp(row: Row): HelpRequest {
   return {
     id: Number(row.id),
@@ -157,6 +194,7 @@ function toHelp(row: Row): HelpRequest {
     duration: Number(row.duration),
     endsAt: Number(row.ends_at),
     helpers: JSON.parse(String(row.helpers)),
+    hallHelps: Number(row.hall_helps ?? 0),
     createdAt: Number(row.created_at),
   }
 }
@@ -224,8 +262,8 @@ export function guildStore(db: DatabaseSync) {
       `SELECT * FROM (SELECT * FROM guild_messages WHERE guild_id = ? AND id > ? ORDER BY id DESC LIMIT ?) ORDER BY id`,
     ),
     addHelp: db.prepare(
-      `INSERT INTO guild_helps (guild_id, account_id, work, started_at, duration, ends_at, helpers, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, '[]', ?) RETURNING id`,
+      `INSERT INTO guild_helps (guild_id, account_id, work, started_at, duration, ends_at, helpers, created_at, hall_helps)
+       VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?) RETURNING id`,
     ),
     helpsFor: db.prepare(
       `SELECT guild_helps.*, accounts.name FROM guild_helps JOIN accounts ON accounts.id = guild_helps.account_id
@@ -239,6 +277,18 @@ export function guildStore(db: DatabaseSync) {
     deleteHelp: db.prepare('DELETE FROM guild_helps WHERE id = ?'),
     deleteHelpsOf: db.prepare('DELETE FROM guild_helps WHERE account_id = ?'),
     deleteEndedHelps: db.prepare('DELETE FROM guild_helps WHERE guild_id = ? AND ends_at <= ?'),
+    addStructure: db.prepare(
+      'INSERT INTO guild_structures (guild_id, kind, x, y, started_at, ends_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id',
+    ),
+    findStructure: db.prepare('SELECT * FROM guild_structures WHERE id = ?'),
+    structuresOf: db.prepare('SELECT * FROM guild_structures WHERE guild_id = ? ORDER BY id'),
+    structuresNear: db.prepare(
+      `SELECT guild_structures.*, guilds.name AS guild_name, guilds.tag, guilds.emblem
+       FROM guild_structures JOIN guilds ON guilds.id = guild_structures.guild_id
+       WHERE guild_structures.x BETWEEN ? AND ? AND guild_structures.y BETWEEN ? AND ? ORDER BY guild_structures.id`,
+    ),
+    deleteStructure: db.prepare('DELETE FROM guild_structures WHERE id = ?'),
+    deleteStructuresOf: db.prepare('DELETE FROM guild_structures WHERE guild_id = ?'),
   }
 
   return {
@@ -369,8 +419,16 @@ export function guildStore(db: DatabaseSync) {
       }))
     },
 
-    addHelp(guildId: number, accountId: number, work: HelpWork, startedAt: number, endsAt: number, now: number): number {
-      const row = sql.addHelp.get(guildId, accountId, JSON.stringify(work), startedAt, endsAt - startedAt, endsAt, now)
+    addHelp(
+      guildId: number,
+      accountId: number,
+      work: HelpWork,
+      startedAt: number,
+      endsAt: number,
+      now: number,
+      hallHelps = 0,
+    ): number {
+      const row = sql.addHelp.get(guildId, accountId, JSON.stringify(work), startedAt, endsAt - startedAt, endsAt, now, hallHelps)
       return Number(row?.id)
     },
 
@@ -395,6 +453,41 @@ export function guildStore(db: DatabaseSync) {
 
     deleteHelpsOf(accountId: number) {
       sql.deleteHelpsOf.run(accountId)
+    },
+
+    /** Un fort ou une tour mis en chantier ; renvoie son numéro. */
+    addStructure(guildId: number, kind: StructureKind, place: Point, startedAt: number, endsAt: number): number {
+      const row = sql.addStructure.get(guildId, kind, place.x, place.y, startedAt, endsAt)
+      return Number(row?.id)
+    },
+
+    findStructure(id: number): GuildStructure | null {
+      const row = sql.findStructure.get(id)
+      return row ? toStructure(row) : null
+    },
+
+    /** Les bâtiments d'une guilde, dans l'ordre où ils ont été mis en chantier. */
+    structuresOf(guildId: number): GuildStructure[] {
+      return sql.structuresOf.all(guildId).map(toStructure)
+    },
+
+    /** Les bâtiments de toutes les guildes à moins de `reach` d'un point (sur chaque axe : un carré autour de lui). */
+    structuresNear(place: Point, reach: number): MapStructure[] {
+      return sql.structuresNear.all(place.x - reach, place.x + reach, place.y - reach, place.y + reach).map((row) => ({
+        ...toStructure(row),
+        guildName: String(row.guild_name),
+        tag: String(row.tag),
+        emblem: String(row.emblem),
+      }))
+    },
+
+    deleteStructure(id: number) {
+      sql.deleteStructure.run(id)
+    },
+
+    /** Tout le territoire d'une guilde tombe (son fort démoli). */
+    deleteStructuresOf(guildId: number) {
+      sql.deleteStructuresOf.run(guildId)
     },
   }
 }

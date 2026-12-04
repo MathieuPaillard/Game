@@ -1,7 +1,16 @@
 // Les événements, pour l'affichage : le nom d'un défi d'après son identifiant, les contrats en mots, et
 // les récompenses reçues.
 
-import { CHALLENGE_THEMES, CONTRACT_GOALS, FESTIVALS, RESOURCES, RESOURCE_IDS, type ActivityId, type Resources } from '../game/config'
+import {
+  CHALLENGE_THEMES,
+  CONTRACT_GOALS,
+  FESTIVALS,
+  RESOURCES,
+  RESOURCE_IDS,
+  TRAVEL_STONE,
+  type ActivityId,
+  type Resources,
+} from '../game/config'
 import type { EventReward } from '../game/rules'
 import { formatAmount } from './format'
 
@@ -27,10 +36,12 @@ export const CONTRACT_TEXTS: Record<ActivityId, { icon: string; text: string }> 
 }
 
 /** Des ressources en quelques mots : « 🌾 1 200 · 🪵 900 ». */
-export function resourcesText(resources: Partial<Resources>): string {
-  return RESOURCE_IDS.filter((id) => (resources[id] ?? 0) >= 1)
-    .map((id) => `${RESOURCES[id].icon} ${formatAmount(resources[id] ?? 0)}`)
-    .join(' · ')
+export function resourcesText(resources: Partial<Resources>, stones = 0): string {
+  return [
+    ...RESOURCE_IDS.filter((id) => (resources[id] ?? 0) >= 1).map((id) => `${RESOURCES[id].icon} ${formatAmount(resources[id] ?? 0)}`),
+    // Des pierres de passage, avec la récompense : « 🌀 1 ».
+    ...(stones > 0 ? [`${TRAVEL_STONE.icon} ${stones}`] : []),
+  ].join(' · ')
 }
 
 /** D'où vient une récompense d'événement : « Palier 2 de La Grande Chasse », un contrat, le grand assaut. */

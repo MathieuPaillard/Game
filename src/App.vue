@@ -18,6 +18,7 @@ const {
   busy,
   guild,
   neighbours,
+  structures,
   login,
   register,
   logout,
@@ -102,6 +103,7 @@ watch(
     :offline="offline"
     :player="player"
     :neighbours="neighbours"
+    :structures="structures"
     @upgrade="upgrade"
     @research="research"
     @train="train"

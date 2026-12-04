@@ -14,6 +14,7 @@ import {
   ServerError,
   serverNow,
   type GuildPage,
+  type MapStructure,
   type Neighbour,
   type Session,
 } from './api'
@@ -215,6 +216,8 @@ export function useGame() {
       if (game && lastInLine()) receive(game)
     })
     await refreshGuild()
+    // Un fort bâti ou démoli, une cité téléportée : la carte change aussi.
+    void refreshWorld()
     return answer.value
   }
 
@@ -224,12 +227,16 @@ export function useGame() {
 
   /** Les cités des autres joueurs autour de la sienne, sur la grande carte (aucune sans compte). */
   const neighbours = shallowRef<Neighbour[]>([])
+  /** Les forts et les tours des guildes alentour, et la terre qu'ils tiennent. */
+  const structures = shallowRef<MapStructure[]>([])
   let worldReadAt = 0
 
   async function refreshWorld() {
     worldReadAt = Date.now()
     const answer = await readServer((token) => server.world(token))
-    if (answer && session) neighbours.value = answer.cities
+    if (!answer || !session) return
+    neighbours.value = answer.cities
+    structures.value = answer.structures ?? []
   }
 
   /** Applique un ordre du joueur, s'il est possible à cet instant. */
@@ -288,6 +295,7 @@ export function useGame() {
     awayReport.value = null
     guildPage.value = null
     neighbours.value = []
+    structures.value = []
     notice.value = message
     offline.value = false
     screen.value = 'account'
@@ -347,6 +355,7 @@ export function useGame() {
     /** La guilde : seulement en ligne (sans compte, ses demandes ne font rien). */
     guild,
     neighbours,
+    structures,
     login: (name: string, password: string) => enter(() => server.login(name, password)),
     register: (name: string, password: string) => enter(() => server.register(name, password)),
     logout,

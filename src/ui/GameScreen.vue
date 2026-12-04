@@ -7,6 +7,7 @@ import {
   RESOURCE_IDS,
   ASSAULT_NOTICE_HOURS,
   RAID_CASTLE_LEVEL,
+  TRAVEL_STONE,
   type Army,
   type BuildingId,
   type AttributeId,
@@ -46,7 +47,7 @@ import {
   type Target,
 } from '../game/rules'
 import AccountLine from './AccountLine.vue'
-import type { Neighbour } from './api'
+import type { MapStructure, Neighbour } from './api'
 import ArmyCard from './ArmyCard.vue'
 import type { AwayReport } from './away'
 import BuildingPanel from './BuildingPanel.vue'
@@ -67,6 +68,8 @@ import ResourceBar from './ResourceBar.vue'
 import SidePanel from './SidePanel.vue'
 import SpellList from './SpellList.vue'
 import NeighbourCard from './NeighbourCard.vue'
+import PlaceCard from './PlaceCard.vue'
+import StructureCard from './StructureCard.vue'
 import TargetCard from './TargetCard.vue'
 import TrainingList from './TrainingList.vue'
 import WorldMap from './WorldMap.vue'
@@ -74,6 +77,8 @@ import { formatAmount, formatClock, formatDuration } from './format'
 import { MOTIONS, chooseMotion, motion } from './motion'
 import { resourcesText, rewardTitle } from './events'
 import { festivalAt } from '../game/events'
+import { can } from '../game/guilds'
+import { getStructure, nearestBuildable } from '../game/territory'
 import type { Point } from './maps'
 import type { CitySelection, Panel } from './screen'
 import { STATUS_ICONS, armyStatusText, chasers, incomingRaids, type Selection } from './world'
@@ -91,6 +96,8 @@ const props = defineProps<{
   player: string | null
   /** Les cités des autres joueurs autour de la sienne (en ligne). */
   neighbours: Neighbour[]
+  /** Les forts et les tours des guildes alentour (en ligne). */
+  structures: MapStructure[]
 }>()
 const emit = defineEmits<{
   upgrade: [building: BuildingId]
@@ -120,6 +127,9 @@ const emit = defineEmits<{
 
 const CITY: Target = { type: 'city' }
 
+/** Les panneaux de ce qu'on touche aux alentours. */
+const WORLD_PANELS: Panel['kind'][] = ['target', 'army', 'neighbour', 'structure', 'place']
+
 // --- Ce qu'on regarde : la cité ou ses alentours, et le panneau ouvert ---
 
 const view = ref<'city' | 'world'>('city')
@@ -131,6 +141,7 @@ const panel = computed<Panel | null>(() => {
   if (!current) return null
   if (current.kind === 'army') return getArmy(props.state, current.id) ? current : null
   if (current.kind === 'neighbour') return props.neighbours.some((city) => city.id === current.id) ? current : null
+  if (current.kind === 'structure') return props.structures.some((structure) => structure.id === current.id) ? current : null
   if (current.kind === 'target') {
     const target = current.target
     if (target.type === 'band' && !getBand(props.state, target.band)) return null
@@ -147,7 +158,7 @@ const citySelection = computed<CitySelection | null>(() => {
 })
 const worldSelection = computed<Selection | null>(() => {
   const current = panel.value
-  return current && (current.kind === 'target' || current.kind === 'army' || current.kind === 'neighbour') ? current : null
+  return current && WORLD_PANELS.includes(current.kind) ? (current as Selection) : null
 })
 const buildingId = computed(() => (panel.value?.kind === 'building' ? panel.value.id : null))
 const target = computed(() => (panel.value?.kind === 'target' ? panel.value.target : null))
@@ -156,12 +167,23 @@ const neighbour = computed(() => {
   const current = panel.value
   return current?.kind === 'neighbour' ? props.neighbours.find((city) => city.id === current.id) : undefined
 })
+const structure = computed(() => {
+  const current = panel.value
+  return current?.kind === 'structure' ? props.structures.find((s) => s.id === current.id) : undefined
+})
+const place = computed(() => {
+  const current = panel.value
+  return current?.kind === 'place' ? { x: current.x, y: current.y } : null
+})
 
 /** Un panneau neuf à chaque nouveau contenu : il s'ouvre toujours en haut de sa page. */
 const panelKey = computed(() => {
   const current = panel.value
   if (!current) return ''
-  if (current.kind === 'building' || current.kind === 'army' || current.kind === 'neighbour') return `${current.kind}-${current.id}`
+  if (current.kind === 'building' || current.kind === 'army' || current.kind === 'neighbour' || current.kind === 'structure') {
+    return `${current.kind}-${current.id}`
+  }
+  if (current.kind === 'place') return `place-${current.x}-${current.y}`
   return current.kind === 'target' ? `target-${targetKey(current.target)}` : current.kind
 })
 
@@ -172,6 +194,8 @@ const PANEL_LABELS: Record<Panel['kind'], string> = {
   target: 'Aux alentours',
   army: 'Armée',
   neighbour: 'Cité voisine',
+  structure: 'Territoire',
+  place: 'Cet endroit',
   quest: 'Objectif',
   reports: 'Rapports',
   events: 'Événements',
@@ -203,7 +227,7 @@ function open(next: Panel | null) {
   opened.value = next
   if (!next) return
   if (next.kind === 'building' || next.kind === 'garrison') view.value = 'city'
-  if (next.kind === 'target' || next.kind === 'army' || next.kind === 'neighbour') view.value = 'world'
+  if (WORLD_PANELS.includes(next.kind)) view.value = 'world'
   if (next.kind === 'reports') seenReportAt.value = props.state.reports[0]?.at ?? 0
   if (next.kind === 'events') seenRewardAt.value = props.state.eventRewards[0]?.at ?? 0
 }
@@ -274,8 +298,8 @@ function selectInWorld(selection: Selection) {
   if (selection.kind === 'army') {
     // Toucher de nouveau l'armée choisie la lâche.
     open(army?.id === selection.id ? null : selection)
-  } else if (selection.kind === 'neighbour') {
-    // La cité d'un autre joueur : on ne peut pas encore y envoyer d'armée, on regarde qui y vit.
+  } else if (selection.kind === 'neighbour' || selection.kind === 'structure' || selection.kind === 'place') {
+    // La cité d'un autre joueur, un fort ou une tour : on ne peut pas encore y envoyer d'armée, on regarde.
     open(selection)
   } else if (army) {
     command(army.id, selection.target)
@@ -286,12 +310,33 @@ function selectInWorld(selection: Selection) {
   }
 }
 
-/** Le sol touché : l'armée choisie y va ; sinon, on ne regarde plus rien. */
+/**
+ * Le sol touché : l'armée choisie y va. Sinon, un panneau ouvert se ferme ; et, dans une guilde, le sol touché
+ * ouvre « Cet endroit » (pour y bâtir, ou s'y installer), à l'endroit où bâtir le plus proche pour qui le peut.
+ */
 function tapWorld(point: Point) {
   const army = selectedArmy.value
-  if (army) command(army.id, { type: 'point', x: Math.round(point.x), y: Math.round(point.y) })
-  else open(null)
+  if (army) {
+    command(army.id, { type: 'point', x: Math.round(point.x), y: Math.round(point.y) })
+    return
+  }
+  const page = guildPage.value
+  if (panel.value || !page?.guild) {
+    open(null)
+    return
+  }
+  const spot = (can(page.me.rank, 'build') && nearestBuildable(point)) || { x: Math.round(point.x), y: Math.round(point.y) }
+  open({ kind: 'place', ...spot })
 }
+
+/** Ce qu'on bâtirait à l'endroit choisi : la terre qu'il tiendrait, montrée sur la carte. */
+const preview = computed(() => {
+  const spot = place.value
+  const page = guildPage.value
+  if (!spot || !page?.guild || !can(page.me.rank, 'build')) return null
+  const kind = page.structures.some((s) => s.kind === 'fort') ? 'tower' : 'fort'
+  return { ...spot, radius: getStructure(kind).radius, icon: getStructure(kind).icon }
+})
 
 // Une nouvelle armée sort de la cité : on la choisit dès qu'elle apparaît, pour la suivre et la diriger.
 let knownArmies: number[] | null = null
@@ -542,6 +587,9 @@ watch(
     const left = new Set(worksOf(state).map((work) => work.key))
     const done = worksOf(before).filter((work) => !left.has(work.key) && work.endsAt <= state.updatedAt)
     if (done.length) flash(done.map((work) => work.done).join(' · '), true)
+    // Une pierre de passage gagnée (un objectif, un palier, un camp vaincu) s'annonce aussi.
+    const found = state.travelStones - before.travelStones
+    if (found > 0) flash(`${TRAVEL_STONE.icon} ${found > 1 ? `${found} ${TRAVEL_STONE.plural.toLowerCase()}` : `Une ${TRAVEL_STONE.name.toLowerCase()}`} !`, true)
   },
 )
 
@@ -663,6 +711,8 @@ onBeforeUnmount(() => {
             :selection="worldSelection"
             :city-name="cityName"
             :neighbours="neighbours"
+            :structures="structures"
+            :preview="preview"
             :guild="guildInfo?.id ?? null"
             @select="selectInWorld"
             @tap="tapWorld"
@@ -938,6 +988,10 @@ onBeforeUnmount(() => {
 
         <NeighbourCard v-else-if="neighbour" :state="state" :city="neighbour" :guild="guildInfo?.id ?? null" />
 
+        <StructureCard v-else-if="structure" :state="state" :now="now" :structure="structure" @flash="flash" />
+
+        <PlaceCard v-else-if="place" :state="state" :now="now" :place="place" :structures="structures" @flash="flash" />
+
         <ArmyCard
           v-else-if="selectedArmy"
           :key="selectedArmy.id"
@@ -954,11 +1008,20 @@ onBeforeUnmount(() => {
 
         <ReportsPanel v-else-if="panel.kind === 'reports'" :state="state" :now="now" />
         <EventsPanel v-else-if="panel.kind === 'events'" :state="state" :now="now" />
-        <GuildPanel v-else-if="panel.kind === 'guild'" :state="state" :now="now" />
+        <GuildPanel
+          v-else-if="panel.kind === 'guild'"
+          :state="state"
+          :now="now"
+          @show-structure="(id) => open({ kind: 'structure', id })"
+        />
 
         <section v-else-if="panel.kind === 'menu'" class="menu" aria-labelledby="menu-title">
           <h2 id="menu-title" class="section-title">{{ cityName }}</h2>
           <p class="muted">{{ race.bonuses.join(' · ') }}</p>
+          <p>
+            {{ TRAVEL_STONE.icon }} {{ TRAVEL_STONE.plural }} : <strong>{{ state.travelStones }}</strong>
+            <span class="muted"> · chacune téléporte ta cité, une fois, sur le territoire de ta guilde.</span>
+          </p>
           <AccountLine :player="player" @logout="emit('logout')" @go-online="emit('goOnline')" />
           <p class="muted">
             Le jeu est pensé pour le mode paysage : sur téléphone, tourne l’écran. Touche un bâtiment, une troupe

@@ -9,8 +9,9 @@
 //   POST   /api/game               commencer une partie   { race } → { game, now }
 //   POST   /api/game/actions       donner un ordre        un ordre (voir actions.ts) → { ok, reason?, game, now }
 //   DELETE /api/game               effacer la partie, pour recommencer
-//   GET    /api/world              les cités des autres joueurs autour de la sienne → { cities, now }
-// Toutes, sauf les deux premières, demandent le jeton de session dans l'en-tête
+//   GET    /api/world              autour de sa cité : celles des autres joueurs, et les forts et les tours
+//                                  des guildes → { cities, structures, now }
+// Les guildes et leur territoire ont leurs adresses dans guilds.ts. Toutes, sauf les deux premières, demandent le jeton de session dans l'en-tête
 // « Authorization: Bearer <jeton> ». `now` est l'heure du serveur : c'est elle qui fait foi.
 
 import { serveStatic } from '@hono/node-server/serve-static'
@@ -22,6 +23,7 @@ import { parseAction, performAction } from '../src/game/actions.ts'
 import { NEIGHBOURS_MAX, NEIGHBOURS_RADIUS, RACES } from '../src/game/config.ts'
 import { freeStart, soloStart } from '../src/game/geography.ts'
 import { advance, newGame, relocateCity, type GameState } from '../src/game/rules.ts'
+import { MAX_STRUCTURE_RADIUS } from '../src/game/territory.ts'
 import { restoreState } from '../src/game/save.ts'
 import {
   PASSWORD_HASHING,
@@ -223,12 +225,25 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
 
   // --- Le monde partagé ---
 
-  /** Les cités des autres joueurs autour de la sienne : leur joueur, leur place, leur Château et leur guilde. */
+  /**
+   * Autour de la cité du joueur : les cités des autres joueurs (leur joueur, leur place, leur Château et leur guilde),
+   * et les forts et les tours des guildes, dont la terre touche ce qu'il peut voir.
+   */
   app.get('/api/world', signedIn, (c) => {
     const account = c.get('account')
     const place = store.placeOf(account.id)
     const cities = place ? store.neighbours(place, account.id, NEIGHBOURS_RADIUS, NEIGHBOURS_MAX) : []
-    return c.json({ cities, now: clock() })
+    const near = place ? store.guilds.structuresNear(place, NEIGHBOURS_RADIUS + MAX_STRUCTURE_RADIUS) : []
+    // Ceux de sa guilde, même loin : on doit pouvoir les trouver pour s'y installer.
+    const member = store.guilds.memberOf(account.id)
+    const guild = member && store.guilds.findGuild(member.guildId)
+    const own = guild
+      ? store.guilds
+          .structuresOf(guild.id)
+          .filter((structure) => !near.some((other) => other.id === structure.id))
+          .map((structure) => ({ ...structure, guildName: guild.name, tag: guild.tag, emblem: guild.emblem }))
+      : []
+    return c.json({ cities, structures: [...near, ...own], now: clock() })
   })
 
   guildRoutes(app, { store, clock, signedIn })

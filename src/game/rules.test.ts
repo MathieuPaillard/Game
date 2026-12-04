@@ -21,6 +21,7 @@ import {
   DRAGON_NATURES,
   TECHS,
   GUILD_TECHS,
+  GUILD_HALL_BOOST,
   ARMOR_SCALE,
   CRITICAL_POWER,
   DRAGON_STATS,
@@ -40,6 +41,7 @@ import {
   VIGOR_HEALTH,
   CHEST_MAX,
   ITEM_DROPS,
+  STONE_DROPS,
   ITEM_KINDS,
   ITEM_LEVEL_STEP,
   RARITIES,
@@ -83,6 +85,7 @@ import {
   FESTIVAL_REWARD_BOOST,
   INVASION_LOOT,
   TIER_REWARD_HOURS,
+  TIER_STONES,
   type ActivityId,
   MAX_LEVEL,
   MAX_NODES,
@@ -289,6 +292,10 @@ import {
   raidMonsters,
   recruitHero,
   relocateCity,
+  guildHallBoost,
+  techBonus,
+  checkTeleport,
+  teleportCity,
   castleTier,
   levelDuration,
   levelScale,
@@ -1550,6 +1557,26 @@ describe('la place de la cité', () => {
     const marched = startMarch(moved, toPoint({ x: elsewhere.x + 150, y: elsewhere.y }), army({ warrior: 5 }), T0)
     expect(marched.armies[0].position).toEqual(elsewhere)
   })
+
+  it('se téléporter use une pierre de passage, et demande des armées rentrées et une cité libre de siège', () => {
+    const game = richGame({}, { warrior: 10 })
+    expect(checkTeleport(game)).toEqual({ ok: false, reason: 'Il te faut une pierre de passage' })
+    expect(() => teleportCity(game, elsewhere, T0)).toThrow()
+    const stoned = { ...game, travelStones: 2 }
+    expect(checkTeleport(stoned)).toEqual({ ok: true })
+    const out = startMarch(stoned, toPoint(nearCity(200)), army({ warrior: 5 }), T0)
+    expect(checkTeleport(out)).toEqual({ ok: false, reason: 'Tes armées doivent d’abord rentrer à la cité' })
+    // Un raid assiège la cité : on ne part pas.
+    const { game: raided } = withRaid(stoned, { wolf: 3 }, 1)
+    const besieged = runUntil(raided, (s) => siegeOf(s) !== undefined && siegeOf(s) !== null)
+    expect(checkTeleport(besieged)).toEqual({ ok: false, reason: 'La cité est assiégée' })
+    // Sinon, la cité s'installe à sa nouvelle place, et la pierre est usée.
+    const moved = teleportCity(stoned, elsewhere, T0 + 1000)
+    expect(moved.city).toEqual(elsewhere)
+    expect(moved.travelStones).toBe(1)
+    expect(moved.updatedAt).toBe(T0 + 1000)
+    expect(patrols(moved).every((band) => distance(band.home, elsewhere) <= CITY_ACTIVITY_RADIUS)).toBe(true)
+  })
 })
 
 describe('les zones d’activité', () => {
@@ -2617,6 +2644,18 @@ describe('les quêtes', () => {
     let all = claimed
     for (const quest of QUESTS.slice(1)) all = claimQuest(reach(all, quest), quest.id, T0)
     expect(currentQuest(all)).toBeNull()
+  })
+
+  it('certains objectifs donnent aussi une pierre de passage', () => {
+    let game = newGame('humans', T0)
+    expect(game.travelStones).toBe(0)
+    let expected = 0
+    for (const quest of QUESTS) {
+      game = claimQuest(reach(game, quest), quest.id, T0)
+      expected += quest.stones ?? 0
+      expect(game.travelStones, quest.id).toBe(expected)
+    }
+    expect(expected).toBeGreaterThan(0)
   })
 
   it('les victoires, les bandes vaincues et les récoltes sont comptées', () => {
@@ -3902,6 +3941,27 @@ describe('les événements', () => {
     expect(done.challenges.filter((c) => c.id === challenge.id)).toHaveLength(1)
   })
 
+  it('le dernier palier d’un défi donne aussi une pierre de passage', () => {
+    const start = challengeStart('build')
+    const challenge = challengeAt(start)
+    const tiers = CHALLENGE_THEMES.find((theme) => theme.id === 'build')!.tiers
+    // Un chantier de la Ferme assez long pour passer tous les paliers.
+    const minutes = (level: number) => (getBuilding('farm').baseDurationSeconds * levelDuration(level)) / 60
+    const level = Array.from({ length: MAX_LEVEL - 2 }, (_, i) => i + 2).find((l) => minutes(l) >= tiers[tiers.length - 1])!
+    const { game, ends } = farmWorks(start, level)
+    expect(ends).toBeLessThan(challenge.endsAt)
+    const done = advance(game, ends)
+    expect(challengeProgress(done, challenge).tiers).toBe(tiers.length)
+    // Chaque palier dit ses pierres ; la cité les a reçues.
+    const rewards = tierRewards(done).filter((reward) => reward.kind === 'tier' && reward.challenge === challenge.id)
+    tiers.forEach((_, i) => {
+      const reward = rewards.find((r) => r.kind === 'tier' && r.tier === i + 1)!
+      expect(reward.stones ?? 0).toBe(TIER_STONES[i])
+    })
+    expect(done.travelStones).toBe(TIER_STONES.reduce((sum, stones) => sum + stones, 0))
+    expect(done.travelStones).toBeGreaterThan(0)
+  })
+
   it('une fête a son propre défi, en plus de celui de la période, avec de plus belles récompenses', () => {
     // La Fête des Lanternes (Nouvel An chinois) récompense les chantiers.
     const lanterns = Date.UTC(2026, 1, 17)
@@ -4026,6 +4086,18 @@ describe('les événements', () => {
 describe('la guilde', () => {
   const granaries = GUILD_TECHS.find((tech) => tech.id === 'granaries')!
   const perLevel = granaries.effect.kind === 'production' ? granaries.effect.perLevel : 0
+
+  it('la Maison de la guilde renforce les recherches de la guilde, seulement pour un membre', () => {
+    const game = richGame({ guildHall: 4 })
+    expect(guildHallBoost(game)).toBe(1)
+    expect(techBonus(game, 'production', 'food')).toBe(0)
+    const member = { ...game, guild: { techs: { granaries: 2 } } }
+    expect(guildHallBoost(member)).toBeCloseTo(1 + 4 * GUILD_HALL_BOOST)
+    expect(techBonus(member, 'production', 'food')).toBeCloseTo(2 * perLevel * (1 + 4 * GUILD_HALL_BOOST))
+    // Sans Maison, les recherches de la guilde comptent telles quelles.
+    const without = { ...member, levels: { ...member.levels, guildHall: 0 } }
+    expect(techBonus(without, 'production', 'food')).toBeCloseTo(2 * perLevel)
+  })
 
   it('ses recherches comptent dans la cité à leur heure exacte, même pendant une absence', () => {
     const game = richGame({ farm: 5 })
@@ -4434,6 +4506,18 @@ describe('l’équipement des héros', () => {
     expect(end.reports[0].items).toEqual([item])
     // Le même combat laisse le même objet.
     expect(beat('warlord').items).toEqual(end.items)
+  })
+
+  it('un seigneur de guerre laisse parfois une pierre de passage, qui rejoint aussitôt la cité ; une bande ordinaire, jamais', () => {
+    const seeds = Array.from({ length: 12 }, (_, i) => i + 1)
+    const found = seeds.map((seed) => beat('warlord', { ...richGame({}, { warrior: 200 }), seed }).travelStones)
+    expect(found.every((stones) => stones === 0 || stones === 1)).toBe(true)
+    expect(found).toContain(1)
+    expect(found).toContain(0)
+    // Le même combat laisse la même chose.
+    expect(beat('warlord', { ...richGame({}, { warrior: 200 }), seed: 1 }).travelStones).toBe(found[0])
+    expect(seeds.every((seed) => beat('wolves', { ...richGame({}, { warrior: 200 }), seed }).travelStones === 0)).toBe(true)
+    expect(STONE_DROPS.warlord).toBeGreaterThan(STONE_DROPS.chief)
   })
 
   it('plein, le coffre fond aussitôt les objets trouvés en or', () => {

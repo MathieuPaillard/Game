@@ -8,6 +8,7 @@ import {
   FESTIVAL_REWARD_BOOST,
   RAID_CASTLE_LEVEL,
   TIER_REWARD_HOURS,
+  TIER_STONES,
 } from '../game/config'
 import {
   DAY,
@@ -37,7 +38,8 @@ const challenges = computed(() =>
     const tiers = challenge.theme.tiers.map((points, i) => ({
       points,
       reached: i < progress.tiers,
-      reward: resourcesText(productionReward(props.state, TIER_REWARD_HOURS[i] * boost)),
+      // Le dernier palier donne aussi une pierre de passage.
+      reward: resourcesText(productionReward(props.state, TIER_REWARD_HOURS[i] * boost), TIER_STONES[i] ?? 0),
       hours: TIER_REWARD_HOURS[i] * boost,
     }))
     const top = challenge.theme.tiers[challenge.theme.tiers.length - 1]
@@ -195,7 +197,7 @@ const rewards = computed(() => props.state.eventRewards.slice(0, 8))
       <ul>
         <li v-for="(reward, i) in rewards" :key="i">
           <span class="reward-title">{{ rewardTitle(reward) }}</span>
-          <span class="muted"> · {{ resourcesText(reward.resources) }}</span>
+          <span class="muted"> · {{ resourcesText(reward.resources, reward.stones) }}</span>
         </li>
       </ul>
     </section>

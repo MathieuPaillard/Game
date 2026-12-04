@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { DRAGON_EGG_ICON, QUESTS, RESOURCES, RESOURCE_IDS } from '../game/config'
+import { DRAGON_EGG_ICON, QUESTS, RESOURCES, RESOURCE_IDS, TRAVEL_STONE } from '../game/config'
 import { currentQuest, questDone, questProgress, type GameState } from '../game/rules'
 import { formatAmount } from './format'
 
@@ -49,6 +49,10 @@ const reward = computed(() => {
         </span>
         <span v-if="quest.gift === 'dragonEgg'" class="reward-item gift">
           <span aria-hidden="true">{{ DRAGON_EGG_ICON }}</span> un œuf de dragon !
+        </span>
+        <span v-if="quest.stones" class="reward-item gift">
+          <span aria-hidden="true">{{ TRAVEL_STONE.icon }}</span>
+          {{ quest.stones > 1 ? `${quest.stones} ${TRAVEL_STONE.plural.toLowerCase()}` : `une ${TRAVEL_STONE.name.toLowerCase()}` }}
         </span>
       </p>
       <button v-if="done" class="btn" type="button" @click="emit('claim', quest.id)">Recevoir la récompense</button>

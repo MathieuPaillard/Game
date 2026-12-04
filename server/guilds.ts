@@ -1,6 +1,7 @@
 // Les guildes, côté serveur : leurs adresses (listées en haut de app.ts) et ce qu'elles font. Le serveur
-// tient les guildes dans sa base (guildStore.ts) ; ce qui change la cité d'un membre (les recherches de
-// sa guilde, l'aide qu'il reçoit, ce qu'il donne au trésor) passe par sa partie, avec les règles du jeu.
+// tient les guildes dans sa base (guildStore.ts), avec leur territoire ; ce qui change la cité d'un membre (les
+// recherches de sa guilde, l'aide qu'il reçoit, ce qu'il donne au trésor, sa téléportation) passe par sa partie,
+// avec les règles du jeu.
 //
 // Comme pour les ordres, chaque demande lit, change et enregistre d'un seul bloc, sans « await » entre
 // les deux : deux demandes arrivées en même temps passent l'une après l'autre.
@@ -13,7 +14,9 @@ import {
   GUILD_MAX_REQUESTS,
   GUILD_NAME_MAX,
   GUILD_REQUEST_DAYS,
+  MAP_SIZE,
 } from '../src/game/config.ts'
+import { placeKey } from '../src/game/geography.ts'
 import {
   can,
   checkDescription,
@@ -32,6 +35,7 @@ import {
   getGuildTech,
   getRank,
   giftTotal,
+  guildHallHelps,
   guildNameKey,
   guildTechCost,
   guildTechDuration,
@@ -49,17 +53,27 @@ import {
   advance,
   checkCost,
   checkGift,
+  checkTeleport,
   emptyResources,
   giveResources,
   helpWork,
   scheduleGuild,
+  teleportCity,
   workInProgress,
   type GameState,
 } from '../src/game/rules.ts'
 import { restoreState } from '../src/game/save.ts'
+import {
+  MAX_STRUCTURE_RADIUS,
+  checkStructure,
+  getStructure,
+  isStructureKind,
+  standing,
+  territoryPlace,
+} from '../src/game/territory.ts'
 import type { Store } from './db.ts'
 import type { Guild, HelpRequest, Member } from './guildStore.ts'
-import { field, idParam, readJson, textField, type Env } from './http.ts'
+import { field, idParam, pointField, readJson, textField, type Env } from './http.ts'
 
 const DAY = 24 * 60 * 60 * 1000
 /** Les messages envoyés avec la page de la guilde, puis à chaque nouvelle lecture. */
@@ -236,8 +250,9 @@ export function guildRoutes(
       requests: can(member.rank, 'accept')
         ? guilds.requestsFor(guild.id).map((request) => ({ id: request.accountId, name: request.name, at: request.createdAt }))
         : [],
-      helps: guilds.helpsFor(guild.id, now).map((help) => helpView(help, account.id, maxHelps(guild.techs))),
+      helps: guilds.helpsFor(guild.id, now).map((help) => helpView(help, account.id, maxHelps(guild.techs, help.hallHelps))),
       messages: guilds.messagesAfter(guild.id, 0, MESSAGES_SENT),
+      structures: guilds.structuresOf(guild.id),
     })
   })
 
@@ -505,7 +520,9 @@ export function guildRoutes(
       .helpsFor(guild.id, now)
       .some((help) => help.accountId === member.accountId && sameWork(help.work, work) && help.startedAt === current.startedAt)
     if (asked) return c.json({ error: 'Tu as déjà demandé de l’aide pour ce travail.' }, 409)
-    const id = guilds.addHelp(guild.id, member.accountId, work, current.startedAt, current.endsAt, now)
+    // Sa Maison de la guilde lui vaut des aides de plus.
+    const hall = guildHallHelps(game.levels.guildHall)
+    const id = guilds.addHelp(guild.id, member.accountId, work, current.startedAt, current.endsAt, now, hall)
     return c.json({ id, now }, 201)
   })
 
@@ -516,7 +533,7 @@ export function guildRoutes(
     const { member, guild } = mine
     const help = guilds.findHelp(idParam(c.req.param('id')) ?? 0)
     if (!help || help.guildId !== guild.id) return c.json({ error: 'Cette demande d’aide n’existe plus.' }, 404)
-    const problem = giveHelp(help, member.accountId, maxHelps(guild.techs), now)
+    const problem = giveHelp(help, member.accountId, maxHelps(guild.techs, help.hallHelps), now)
     if (problem) return c.json({ error: problem }, 409)
     return c.json({ now })
   })
@@ -527,9 +544,9 @@ export function guildRoutes(
     const mine = myGuild(c, now)
     if (mine instanceof Response) return mine
     const { member, guild } = mine
-    const max = maxHelps(guild.techs)
     let helped = 0
     for (const help of guilds.helpsFor(guild.id, now)) {
+      const max = maxHelps(guild.techs, help.hallHelps)
       if (help.accountId === member.accountId || help.helpers.includes(member.accountId) || help.helpers.length >= max) continue
       if (giveHelp(help, member.accountId, max, now) === null) helped++
     }
@@ -584,5 +601,72 @@ export function guildRoutes(
     }
     guilds.addMessage(guild.id, null, `${member.name} lance la recherche ${getGuildTech(tech).name}, niveau ${level}.`, now)
     return c.json({ now }, 201)
+  })
+
+  // --- Le territoire : le fort, les tours, et la téléportation des cités ---
+
+  app.post('/api/guild/structures', signedIn, async (c) => {
+    const body = await readJson(c)
+    const now = clock()
+    const mine = myGuild(c, now)
+    if (mine instanceof Response) return mine
+    const { member, guild } = mine
+    if (!can(member.rank, 'build')) return c.json({ error: 'Seuls les Sénéchaux et le Suzerain bâtissent le territoire.' }, 403)
+    const kind = field(body, 'kind')
+    const place = pointField(body, MAP_SIZE)
+    if (!isStructureKind(kind) || !place) return c.json({ error: 'Ce bâtiment n’est pas valable.' }, 400)
+    const def = getStructure(kind)
+    // Les bâtiments des autres guildes dont le territoire pourrait toucher celui-ci.
+    const others = guilds.structuresNear(place, def.radius + MAX_STRUCTURE_RADIUS).filter((other) => other.guild !== guild.id)
+    const problem = checkStructure(kind, place, guilds.structuresOf(guild.id), others, guild.treasury, now)
+    if (problem) return c.json({ error: problem }, 409)
+    guilds.saveGuild({ ...guild, treasury: addResources(guild.treasury, def.cost, -1) }, guildNameKey(guild.name))
+    const id = guilds.addStructure(guild.id, kind, place, now, now + def.buildSeconds * 1000)
+    guilds.addMessage(guild.id, null, `${member.name} met en chantier : ${def.name}.`, now)
+    return c.json({ id, now }, 201)
+  })
+
+  app.delete('/api/guild/structures/:id', signedIn, (c) => {
+    const now = clock()
+    const mine = myGuild(c, now)
+    if (mine instanceof Response) return mine
+    const { member, guild } = mine
+    if (!can(member.rank, 'build')) return c.json({ error: 'Seuls les Sénéchaux et le Suzerain démolissent le territoire.' }, 403)
+    const structure = guilds.findStructure(idParam(c.req.param('id')) ?? 0)
+    if (!structure || structure.guild !== guild.id) return c.json({ error: 'Ce bâtiment n’existe plus.' }, 404)
+    // Sans son fort, le territoire tombe tout entier.
+    if (structure.kind === 'fort') guilds.deleteStructuresOf(guild.id)
+    else guilds.deleteStructure(structure.id)
+    const fallen = structure.kind === 'fort' ? 'le fort, et tout le territoire avec lui' : 'une tour'
+    guilds.addMessage(guild.id, null, `${member.name} démolit ${fallen}.`, now)
+    return c.json({ now })
+  })
+
+  app.post('/api/guild/teleport', signedIn, async (c) => {
+    const body = await readJson(c)
+    const now = clock()
+    const mine = myGuild(c, now)
+    if (mine instanceof Response) return mine
+    const { member, guild } = mine
+    const target = pointField(body, MAP_SIZE)
+    if (!target) return c.json({ error: 'Cet endroit n’est pas sur la carte.' }, 400)
+    const saved = restoreState(store.loadGame(member.accountId))
+    if (!saved) return c.json({ error: 'Choisis d’abord ta race.' }, 409)
+    const game = advance(saved, now)
+    const check = checkTeleport(game)
+    if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
+    const own = guilds.structuresOf(guild.id)
+    if (!own.some((structure) => standing(structure, now))) {
+      return c.json({ error: 'Le territoire de la guilde n’est pas encore bâti.' }, 409)
+    }
+    // La place libre du territoire la plus proche de l'endroit choisi (la sienne compte comme prise).
+    const taken = store.takenPlaces()
+    taken.add(placeKey(game.city))
+    const place = territoryPlace(target, own, taken, now)
+    if (!place) return c.json({ error: 'Il n’y a plus de place libre sur le territoire de la guilde.' }, 409)
+    const next = teleportCity(game, place, now)
+    store.saveGame(member.accountId, next, now)
+    guilds.addMessage(guild.id, null, `${member.name} installe sa cité sur le territoire de la guilde.`, now)
+    return c.json({ game: next, now })
   })
 }

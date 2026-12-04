@@ -1,6 +1,6 @@
 // Le résumé « Bon retour » : ce qui s'est passé pendant que le joueur n'était pas là.
 
-import { GUILD_TECHS, RESOURCES, RESOURCE_IDS, type Resources } from '../game/config'
+import { GUILD_TECHS, RESOURCES, RESOURCE_IDS, TRAVEL_STONE, type Resources } from '../game/config'
 import {
   armySize,
   currentQuest,
@@ -108,6 +108,13 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   if (found.length > 0) {
     const names = found.map((item) => `${itemName(item)} (${getRarity(item.rarity).name.toLowerCase()})`)
     events.push(`🎁 Trouvé${found.length > 1 ? 's' : ''}, au coffre : ${names.join(', ')}.`)
+  }
+  // Les pierres de passage gagnées (sur un camp ou un chef vaincu, à un palier, avec un objectif).
+  const stones = after.travelStones - before.travelStones
+  if (stones > 0) {
+    events.push(
+      `${TRAVEL_STONE.icon} ${stones > 1 ? `${stones} ${TRAVEL_STONE.plural.toLowerCase()} gagnées` : `Une ${TRAVEL_STONE.name.toLowerCase()} gagnée`} : de quoi rejoindre le territoire de ta guilde.`,
+    )
   }
   // Le dragon : il est né, ou il a grandi.
   if (before.dragon?.stage !== 'grown' && after.dragon?.stage === 'grown') {

@@ -7,6 +7,7 @@ import {
   GIFT_PER_CONTRIBUTION,
   GUILD_DESCRIPTION_MAX,
   GUILD_EMBLEMS,
+  GUILD_HALL_HELPS,
   GUILD_MAX_SENESCHALS,
   GUILD_MESSAGE_MAX,
   GUILD_NAME_MAX,
@@ -42,10 +43,11 @@ export type GuildPower =
   | 'give'
   /** Accepter ou refuser les demandes d'entrée : les Chevaliers. */
   | 'accept'
-  /** Changer les rangs en dessous du sien, exclure, lancer les recherches, changer la description : les Sénéchaux. */
+  /** Changer les rangs en dessous du sien, exclure, lancer les recherches, bâtir le territoire, changer la description : les Sénéchaux. */
   | 'promote'
   | 'exclude'
   | 'research'
+  | 'build'
   | 'describe'
   /** Nommer les Sénéchaux, transmettre son titre, changer le nom, le sigle, le blason et l'ouverture, dissoudre : le Suzerain. */
   | 'appoint'
@@ -62,6 +64,7 @@ const POWER_RANK: Record<GuildPower, GuildRankId> = {
   promote: 'seneschal',
   exclude: 'seneschal',
   research: 'seneschal',
+  build: 'seneschal',
   describe: 'seneschal',
   appoint: 'suzerain',
   transfer: 'suzerain',
@@ -195,13 +198,21 @@ export function helpCut(duration: number): number {
   return Math.max(HELP_MIN_SECONDS * 1000, Math.round(HELP_SHARE * duration))
 }
 
-/** Combien d'aides une demande peut recevoir, avec les Mains secourables de la guilde. */
-export function maxHelps(techs: Partial<Record<GuildTechId, number>>): number {
+/**
+ * Combien d'aides une demande peut recevoir : avec les Mains secourables de la guilde, et `hallHelps`, celles que
+ * donne la Maison de la guilde de celui qui demande (guildHallHelps).
+ */
+export function maxHelps(techs: Partial<Record<GuildTechId, number>>, hallHelps = 0): number {
   let extra = 0
   for (const tech of GUILD_TECHS) {
     if (tech.effect.kind === 'helps') extra += tech.effect.perLevel * (techs[tech.id] ?? 0)
   }
-  return HELPS_PER_REQUEST + extra
+  return HELPS_PER_REQUEST + extra + hallHelps
+}
+
+/** Les aides de plus que donne une Maison de la guilde de ce niveau. */
+export function guildHallHelps(level: number): number {
+  return GUILD_HALL_HELPS * level
 }
 
 /** Un travail qu'on peut aider, lu dans une requête (null s'il est mal formé). */

@@ -1,7 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { GUILD_COST, GUILD_MESSAGES_KEPT, GUILD_TECHS, HELPS_PER_REQUEST } from '../src/game/config.ts'
+import {
+  GUILD_COST,
+  GUILD_HALL_HELPS,
+  GUILD_MESSAGES_KEPT,
+  GUILD_TECHS,
+  HELPS_PER_REQUEST,
+  NEIGHBOURS_RADIUS,
+  type Point,
+} from '../src/game/config.ts'
+import { placeKey } from '../src/game/geography.ts'
 import { guildTechCost, guildTechDuration, helpCut } from '../src/game/guilds.ts'
-import { advance, buildingOutput, getBuilding, getRace, startUpgrade, type GameState } from '../src/game/rules.ts'
+import {
+  advance,
+  buildingOutput,
+  emptyArmy,
+  getBuilding,
+  getRace,
+  startMarch,
+  startUpgrade,
+  type GameState,
+} from '../src/game/rules.ts'
+import { buildable, getStructure, territoryPlace } from '../src/game/territory.ts'
 import { restoreState } from '../src/game/save.ts'
 import { nameKey } from './auth.ts'
 import { richGame, T0, testServer } from './testServer.ts'
@@ -267,6 +286,17 @@ describe('l’entraide', () => {
     expect(savedGame(server, 'Arthur').constructions[0].endsAt).toBe(works.endsAt - HELPS_PER_REQUEST * helpCut(works.endsAt - works.startedAt))
   })
 
+  it('la Maison de la guilde de celui qui demande lui vaut des aides de plus', async () => {
+    const server = testServer()
+    const tokens = await players(server, 'Arthur', 'Merlin')
+    await guildOf(server, tokens)
+    const arthur = savedGame(server, 'Arthur')
+    server.giveGame('Arthur', startUpgrade({ ...arthur, levels: { ...arthur.levels, guildHall: 4 } }, 'farm', T0))
+    await server.call('POST', '/api/guild/helps', { token: tokens.Arthur, body: { work: { kind: 'construction', building: 'farm' } } })
+    const help = (await server.call('GET', '/api/guild', { token: tokens.Merlin })).data.helps[0]
+    expect(help.max).toBe(HELPS_PER_REQUEST + 4 * GUILD_HALL_HELPS)
+  })
+
   it('un travail déjà fini ne s’aide plus', async () => {
     const server = testServer()
     const tokens = await players(server, 'Arthur', 'Merlin')
@@ -348,5 +378,163 @@ describe('le trésor et les recherches de guilde', () => {
     expect((await server.call('DELETE', '/api/game', { token: tokens.Arthur })).status).toBe(204)
     const started = await server.call('POST', '/api/game', { token: tokens.Arthur, body: { race: 'elves' } })
     expect(started.data.game.guildChanges).toEqual([{ at: T0, guild: { techs: {} } }])
+  })
+})
+
+describe('le territoire de la guilde', () => {
+  const FORT = getStructure('fort')
+  const TOWER = getStructure('tower')
+  const PLENTY = { food: 1e6, wood: 1e6, stone: 1e6, gold: 1e6, mana: 1e6 }
+
+  const gap = (a: Point, b: Point) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2)
+
+  /** Le premier endroit où bâtir autour de `center`, entre ces distances (en cercles de plus en plus grands). */
+  function spotNear(center: Point, from: number, to: number): Point {
+    for (let radius = from; radius <= to; radius += 20) {
+      for (let i = 0; i < 32; i++) {
+        const angle = (i / 32) * 2 * Math.PI
+        const point = { x: Math.round(center.x + radius * Math.cos(angle)), y: Math.round(center.y + radius * Math.sin(angle)) }
+        if (buildable(point)) return point
+      }
+    }
+    throw new Error('Aucun endroit où bâtir')
+  }
+
+  /** Une guilde dont le trésor a de quoi bâtir (son premier joueur est Suzerain, les autres Recrues). */
+  async function richGuild(server: Server, tokens: Record<string, string>, guild: object = ABC): Promise<number> {
+    const id = await guildOf(server, tokens, guild)
+    const [founder] = Object.keys(tokens)
+    expect((await server.call('POST', '/api/guild/treasury', { token: tokens[founder], body: { resources: PLENTY } })).status).toBe(200)
+    return id
+  }
+
+  const build = (server: Server, token: string, kind: string, place: Point) =>
+    server.call('POST', '/api/guild/structures', { token, body: { kind, x: place.x, y: place.y } })
+
+  it('les Sénéchaux et le Suzerain bâtissent le fort, puis des tours sur sa terre, avec le trésor', async () => {
+    const server = testServer()
+    const tokens = await players(server, 'Arthur', 'Merlin')
+    await richGuild(server, tokens)
+    const fortSpot = spotNear(savedGame(server, 'Arthur').city, 300, 1500)
+    // Une recrue ne bâtit pas ; une tour ne vient qu'après le fort ; un endroit hors de la carte n'est pas valable.
+    expect((await build(server, tokens.Merlin, 'fort', fortSpot)).status).toBe(403)
+    expect(await build(server, tokens.Arthur, 'tower', fortSpot)).toMatchObject({ status: 409, data: { error: 'Bâtis d’abord le fort de la guilde.' } })
+    expect((await build(server, tokens.Arthur, 'fort', { x: -5, y: 3 })).status).toBe(400)
+    expect((await build(server, tokens.Arthur, 'donjon', fortSpot)).status).toBe(400)
+
+    expect((await build(server, tokens.Arthur, 'fort', fortSpot)).status).toBe(201)
+    let page = (await server.call('GET', '/api/guild', { token: tokens.Arthur })).data
+    expect(page.structures).toMatchObject([{ kind: 'fort', x: fortSpot.x, y: fortSpot.y, startedAt: T0, endsAt: T0 + FORT.buildSeconds * 1000 }])
+    expect(page.guild.treasury.stone).toBe(PLENTY.stone - (FORT.cost.stone ?? 0))
+    expect(page.messages.at(-1).text).toBe('Arthur met en chantier : Fort de la guilde.')
+    expect(await build(server, tokens.Arthur, 'fort', spotNear(fortSpot, 3000, 6000))).toMatchObject({
+      status: 409,
+      data: { error: 'La guilde a déjà son fort.' },
+    })
+
+    // Sur sa terre, une tour attend que le fort soit fini.
+    const towerSpot = spotNear(fortSpot, FORT.radius - 150, FORT.radius - 20)
+    expect((await build(server, tokens.Arthur, 'tower', towerSpot)).status).toBe(409)
+    server.wait(FORT.buildSeconds * 1000)
+    expect((await build(server, tokens.Arthur, 'tower', towerSpot)).status).toBe(201)
+    page = (await server.call('GET', '/api/guild', { token: tokens.Arthur })).data
+    expect(page.structures.map((s: { kind: string }) => s.kind)).toEqual(['fort', 'tower'])
+    expect(page.guild.treasury.stone).toBe(PLENTY.stone - (FORT.cost.stone ?? 0) - (TOWER.cost.stone ?? 0))
+
+    // Chacun voit le territoire autour de sa cité, avec la guilde qui le tient.
+    const world = (await server.call('GET', '/api/world', { token: tokens.Merlin })).data
+    expect(world.structures).toMatchObject([
+      { kind: 'fort', x: fortSpot.x, y: fortSpot.y, guildName: 'Les Compagnons', tag: 'ABC', emblem: '🦁' },
+      { kind: 'tower', x: towerSpot.x, y: towerSpot.y, tag: 'ABC' },
+    ])
+  })
+
+  it('un membre voit le territoire de sa guilde même loin de sa cité ; les autres, seulement celui d’à côté', async () => {
+    const server = testServer()
+    const tokens = await players(server, 'Arthur', 'Merlin')
+    const outsider = await players(server, 'Gauvain')
+    await richGuild(server, tokens)
+    const far = spotNear(savedGame(server, 'Arthur').city, NEIGHBOURS_RADIUS + FORT.radius + 400, NEIGHBOURS_RADIUS + 4000)
+    expect((await build(server, tokens.Arthur, 'fort', far)).status).toBe(201)
+    const seen = (token: string) => server.call('GET', '/api/world', { token }).then((answer) => answer.data.structures)
+    expect(await seen(tokens.Merlin)).toMatchObject([{ kind: 'fort', x: far.x, y: far.y, tag: 'ABC', guildName: 'Les Compagnons' }])
+    expect(await seen(outsider.Gauvain)).toEqual([])
+  })
+
+  it('deux territoires ne se chevauchent pas ; sans son fort, tout le territoire tombe', async () => {
+    const server = testServer()
+    const ours = await players(server, 'Arthur')
+    const theirs = await players(server, 'Gauvain')
+    const abc = await richGuild(server, ours)
+    await richGuild(server, theirs, { ...ABC, name: 'La Table', tag: 'TBL' })
+    const fortSpot = spotNear(savedGame(server, 'Arthur').city, 300, 1500)
+    expect((await build(server, ours.Arthur, 'fort', fortSpot)).status).toBe(201)
+    // L'autre guilde ne bâtit pas sur la terre de la première, ni assez près pour que les leurs se touchent.
+    const close = spotNear(fortSpot, FORT.radius + 100, FORT.radius * 2 - 60)
+    expect(await build(server, theirs.Gauvain, 'fort', close)).toMatchObject({
+      status: 409,
+      data: { error: 'Trop près du territoire d’une autre guilde.' },
+    })
+    // Plus loin, leur fort se bâtit ; une de nos tours ne pourra pas s'en approcher non plus (voir territory.test.ts).
+    expect((await build(server, theirs.Gauvain, 'fort', spotNear(fortSpot, 2500, 4000))).status).toBe(201)
+
+    server.wait(FORT.buildSeconds * 1000)
+    expect((await build(server, ours.Arthur, 'tower', spotNear(fortSpot, FORT.radius - 150, FORT.radius - 20))).status).toBe(201)
+    const structures = server.store.guilds.structuresOf(abc)
+    // L'autre guilde ne démolit pas ce qui n'est pas à elle ; démoli, le fort emporte les tours.
+    expect((await server.call('DELETE', `/api/guild/structures/${structures[0].id}`, { token: theirs.Gauvain })).status).toBe(404)
+    expect((await server.call('DELETE', `/api/guild/structures/${structures[0].id}`, { token: ours.Arthur })).status).toBe(200)
+    expect(server.store.guilds.structuresOf(abc)).toEqual([])
+    const page = (await server.call('GET', '/api/guild', { token: ours.Arthur })).data
+    expect(page.messages.at(-1).text).toBe('Arthur démolit le fort, et tout le territoire avec lui.')
+    // Une guilde dissoute perd son territoire.
+    const tbl = server.store.guilds.memberOf(accountId(server, 'Gauvain'))!.guildId
+    expect(server.store.guilds.structuresOf(tbl)).toHaveLength(1)
+    expect((await server.call('DELETE', '/api/guild', { token: theirs.Gauvain })).status).toBe(200)
+    expect(server.store.guilds.structuresOf(tbl)).toEqual([])
+  })
+
+  it('avec une pierre de passage, la cité d’un membre s’installe à la place libre du territoire la plus proche', async () => {
+    const server = testServer()
+    const tokens = await players(server, 'Arthur', 'Merlin', 'Viviane')
+    await richGuild(server, tokens)
+    const fortSpot = spotNear(savedGame(server, 'Arthur').city, 1200, 3000)
+    expect((await build(server, tokens.Arthur, 'fort', fortSpot)).status).toBe(201)
+    const teleport = (token: string, place: Point = fortSpot) =>
+      server.call('POST', '/api/guild/teleport', { token, body: { x: place.x, y: place.y } })
+
+    // Sans pierre, non ; avant que le fort soit fini, non plus.
+    expect(await teleport(tokens.Merlin)).toMatchObject({ status: 409, data: { error: 'Il te faut une pierre de passage.' } })
+    for (const name of ['Merlin', 'Viviane']) server.giveGame(name, { ...richGame({ castle: 10 }), travelStones: 1 })
+    expect(await teleport(tokens.Merlin)).toMatchObject({ status: 409, data: { error: 'Le territoire de la guilde n’est pas encore bâti.' } })
+    server.wait(FORT.buildSeconds * 1000)
+
+    // Une armée dehors doit d'abord rentrer (aucune bande ne vient la déranger pendant qu'elle attend).
+    const armed = { ...savedGame(server, 'Merlin'), troops: { ...emptyArmy(), warrior: 5 } }
+    const out = startMarch(armed, { type: 'point', x: fortSpot.x, y: fortSpot.y }, { ...emptyArmy(), warrior: 1 }, armed.updatedAt)
+    server.giveGame('Merlin', { ...out, bands: [], nextBandAt: null, nextNodeAt: null, nextCampAt: null })
+    expect(await teleport(tokens.Merlin)).toMatchObject({ status: 409, data: { error: 'Tes armées doivent d’abord rentrer à la cité.' } })
+    server.giveGame('Merlin', { ...richGame({ castle: 10 }), travelStones: 1 })
+
+    const moved = await teleport(tokens.Merlin)
+    expect(moved.status).toBe(200)
+    const merlin = savedGame(server, 'Merlin')
+    expect(moved.data.game.city).toEqual(merlin.city)
+    expect(merlin.travelStones).toBe(0)
+    expect(gap(merlin.city, fortSpot)).toBeLessThanOrEqual(FORT.radius)
+    // La place la plus proche du fort, parmi celles qui sont libres.
+    const own = server.store.guilds.structuresOf(server.store.guilds.memberOf(accountId(server, 'Merlin'))!.guildId)
+    const taken = new Set([placeKey(savedGame(server, 'Arthur').city)])
+    expect(merlin.city).toEqual(territoryPlace(fortSpot, own, taken, T0 + FORT.buildSeconds * 1000))
+    // Viviane prend la place libre suivante : deux cités ne partagent jamais une place.
+    expect((await teleport(tokens.Viviane)).status).toBe(200)
+    const viviane = savedGame(server, 'Viviane')
+    expect(placeKey(viviane.city)).not.toBe(placeKey(merlin.city))
+    expect(gap(viviane.city, fortSpot)).toBeLessThanOrEqual(FORT.radius)
+    const page = (await server.call('GET', '/api/guild', { token: tokens.Arthur })).data
+    expect(page.messages.at(-1).text).toBe('Viviane installe sa cité sur le territoire de la guilde.')
+    // La nouvelle voisine se voit depuis la cité de Merlin.
+    const world = (await server.call('GET', '/api/world', { token: tokens.Merlin })).data
+    expect(world.cities.some((city: { name: string }) => city.name === 'Viviane')).toBe(true)
   })
 })

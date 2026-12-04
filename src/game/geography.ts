@@ -732,6 +732,14 @@ function nearStart(point: Point, clear = START_CAMP_CLEAR): boolean {
 }
 
 /**
+ * Peut-on bâtir là un fort ou une tour de guilde ? Sur une terre libre (à `clearance` des montagnes, hors des
+ * cirques, loin des lieux saints), dans les Marches pour l'instant, et à `startClear` au moins des places des cités.
+ */
+export function buildableAt(point: Point, clearance: number, startClear: number): boolean {
+  return freeLand(point, clearance, GEOGRAPHY) && levelZone(point) === 0 && !nearStart(point, startClear)
+}
+
+/**
  * Les places où un camp peut s'installer, à moins de `radius` de `center` : dans les Marches, sur une terre
  * libre (CAMP_SPOT_CLEAR), loin des places de départ. (Les zones plus profondes auront leurs camps plus tard.)
  */

@@ -35,7 +35,8 @@ import {
   type GameState,
   type Target,
 } from '../game/rules'
-import type { Neighbour } from './api'
+import { getStructure, standing } from '../game/territory'
+import type { MapStructure, Neighbour } from './api'
 import HealthBar from './HealthBar.vue'
 import MapEmoji from './MapEmoji'
 import MapGround from './MapGround.vue'
@@ -69,7 +70,11 @@ const props = defineProps<{
   cityName: string
   /** Les cités des autres joueurs autour de la sienne (en ligne ; aucune sans compte). */
   neighbours: Neighbour[]
-  /** La guilde du joueur (null : sans guilde) : les cités de sa guilde ressortent. */
+  /** Les forts et les tours des guildes alentour, et la terre qu'ils tiennent (en ligne). */
+  structures: MapStructure[]
+  /** Ce qu'on bâtirait à l'endroit choisi : la terre qu'il tiendrait (null : rien à bâtir). */
+  preview: { x: number; y: number; radius: number; icon: string } | null
+  /** La guilde du joueur (null : sans guilde) : ses cités et son territoire ressortent. */
   guild: number | null
 }>()
 
@@ -191,6 +196,7 @@ const decor = computed(() => {
     ...props.state.nodes.map((node) => ({ ...node.position, clear: DECOR_SPOT_CLEAR })),
     ...props.state.camps.map((camp) => ({ ...camp.position, clear: DECOR_CAMP_CLEAR })),
     ...props.neighbours.map((other) => ({ x: other.x, y: other.y, clear: DECOR_CAMP_CLEAR })),
+    ...props.structures.map((structure) => ({ x: structure.x, y: structure.y, clear: DECOR_CAMP_CLEAR })),
   ]
   const free = (item: { x: number; y: number; w: number; h: number; kind: string }) => {
     const reach = item.kind === 'tree' ? 0 : Math.max(item.w, item.h) / 2
@@ -299,10 +305,20 @@ function focus(selection: Selection | null) {
       ? getArmy(props.state, selection.id)?.position
       : selection.kind === 'neighbour'
         ? props.neighbours.find((city) => city.id === selection.id)
-        : targetPosition(props.state, selection.target, props.now)
+        : selection.kind === 'structure'
+          ? props.structures.find((structure) => structure.id === selection.id)
+          : selection.kind === 'place'
+            ? { x: selection.x, y: selection.y }
+            : targetPosition(props.state, selection.target, props.now)
   if (point) viewport.value?.centerOn(point)
 }
 watch(() => props.selection, focus, { flush: 'post' })
+// La cité a changé de place (une téléportation) : la carte la suit.
+watch(
+  () => `${props.state.city.x},${props.state.city.y}`,
+  () => viewport.value?.centerOn(props.state.city),
+  { flush: 'post' },
+)
 onMounted(() => focus(props.selection))
 
 const selectedArmy = computed(() =>
@@ -381,7 +397,7 @@ const route = computed<{ from: Point; to: Point; target: Target | null } | null>
     return army ? { from: army.position, to: aim.value.to, target: null } : null
   }
   const selection = props.selection
-  if (!selection || selection.kind === 'neighbour') return null
+  if (!selection || selection.kind === 'neighbour' || selection.kind === 'structure' || selection.kind === 'place') return null
   if (selection.kind === 'army') {
     const army = selectedArmy.value
     if (!army?.order || army.status !== 'marching') return null
@@ -434,6 +450,83 @@ const camps = computed(() =>
 
 /** De très loin, les camps présents ne sont plus que des points, de la couleur de leur niveau. */
 const campDotPaths = computed(() => (lod.value === 'far' ? campDots(props.state.camps) : []))
+
+// --- Le territoire des guildes ---
+
+/**
+ * Les couleurs des territoires : celui de sa guilde en vert ; ceux des autres selon le numéro de leur guilde (le
+ * bord, puis l'intérieur, plus sombre).
+ */
+const OWN_LAND = { edge: '#8fd99b', fill: '#5fbf75' }
+const OTHER_LANDS = [
+  { edge: '#9ec0e6', fill: '#5f8fd0' },
+  { edge: '#e6a99e', fill: '#d0705f' },
+  { edge: '#c9a0e6', fill: '#9a62d0' },
+  { edge: '#e6d49e', fill: '#c9a94a' },
+  { edge: '#9ee6e0', fill: '#4fbfb6' },
+]
+
+/**
+ * Les territoires que montre la carte, guilde par guilde : la terre de leurs bâtiments finis (des cercles qui ne
+ * font qu'un), et celle, en pointillés, de ceux encore en chantier.
+ */
+const territories = computed(() => {
+  const byGuild = new Map<number, MapStructure[]>()
+  for (const structure of props.structures) {
+    if (!shown(structure.x, structure.y, getStructure(structure.kind).radius)) continue
+    byGuild.set(structure.guild, [...(byGuild.get(structure.guild) ?? []), structure])
+  }
+  return [...byGuild.entries()].map(([guild, list]) => {
+    const colours = guild === props.guild ? OWN_LAND : OTHER_LANDS[guild % OTHER_LANDS.length]
+    const circle = (structure: MapStructure) => ({ key: structure.id, x: structure.x, y: structure.y, r: getStructure(structure.kind).radius })
+    const lands = list.filter((structure) => standing(structure, props.now)).map(circle)
+    // Le rectangle qui contient toute sa terre : là où se dessine son bord, à travers son masque.
+    const box = lands.length
+      ? {
+          x: Math.min(...lands.map((c) => c.x - c.r)) - 10,
+          y: Math.min(...lands.map((c) => c.y - c.r)) - 10,
+          width: Math.max(...lands.map((c) => c.x + c.r)) - Math.min(...lands.map((c) => c.x - c.r)) + 20,
+          height: Math.max(...lands.map((c) => c.y + c.r)) - Math.min(...lands.map((c) => c.y - c.r)) + 20,
+        }
+      : null
+    return {
+      key: guild,
+      style: { '--land-edge': colours.edge, '--land-fill': colours.fill },
+      lands,
+      box,
+      plans: list.filter((structure) => !standing(structure, props.now)).map(circle),
+    }
+  })
+})
+
+/** Les forts et les tours que montre la carte (de près et d'assez loin). */
+const structureSpots = computed(() =>
+  lod.value === 'far'
+    ? []
+    : props.structures
+        .filter((structure) => shown(structure.x, structure.y))
+        .map((structure) => {
+          const def = getStructure(structure.kind)
+          return {
+            key: structure.id,
+            x: structure.x,
+            y: structure.y,
+            fort: structure.kind === 'fort',
+            icon: def.icon,
+            name: def.name,
+            emblem: structure.emblem,
+            tag: structure.tag,
+            guildName: structure.guildName,
+            allied: structure.guild === props.guild,
+            building: !standing(structure, props.now),
+            left: Math.max(0, structure.endsAt - props.now),
+            selected: props.selection?.kind === 'structure' && props.selection.id === structure.id,
+          }
+        }),
+)
+
+/** L'endroit choisi (pour y bâtir, ou s'y installer) : un repère doré. */
+const placeMark = computed(() => (props.selection?.kind === 'place' ? { x: props.selection.x, y: props.selection.y } : null))
 
 /** Une cité de la guilde du joueur. */
 function allied(city: Neighbour): boolean {
@@ -803,6 +896,27 @@ const battles = computed(() =>
       <path v-for="dots in campDotPaths" :key="`camp-dot-${dots.level}`" :d="dots.d" class="camp-dot" :class="`level-${dots.level}`" />
     </g>
 
+    <!-- Le territoire des guildes : la terre de leurs bâtiments finis (le bord d'abord, puis l'intérieur, pour que
+         les cercles d'une même guilde ne fassent qu'un), et en pointillés celle des chantiers -->
+    <g v-for="land in territories" :key="`territory-${land.key}`" class="territory" :style="land.style" aria-hidden="true">
+      <template v-if="land.box">
+        <mask :id="`land-edge-${land.key}`" maskUnits="userSpaceOnUse" v-bind="land.box">
+          <circle v-for="c in land.lands" :key="`out-${c.key}`" :cx="c.x" :cy="c.y" :r="c.r" fill="white" />
+          <circle v-for="c in land.lands" :key="`in-${c.key}`" :cx="c.x" :cy="c.y" :r="c.r - 12" fill="black" />
+        </mask>
+        <g class="territory-area">
+          <circle v-for="c in land.lands" :key="`fill-${c.key}`" :cx="c.x" :cy="c.y" :r="c.r" class="territory-fill" />
+        </g>
+        <rect v-bind="land.box" :mask="`url(#land-edge-${land.key})`" class="territory-edge" />
+      </template>
+      <circle v-for="c in land.plans" :key="`plan-${c.key}`" :cx="c.x" :cy="c.y" :r="c.r" class="territory-plan" />
+    </g>
+    <!-- La terre qu'aurait ce qu'on veut bâtir à l'endroit choisi -->
+    <g v-if="preview" :transform="`translate(${preview.x} ${preview.y})`" class="preview" aria-hidden="true">
+      <circle :r="preview.radius" class="preview-land" />
+      <MapEmoji class="emoji preview-icon" :icon="preview.icon" :size="56" />
+    </g>
+
     <!-- De très loin, les cités des autres joueurs ne sont plus que des points ; celles de ta guilde, en vert -->
     <g v-if="neighbourDots" class="steady" aria-hidden="true">
       <path :d="neighbourDots.others + neighbourDots.allies" class="neighbour-dot-halo" />
@@ -926,6 +1040,12 @@ const battles = computed(() =>
       </text>
     </g>
 
+    <!-- L'endroit choisi, pour y bâtir ou s'y installer -->
+    <g v-if="placeMark" :transform="`translate(${placeMark.x} ${placeMark.y})`" class="goal" aria-hidden="true">
+      <circle r="14" class="plan-mark" />
+      <circle r="4" class="plan-dot" />
+    </g>
+
     <!-- Les gisements -->
     <g
       v-for="node in nodes"
@@ -1041,6 +1161,34 @@ const battles = computed(() =>
       class="clash"
       aria-hidden="true"
     />
+
+    <!-- Les forts et les tours des guildes : les toucher ouvre leur fiche -->
+    <g
+      v-for="spot in structureSpots"
+      :key="`structure-${spot.key}`"
+      class="spot structure"
+      :class="{ selected: spot.selected, allied: spot.allied, building: spot.building }"
+      :transform="`translate(${spot.x} ${spot.y})`"
+      role="button"
+      tabindex="0"
+      :aria-label="`${spot.name}, de la guilde ${spot.guildName}${spot.building ? ', en chantier' : ''}`"
+      :aria-pressed="spot.selected"
+      @click.stop="select({ kind: 'structure', id: spot.key })"
+      @keydown.enter.prevent="select({ kind: 'structure', id: spot.key })"
+      @keydown.space.prevent="select({ kind: 'structure', id: spot.key })"
+    >
+      <ellipse class="spot-base structure-base" :rx="spot.fort ? 56 : 40" :ry="spot.fort ? 21 : 15" :cy="spot.fort ? 30 : 22" />
+      <ellipse class="spot-ring" :rx="spot.fort ? 68 : 50" :ry="spot.fort ? 28 : 21" :cy="spot.fort ? 30 : 22" />
+      <MapEmoji class="emoji structure-icon" :icon="spot.icon" :size="spot.fort ? 72 : 54" />
+      <MapEmoji class="emoji" :icon="spot.emblem" :size="24" :x="spot.fort ? 38 : 28" :y="spot.fort ? -30 : -24" />
+      <MapEmoji v-if="spot.building" class="emoji" icon="🔨" :size="24" :x="spot.fort ? -38 : -28" :y="spot.fort ? -30 : -24" />
+      <template v-if="lod === 'near'">
+        <text class="map-label structure-name" :y="spot.fort ? 66 : 52">
+          <tspan class="structure-tag">[{{ spot.tag }}] </tspan>{{ spot.fort ? 'Fort' : 'Tour' }}
+        </text>
+        <text v-if="spot.building" class="map-sublabel" :y="spot.fort ? 88 : 74">🔨 {{ formatClock(spot.left) }}</text>
+      </template>
+    </g>
 
     <!-- Les bandes, en patrouille, et les raids -->
     <g
@@ -1451,6 +1599,73 @@ const battles = computed(() =>
 }
 
 .neighbour.allied .neighbour-tag {
+  fill: var(--heal);
+}
+
+/*
+ * Le territoire d'une guilde : ses cercles teintés, à pleine opacité dans un groupe rendu transparent (là où ils se
+ * chevauchent, ils ne font qu'une terre, sans couture), et le bord de l'ensemble : un rectangle de sa couleur vu à
+ * travers un masque, chaque cercle moins son intérieur.
+ */
+.territory {
+  pointer-events: none;
+}
+
+.territory-area {
+  opacity: 0.16;
+}
+
+.territory-fill {
+  fill: var(--land-fill);
+}
+
+.territory-edge {
+  fill: var(--land-edge);
+  opacity: 0.85;
+}
+
+.territory-plan {
+  fill: none;
+  stroke: var(--land-edge);
+  stroke-width: 8;
+  stroke-dasharray: 30 22;
+  opacity: 0.6;
+}
+
+/* Ce qu'on bâtirait : sa terre en pointillés dorés, et le bâtiment, pâle. */
+.preview {
+  pointer-events: none;
+}
+
+.preview-land {
+  fill: rgba(224, 172, 69, 0.08);
+  stroke: var(--gilt);
+  stroke-width: 8;
+  stroke-dasharray: 26 18;
+}
+
+.preview-icon {
+  opacity: 0.6;
+}
+
+/* Les forts et les tours : un parvis de pierre ; en chantier, pâles. */
+.structure-base {
+  fill: #4a4438;
+}
+
+.structure.allied .structure-base {
+  fill: #2c4a37;
+}
+
+.structure.building .structure-icon {
+  opacity: 0.55;
+}
+
+.structure-tag {
+  fill: #9ec0e6;
+}
+
+.structure.allied .structure-tag {
   fill: var(--heal);
 }
 

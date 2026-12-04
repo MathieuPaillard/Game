@@ -95,6 +95,7 @@ export type BuildingId =
   | 'dragonRoost'
   | 'warehouse'
   | 'hospital'
+  | 'guildHall'
 
 export interface BuildingDef {
   id: BuildingId
@@ -249,6 +250,18 @@ export const BUILDINGS: BuildingDef[] = [
     unlockedAtCastleLevel: 3,
     baseCost: { food: 150, wood: 200, stone: 150, gold: 50 },
     baseDurationSeconds: 8,
+  },
+  {
+    id: 'guildHall',
+    name: 'Maison de la guilde',
+    icon: '🏛️',
+    description:
+      'Elle ne sert qu’en guilde : chaque niveau donne une aide de plus à chacune de tes demandes d’entraide, et renforce ce que t’apportent les recherches de ta guilde.',
+    // Le niveau du Château qu'il faut pour fonder une guilde (GUILD_CASTLE_LEVEL).
+    unlockedAtCastleLevel: 3,
+    baseCost: { wood: 250, stone: 250, gold: 120 },
+    baseDurationSeconds: 8,
+    maxLevel: 20,
   },
 ]
 
@@ -2729,6 +2742,8 @@ export interface QuestDef {
   reward: Partial<Resources>
   /** Un présent de plus : un œuf de dragon. */
   gift?: 'dragonEgg'
+  /** Des pierres de passage en plus (voir TRAVEL_STONE). */
+  stones?: number
 }
 
 export const QUESTS: QuestDef[] = [
@@ -2808,6 +2823,8 @@ export const QUESTS: QuestDef[] = [
     description: 'Améliore le Château au niveau 3.',
     goal: { kind: 'building', building: 'castle', level: 3 },
     reward: { stone: 500, gold: 200 },
+    // Une pierre de passage, pour rejoindre le territoire d'une guilde.
+    stones: 1,
   },
   {
     id: 'walls',
@@ -2931,6 +2948,8 @@ export const QUESTS: QuestDef[] = [
     description: 'Le dragon grandit en combattant, mais jamais au-delà du niveau de son aire : mène-le au niveau 3.',
     goal: { kind: 'dragonLevel', level: 3 },
     reward: { wood: 3000, stone: 3000, gold: 1500, mana: 1000 },
+    // Une pierre de passage, pour rejoindre le territoire d'une guilde.
+    stones: 1,
   },
   // Le premier palier : du Château 7 à la grande recherche du rang II, toutes les forces de la cité.
   {
@@ -3055,6 +3074,8 @@ export const QUESTS: QuestDef[] = [
       'Termine la grande recherche du rang II, à l’Académie niveau 10, avec la Caserne au niveau 10 : elle ouvre les troupes du rang II, deux fois plus fortes, et le Château 11.',
     goal: { kind: 'tech', tech: 'rank2', level: 1 },
     reward: { food: 10000, wood: 10000, stone: 10000, gold: 5000, mana: 3000 },
+    // Une pierre de passage, pour rejoindre le territoire d'une guilde.
+    stones: 1,
   },
 ]
 
@@ -3265,6 +3286,13 @@ export const HELP_SHARE = 0.01
 export const HELP_MIN_SECONDS = 60
 export const HELPS_PER_REQUEST = 10
 
+/**
+ * La Maison de la guilde, dans la cité d'un membre : chaque niveau donne une aide de plus à chacune de ses demandes
+ * d'entraide, et renforce de 2,5 % ce que lui apportent les recherches de sa guilde (+50 % au niveau 20).
+ */
+export const GUILD_HALL_HELPS = 1
+export const GUILD_HALL_BOOST = 0.025
+
 /** Le trésor : chaque centaine de ressources données rapporte un point de contribution. */
 export const GIFT_PER_CONTRIBUTION = 100
 
@@ -3309,6 +3337,69 @@ export const GUILD_TECH_COST_POWER = 1.6
 /** Un niveau dure 2 heures de plus que le précédent : 2 heures pour le premier, 20 pour le dixième. */
 export const GUILD_TECH_HOURS_PER_LEVEL = 2
 
+// --- Le territoire des guildes ---
+
+/**
+ * Les bâtiments d'une guilde sur la carte : d'abord son fort, puis des tours, bâties sur son territoire, qui
+ * l'agrandissent. Les Sénéchaux et le Suzerain les bâtissent avec le trésor ; un bâtiment ne tient sa terre qu'une
+ * fois fini. Les territoires de deux guildes ne se chevauchent jamais. Voir territory.ts.
+ */
+export type StructureKind = 'fort' | 'tower'
+
+export interface StructureDef {
+  id: StructureKind
+  name: string
+  icon: string
+  description: string
+  /** Le rayon de la terre qu'il tient, une fois bâti. */
+  radius: number
+  /** Son coût, payé par le trésor de la guilde, et la durée de son chantier. */
+  cost: Partial<Resources>
+  buildSeconds: number
+}
+
+export const STRUCTURES: StructureDef[] = [
+  {
+    id: 'fort',
+    name: 'Fort de la guilde',
+    icon: '🏯',
+    description: 'Le cœur du territoire de la guilde : on le bâtit en premier, et ses tours s’élèvent autour.',
+    radius: 600,
+    cost: { wood: 30000, stone: 30000, gold: 10000 },
+    buildSeconds: 4 * 3600,
+  },
+  {
+    id: 'tower',
+    name: 'Tour de la guilde',
+    icon: '🏴',
+    description: 'Elle agrandit le territoire : on la bâtit sur la terre que tient déjà la guilde.',
+    radius: 350,
+    cost: { wood: 8000, stone: 12000, gold: 3000 },
+    buildSeconds: 3600,
+  },
+]
+/** Un fort et dix tours au plus par guilde. */
+export const GUILD_MAX_TOWERS = 10
+/**
+ * Deux bâtiments d'une même guilde se tiennent au moins à cette distance ; chacun à cette distance des montagnes, et à
+ * celle-ci des places des cités (moins que les bandes et les gisements : sinon, il ne resterait que de petits îlots
+ * entre les places, à 260 les unes des autres).
+ */
+export const STRUCTURE_SPACING = 250
+export const STRUCTURE_CLEAR = 60
+export const STRUCTURE_START_CLEAR = 90
+
+// --- Les pierres de passage ---
+
+/**
+ * Une pierre de passage téléporte la cité sur le territoire de sa guilde, une seule fois. On en gagne avec certains
+ * objectifs (QuestDef.stones), au dernier palier de chaque défi (TIER_STONES : les pierres de chaque palier), et
+ * parfois sur un camp, un chef ou un seigneur d'un grand campement vaincu (STONE_DROPS : la chance d'en trouver une).
+ */
+export const TRAVEL_STONE = { name: 'Pierre de passage', plural: 'Pierres de passage', icon: '🌀' }
+export const TIER_STONES = [0, 0, 0, 0, 1]
+export const STONE_DROPS = { camp: 0.04, chief: 0.1, warlord: 0.5 }
+
 // --- Départ ---
 
 export const START_RESOURCES: Resources = { food: 500, wood: 500, stone: 400, gold: 150, mana: 60 }
@@ -3327,4 +3418,5 @@ export const START_LEVELS: Record<BuildingId, number> = {
   dragonRoost: 0,
   warehouse: 0,
   hospital: 0,
+  guildHall: 0,
 }

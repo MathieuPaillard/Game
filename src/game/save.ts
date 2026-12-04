@@ -294,6 +294,8 @@ export function restoreState(saved: unknown): GameState | null {
       })),
       // Avant l'équipement, le coffre était vide.
       items: (state.items ?? []).filter(isItem),
+      // Avant les pierres de passage, personne n'en avait.
+      travelStones: state.travelStones ?? 0,
       // Avant les créatures légendaires, personne n'avait de dragon.
       dragon: state.dragon ? withNature(state.dragon, state.seed ?? state.updatedAt | 0) : null,
       // Avant les héros, les armées partaient sans héros. Et avant les troupes propres à chaque race,
@@ -401,6 +403,8 @@ function isSound(state: GameState): boolean {
   const dragon = state.dragon
   return (
     [state.updatedAt, state.tickedAt, state.seed, state.nextId].every(finite) &&
+    finite(state.travelStones) &&
+    state.travelStones >= 0 &&
     isPoint(state.city) &&
     [state.nextBandAt, state.nextNodeAt, state.nextCampAt, state.nextRaidAt].every(finiteOrNull) &&
     finite(state.assaultAt) &&

@@ -27,6 +27,14 @@ export function textField(body: unknown, key: string): string {
   return typeof value === 'string' ? value : ''
 }
 
+/** Un endroit de la carte dans ce corps (`x` et `y` entiers, sur la carte), ou null. */
+export function pointField(body: unknown, size: number): { x: number; y: number } | null {
+  const x = field(body, 'x')
+  const y = field(body, 'y')
+  const inside = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= size
+  return inside(x) && inside(y) ? { x, y } : null
+}
+
 /** Un identifiant dans l'adresse (« /api/guilds/12 ») : un entier positif, ou null. */
 export function idParam(value: string | undefined): number | null {
   if (!value || !/^[1-9]\d{0,15}$/.test(value)) return null
