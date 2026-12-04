@@ -59,6 +59,8 @@ async function build() {
 const settleable = computed(() => page.value !== null && inTerritory(props.place, own.value, props.now))
 const teleport = computed(() => checkTeleport(props.state))
 const stones = computed(() => props.state.travelStones)
+/** La cité est-elle déjà sur le territoire de sa guilde ? Une pierre ne ferait que la déplacer. */
+const settled = computed(() => inTerritory(props.state.city, own.value, props.now))
 
 async function settle() {
   const done = await guild?.send((token) => guildServer.teleport(token, props.place))
@@ -103,6 +105,7 @@ async function settle() {
         <template v-else>Aucune {{ TRAVEL_STONE.name.toLowerCase() }} pour l’instant.</template>
       </p>
       <p class="muted">Ta cité prend la place libre du territoire la plus proche d’ici. Tes armées doivent être rentrées.</p>
+      <p v-if="settled" class="muted">Ta cité est déjà sur ce territoire : une pierre la déplacerait vers une autre place libre.</p>
       <p v-if="!teleport.ok" class="muted">{{ teleport.reason }}.</p>
     </template>
 

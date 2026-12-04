@@ -6,7 +6,9 @@ import {
   GUILD_MAX_TOWERS,
   RESOURCE_IDS,
   STRUCTURES,
+  STRUCTURE_CAMP_CLEAR,
   STRUCTURE_CLEAR,
+  STRUCTURE_NODE_CLEAR,
   STRUCTURE_SPACING,
   STRUCTURE_START_CLEAR,
   type Point,
@@ -44,9 +46,14 @@ function gap(a: Point, b: Point): number {
   return Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2)
 }
 
-/** Peut-on bâtir là (sur une terre libre des Marches, à l'écart des places des cités) ? */
+/** Peut-on bâtir là (sur une terre libre des Marches, à l'écart des places des cités et des endroits où naissent les camps et les gisements) ? */
 export function buildable(point: Point): boolean {
-  return buildableAt(point, STRUCTURE_CLEAR, STRUCTURE_START_CLEAR)
+  return buildableAt(point, {
+    land: STRUCTURE_CLEAR,
+    starts: STRUCTURE_START_CLEAR,
+    nodes: STRUCTURE_NODE_CLEAR,
+    camps: STRUCTURE_CAMP_CLEAR,
+  })
 }
 
 /**
@@ -103,7 +110,7 @@ export function checkStructure(
 ): string | null {
   const def = getStructure(kind)
   if (!buildable(point)) {
-    return 'On ne bâtit que sur une terre libre des Marches, loin des montagnes, des grands campements, des lieux saints et des places des cités.'
+    return 'On ne bâtit que sur une terre libre des Marches : loin des montagnes, des grands campements, des lieux saints, des places des cités, et des endroits où naissent les camps et les gisements.'
   }
   if (kind === 'fort') {
     if (own.some((structure) => structure.kind === 'fort')) return 'La guilde a déjà son fort.'

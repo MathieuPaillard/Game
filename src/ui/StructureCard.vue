@@ -5,7 +5,7 @@ import { computed, ref } from 'vue'
 import { TRAVEL_STONE } from '../game/config'
 import { can } from '../game/guilds'
 import { checkTeleport, type GameState } from '../game/rules'
-import { getStructure, standing } from '../game/territory'
+import { getStructure, inTerritory, standing } from '../game/territory'
 import { guildServer, type MapStructure } from './api'
 import { formatClock } from './format'
 import { useGuild } from './guild'
@@ -27,6 +27,11 @@ const ratio = computed(() => {
   return total > 0 ? Math.min(1, Math.max(0, (props.now - props.structure.startedAt) / total)) : 1
 })
 const canDemolish = computed(() => member.value !== null && can(member.value.rank, 'build'))
+/** La cité est-elle déjà sur le territoire de sa guilde ? Une pierre ne ferait que la déplacer. */
+const settled = computed(() => {
+  const page = guild?.page.value
+  return member.value !== null && page?.guild ? inTerritory(props.state.city, page.structures, props.now) : false
+})
 const teleport = computed(() => checkTeleport(props.state))
 const stones = computed(() => props.state.travelStones)
 /** Démolir demande un second appui. */
@@ -79,6 +84,7 @@ async function demolish() {
         Une pierre téléporte ta cité, une seule fois, à la place libre de ce territoire la plus proche de ce bâtiment. Tes
         armées doivent être rentrées.
       </p>
+      <p v-if="settled" class="muted">Ta cité est déjà sur ce territoire : une pierre la déplacerait vers une autre place libre.</p>
       <p v-if="!built" class="muted">Attends que le chantier soit fini.</p>
       <p v-else-if="!teleport.ok" class="muted">{{ teleport.reason }}.</p>
       <p v-if="confirming" class="warning" role="alert">

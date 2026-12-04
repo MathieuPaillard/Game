@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { GUILD_MAX_TOWERS, STRUCTURE_SPACING, STRUCTURE_START_CLEAR, type Point, type Resources, type StructureKind } from './config.ts'
-import { GEOGRAPHY, MOUNTAINS, placeKey, soloStart } from './geography.ts'
+import {
+  GUILD_MAX_TOWERS,
+  STRUCTURE_CAMP_CLEAR,
+  STRUCTURE_NODE_CLEAR,
+  STRUCTURE_SPACING,
+  STRUCTURE_START_CLEAR,
+  type Point,
+  type Resources,
+  type StructureKind,
+} from './config.ts'
+import { GEOGRAPHY, MOUNTAINS, campSpotsNear, nodeSpotsNear, placeKey, soloStart } from './geography.ts'
 import {
   buildable,
   checkStructure,
@@ -60,6 +69,21 @@ describe('le territoire des guildes', () => {
     expect(distance(near, CITY)).toBeLessThanOrEqual(200)
     expect(nearestBuildable(FORT_SPOT)).toEqual(FORT_SPOT)
     expect(nearestBuildable(CITY)).toEqual(near)
+  })
+
+  it('aucun camp ni gisement ne peut naître sous un fort ou une tour', () => {
+    // Là où un gisement ou un camp peut naître, non ; on bâtit à l'écart, tout près.
+    const nodeSpot = nodeSpotsNear(FORT_SPOT, 1500)[0]
+    const campSpot = campSpotsNear(FORT_SPOT, 3000)[0]
+    for (const [spot, clear] of [[nodeSpot, STRUCTURE_NODE_CLEAR], [campSpot, STRUCTURE_CAMP_CLEAR]] as const) {
+      expect(buildable(spot)).toBe(false)
+      expect(checkStructure('fort', spot, [], [], RICH, T0)).toMatch(/camps et les gisements/)
+      const aside = nearestBuildable(spot)
+      if (aside) expect(distance(aside, spot)).toBeGreaterThanOrEqual(clear)
+    }
+    // Autour d'un endroit où l'on peut bâtir, aucun de ces endroits.
+    expect(nodeSpotsNear(FORT_SPOT, STRUCTURE_NODE_CLEAR)).toEqual([])
+    expect(campSpotsNear(FORT_SPOT, STRUCTURE_CAMP_CLEAR)).toEqual([])
   })
 
   it('le fort d’abord, une seule fois ; les tours sur la terre de ses bâtiments finis, à l’écart les unes des autres', () => {

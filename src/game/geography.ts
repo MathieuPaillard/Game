@@ -731,12 +731,30 @@ function nearStart(point: Point, clear = START_CAMP_CLEAR): boolean {
   return false
 }
 
+/** Les distances que garde un bâtiment de guilde. */
+export interface BuildClearance {
+  /** Des montagnes (et des cirques, des lieux saints : `freeLand`). */
+  land: number
+  /** Des places des cités. */
+  starts: number
+  /** Des endroits où un gisement peut naître. */
+  nodes: number
+  /** Des endroits où un camp peut s'installer. */
+  camps: number
+}
+
 /**
- * Peut-on bâtir là un fort ou une tour de guilde ? Sur une terre libre (à `clearance` des montagnes, hors des
- * cirques, loin des lieux saints), dans les Marches pour l'instant, et à `startClear` au moins des places des cités.
+ * Peut-on bâtir là un fort ou une tour de guilde ? Sur une terre libre, dans les Marches pour l'instant, à l'écart
+ * des places des cités et des endroits où naissent les gisements et les camps (aucun ne vient se coller au bâtiment).
  */
-export function buildableAt(point: Point, clearance: number, startClear: number): boolean {
-  return freeLand(point, clearance, GEOGRAPHY) && levelZone(point) === 0 && !nearStart(point, startClear)
+export function buildableAt(point: Point, clear: BuildClearance): boolean {
+  return (
+    freeLand(point, clear.land, GEOGRAPHY) &&
+    levelZone(point) === 0 &&
+    !nearStart(point, clear.starts) &&
+    nodeSpotsNear(point, clear.nodes).length === 0 &&
+    campSpotsNear(point, clear.camps).length === 0
+  )
 }
 
 /**

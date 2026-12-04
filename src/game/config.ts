@@ -3388,6 +3388,13 @@ export const GUILD_MAX_TOWERS = 10
 export const STRUCTURE_SPACING = 250
 export const STRUCTURE_CLEAR = 60
 export const STRUCTURE_START_CLEAR = 90
+/**
+ * Et à ces distances au moins des endroits où naissent les gisements et les camps (leurs grilles, NODE_CELL et
+ * CAMP_CELL) : aucun ne vient se coller à un fort ou une tour, ni cacher son nom. Les bandes, elles, passent : on ne
+ * les compte pas.
+ */
+export const STRUCTURE_NODE_CLEAR = 110
+export const STRUCTURE_CAMP_CLEAR = 170
 
 // --- Les pierres de passage ---
 
