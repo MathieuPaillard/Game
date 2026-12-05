@@ -38,7 +38,7 @@ Il a écarté le départ des camps : un camp reste jusqu'à ce qu'on le détruis
 - la téléportation de la cité vers le territoire de sa guilde, avec un objet de voyage à gagner ;
 - des bâtiments d'alliance, sur la carte (tours et forts) et dans la cité (une Maison de la guilde).
 
-Ces décisions, et leur ordre, sont dans `conception.md` (§ 12). Sont aussi faits depuis la revue : le combat au premier rang, M1 (chaque troupe utile) et M5 (la deuxième série d'objectifs), D4 (le réglage des animations), I9 (l'étiquette des travaux), I7 et I1 (la fiche sans défiler), M2 (les traits des monstres), M6 (les contrats du jour), le grand assaut de M9, D1 et D2 (le zoom et le glisser des cartes), D6 (les étiquettes qui gardent leur taille), le monde partagé (une place pour chaque joueur en ligne, et les cités des autres sur la carte) et le territoire des guildes (le fort et les tours, la Maison de la guilde, les pierres de passage et la téléportation).
+Ces décisions, et leur ordre, sont dans `conception.md` (§ 12). Sont aussi faits depuis la revue : le combat au premier rang, M1 (chaque troupe utile) et M5 (la deuxième série d'objectifs), D4 (le réglage des animations), I9 (l'étiquette des travaux), I7 et I1 (la fiche sans défiler), M2 (les traits des monstres), M6 (les contrats du jour), le grand assaut de M9, D1 et D2 (le zoom et le glisser des cartes), D6 (les étiquettes qui gardent leur taille), le monde partagé (une place pour chaque joueur en ligne, et les cités des autres sur la carte) le territoire des guildes (le fort et les tours, la Maison de la guilde, les pierres de passage et la téléportation), les lieux saints (pris et défendus ensemble par les membres d'une guilde) et les nouveaux joueurs qui arrivent près des derniers venus.
 
 ## Interface (I)
 
