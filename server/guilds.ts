@@ -62,6 +62,7 @@ import {
   workInProgress,
   type GameState,
 } from '../src/game/rules.ts'
+import { guildLink, linkGuild } from './holy.ts'
 import { restoreState } from '../src/game/save.ts'
 import {
   MAX_STRUCTURE_RADIUS,
@@ -81,21 +82,11 @@ const MESSAGES_SENT = 50
 /** Un message par seconde au plus, par joueur. */
 const MESSAGE_GAP_MS = 1000
 
-/** Une partie qui rejoint ou retrouve sa guilde : ses recherches comptent tout de suite, et celle en cours à sa fin. */
-function linkGuild(state: GameState, guild: Guild, now: number): GameState {
-  let next = scheduleGuild(state, now, { techs: { ...guild.techs } })
-  const research = guild.research
-  if (research && research.endsAt > now) {
-    next = scheduleGuild(next, research.endsAt, { techs: { ...guild.techs, [research.tech]: research.level } })
-  }
-  return next
-}
-
-/** Une nouvelle partie d'un membre (qui recommence) : elle est reliée à sa guilde. */
+/** Une nouvelle partie d'un membre (qui recommence) : elle est reliée à sa guilde, et à ses lieux saints. */
 export function withGuild(store: Store, accountId: number, game: GameState, now: number): GameState {
   const member = store.guilds.memberOf(accountId)
   const guild = member && store.guilds.findGuild(member.guildId)
-  return guild ? linkGuild(game, guild, now) : game
+  return guild ? linkGuild(game, guild, store.holy.placesOf(guild.id), now) : game
 }
 
 /** Ce que le navigateur voit d'une guilde dans une liste. */
@@ -176,7 +167,7 @@ export function guildRoutes(
     guilds.addMember(guild.id, accountId, 'recruit', now)
     guilds.deleteRequestsOf(accountId)
     guilds.addMessage(guild.id, null, welcomedBy ? `${welcomedBy} accueille ${name} dans la guilde.` : `${name} rejoint la guilde.`, now)
-    return updateGame(accountId, now, (state) => linkGuild(state, guild, now))
+    return updateGame(accountId, now, (state) => linkGuild(state, guild, store.holy.placesOf(guild.id), now))
   }
 
   /** Un membre s'en va (départ, exclusion, dissolution) : sa cité perd les recherches de la guilde. */
@@ -595,9 +586,9 @@ export function guildRoutes(
       guildNameKey(guild.name),
     )
     // Chaque cité de la guilde saura, dès maintenant, à quelle heure ce niveau comptera pour elle.
-    const techs = { ...guild.techs, [tech]: level }
+    const link = guildLink({ ...guild.techs, [tech]: level }, store.holy.placesOf(guild.id))
     for (const other of guilds.members(guild.id)) {
-      updateGame(other.accountId, now, (state) => scheduleGuild(state, research.endsAt, { techs }))
+      updateGame(other.accountId, now, (state) => scheduleGuild(state, research.endsAt, link))
     }
     guilds.addMessage(guild.id, null, `${member.name} lance la recherche ${getGuildTech(tech).name}, niveau ${level}.`, now)
     return c.json({ now }, 201)

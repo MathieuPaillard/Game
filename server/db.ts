@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { GameState } from '../src/game/rules.ts'
 import type { Point } from '../src/game/config.ts'
 import { GUILD_TABLES, TERRITORY_TABLES, guildStore } from './guildStore.ts'
+import { HOLY_TABLES, holyStore } from './holyStore.ts'
 
 /**
  * Les versions successives de la base. Pour la faire évoluer, on ajoute une étape à la fin de
@@ -46,6 +47,8 @@ const MIGRATIONS = [
   TERRITORY_TABLES,
   // Les aides en plus que donne la Maison de la guilde de celui qui demande, retenues avec sa demande.
   'ALTER TABLE guild_helps ADD COLUMN hall_helps INTEGER NOT NULL DEFAULT 0;',
+  // Les lieux saints : qui les tient, où en sont les guildes qui veulent les prendre, et les victoires comptées.
+  HOLY_TABLES,
 ]
 
 /** La cité d'un autre joueur, sur la carte du monde partagé : son compte, son nom, sa place, son Château et sa guilde. */
@@ -204,6 +207,9 @@ export function openStore(file: string) {
 
     /** Les guildes. */
     guilds: guildStore(db),
+
+    /** Les lieux saints. */
+    holy: holyStore(db),
 
     close() {
       db.close()

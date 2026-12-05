@@ -9,8 +9,8 @@
 //   POST   /api/game               commencer une partie   { race } → { game, now }
 //   POST   /api/game/actions       donner un ordre        un ordre (voir actions.ts) → { ok, reason?, game, now }
 //   DELETE /api/game               effacer la partie, pour recommencer
-//   GET    /api/world              autour de sa cité : celles des autres joueurs, et les forts et les tours
-//                                  des guildes → { cities, structures, now }
+//   GET    /api/world              autour de sa cité : celles des autres joueurs, et les forts et les tours des
+//                                  guildes ; et les lieux saints tenus ou disputés → { cities, structures, holy, now }
 // Les guildes et leur territoire ont leurs adresses dans guilds.ts. Toutes, sauf les deux premières, demandent le jeton de session dans l'en-tête
 // « Authorization: Bearer <jeton> ». `now` est l'heure du serveur : c'est elle qui fait foi.
 
@@ -24,6 +24,7 @@ import { NEIGHBOURS_MAX, NEIGHBOURS_RADIUS, RACES } from '../src/game/config.ts'
 import { freeStart, soloStart } from '../src/game/geography.ts'
 import { advance, newGame, relocateCity, type GameState } from '../src/game/rules.ts'
 import { MAX_STRUCTURE_RADIUS } from '../src/game/territory.ts'
+import { holyPlaces } from './holy.ts'
 import { restoreState } from '../src/game/save.ts'
 import {
   PASSWORD_HASHING,
@@ -61,6 +62,7 @@ export interface AppOptions {
 
 export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWORD_HASHING }: AppOptions) {
   const app = new Hono<Env>()
+  const holy = holyPlaces(store)
 
   app.use(secureHeaders())
   app.use('/api/*', bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: 'Requête trop grosse.' }, 413) }))
@@ -181,8 +183,13 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
     const game = loadGame(account)
     // La partie part telle qu'elle était à la dernière visite : le navigateur la fait avancer lui-même
     // jusqu'à maintenant, avec les mêmes règles, et résume au joueur ce qui s'est passé entre les deux.
-    // Le serveur, lui, enregistre la partie à jour : c'est la nouvelle « dernière visite ».
-    if (game) store.saveGame(account.id, advance(game, now), now)
+    // Le serveur, lui, enregistre la partie à jour : c'est la nouvelle « dernière visite ». Les gardiens des lieux
+    // saints vaincus depuis comptent pour sa guilde.
+    if (game) {
+      const current = advance(game, now)
+      store.saveGame(account.id, current, now)
+      holy.credit(account.id, current, now)
+    }
     return c.json({ player: { name: account.name }, game, now })
   })
 
@@ -200,6 +207,8 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
     // Un membre d'une guilde qui recommence garde sa guilde : sa nouvelle cité profite de ses recherches.
     const game = withGuild(store, account.id, newGame(race.id, now, now, place), now)
     store.saveGame(account.id, game, now)
+    // Une partie qui recommence repart de zéro : ses anciennes victoires ne comptent pas une seconde fois.
+    holy.credit(account.id, game, now)
     return c.json({ game, now }, 201)
   })
 
@@ -215,6 +224,7 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
     const now = clock()
     const result = performAction(game, action, now)
     store.saveGame(account.id, result.state, now)
+    holy.credit(account.id, result.state, now)
     if (!result.ok) return c.json({ ok: false, reason: result.reason, game: result.state, now })
     return c.json({ ok: true, game: result.state, now })
   })
@@ -244,7 +254,8 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
           .filter((structure) => !near.some((other) => other.id === structure.id))
           .map((structure) => ({ ...structure, guildName: guild.name, tag: guild.tag, emblem: guild.emblem }))
       : []
-    return c.json({ cities, structures: [...near, ...own], now: clock() })
+    // Les lieux saints que tiennent des guildes, ou que des guildes veulent prendre.
+    return c.json({ cities, structures: [...near, ...own], holy: holy.view(guild?.id ?? null), now: clock() })
   })
 
   guildRoutes(app, { store, clock, signedIn })

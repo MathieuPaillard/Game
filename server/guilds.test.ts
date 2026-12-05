@@ -21,6 +21,7 @@ import {
   type GameState,
 } from '../src/game/rules.ts'
 import { buildable, getStructure, territoryPlace } from '../src/game/territory.ts'
+import { getPlace, placeKind } from '../src/game/holy.ts'
 import { restoreState } from '../src/game/save.ts'
 import { nameKey } from './auth.ts'
 import { richGame, T0, testServer } from './testServer.ts'
@@ -536,5 +537,124 @@ describe('le territoire de la guilde', () => {
     // La nouvelle voisine se voit depuis la cité de Merlin.
     const world = (await server.call('GET', '/api/world', { token: tokens.Merlin })).data
     expect(world.cities.some((city: { name: string }) => city.name === 'Viviane')).toBe(true)
+  })
+})
+
+describe('les lieux saints', () => {
+  const SHRINE = 'shrine-1-0'
+  const PLACE = getPlace(SHRINE)!
+  const COMPANIES = placeKind(PLACE).companies
+
+  /** Le joueur a vaincu `count` compagnies de gardiens de plus à ce lieu ; il revient : elles comptent. */
+  async function wins(server: Server, tokens: Record<string, string>, name: string, count: number, place = SHRINE) {
+    const game = savedGame(server, name)
+    const before = game.stats.placeVictories[place] ?? 0
+    server.giveGame(name, { ...game, stats: { ...game.stats, placeVictories: { ...game.stats.placeVictories, [place]: before + count } } })
+    expect((await server.call('GET', '/api/game', { token: tokens[name] })).status).toBe(200)
+  }
+
+  /** Ce que voit ce joueur des lieux saints. */
+  async function holyOf(server: Server, token: string) {
+    return (await server.call('GET', '/api/world', { token })).data.holy
+  }
+
+  /** La guilde de la partie du joueur, telle qu'elle compte un peu plus tard. */
+  function linkOf(server: Server, name: string, at: number) {
+    return advance(savedGame(server, name), at + 1).guild
+  }
+
+  it('les victoires des membres s’additionnent : la première guilde qui en vainc assez prend le lieu', async () => {
+    const server = testServer()
+    const tokens = await players(server, 'Arthur', 'Merlin')
+    const abc = await guildOf(server, tokens)
+    const badge = { id: abc, name: ABC.name, tag: ABC.tag, emblem: ABC.emblem }
+    // Personne n'a encore combattu ses gardiens : rien à montrer.
+    expect(await holyOf(server, tokens.Merlin)).toEqual([])
+    await wins(server, tokens, 'Arthur', COMPANIES - 10)
+    expect(await holyOf(server, tokens.Merlin)).toEqual([
+      { id: SHRINE, holder: null, reinforcement: 0, needed: COMPANIES, progress: [{ guild: badge, victories: COMPANIES - 10 }] },
+    ])
+    // Les dix dernières compagnies, vaincues par Merlin : la guilde prend le lieu.
+    await wins(server, tokens, 'Merlin', 10)
+    expect(await holyOf(server, tokens.Merlin)).toEqual([
+      { id: SHRINE, holder: { ...badge, takenAt: T0 }, reinforcement: 0, needed: COMPANIES, progress: [] },
+    ])
+    // Chacune de ses cités en profite dès maintenant.
+    for (const name of ['Arthur', 'Merlin']) expect(linkOf(server, name, T0)).toEqual({ techs: {}, places: [SHRINE] })
+    const page = (await server.call('GET', '/api/guild', { token: tokens.Arthur })).data
+    expect(page.messages.at(-1).text).toBe(`La guilde prend un lieu saint : ${PLACE.name} !`)
+  })
+
+  it('la guilde qui le tient le renforce ; une autre doit en vaincre davantage pour le lui prendre', async () => {
+    const server = testServer()
+    const ours = await players(server, 'Arthur', 'Merlin')
+    const theirs = await players(server, 'Gauvain')
+    const abc = await guildOf(server, ours)
+    const tbl = await guildOf(server, theirs, { ...ABC, name: 'La Table', tag: 'TBL' })
+    await wins(server, ours, 'Arthur', COMPANIES)
+    // Chaque victoire des Compagnons, qui tiennent le lieu, ajoute une compagnie à vaincre pour les autres.
+    await wins(server, ours, 'Merlin', 12)
+    await wins(server, theirs, 'Gauvain', COMPANIES + 11)
+    expect((await holyOf(server, theirs.Gauvain))[0]).toMatchObject({
+      holder: { id: abc },
+      reinforcement: 12,
+      needed: COMPANIES + 12,
+      progress: [{ guild: { id: tbl, tag: 'TBL' }, victories: COMPANIES + 11 }],
+    })
+    // Une heure plus tard, la dernière : la Table prend le lieu, et la course repart de zéro.
+    server.wait(HOUR)
+    await wins(server, theirs, 'Gauvain', 1)
+    expect((await holyOf(server, theirs.Gauvain))[0]).toMatchObject({
+      holder: { id: tbl, takenAt: T0 + HOUR },
+      reinforcement: 0,
+      needed: COMPANIES,
+      progress: [],
+    })
+    // Les cités des Compagnons le perdent, celles de la Table le gagnent ; les deux guildes l'apprennent.
+    expect(linkOf(server, 'Arthur', T0 + HOUR)).toEqual({ techs: {} })
+    expect(linkOf(server, 'Gauvain', T0 + HOUR)).toEqual({ techs: {}, places: [SHRINE] })
+    const lost = (await server.call('GET', '/api/guild', { token: ours.Merlin })).data
+    expect(lost.messages.at(-1).text).toBe(`La Table [TBL] nous a pris un lieu saint : ${PLACE.name}.`)
+    // Le renfort s'arrête au double des compagnies.
+    await wins(server, theirs, 'Gauvain', 3 * COMPANIES)
+    expect((await holyOf(server, ours.Arthur))[0]).toMatchObject({ reinforcement: COMPANIES, needed: 2 * COMPANIES })
+  })
+
+  it('hors de toute guilde, ses victoires ne comptent pour personne ; une partie recommencée repart de zéro', async () => {
+    const server = testServer()
+    const tokens = await players(server, 'Arthur', 'Viviane')
+    await wins(server, tokens, 'Viviane', 5)
+    expect(await holyOf(server, tokens.Viviane)).toEqual([])
+    // Viviane rejoint la guilde d'Arthur : ses victoires d'avant ne comptent pas pour elle.
+    const abc = await guildOf(server, { Arthur: tokens.Arthur })
+    expect((await server.call('POST', `/api/guilds/${abc}/join`, { token: tokens.Viviane, body: {} })).data.joined).toBe(true)
+    await wins(server, tokens, 'Viviane', 2)
+    expect((await holyOf(server, tokens.Viviane))[0].progress).toMatchObject([{ guild: { id: abc }, victories: 2 }])
+    // Elle recommence sa partie : ce qu'elle avait vaincu avant ne compte pas une seconde fois.
+    expect((await server.call('DELETE', '/api/game', { token: tokens.Viviane })).status).toBe(204)
+    expect((await server.call('POST', '/api/game', { token: tokens.Viviane, body: { race: 'elves' } })).status).toBe(201)
+    await wins(server, tokens, 'Viviane', 3)
+    expect((await holyOf(server, tokens.Viviane))[0].progress).toMatchObject([{ guild: { id: abc }, victories: 5 }])
+  })
+
+  it('qui rejoint la guilde en profite ; une guilde dissoute rend ses lieux aux gardiens', async () => {
+    const server = testServer()
+    const tokens = await players(server, 'Arthur', 'Perceval')
+    const abc = await guildOf(server, { Arthur: tokens.Arthur })
+    await wins(server, tokens, 'Arthur', COMPANIES)
+    // Perceval rejoint la guilde : sa cité profite du sanctuaire dès son arrivée.
+    server.wait(HOUR)
+    expect((await server.call('POST', `/api/guilds/${abc}/join`, { token: tokens.Perceval, body: {} })).data.joined).toBe(true)
+    expect(linkOf(server, 'Perceval', T0 + HOUR)).toEqual({ techs: {}, places: [SHRINE] })
+    // Une recherche lancée ensuite garde le sanctuaire dans chaque cité, à son heure.
+    await server.call('POST', '/api/guild/treasury', { token: tokens.Arthur, body: { resources: guildTechCost(1) } })
+    const research = await server.call('POST', '/api/guild/research', { token: tokens.Arthur, body: { tech: GUILD_TECHS[0].id } })
+    expect(research.status).toBe(201)
+    const ends = T0 + HOUR + guildTechDuration(1)
+    expect(linkOf(server, 'Perceval', ends)).toEqual({ techs: { [GUILD_TECHS[0].id]: 1 }, places: [SHRINE] })
+    // Dissoute, la guilde rend le sanctuaire à ses gardiens.
+    expect((await server.call('DELETE', '/api/guild', { token: tokens.Arthur })).status).toBe(200)
+    expect(await holyOf(server, tokens.Arthur)).toEqual([])
+    expect(server.store.holy.holding(SHRINE)).toBeNull()
   })
 })
