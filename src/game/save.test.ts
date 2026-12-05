@@ -105,6 +105,24 @@ describe('restoreState', () => {
     expect(restoreState({ ...game, guildChanges: [{ at: 'demain', guild: null }] })).toBeNull()
   })
 
+  it('les lieux saints : seulement ceux de la carte, pour la guilde comme pour les victoires', () => {
+    const game = newGame('humans', T0)
+    // Une partie d'avant les lieux saints n'a vaincu aucune compagnie de gardiens.
+    const { placeVictories: _p, ...oldStats } = game.stats
+    expect(restoreState({ ...game, stats: oldStats })!.stats.placeVictories).toEqual({})
+    const saved = {
+      ...game,
+      stats: { ...game.stats, placeVictories: { 'shrine-1-2': 4, 'shrine-9-9': 2, altar: 1.5, 'shrine-1-3': -1 } },
+      guild: { techs: {}, places: ['altar', 'nulle-part', 'shrine-1-2', 'altar'] },
+      guildChanges: [{ at: T0 + 1000, guild: { techs: {}, places: ['oubliee'] } }],
+    }
+    const restored = restoreState(JSON.parse(JSON.stringify(saved)))!
+    expect(restored.stats.placeVictories).toEqual({ 'shrine-1-2': 4 })
+    // Dans l'ordre de la carte, sans doublon ; sans lieu connu, la guilde n'en tient aucun.
+    expect(restored.guild).toEqual({ techs: {}, places: ['shrine-1-2', 'altar'] })
+    expect(restored.guildChanges).toEqual([{ at: T0 + 1000, guild: { techs: {} } }])
+  })
+
   it('une partie d’avant les événements n’a ni points ni récompenses, et attend le grand assaut du samedi suivant', () => {
     const game = newGame('humans', T0)
     const { challenges: _c, contracts: _k, eventRewards: _r, assaultAt: _a, ...old } = game

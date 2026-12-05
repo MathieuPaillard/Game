@@ -14,6 +14,7 @@ import {
   openContractDays,
 } from './events.ts'
 import { ENCAMPMENTS, GEOGRAPHY, MOUNTAINS, bandSpotsNear, campKindAt, campSpotsNear, levelOf, levelRange, nodeSpotsNear, raidGatesAround } from './geography.ts'
+import { getPlace, guardianCamp, placeEffects, placeKind, placeResource } from './holy.ts'
 import {
   BUILDINGS,
   DRAGON_BREATH_EVERY,
@@ -332,6 +333,8 @@ import {
   type Monsters,
   type ResourceNode,
   type Target,
+  placeDefenders,
+  placeGrowth,
 } from './rules.ts'
 
 const HOUR = 60 * 60 * 1000
@@ -4625,5 +4628,94 @@ describe('la force des monstres', () => {
     expect(big.enemyLost.skeleton).toBe(40)
     expect(big.hero!.xp).toBeGreaterThan(0)
     expect(big.hero!.xp).toBe(small.hero!.xp)
+  })
+})
+
+describe('les lieux saints', () => {
+  /** Le sanctuaire le plus proche de la cité des tests. */
+  const SHRINE = GEOGRAPHY.places
+    .filter((place) => place.kind === 'shrine')
+    .sort((a, b) => Math.hypot(a.position.x - CITY.x, a.position.y - CITY.y) - Math.hypot(b.position.x - CITY.x, b.position.y - CITY.y))[0]
+  const TO_SHRINE: Target = { type: 'place', place: SHRINE.id }
+
+  /** Une armée de la cité, posée tout près du sanctuaire, à qui l'on ordonne d'en attaquer les gardiens. */
+  function atShrine(troops: Partial<Army>): GameState {
+    const out = startMarch(richGame({}, troops), { type: 'point', x: CITY.x + 50, y: CITY.y }, army(troops), T0)
+    const placed = quiet(placeArmy(out, { x: SHRINE.position.x + 60, y: SHRINE.position.y }))
+    return orderArmy(placed, placed.armies[0].id, TO_SHRINE, T0)
+  }
+
+  it('une armée attaque une compagnie de gardiens, à la mesure de sa cité ; chaque victoire compte pour ce lieu', () => {
+    // Assez de guerriers pour rapporter tout le butin.
+    const start = atShrine({ warrior: 3000 })
+    const fighting = runUntil(start, (s) => s.battles.length > 0)
+    const growth = placeGrowth(start, SHRINE)
+    // Autant de fois les défenseurs du camp du niveau du lieu que le veut la force d'un camp pour cette cité.
+    expect(growth).toBeCloseTo(campGrowth(start) * placeKind(SHRINE).strength)
+    expect(foeIn(fighting)).toMatchObject({ ref: `place:${SHRINE.id}`, foe: { type: 'place', place: SHRINE.id, growth } })
+    expect(foeIn(fighting)!.enemies).toEqual(placeDefenders(SHRINE, growth))
+    // Comme un camp qui défend son repaire, les gardiens ne fuient jamais.
+    const [battle] = fighting.battles
+    const shaken = { ...fighting, battles: [{ ...battle, foes: [{ ...battle.foes[0], morale: 1 }] }] }
+    const next = advance(shaken, shaken.updatedAt + 5000)
+    expect(foeIn(next)?.morale).toBe(MORALE_MAX)
+
+    // Vaincue, la compagnie compte pour le lieu, avec le butin d'un camp de sa force ; le lieu, lui, reste.
+    const won = runUntil(foeBreath(fighting), (s) => s.reports.length > 0)
+    expect(won.reports[0]).toMatchObject({
+      foe: { type: 'place', place: SHRINE.id, growth },
+      outcome: 'victory',
+      loot: campLoot(guardianCamp(SHRINE), growth),
+    })
+    expect(won.stats.placeVictories).toEqual({ [SHRINE.id]: 1 })
+    // Une autre compagnie, au complet, attend l'attaque suivante.
+    const again = orderArmy(won, won.armies[0].id, TO_SHRINE, won.updatedAt)
+    const second = runUntil(again, (s) => s.battles.length > 0)
+    expect(foeIn(second)!.enemies).toEqual(placeDefenders(SHRINE, placeGrowth(again, SHRINE)))
+    const twice = runUntil(foeBreath(second), (s) => s.reports.length > 1)
+    expect(twice.stats.placeVictories).toEqual({ [SHRINE.id]: 2 })
+  })
+
+  it('un lieu saint profite à toutes les cités de la guilde qui le tient, et les avantages s’additionnent', () => {
+    const game = richGame({ farm: 5, sawmill: 5, quarry: 5, goldMine: 5, manaWell: 5 })
+    const resource = placeResource(SHRINE)
+    const regional = placeKind(SHRINE).regional
+    // Hors de toute guilde, ou dans une guilde qui ne le tient pas : rien.
+    expect(techBonus(game, 'production', resource)).toBe(0)
+    const member = { ...game, guild: { techs: {} } }
+    expect(techBonus(member, 'production', resource)).toBe(0)
+    // Le sanctuaire : une part de plus de la ressource de sa région, pour une cité de la guilde qui le tient.
+    const holder = { ...game, guild: { techs: {}, places: [SHRINE.id] } }
+    expect(placeEffects(SHRINE)).toEqual([{ kind: 'production', resources: [resource], perLevel: regional }])
+    expect(techBonus(holder, 'production', resource)).toBeCloseTo(regional)
+    expect(productionPerHour(holder)[resource]).toBeGreaterThan(productionPerHour(member)[resource])
+    for (const other of RESOURCE_IDS.filter((id) => id !== resource)) {
+      expect(productionPerHour(holder)[other]).toBeCloseTo(productionPerHour(member)[other])
+    }
+    // Les grands temples et l'Autel rendent les troupes plus fortes ; tout s'additionnent.
+    const great = GEOGRAPHY.places.find((place) => place.kind === 'greatTemple')!
+    const altar = getPlace('altar')!
+    const strong = { ...game, guild: { techs: {}, places: [SHRINE.id, great.id, 'altar'] } }
+    const sum = (kind: 'attack' | 'health') =>
+      [great, altar].flatMap(placeEffects).reduce((total, effect) => total + (effect.kind === kind ? effect.perLevel : 0), 0)
+    expect(sum('attack')).toBeGreaterThan(0)
+    expect(techBonus(strong, 'attack')).toBeCloseTo(sum('attack'))
+    expect(techBonus(strong, 'health')).toBeCloseTo(sum('health'))
+    expect(techBonus(strong, 'production', resource)).toBeCloseTo(regional)
+  })
+
+  it('le lieu pris ou perdu compte dans la cité à son heure exacte, même pendant une absence', () => {
+    const game = richGame({ farm: 5, sawmill: 5, quarry: 5, goldMine: 5, manaWell: 5 })
+    const resource = placeResource(SHRINE)
+    const joined = scheduleGuild(game, T0 + HOUR, { techs: {} })
+    const taken = scheduleGuild(joined, T0 + 2 * HOUR, { techs: {}, places: [SHRINE.id] })
+    const lost = scheduleGuild(taken, T0 + 3 * HOUR, { techs: {} })
+    expect(techBonus(advance(lost, T0 + 2 * HOUR - 1), 'production', resource)).toBe(0)
+    expect(techBonus(advance(lost, T0 + 2 * HOUR), 'production', resource)).toBeCloseTo(placeKind(SHRINE).regional)
+    expect(techBonus(advance(lost, T0 + 3 * HOUR), 'production', resource)).toBe(0)
+    // D'un saut ou seconde par seconde, la même partie.
+    let step = lost
+    for (let t = T0 + 2 * HOUR - 3000; t <= T0 + 2 * HOUR + 3000; t += 1000) step = advance(step, t)
+    expectSameGame(advance(lost, T0 + 2 * HOUR + 3000), step)
   })
 })

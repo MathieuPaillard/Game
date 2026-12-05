@@ -1736,12 +1736,17 @@ export const ITEM_LEVEL_STEP = 0.25
  * un raid, un raid du grand assaut, un camp, un chef d'un grand campement (gardien, garde d'élite, tour),
  * et son seigneur.
  */
-export const ITEM_DROPS: Record<'band' | 'invader' | 'raid' | 'assault' | 'camp' | 'chief' | 'warlord', { chance: number; min: RarityId }> = {
+export const ITEM_DROPS: Record<
+  'band' | 'invader' | 'raid' | 'assault' | 'camp' | 'guardians' | 'chief' | 'warlord',
+  { chance: number; min: RarityId }
+> = {
   band: { chance: 0.08, min: 'common' },
   invader: { chance: 0.25, min: 'common' },
   raid: { chance: 0.15, min: 'common' },
   assault: { chance: 1, min: 'rare' },
   camp: { chance: 0.4, min: 'common' },
+  /** Une compagnie de gardiens d'un lieu saint. */
+  guardians: { chance: 0.4, min: 'common' },
   chief: { chance: 1, min: 'rare' },
   warlord: { chance: 1, min: 'epic' },
 }
@@ -1922,14 +1927,57 @@ export interface ShrineKindDef {
   icon: string
   /** Sa zone. */
   zone: number
+  /**
+   * Les compagnies de gardiens qui le tiennent : la première guilde dont les membres les ont toutes vaincues
+   * (chacun avec ses armées, les victoires s'additionnent) prend le lieu.
+   */
+  companies: number
+  /**
+   * La force d'une compagnie : tant de fois les défenseurs d'un camp du niveau du lieu, grandis comme ceux d'un
+   * camp qui s'installerait autour de la cité qui l'attaque (campGrowth).
+   */
+  strength: number
+  /** Ce qu'il rapporte à chaque cité de la guilde qui le tient : en plus, cette part de la ressource de sa région… */
+  regional: number
+  /** …et ces effets, comme ceux des recherches (`perLevel` : ce qu'il donne). Les avantages des lieux s'additionnent. */
+  effects: TechEffect[]
 }
 
 export const SHRINE_KINDS: ShrineKindDef[] = [
-  { id: 'shrine', name: 'Sanctuaire', icon: '🏛️', zone: 1 },
-  { id: 'temple', name: 'Temple', icon: '🏛️', zone: 2 },
-  { id: 'greatTemple', name: 'Grand temple', icon: '🏛️', zone: 3 },
-  { id: 'altar', name: 'Autel des Anciens', icon: '🌟', zone: 3 },
+  { id: 'shrine', name: 'Sanctuaire', icon: '🏛️', zone: 1, companies: 30, strength: 1, regional: 0.1, effects: [] },
+  { id: 'temple', name: 'Temple', icon: '🏛️', zone: 2, companies: 40, strength: 2, regional: 0.2, effects: [] },
+  {
+    id: 'greatTemple',
+    name: 'Grand temple',
+    icon: '🏛️',
+    zone: 3,
+    companies: 50,
+    strength: 3,
+    regional: 0,
+    effects: [
+      { kind: 'attack', perLevel: 0.05 },
+      { kind: 'health', perLevel: 0.05 },
+    ],
+  },
+  {
+    id: 'altar',
+    name: 'Autel des Anciens',
+    icon: '🌟',
+    zone: 3,
+    companies: 60,
+    strength: 4,
+    regional: 0,
+    effects: [
+      { kind: 'attack', perLevel: 0.1 },
+      { kind: 'health', perLevel: 0.1 },
+    ],
+  },
 ]
+/**
+ * La guilde qui tient un lieu saint le défend en continuant d'y vaincre des gardiens : chaque victoire de ses
+ * membres ajoute une compagnie à vaincre pour les autres guildes, jusqu'à tant de fois ses compagnies (le double).
+ */
+export const PLACE_REINFORCE_MAX = 2
 /**
  * Où se dressent les lieux saints : un sanctuaire au milieu de chaque région des Marches (à ce rayon),
  * un temple au milieu de chaque région des Terres sauvages, et au Cœur, quatre grands temples autour
@@ -3140,7 +3188,7 @@ export const CHALLENGE_THEMES: ChallengeThemeDef[] = [
   },
 ]
 /** Les points de la Grande Chasse pour chaque adversaire vaincu. */
-export const HUNT_POINTS = { band: 1, invader: 2, chief: 2, camp: 2, raid: 3 }
+export const HUNT_POINTS = { band: 1, invader: 2, chief: 2, camp: 2, raid: 3, guardians: 2 }
 /** La récompense de chaque palier : ce nombre d'heures de la production de la cité, de chaque ressource. */
 export const TIER_REWARD_HOURS = [1, 2, 3, 5, 8]
 
@@ -3405,7 +3453,7 @@ export const STRUCTURE_CAMP_CLEAR = 170
  */
 export const TRAVEL_STONE = { name: 'Pierre de passage', plural: 'Pierres de passage', icon: '🌀' }
 export const TIER_STONES = [0, 0, 0, 0, 1]
-export const STONE_DROPS = { camp: 0.04, chief: 0.1, warlord: 0.5 }
+export const STONE_DROPS = { camp: 0.04, guardians: 0.04, chief: 0.1, warlord: 0.5 }
 
 // --- Départ ---
 

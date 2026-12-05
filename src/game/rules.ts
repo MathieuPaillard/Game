@@ -17,8 +17,10 @@ import {
   regionAt,
   sideOf as barrierSide,
   soloStart,
+  type Place,
 } from './geography.ts'
 import { clear, findRoute, insideAny, routeLength, walk, type Polygon } from './terrain.ts'
+import { getPlace, guardianCamp, placeEffects, placeKind, type PlaceId } from './holy.ts'
 import {
   assaultAfter,
   challengesAt,
@@ -288,6 +290,8 @@ export interface Healing {
  */
 export interface GuildLink {
   techs: Partial<Record<GuildTechId, number>>
+  /** Les lieux saints que tient la guilde : chacun profite à toutes ses cités (placeEffects). Absent : aucun. */
+  places?: PlaceId[]
 }
 
 /**
@@ -335,6 +339,7 @@ export type Target =
   | { type: 'camp'; camp: CampId }
   | { type: 'band'; band: number }
   | { type: 'node'; node: number }
+  | { type: 'place'; place: PlaceId }
   | { type: 'city' }
 
 /**
@@ -345,6 +350,8 @@ export type Target =
  */
 export type Foe =
   | { type: 'camp'; camp: CampId; kind: CampKindId; growth: number }
+  /** Une compagnie des gardiens d'un lieu saint, aussi forte que le voulait sa croissance (placeGrowth). */
+  | { type: 'place'; place: PlaceId; growth: number }
   | {
       type: 'band'
       kind: BandKindId
@@ -809,6 +816,11 @@ export interface Stats {
   raidsRepelled: number
   /** Victoires contre chaque sorte de camp de monstres. */
   campsDefeated: Partial<Record<CampKindId, number>>
+  /**
+   * Les compagnies de gardiens vaincues à chaque lieu saint, depuis le début de la partie : le serveur en compte
+   * chaque nouvelle victoire pour la guilde du joueur.
+   */
+  placeVictories: Partial<Record<PlaceId, number>>
   /** Sorts lancés depuis la Tour des mages. */
   spellsCast: number
   /** Contrats du jour remplis. */
@@ -1046,7 +1058,16 @@ export function emptyResources(): Resources {
 }
 
 export function emptyStats(): Stats {
-  return { victories: 0, bandsDefeated: 0, gathered: 0, raidsRepelled: 0, campsDefeated: {}, spellsCast: 0, contractsFilled: 0 }
+  return {
+    victories: 0,
+    bandsDefeated: 0,
+    gathered: 0,
+    raidsRepelled: 0,
+    campsDefeated: {},
+    placeVictories: {},
+    spellsCast: 0,
+    contractsFilled: 0,
+  }
 }
 
 export function emptyArmy(): Army {
@@ -1334,6 +1355,16 @@ export function techBonus(state: GameState, kind: TechEffect['kind'], resource?:
       if (effect.kind !== kind || effect.kind === 'rank') continue
       if (effect.kind === 'production' && (!resource || !effect.resources.includes(resource))) continue
       total += effect.perLevel * (guild.techs[tech.id] ?? 0) * boost
+    }
+    // Les lieux saints que tient la guilde : leurs avantages s'additionnent.
+    for (const id of guild.places ?? []) {
+      const place = getPlace(id)
+      if (!place) continue
+      for (const effect of placeEffects(place)) {
+        if (effect.kind !== kind || effect.kind === 'rank') continue
+        if (effect.kind === 'production' && (!resource || !effect.resources.includes(resource))) continue
+        total += effect.perLevel
+      }
     }
   }
   return total
@@ -2324,6 +2355,11 @@ function itemDrop(state: GameState, battleId: number, foe: FoeFighter): Omit<Ite
   if (kind.type === 'camp') {
     drop = ITEM_DROPS.camp
     level = getCampKind(kind.kind).level
+  } else if (kind.type === 'place') {
+    const place = getPlace(kind.place)
+    if (!place) return null
+    drop = ITEM_DROPS.guardians
+    level = getCampKind(guardianCamp(place)).level
   } else if (kind.type === 'band') {
     level = foeLevel(kind.kind, kind.level)
     drop = kind.assault
@@ -2366,7 +2402,9 @@ function stoneDrop(state: GameState, battleId: number, foe: FoeFighter): boolean
   const odds =
     kind.type === 'camp'
       ? STONE_DROPS.camp
-      : kind.type === 'band' && kind.kind === 'warlord'
+      : kind.type === 'place'
+        ? STONE_DROPS.guardians
+        : kind.type === 'band' && kind.kind === 'warlord'
         ? STONE_DROPS.warlord
         : kind.type === 'band' && CHIEF_KINDS.includes(kind.kind)
           ? STONE_DROPS.chief
@@ -2739,6 +2777,10 @@ export function targetPosition(state: GameState, target: Target, at = state.upda
     }
     case 'node':
       return getNode(state, target.node)?.position ?? null
+    case 'place': {
+      const place = getPlace(target.place)
+      return place ? { ...place.position } : null
+    }
     case 'city':
       return { ...state.city }
   }
@@ -2755,6 +2797,8 @@ export function sameTarget(a: Target, b: Target): boolean {
       return b.type === 'band' && a.band === b.band
     case 'node':
       return b.type === 'node' && a.node === b.node
+    case 'place':
+      return b.type === 'place' && a.place === b.place
     case 'city':
       return b.type === 'city'
   }
@@ -2788,6 +2832,8 @@ function checkTargetKind(state: GameState, target: Target, armyId: number | null
     }
     case 'camp':
       return getCamp(state, target.camp) ? { ok: true } : { ok: false, reason: 'Ce camp n’est plus là' }
+    case 'place':
+      return getPlace(target.place) ? { ok: true } : { ok: false, reason: 'Ce lieu saint n’existe pas' }
     case 'band':
       return getBand(state, target.band) ? { ok: true } : { ok: false, reason: 'Cette bande n’est plus là' }
     case 'node': {
@@ -2960,6 +3006,10 @@ function removeArmy(state: GameState, id: number): GameState {
 export function foeLoot(foe: Foe): Partial<Resources> {
   if (foe.type === 'trap') return {}
   if (foe.type === 'camp') return campLoot(foe.kind, foe.growth)
+  if (foe.type === 'place') {
+    const place = getPlace(foe.place)
+    return place ? campLoot(guardianCamp(place), foe.growth) : {}
+  }
   if (foe.raid) return raidLoot(foe.kind, foe.level)
   // Un envahisseur porte deux fois plus de butin qu'une bande.
   return foe.invasion ? scaled(bandLoot(foe.kind, foe.level), INVASION_LOOT) : bandLoot(foe.kind, foe.level)
@@ -2968,6 +3018,24 @@ export function foeLoot(foe: Foe): Partial<Resources> {
 /** Ce camp, tel qu'il apparaît dans une bataille et ses rapports. */
 export function campFoe(camp: Camp): Foe {
   return { type: 'camp', camp: camp.id, kind: camp.kind, growth: camp.growth }
+}
+
+/**
+ * La croissance d'une compagnie de gardiens de ce lieu saint, contre cette cité : celle d'un camp qui s'installerait
+ * autour d'elle (campGrowth), fois la force de la sorte du lieu. Chaque cité trouve donc des gardiens à sa mesure.
+ */
+export function placeGrowth(state: GameState, place: Place): number {
+  return campGrowth(state) * placeKind(place).strength
+}
+
+/** Les défenseurs d'une compagnie de gardiens : ceux du camp du niveau du lieu, autant de fois que le veut sa croissance. */
+export function placeDefenders(place: Place, growth: number): Monsters {
+  return scaled(getCampKind(guardianCamp(place)).defenders, growth)
+}
+
+/** Une compagnie des gardiens de ce lieu saint, telle qu'elle apparaît dans une bataille contre cette cité. */
+export function placeFoe(state: GameState, place: Place): Foe {
+  return { type: 'place', place: place.id, growth: placeGrowth(state, place) }
 }
 
 /** Le mode d'essai multiplie l'attaque et la vie des troupes du joueur (et de son dragon). */
@@ -3150,6 +3218,9 @@ function arrive(state: GameState, id: number, at: number): GameState {
       if (!camp) return updateArmy(state, { ...army, order: null, status: 'idle' })
       return engage(state, armyRef(army.id), campRef(camp.id), at)
     }
+    case 'place':
+      // Une compagnie de gardiens l'attend toujours : vaincue, une autre la remplace à la bataille suivante.
+      return engage(state, armyRef(army.id), placeRef(army.order.place), at)
     case 'node':
       return getNode(state, army.order.node)
         ? updateArmy(state, { ...army, status: 'gathering' })
@@ -3242,6 +3313,11 @@ function campRef(id: CampId): string {
   return `camp:${id}`
 }
 
+/** Le nom, dans une mêlée, de la compagnie de gardiens d'un lieu saint. */
+export function placeRef(id: PlaceId): string {
+  return `place:${id}`
+}
+
 /** Le combattant de la mêlée qui porte ce nom, d'un camp ou de l'autre. */
 export function fighterOf(battle: Battle, ref: string | null): AllyFighter | FoeFighter | undefined {
   if (ref === null) return undefined
@@ -3299,6 +3375,7 @@ export function bandFighting(state: GameState, bandId: number): boolean {
 function targetRef(target: Target): string | null {
   if (target.type === 'band') return bandRef(target.band)
   if (target.type === 'camp') return campRef(target.camp)
+  if (target.type === 'place') return placeRef(target.place)
   return null
 }
 
@@ -3311,6 +3388,7 @@ export function fighterPosition(state: GameState, ref: string, at = state.update
     return band ? bandPosition(band, at) : state.city
   }
   if (kind === 'camp') return getCamp(state, id)?.position ?? state.city
+  if (kind === 'place') return getPlace(id)?.position ?? state.city
   return state.city
 }
 
@@ -3604,6 +3682,14 @@ function newFighter(state: GameState, ref: string, at: number, ambush: boolean):
     const band = getBand(state, Number(id))
     return band && monsterFighter(ref, bandFoe(band), band.monsters, at, band.mana, band.growth)
   }
+  // Une compagnie des gardiens d'un lieu saint : au complet, à la mesure de la cité qui l'attaque.
+  if (kind === 'place') {
+    const place = getPlace(id)
+    if (!place) return undefined
+    const foe = placeFoe(state, place)
+    const growth = foe.type === 'place' ? foe.growth : 1
+    return monsterFighter(ref, foe, placeDefenders(place, growth), at, fullMana<MonsterId>(at), growth)
+  }
   // Un camp : ses défenseurs au complet, aussi nombreux que le veut sa croissance.
   const camp = getCamp(state, id)
   return camp && monsterFighter(ref, campFoe(camp), campDefenders(camp), at, fullMana<MonsterId>(at), camp.growth)
@@ -3877,7 +3963,7 @@ function foeStacks(foe: FoeFighter): { stacks: Stack[]; health: number[] } {
  */
 function fearless(state: GameState, fighter: AllyFighter | FoeFighter): boolean {
   if (isAlly(fighter)) return fighter.army === null
-  if (fighter.camp !== null) return true
+  if (fighter.camp !== null || fighter.foe.type === 'place') return true
   const band = fighter.band === null ? undefined : getBand(state, fighter.band)
   if (band?.still) return true
   const standing = (Object.keys(fighter.health) as MonsterId[]).filter((id) => (fighter.health[id] ?? 0) > 1e-9)
@@ -4406,6 +4492,13 @@ function foeFalls(state: GameState, battleId: number, ref: string, at: number): 
       stats: { ...stats, campsDefeated: { ...stats.campsDefeated, [kind.kind]: (stats.campsDefeated[kind.kind] ?? 0) + 1 } },
     }
     next = removeCamp(recordActivity(next, 'hunt', HUNT_POINTS.camp, at), kind.camp, at)
+  } else if (kind.type === 'place') {
+    // Le lieu saint reste : une autre compagnie de gardiens attendra la prochaine armée.
+    next = {
+      ...next,
+      stats: { ...stats, placeVictories: { ...stats.placeVictories, [kind.place]: (stats.placeVictories[kind.place] ?? 0) + 1 } },
+    }
+    next = recordActivity(next, 'hunt', HUNT_POINTS.guardians, at)
   } else if (kind.type === 'band') {
     // Un raid arrêté en chemin, ou aux portes, n'atteindra jamais la cité : il est repoussé.
     next = {

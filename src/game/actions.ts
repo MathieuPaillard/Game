@@ -20,6 +20,7 @@ import {
   type TechId,
   type UnitId,
 } from './config.ts'
+import { isPlaceId } from './holy.ts'
 import {
   advance,
   castSpell,
@@ -323,6 +324,8 @@ function parseTarget(value: unknown): Target | null {
       return isCount(value.band) ? { type: 'band', band: value.band } : null
     case 'node':
       return isCount(value.node) ? { type: 'node', node: value.node } : null
+    case 'place':
+      return isPlaceId(value.place) ? { type: 'place', place: value.place } : null
     case 'city':
       return { type: 'city' }
     default:

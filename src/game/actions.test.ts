@@ -66,6 +66,9 @@ describe('parseAction', () => {
       { type: 'march', target: { type: 'band', band: 3 }, troops: army({ archer: 2 }) },
       { type: 'march', target: { type: 'node', node: 4 }, troops: army({ rider: 6 }) },
       { type: 'march', target: { type: 'point', x: 120.5, y: 900 }, troops: army({ mage: 1 }) },
+      // Les gardiens d'un lieu saint de la carte.
+      { type: 'march', target: { type: 'place', place: 'shrine-1-2' }, troops: army({ warrior: 5 }) },
+      { type: 'march', target: { type: 'place', place: 'altar' }, troops: army({ warrior: 5 }) },
       { type: 'march', target: { type: 'camp', camp: DEN }, troops: army({ warrior: 5 }), hero: 'ysolde' },
       { type: 'march', target: { type: 'camp', camp: 'camp-123456' }, troops: army({ warrior: 5 }), dragon: true },
       { type: 'hatch' },
@@ -135,6 +138,9 @@ describe('parseAction', () => {
       { type: 'march', target: { type: 'band', band: -1 }, troops: { warrior: 1 } },
       { type: 'march', target: { type: 'band', band: 1.5 }, troops: { warrior: 1 } },
       { type: 'march', target: { type: 'dragon' }, troops: { warrior: 1 } },
+      // Un lieu saint qui n'est pas sur la carte.
+      { type: 'march', target: { type: 'place', place: 'shrine-9-9' }, troops: { warrior: 1 } },
+      { type: 'march', target: { type: 'place', place: 3 }, troops: { warrior: 1 } },
       { type: 'march', target: { type: 'point', x: -1, y: 10 }, troops: { warrior: 1 } },
       { type: 'march', target: { type: 'point', x: 10, y: 99999 }, troops: { warrior: 1 } },
       { type: 'march', target: { type: 'point', x: '10', y: 10 }, troops: { warrior: 1 } },

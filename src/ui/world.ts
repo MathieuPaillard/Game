@@ -1,6 +1,7 @@
 // Les mots et les icônes de la carte des alentours : le nom des cibles et ce que font les armées.
 
 import { NODE_KINDS, UNIT_IDS, type Family, type MonsterId } from '../game/config'
+import { getPlace } from '../game/holy'
 import {
   armyBattle,
   fighterHealth,
@@ -198,6 +199,8 @@ export function targetName(state: GameState, target: Target): string {
       const node = getNode(state, target.node)
       return node ? `${NODE_KINDS[node.resource].name} (niv. ${node.level})` : 'un gisement épuisé'
     }
+    case 'place':
+      return getPlace(target.place)?.name ?? 'un lieu saint'
     case 'city':
       return 'la cité'
   }
@@ -214,6 +217,8 @@ export function orderText(state: GameState, target: Target): string {
       return `${getBand(state, target.band)?.raid ? 'Intercepter' : 'Attaquer'} : ${targetName(state, target)}`
     case 'node':
       return `Récolter : ${targetName(state, target)}`
+    case 'place':
+      return `Attaquer les gardiens : ${targetName(state, target)}`
     case 'city':
       return 'Rentrer à la cité'
   }

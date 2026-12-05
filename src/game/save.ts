@@ -31,6 +31,7 @@ import {
 } from './config.ts'
 import { assaultAfter } from './events.ts'
 import { ENCAMPMENTS, GEOGRAPHY, soloStart } from './geography.ts'
+import { isPlaceId, knownPlaces } from './holy.ts'
 import {
   CAMP_BASE_GROWTH,
   addResources,
@@ -64,6 +65,7 @@ import {
   type ManaPool,
   type Monsters,
   type Siege,
+  type Stats,
   type Training,
 } from './rules.ts'
 
@@ -318,7 +320,8 @@ export function restoreState(saved: unknown): GameState | null {
         .filter(namesFoes),
       // Avant les quêtes, rien n'était compté : les compteurs partent de zéro (comme, avant la deuxième série
       // d'objectifs, les sorts lancés et les contrats remplis).
-      stats: { ...emptyStats(), ...state.stats },
+      // Avant les lieux saints, aucune compagnie de gardiens n'était vaincue.
+      stats: { ...emptyStats(), ...state.stats, placeVictories: restorePlaceVictories(state.stats?.placeVictories) },
       quests: questChain(state.quests ?? []),
       // Avant le mode d'essai, personne ne l'avait.
       trial: state.trial ?? false,
@@ -467,7 +470,9 @@ function isSound(state: GameState): boolean {
             [foe.enemies, foe.health, foe.mana].every(isCounts) &&
             // Un camp en pleine bataille est sur la carte, et sa sorte connue (pour son butin).
             (foe.camp === null || state.camps.some((camp) => camp.id === foe.camp)) &&
-            (foe.foe.type !== 'camp' || (isCampKind(foe.foe.kind) && finite(foe.foe.growth) && foe.foe.growth > 0)),
+            (foe.foe.type !== 'camp' || (isCampKind(foe.foe.kind) && finite(foe.foe.growth) && foe.foe.growth > 0)) &&
+            // Les gardiens d'un lieu saint de la carte.
+            (foe.foe.type !== 'place' || (isPlaceId(foe.foe.place) && finite(foe.foe.growth) && foe.foe.growth > 0)),
         ),
     ) &&
     state.bands.every(
@@ -512,7 +517,19 @@ function restoreGuildLink(link: unknown): GuildLink | null {
     const level = saved[tech.id]
     if (typeof level === 'number' && Number.isInteger(level) && level > 0) techs[tech.id] = Math.min(level, GUILD_TECH_MAX_LEVEL)
   }
-  return { techs }
+  // Les lieux saints que tient la guilde : seulement ceux de la carte (avant les lieux saints, aucun).
+  const places = Array.isArray(link.places) ? knownPlaces(link.places) : []
+  return places.length > 0 ? { techs, places } : { techs }
+}
+
+/** Les compagnies vaincues à chaque lieu saint : seulement des lieux de la carte, et des nombres entiers. */
+function restorePlaceVictories(saved: unknown): Stats['placeVictories'] {
+  const victories: Stats['placeVictories'] = {}
+  if (!isObject(saved)) return victories
+  for (const [id, count] of Object.entries(saved)) {
+    if (isPlaceId(id) && typeof count === 'number' && Number.isInteger(count) && count > 0) victories[id] = count
+  }
+  return victories
 }
 
 /** Les changements de guilde prévus, dans l'ordre de leurs heures. */
@@ -557,6 +574,8 @@ function isTarget(value: unknown): boolean {
       return finite(value.node)
     case 'camp':
       return typeof value.camp === 'string'
+    case 'place':
+      return isPlaceId(value.place)
     case 'city':
       return true
     default:
@@ -767,9 +786,11 @@ function isCampKind(id: unknown): boolean {
   return CAMP_KINDS.some((kind) => kind.id === id)
 }
 
-/** Chaque adversaire de ce rapport peut être nommé : un camp, par sa sorte. */
+/** Chaque adversaire de ce rapport peut être nommé : un camp, par sa sorte ; des gardiens, par leur lieu saint. */
 function namesFoes(report: BattleReport): boolean {
-  return [report.foe, ...report.foes].every((foe) => foe.type !== 'camp' || isCampKind(foe.kind))
+  return [report.foe, ...report.foes].every(
+    (foe) => (foe.type !== 'camp' || isCampKind(foe.kind)) && (foe.type !== 'place' || isPlaceId(foe.place)),
+  )
 }
 
 function upgradeReport(report: SavedReport): BattleReport {

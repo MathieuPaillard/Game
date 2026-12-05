@@ -27,6 +27,7 @@ import {
   type Outcome,
 } from '../game/rules'
 import { getInvasionTheme } from '../game/events'
+import { getPlace } from '../game/holy'
 import { formatAmount } from './format'
 
 /** L'issue d'une bataille, pour le titre d'un rapport. */
@@ -67,11 +68,12 @@ export function bandLabel(kind: BandKindId, level: number): string {
 
 /**
  * Le nom d'un adversaire : « Tanière de loups », « Meute de loups (niv. 2) », « Raid : Meute de loups
- * (niv. 2) », ou un piège du grand campement.
+ * (niv. 2) », « Gardiens : Sanctuaire · Forêt des Murmures », ou un piège du grand campement.
  */
 export function foeName(foe: Foe): string {
   if (foe.type === 'trap') return 'Piège du grand campement'
   if (foe.type === 'camp') return getCampKind(foe.kind).name
+  if (foe.type === 'place') return `Gardiens : ${getPlace(foe.place)?.name ?? 'un lieu saint'}`
   if (foe.assault) return `Grand assaut : ${bandLabel(foe.kind, foe.level)}`
   if (foe.raid) return `Raid : ${bandLabel(foe.kind, foe.level)}`
   // Un envahisseur porte l'icône de son invasion.
