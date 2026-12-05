@@ -1,11 +1,13 @@
 // La base de données du serveur : un simple fichier SQLite, géré par Node.js lui-même.
-// Les comptes, les sessions (qui est connecté) et les parties ; puis les guildes (voir guildStore.ts).
+// Les comptes, les sessions (qui est connecté) et les parties ; puis les guildes (voir guildStore.ts), les lieux saints
+// (holyStore.ts) et les attaques entre joueurs (warStore.ts).
 
 import { DatabaseSync } from 'node:sqlite'
 import type { GameState } from '../src/game/rules.ts'
 import type { Point } from '../src/game/config.ts'
 import { GUILD_TABLES, TERRITORY_TABLES, guildStore } from './guildStore.ts'
 import { HOLY_TABLES, holyStore } from './holyStore.ts'
+import { WAR_TABLES, warStore } from './warStore.ts'
 
 /**
  * Les versions successives de la base. Pour la faire évoluer, on ajoute une étape à la fin de
@@ -49,6 +51,8 @@ const MIGRATIONS = [
   'ALTER TABLE guild_helps ADD COLUMN hall_helps INTEGER NOT NULL DEFAULT 0;',
   // Les lieux saints : qui les tient, où en sont les guildes qui veulent les prendre, et les victoires comptées.
   HOLY_TABLES,
+  // Les attaques entre joueurs : les armées en marche sur la cité d'un autre, et l'heure de leur arrivée.
+  WAR_TABLES,
 ]
 
 /** La cité d'un autre joueur, sur la carte du monde partagé : son compte, son nom, sa place, son Château et sa guilde. */
@@ -80,6 +84,7 @@ export function openStore(file: string) {
        ON CONFLICT (name_key) DO NOTHING RETURNING id`,
     ),
     findAccount: db.prepare('SELECT id, name, password_hash FROM accounts WHERE name_key = ?'),
+    accountById: db.prepare('SELECT id, name FROM accounts WHERE id = ?'),
     createSession: db.prepare('INSERT INTO sessions (token_hash, account_id, created_at, used_at) VALUES (?, ?, ?, ?)'),
     findSession: db.prepare(
       `SELECT accounts.id, accounts.name FROM sessions JOIN accounts ON accounts.id = sessions.account_id
@@ -122,6 +127,12 @@ export function openStore(file: string) {
     findAccount(nameKey: string): (Account & { passwordHash: string }) | null {
       const row = sql.findAccount.get(nameKey)
       return row ? { id: Number(row.id), name: String(row.name), passwordHash: String(row.password_hash) } : null
+    },
+
+    /** Un compte, par son numéro (null s'il n'existe pas). */
+    accountById(id: number): Account | null {
+      const row = sql.accountById.get(id)
+      return row ? { id: Number(row.id), name: String(row.name) } : null
     },
 
     createSession(tokenHash: string, accountId: number, now: number) {
@@ -210,6 +221,9 @@ export function openStore(file: string) {
 
     /** Les lieux saints. */
     holy: holyStore(db),
+
+    /** Les attaques entre joueurs. */
+    wars: warStore(db),
 
     close() {
       db.close()

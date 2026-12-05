@@ -163,6 +163,10 @@ import {
   WALL_GUARDS_PER_LEVEL,
   WALL_HEALTH_HALF_LEVEL,
   WALL_HEALTH_MAX,
+  WAR_CASTLE_LEVEL,
+  WAR_PLUNDER_SHARE,
+  WAR_RESPITE_SECONDS,
+  WAR_XP_DIVISOR,
   WORLD,
   WORLD_TICK_SECONDS,
   WOUNDED_SHARE,
@@ -362,6 +366,102 @@ export type Foe =
       assault?: boolean
     }
   | { type: 'trap' }
+  /** Un autre joueur : la cité qu'une de tes armées a attaquée, ou l'armée qui a attaqué ta cité. */
+  | ({ type: 'player' } & WarPlayer)
+
+/** Un autre joueur, tel que le connaît une attaque : son compte, son nom, et le sigle de sa guilde (null sans guilde). */
+export interface WarPlayer {
+  account: number
+  name: string
+  tag: string | null
+}
+
+/**
+ * Une armée en marche sur la cité d'un autre joueur. Le serveur a noté l'attaque (`id`) ; les bandes laissent passer
+ * l'armée, si bien qu'on sait dès son départ quand elle arrivera (`arriveAt`, toujours au milieu d'une seconde du monde).
+ * À cette heure, le serveur joue la bataille et en écrit l'issue (`result`), que la partie applique à l'heure exacte.
+ */
+export interface WarMarch {
+  id: number
+  /** Le joueur attaqué, et la place de sa cité. */
+  target: WarPlayer
+  place: Point
+  /** Son chemin, de son départ à la cité visée, montagnes contournées. */
+  route: Point[]
+  departAt: number
+  arriveAt: number
+  /** L'issue de la bataille, une fois que le serveur l'a jouée ; null avant. */
+  result: WarResult | null
+}
+
+/** Ce qu'une attaque a donné pour l'armée qui attaquait. */
+export interface WarResult {
+  /** Victoire : la cité est tombée, et l'armée la pille ; défaite : l'armée est tombée ; retraite : elle a fui. */
+  outcome: Outcome
+  /** La cité n'était plus là (partie, ou effacée) : l'armée rentre sans combattre. */
+  missed?: true
+  /** Ses troupes encore debout, et le mana de leurs lanceurs de sorts. */
+  survivors: Army
+  mana: Partial<Record<UnitId, number>>
+  /** Son héros s'est battu en personne (il ne se reposait pas), et il est tombé ; son dragon est tombé. */
+  heroFought: boolean
+  heroFell: boolean
+  dragonFell: boolean
+  /** Elle avait faim : son attaque était réduite. */
+  starving: boolean
+  /** Le journal du combat, vu de l'armée. */
+  rounds: BattleRound[]
+  /** Les défenseurs de la cité : leurs troupes, leurs pertes, les gardes des Remparts, le dragon. */
+  defenders: WarReport
+  /** Ce qu'elle a pillé, déjà limité à ce que portent ses survivants. */
+  plunder: Partial<Resources>
+}
+
+/** Une armée d'un autre joueur en marche sur ta cité : qui, d'où, par quel chemin, quand elle arrive, et l'issue. */
+export interface IncomingAttack {
+  id: number
+  attacker: WarPlayer
+  route: Point[]
+  departAt: number
+  arriveAt: number
+  /** L'issue de la bataille, une fois que le serveur l'a jouée ; null avant. */
+  result: DefenseResult | null
+}
+
+/** Ce qu'une attaque a donné pour la cité attaquée. */
+export interface DefenseResult {
+  /** Victoire : l'assaillant est tombé ou a fui ; défaite : la cité est tombée, et elle est pillée. */
+  outcome: Outcome
+  /** Ses troupes tombées, et le mana qui reste à ses lanceurs de sorts. */
+  lost: Army
+  mana: Partial<Record<UnitId, number>>
+  /** Les gardes de ses Remparts, et ceux qui sont tombés (ils sont remplacés ensuite). */
+  guards: number
+  guardsLost: number
+  /** Son dragon s'est battu (il était dans son aire, en forme), et il est tombé. */
+  dragonFought: boolean
+  dragonFell: boolean
+  starving: boolean
+  /** Le journal du combat, vu de la cité. */
+  rounds: BattleRound[]
+  /** L'armée qui l'attaquait : ses troupes, ses pertes, son héros, son dragon. */
+  attackers: WarReport
+  /** Ce que l'assaillant a emporté. */
+  plunder: Partial<Resources>
+}
+
+/** L'autre camp d'une bataille entre joueurs, pour les rapports : ses troupes au début, ses pertes, son héros, son dragon. */
+export interface WarReport {
+  troops: Army
+  lost: Army
+  hero: HeroId | null
+  dragon: boolean
+  /** Les gardes des Remparts de la cité, et ceux qui sont tombés (quand l'autre camp défendait sa cité). */
+  guards?: number
+  guardsLost?: number
+  /** L'armée n'a trouvé personne : la cité était partie, ou n'existait plus. */
+  missed?: true
+}
 
 /** Une bande d'invasion : de quelle invasion elle vient, son thème, et quand elle s'en ira. */
 export interface BandInvasion {
@@ -507,6 +607,11 @@ export interface FieldArmy {
   keys: EncampmentId[]
   /** Le mana de ses lanceurs de sorts : il s'épuise dans les batailles, et remonte hors combat. */
   mana: ManaPool
+  /**
+   * Sa marche sur la cité d'un autre joueur, ou null. Pendant cette marche, sa place se lit sur son chemin
+   * (armyPosition) : `position` ne sert plus qu'à son départ.
+   */
+  war: WarMarch | null
 }
 
 /**
@@ -620,6 +725,8 @@ export interface BattleRound {
   heroFell?: true
   /** L'expérience que valent les monstres abattus pendant la manche (selon la taille de leur bande). */
   xp?: number
+  /** Contre un autre joueur : ses troupes abattues pendant la manche (`enemyLost` reste vide). */
+  enemyTroops?: Partial<Army>
 }
 
 /** Le héros dans une bataille : son attaque, sa vie au début de la bataille et ce qu'il en reste, sa rage. */
@@ -802,6 +909,8 @@ export interface BattleReport {
   routed?: true
   /** Les objets trouvés, envoyés au coffre de la cité (absent : aucun). */
   items?: Item[]
+  /** Une bataille contre un autre joueur (`foe` le nomme) : ses troupes, ses pertes, son héros, son dragon et ses gardes. */
+  war?: WarReport
 }
 
 /** Ce que le joueur a accompli depuis le début de la partie : les quêtes en tiennent compte. */
@@ -825,6 +934,9 @@ export interface Stats {
   spellsCast: number
   /** Contrats du jour remplis. */
   contractsFilled: number
+  /** Les cités d'autres joueurs que ses armées ont vaincues (et pillées), et les attaques que sa cité a repoussées. */
+  citiesPlundered: number
+  attacksRepelled: number
 }
 
 /** Tout ce qu'il faut savoir sur une partie. Les heures sont en millisecondes (comme Date.now()). */
@@ -863,6 +975,10 @@ export interface GameState {
   dragon: Dragon | null
   /** Les armées sorties de la cité, sur la carte des alentours : pas plus que maxArmies(). */
   armies: FieldArmy[]
+  /** Les armées d'autres joueurs en marche sur la cité (le serveur les y inscrit), de la plus proche à la plus lointaine. */
+  incoming: IncomingAttack[]
+  /** Pillée par un autre joueur, la cité est à l'abri des attaques jusqu'à cette heure (0 : elle ne l'est pas). */
+  shieldUntil: number
   /** Les batailles en cours. */
   battles: Battle[]
   /** Derniers rapports de bataille, du plus récent au plus ancien. */
@@ -948,6 +1064,8 @@ export function newGame(race: RaceId, now: number, seed = now, city: Point = sol
     travelStones: 0,
     dragon: null,
     armies: [],
+    incoming: [],
+    shieldUntil: 0,
     battles: [],
     reports: [],
     stats: emptyStats(),
@@ -1022,6 +1140,9 @@ export function relocateCity(state: GameState, city: Point): GameState {
     garrisonMana,
     resources,
     armies: [],
+    // Les armées d'autres joueurs en marche sur l'ancienne place n'y trouveront personne (une bataille déjà jouée,
+    // elle, compte encore, à son heure).
+    incoming: state.incoming.filter((attack) => attack.result !== null),
     battles: [],
     bands: [],
     nodes: [],
@@ -1067,6 +1188,8 @@ export function emptyStats(): Stats {
     placeVictories: {},
     spellsCast: 0,
     contractsFilled: 0,
+    citiesPlundered: 0,
+    attacksRepelled: 0,
   }
 }
 
@@ -2112,11 +2235,16 @@ function dragonAfterBattle(
   at: number,
   outcome: Outcome,
 ): { state: GameState; gain: DragonGain | null } {
-  const dragon = state.dragon
-  if (!ally.dragon || !dragon) return { state, gain: null }
-  const before = dragonLevel(state)
+  if (!ally.dragon || !state.dragon) return { state, gain: null }
   // Tombé au combat, ou resté seul quand toute son escorte est tombée : il regagne son aire et s'y repose.
-  const wounded = ally.dragon.health <= 1e-9 || (ally.siege === null && outcome === 'defeat')
+  return dragonGains(state, xp, ally.dragon.health <= 1e-9 || (ally.siege === null && outcome === 'defeat'), at)
+}
+
+/** Le dragon gagne cette expérience ; blessé (`wounded`), il se repose dans son aire. Renvoie la partie, et ce qu'il a gagné. */
+function dragonGains(state: GameState, xp: number, wounded: boolean, at: number): { state: GameState; gain: DragonGain | null } {
+  const dragon = state.dragon
+  if (!dragon) return { state, gain: null }
+  const before = dragonLevel(state)
   const next: GameState = {
     ...state,
     dragon: { ...dragon, xp: dragon.xp + xp, restUntil: wounded ? at + DRAGON_REST_SECONDS * SECOND : dragon.restUntil },
@@ -2608,7 +2736,7 @@ interface ActivityArea {
  */
 function activityAreas(state: GameState): ActivityArea[] {
   const city: ActivityArea = { center: state.city, radius: CITY_ACTIVITY_RADIUS, bands: MAX_BANDS, nodes: MAX_NODES, camps: CITY_CAMPS }
-  const far = state.armies.filter((army) => distance(army.position, state.city) > CITY_ACTIVITY_RADIUS)
+  const far = fieldArmies(state).filter((army) => distance(army.position, state.city) > CITY_ACTIVITY_RADIUS)
   return [
     city,
     ...far.map((army) => ({ center: army.position, radius: ARMY_ACTIVITY_RADIUS, bands: ARMY_BANDS, nodes: ARMY_NODES, camps: ARMY_CAMPS })),
@@ -2924,6 +3052,7 @@ export function startMarch(
     keys: [],
     // Ses lanceurs de sorts partent avec le mana qu'ils avaient dans la cité.
     mana: { points: manaNow(current.garrisonMana, castersIn(troops), now), at: now },
+    war: null,
   }
   return {
     ...current,
@@ -2943,7 +3072,12 @@ export function startMarch(
  * (elle battrait en retraite pour aussitôt reprendre le même combat, ses blessés remis sur pied).
  */
 export function checkOrder(state: GameState, armyId: number, target: Target): Check {
-  if (!getArmy(state, armyId)) return { ok: false, reason: 'Cette armée n’est plus dehors' }
+  const army = getArmy(state, armyId)
+  if (!army) return { ok: false, reason: 'Cette armée n’est plus dehors' }
+  // Arrivée aux portes d'une autre cité, elle ne peut plus reculer : la bataille se joue.
+  if (army.war && state.updatedAt >= army.war.arriveAt) {
+    return { ok: false, reason: `Ton armée se bat aux portes de la cité de ${army.war.target.name}` }
+  }
   const fighting = armyBattle(state, armyId)
   const ref = targetRef(target)
   if (fighting && ref !== null) {
@@ -2962,10 +3096,14 @@ export function checkOrder(state: GameState, armyId: number, target: Target): Ch
  * mêlée, ou bat en retraite pour partir ailleurs.
  */
 export function orderArmy(state: GameState, armyId: number, target: Target, now: number): GameState {
-  const current = advance(state, now)
-  const check = checkOrder(current, armyId, target)
+  const advanced = advance(state, now)
+  const check = checkOrder(advanced, armyId, target)
   if (!check.ok) throw new Error(check.reason)
 
+  // En marche sur une autre cité, elle renonce à son attaque (le serveur l'oublie) et part d'où elle est.
+  const marching = getArmy(advanced, armyId)
+  const current =
+    marching?.war ? updateArmy(advanced, { ...marching, war: null, position: armyPosition(marching, now) }) : advanced
   const fighting = armyBattle(current, armyId)
   const foe = fighting?.battle.foes.find((f) => f.ref === targetRef(target))
   if (fighting && foe) return switchTarget(current, fighting.battle, fighting.ally, foe, now)
@@ -3004,7 +3142,8 @@ function removeArmy(state: GameState, id: number): GameState {
 
 /** Tout le butin que laisse un adversaire vaincu : un camp, une bande ou un raid (un piège n'en laisse aucun). */
 export function foeLoot(foe: Foe): Partial<Resources> {
-  if (foe.type === 'trap') return {}
+  // (Ce qu'on gagne contre un autre joueur est son pillage : voir warPlunder.)
+  if (foe.type === 'trap' || foe.type === 'player') return {}
   if (foe.type === 'camp') return campLoot(foe.kind, foe.growth)
   if (foe.type === 'place') {
     const place = getPlace(foe.place)
@@ -3133,11 +3272,18 @@ function worldIsQuiet(state: GameState): boolean {
   if (state.battles.length > 0) return false
   // Une bande qui poursuit une armée, ou qui regagne sa ronde, avance à chaque pas.
   if (state.bands.some((band) => band.chase !== null)) return false
-  if (state.armies.length === 0) return true
+  // Une armée en marche sur une autre cité n'a pas besoin de ces pas : sa place se lit sur son chemin, à l'heure.
+  const armies = fieldArmies(state)
+  if (armies.length === 0) return true
   // Un raid en marche peut croiser une armée, même immobile.
   if (state.bands.some((band) => band.raid)) return false
   const towers = towersByEncampment(state)
-  return state.armies.every((army) => army.status === 'idle' && state.bands.every((band) => !threatens(state, band, army, towers)))
+  return armies.every((army) => army.status === 'idle' && state.bands.every((band) => !threatens(state, band, army, towers)))
+}
+
+/** Les armées dehors que le monde touche : toutes, sauf celles qui marchent sur une autre cité (les bandes les laissent passer). */
+function fieldArmies(state: GameState): FieldArmy[] {
+  return state.armies.filter((army) => army.war === null)
 }
 
 /**
@@ -3177,7 +3323,8 @@ function patrolSees(state: GameState, home: Point, point: Point, radius: number)
 /** Une armée avance d'un pas vers son but, récolte, ou arrive. */
 function stepArmy(state: GameState, id: number, at: number): GameState {
   const army = getArmy(state, id)
-  if (!army || army.status === 'fighting' || army.status === 'idle') return state
+  // Une armée en marche sur une autre cité suit son chemin à l'heure dite (armyPosition) : rien ne l'arrête.
+  if (!army || army.war || army.status === 'fighting' || army.status === 'idle') return state
   if (army.status === 'gathering') return gather(state, army, at)
 
   const order = army.order
@@ -3277,7 +3424,7 @@ function gather(state: GameState, army: FieldArmy, at: number): GameState {
  */
 function checkAggro(state: GameState, at: number): GameState {
   let next = state
-  for (const { id } of state.armies) {
+  for (const { id } of fieldArmies(state)) {
     for (const { id: bandId } of state.bands) {
       const army = getArmy(next, id)
       const band = getBand(next, bandId)
@@ -4951,7 +5098,7 @@ function spotArmies(state: GameState, at: number): GameState {
   // Les armées que voit la tour de guet de chaque campement.
   const watched = new Map<EncampmentId | null, number[]>()
   for (const tower of watchtowers(state)) {
-    watched.set(tower.encampment, state.armies.filter((army) => towerSees(state, tower, army.position)).map((army) => army.id))
+    watched.set(tower.encampment, fieldArmies(state).filter((army) => towerSees(state, tower, army.position)).map((army) => army.id))
   }
   let next = state
   for (const { id } of state.bands) {
@@ -4959,7 +5106,7 @@ function spotArmies(state: GameState, at: number): GameState {
     if (!band || !canChase(band) || band.chase !== null || bandFighting(next, band.id)) continue
     const position = bandPosition(band, at)
     let prey: FieldArmy | undefined
-    for (const army of next.armies) {
+    for (const army of fieldArmies(next)) {
       if (army.fought.includes(band.id) || army.escaped.includes(band.id)) continue
       const alerted = band.encampment !== null && (watched.get(band.encampment)?.includes(army.id) ?? false)
       const gap = distance(position, army.position)
@@ -4993,7 +5140,8 @@ function stepChase(state: GameState, band: Band, chase: Chase, at: number): Game
   const step = CHASE_SPEED * WORLD_TICK_SECONDS
   if (chase.army !== null) {
     const army = getArmy(state, chase.army)
-    if (!army || army.fought.includes(band.id)) return giveUp(state, band, chase, undefined)
+    // Partie sur une autre cité, l'armée est hors d'atteinte : la bande renonce.
+    if (!army || army.war || army.fought.includes(band.id)) return giveUp(state, band, chase, undefined)
     // Elle l'a rattrapée : elle attaque (ou attend que l'armée ait fini le combat qu'elle livre).
     if (distance(chase.position, army.position) <= aggroRadius(band.level) && inSight(state, chase.position, army.position)) {
       return state
@@ -5084,7 +5232,7 @@ function spawnBand(state: GameState, at: number): GameState {
       // Sa ronde ne passe pas sur un camp.
       if (nearCampOf(current, spot)) return false
       const radius = sightRadius(bandTierLevel(bandLevelAt(spot, true)).level)
-      return current.armies.every((army) => patrolDistance(spot, army.position) > radius)
+      return fieldArmies(current).every((army) => patrolDistance(spot, army.position) > radius)
     })
   const free =
     byRoom(areas, (area) => patrolsIn(current, area), (area) => area.bands)
@@ -5134,7 +5282,7 @@ function spawnBand(state: GameState, at: number): GameState {
     next = { ...current, bands: [...current.bands, band], seed: nextSeed, nextId: current.nextId + 1 }
   }
   const room = areas.some((area) => area.bands > patrolsIn(next, area))
-  return { ...next, nextBandAt: room || next.armies.length > 0 ? at + BAND_SPAWN_SECONDS * SECOND : null }
+  return { ...next, nextBandAt: room || fieldArmies(next).length > 0 ? at + BAND_SPAWN_SECONDS * SECOND : null }
 }
 
 /**
@@ -5219,7 +5367,7 @@ function returnKeys(state: GameState, keys: EncampmentId[], at: number): GameSta
  */
 function openGate(state: GameState): GameState {
   let next = state
-  for (const { id: armyId } of state.armies) {
+  for (const { id: armyId } of fieldArmies(state)) {
     for (const id of getArmy(next, armyId)?.keys ?? []) {
       const army = getArmy(next, armyId)
       const camp = next.encampments[id]
@@ -5314,7 +5462,7 @@ function spawnRaid(state: GameState, at: number): GameState {
   if (veil !== null && veil > at) return { ...state, nextRaidAt: veil }
   const level = raidLevel(state)
   const around = raidGatesAround(state.city)
-  const far = around.filter((gate) => state.armies.every((army) => distance(gate, army.position) > aggroRadius(level)))
+  const far = around.filter((gate) => fieldArmies(state).every((army) => distance(gate, army.position) > aggroRadius(level)))
   const gates = far.length > 0 ? far : around
   const { values, seed } = draws(state.seed, 2)
   const gate = gates[Math.floor(values[0] * gates.length)]
@@ -5509,6 +5657,702 @@ function leaveCity(state: GameState, battle: Battle, ally: AllyFighter, at: numb
   return removeBattle(next, battle.id)
 }
 
+// --- Les attaques entre joueurs ---
+//
+// En ligne, une armée peut marcher sur la cité d'un autre joueur. Chaque partie avance seule : le serveur note
+// l'attaque, et inscrit dans la partie de la cité visée l'armée qui vient (`incoming`). Les bandes laissent passer une
+// armée en marche de guerre : son heure d'arrivée est connue dès son départ. À cette heure, le serveur fait avancer les
+// deux parties jusque-là, joue la bataille d'un coup (assault), et en écrit l'issue dans chacune, telle qu'elle était
+// enregistrée : chaque partie l'applique ensuite à l'heure exacte (endWar, defendWar), après tout ce qui arrive au même
+// instant, comme si elle avait joué la bataille elle-même. Le résumé « Bon retour » la raconte donc aussi.
+
+/** Une attaque que le serveur vient de noter : son numéro, le joueur visé, et la place de sa cité. */
+export interface WarOrder {
+  id: number
+  target: WarPlayer
+  place: Point
+}
+
+/**
+ * L'heure d'arrivée d'une marche partie à `departAt`, longue de `length`, à la vitesse `speed` : le milieu de la
+ * seconde du monde où elle s'achève. Aucun pas du monde ne tombe au milieu d'une seconde : la bataille se joue entre
+ * deux, sur une partie que rien d'autre ne change à cet instant.
+ */
+export function warArrival(departAt: number, length: number, speed: number): number {
+  const end = departAt + (length / speed) * SECOND
+  return Math.ceil((end - TICK / 2) / TICK) * TICK + TICK / 2
+}
+
+/** Où se trouve une armée en marche de guerre à l'instant `at` : sur son chemin, selon le temps écoulé (aux portes, une fois arrivée). */
+export function warPosition(war: WarMarch, at: number): Point {
+  const span = war.arriveAt - war.departAt
+  const share = span > 0 ? Math.min(1, Math.max(0, (at - war.departAt) / span)) : 1
+  return walk(war.route, routeLength(war.route) * share)
+}
+
+/** Où se trouve une armée à l'instant `at` : sur son chemin si elle marche sur une autre cité, sinon là où elle est. */
+export function armyPosition(army: FieldArmy, at: number): Point {
+  return army.war ? warPosition(army.war, at) : army.position
+}
+
+/** Peut-on attaquer d'autres joueurs ? Il faut le Château du premier palier : avant, on n'attaque pas, et on n'est pas attaqué. */
+export function checkWarReady(state: GameState): Check {
+  if (state.levels.castle < WAR_CASTLE_LEVEL) {
+    return { ok: false, reason: `Il faut le Château niveau ${WAR_CASTLE_LEVEL} pour attaquer un autre joueur` }
+  }
+  return { ok: true }
+}
+
+/** Cette cité peut-elle être attaquée à l'instant `at` ? (Le serveur la regarde avancée jusque-là.) */
+export function checkWarTarget(state: GameState, at: number): Check {
+  if (state.levels.castle < WAR_CASTLE_LEVEL) {
+    return { ok: false, reason: `Cette cité est encore à l’abri : son Château n’a pas atteint le niveau ${WAR_CASTLE_LEVEL}` }
+  }
+  if (state.shieldUntil > at) {
+    const minutes = Math.ceil((state.shieldUntil - at) / (60 * SECOND))
+    return { ok: false, reason: `Cette cité vient d’être pillée : elle est à l’abri des attaques encore ${minutes} min` }
+  }
+  return { ok: true }
+}
+
+/** Le chemin d'une marche de guerre jusqu'à cette place, ou la raison qui l'empêche. */
+function warRoute(state: GameState, from: Point, place: Point): Point[] | string {
+  if (distance(place, state.city) < 1) return 'C’est ta propre cité'
+  return routeBetween(state, from, place) ?? 'Aucun chemin ne mène à cette cité'
+}
+
+/** Une nouvelle armée peut-elle sortir de la cité pour marcher sur cette place ? */
+export function checkWarMarch(state: GameState, place: Point, troops: Army, hero: HeroId | null = null, dragon = false): Check {
+  const ready = checkWarReady(state)
+  if (!ready.ok) return ready
+  if (siegeOf(state)) return { ok: false, reason: BESIEGED }
+  const max = maxArmies(state)
+  if (state.armies.length >= max) {
+    return { ok: false, reason: max === 1 ? 'Ton armée est déjà dehors' : `Tes ${max} armées sont déjà dehors` }
+  }
+  const selection = checkSelection(state, troops)
+  if (!selection.ok) return selection
+  const leader = checkHero(state, hero)
+  if (!leader.ok) return leader
+  if (dragon) {
+    const fit = checkDragon(state)
+    if (!fit.ok) return fit
+  }
+  const route = warRoute(state, state.city, place)
+  return typeof route === 'string' ? { ok: false, reason: route } : { ok: true }
+}
+
+/** Une armée déjà dehors peut-elle marcher sur cette place ? Pas pendant une bataille, ni quand elle marche déjà sur une cité. */
+export function checkWarOrder(state: GameState, armyId: number, place: Point): Check {
+  const ready = checkWarReady(state)
+  if (!ready.ok) return ready
+  const army = getArmy(state, armyId)
+  if (!army) return { ok: false, reason: 'Cette armée n’est plus dehors' }
+  if (army.war) return { ok: false, reason: `Elle marche déjà sur la cité de ${army.war.target.name}` }
+  if (armyBattle(state, armyId)) return { ok: false, reason: 'Elle se bat : fais-la d’abord battre en retraite' }
+  const route = warRoute(state, army.position, place)
+  return typeof route === 'string' ? { ok: false, reason: route } : { ok: true }
+}
+
+/** La marche d'une armée qui part de `from` à l'instant `now` sur la cité de `order`, avec ce héros (qui peut la presser). */
+function newWar(state: GameState, order: WarOrder, from: Point, hero: HeroId | null, now: number): WarMarch {
+  const route = warRoute(state, from, order.place)
+  if (typeof route === 'string') throw new Error(route)
+  return {
+    id: order.id,
+    target: { ...order.target },
+    place: { ...order.place },
+    route,
+    departAt: now,
+    arriveAt: warArrival(now, routeLength(route), marchSpeed(state, hero)),
+    result: null,
+  }
+}
+
+/**
+ * Une nouvelle armée sort de la cité pour marcher sur la cité d'un autre joueur (le serveur a noté l'attaque :
+ * `order`). Attaquer met fin au répit de sa propre cité, s'il durait encore.
+ */
+export function startWar(
+  state: GameState,
+  order: WarOrder,
+  troops: Army,
+  now: number,
+  hero: HeroId | null = null,
+  dragon = false,
+): GameState {
+  const current = advance(state, now)
+  const check = checkWarMarch(current, order.place, troops, hero, dragon)
+  if (!check.ok) throw new Error(check.reason)
+  const home = { ...current.troops }
+  for (const id of UNIT_IDS) home[id] -= troops[id]
+  const army: FieldArmy = {
+    id: current.nextId,
+    troops: { ...troops },
+    position: { ...current.city },
+    order: null,
+    status: 'marching',
+    load: {},
+    fought: [],
+    escaped: [],
+    hero,
+    dragon,
+    keys: [],
+    mana: { points: manaNow(current.garrisonMana, castersIn(troops), now), at: now },
+    war: newWar(current, order, current.city, hero, now),
+  }
+  return { ...current, troops: home, armies: [...current.armies, army], nextId: current.nextId + 1, shieldUntil: 0 }
+}
+
+/** Une armée déjà dehors marche sur la cité d'un autre joueur, d'où elle est (elle cesse de récolter). */
+export function sendToWar(state: GameState, armyId: number, order: WarOrder, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkWarOrder(current, armyId, order.place)
+  if (!check.ok) throw new Error(check.reason)
+  const army = getArmy(current, armyId)!
+  const war = newWar(current, order, army.position, army.hero, now)
+  return { ...updateArmy(current, { ...army, order: null, status: 'marching', war }), shieldUntil: 0 }
+}
+
+/**
+ * Ce que vaut en expérience une troupe abattue : autant qu'un monstre de même force (WAR_XP_DIVISOR), et comme pour les
+ * monstres, d'autant moins que les bandes de la cité de celui qui l'abat sont grandes (bandGrowth).
+ */
+function troopXp(state: GameState, id: UnitId): number {
+  const unit = getUnit(id)
+  return Math.sqrt(unit.attack * unit.health) / WAR_XP_DIVISOR / bandGrowth(state)
+}
+
+/**
+ * Ce qu'emporte une armée victorieuse : WAR_PLUNDER_SHARE de chaque ressource que l'Entrepôt ne met pas à l'abri,
+ * dans la limite de ce qu'elle peut encore porter (`room`), un peu de chaque.
+ */
+export function warPlunder(state: GameState, room: number): Partial<Resources> {
+  const safe = protectedAmount(state)
+  const wanted: Partial<Resources> = {}
+  for (const id of RESOURCE_IDS) {
+    // Le petit ajout évite qu'un calcul qui tombe juste ne soit arrondi en dessous.
+    const amount = Math.floor(Math.max(0, state.resources[id] - safe) * WAR_PLUNDER_SHARE + 1e-9)
+    if (amount > 0) wanted[id] = amount
+  }
+  return fitLoad(wanted, room)
+}
+
+/** Un camp de la bataille entre joueurs : sa partie (ses bonus), son combattant, et ce qu'il a abattu de l'autre camp. */
+interface WarSide {
+  state: GameState
+  fighter: AllyFighter
+}
+
+/**
+ * La bataille d'une armée contre la cité d'un autre joueur, jouée d'un coup à son arrivée (`at`), sur les deux parties
+ * avancées jusque-là : l'armée de l'assaillant (ses troupes, son héros, son dragon, avec les bonus de sa cité) contre les
+ * troupes de la cité, les gardes de ses Remparts et son dragon s'il est dans son aire (avec les bonus de la sienne, et
+ * les Remparts). Les manches suivent les règles des mêlées, à deux : les trois temps de la manche, le premier rang (de
+ * la largeur des pans autour de la cité attaquée), la compétence du héros, le cône du dragon, les soigneurs et le
+ * mana, le moral de l'armée (la cité n'en manque jamais), la faim. Le hasard a pour clef le numéro de l'attaque.
+ * Quand la cité tombe, l'armée la pille, dans la limite de ce que portent ses survivants. Une cité sans défenseur est
+ * pillée sans combat.
+ */
+export function assault(
+  attacker: GameState,
+  armyId: number,
+  defender: GameState,
+  at: number,
+): { attack: WarResult; defense: DefenseResult } {
+  const army = getArmy(attacker, armyId)
+  const war = army?.war
+  if (!army || !war) throw new Error('Cette armée ne marche sur aucune cité')
+  const sides: [WarSide, WarSide] = [
+    { state: attacker, fighter: { ...armyFighter(attacker, army, at, false), target: CITY_REF } },
+    { state: defender, fighter: { ...cityFighter(defender, at), target: armyRef(army.id) } },
+  ]
+  const width = frontRank(defender)
+  // La manche où chaque camp frappe moins fort, touché par le cône d'un dragon de Givre à la manche d'avant.
+  const chilled = [0, 0]
+  let outcome: Outcome | null = allyFallen(sides[1].fighter) ? 'victory' : null
+  while (outcome === null) {
+    playWarRound(sides, chilled, width, war.id)
+    const [own, city] = sides.map((side) => side.fighter)
+    if (allyFallen(city)) outcome = 'victory'
+    else if (allyFallen(own)) outcome = 'defeat'
+    else if (own.routed) outcome = 'retreat'
+    else if (own.rounds.length >= MAX_BATTLE_ROUNDS) outcome = 'draw'
+  }
+  const [own, city] = sides.map((side) => side.fighter)
+  const survivors = allySurvivors(own).troops
+  const defenders = allySurvivors(city)
+  const lostBy = (fighter: AllyFighter, standing: Army) => {
+    const lost = emptyArmy()
+    for (const id of UNIT_IDS) lost[id] = fighter.sent[id] - standing[id]
+    return lost
+  }
+  const room = carryCapacity(attacker, survivors, army.hero) - loadSize(army.load)
+  const plunder = outcome === 'victory' ? warPlunder(defender, room) : {}
+  const guards = city.siege?.guards ?? 0
+  const cityLost = lostBy(city, defenders.troops)
+  const armyLost = lostBy(own, survivors)
+  const defenseOutcome: Outcome = outcome === 'victory' ? 'defeat' : outcome === 'draw' ? 'draw' : 'victory'
+  return {
+    attack: {
+      outcome,
+      survivors,
+      mana: keepMana(own.mana, castersIn(survivors)),
+      heroFought: own.hero !== null,
+      heroFell: own.hero !== null && own.hero.health <= 1e-9,
+      dragonFell: own.dragon !== null && own.dragon.health <= 1e-9,
+      starving: own.starving,
+      rounds: own.rounds,
+      defenders: {
+        troops: { ...city.sent },
+        lost: cityLost,
+        hero: null,
+        dragon: city.dragon !== null,
+        guards,
+        guardsLost: guards - defenders.guards,
+      },
+      plunder,
+    },
+    defense: {
+      outcome: defenseOutcome,
+      lost: cityLost,
+      mana: keepMana(city.mana, castersIn(defenders.troops)),
+      guards,
+      guardsLost: guards - defenders.guards,
+      dragonFought: city.dragon !== null,
+      dragonFell: city.dragon !== null && city.dragon.health <= 1e-9,
+      starving: city.starving,
+      rounds: city.rounds,
+      attackers: { troops: { ...own.sent }, lost: armyLost, hero: army.hero, dragon: own.dragon !== null },
+      plunder,
+    },
+  }
+}
+
+/**
+ * Une manche de la bataille entre une armée (sides[0]) et une cité (sides[1]), comme une manche de mêlée à deux
+ * (playRound) : la compétence du héros de l'armée, puis les trois temps de la manche, où chaque camp frappe l'autre
+ * avec son premier rang et tous ceux qui tirent, et où le dragon crache son cône toutes les DRAGON_BREATH_EVERY
+ * manches ; puis les soigneurs, le mana, le moral et la rage du héros. Change `sides` (et `chilled`) sur place.
+ */
+function playWarRound(sides: [WarSide, WarSide], chilled: number[], width: number, warId: number): void {
+  const round = sides[0].fighter.rounds.length + 1
+  const groups = sides.map((side) => allyStacks(side.state, side.fighter))
+  const current = groups.map((group) => [...group.health])
+  // Ce que chaque camp inflige à l'autre pendant la manche (ses coups ordinaires, que limite roundCap), et ce qu'il reçoit.
+  const dealt = [0, 0]
+  const taken = [0, 0]
+  const crits = [0, 0]
+  const evaded = [0, 0]
+  const land = (from: number, result: StrikeResult, extra: boolean) => {
+    const to = 1 - from
+    result.damage.forEach((damage, i) => (current[to][i] = Math.max(0, current[to][i] - damage)))
+    if (!extra) dealt[from] += total(result.damage)
+    taken[to] += total(result.damage)
+    crits[from] += result.crits
+    evaded[to] += result.dodged
+  }
+
+  // La compétence du héros de l'armée, au début de la manche (la cité n'a pas de héros, et ne connaît pas la peur).
+  const own = sides[0].fighter
+  let morale = own.morale
+  let inspired = own.inspired
+  let stunned = false
+  let skillLog: { foes: number; damage: number } | null = null
+  const hero = own.hero
+  const leader = hero ? getHero(sides[0].state, hero.id) : undefined
+  if (hero && leader && hero.health > 1e-9 && hero.rage >= RAGE_MAX) {
+    const skill = getHeroDef(hero.id).active
+    const power = skillPower(leader)
+    let damage = 0
+    if (skill.strike) {
+      const index = UNIT_IDS.length
+      const self = groups[0].stacks[index]
+      const stats = self.stats ?? statsOf(self)
+      const blow: Stack = {
+        ...self,
+        attack: self.attack * skill.strike.power * power,
+        stats: {
+          ...stats,
+          magic: skill.strike.magic ?? stats.magic,
+          pierce: skill.strike.pierce ?? stats.pierce,
+          sure: skill.strike.sure ?? stats.sure,
+        },
+      }
+      const luck = [warId, round, 0, 'compétence']
+      const result = strike([blow], [current[0][index]], groups[1].stacks, current[1], roundCap(sides[1].fighter.start), luck)
+      land(0, result, true)
+      damage = total(result.damage)
+    }
+    if (skill.stun) stunned = true
+    if (skill.rally) morale = Math.min(MORALE_MAX, morale + skill.rally * power)
+    if (skill.inspire) inspired = { attack: skill.inspire.attack * power, until: round + skill.inspire.rounds - 1 }
+    skillLog = { foes: 1, damage }
+  }
+
+  // Le facteur des coups d'un camp : le moral ébranlé et l'élan du héros (l'armée), le gel d'un cône de Givre.
+  const factorOf = (side: number) => {
+    let factor = 1
+    if (side === 0) {
+      if (morale < MORALE_SHAKEN) factor *= 1 - MORALE_SHAKEN_MALUS
+      if (inspired && inspired.until >= round) factor *= 1 + inspired.attack
+    }
+    if (chilled[side] === round) factor *= 1 - (dragonNature(sides[1 - side].state)?.chill ?? 0)
+    return factor
+  }
+  // Les dragons qui crachent leur cône à cette manche : ils ne mordent pas.
+  const breathing = sides.map((side) => breathes(side.fighter))
+  const breaths: ({ foes: number; damage: number } | null)[] = [null, null]
+  for (const speed of [3, 2, 1]) {
+    const blows: { from: number; result: StrikeResult; extra: boolean }[] = []
+    for (const side of [0, 1]) {
+      // Étourdie par la compétence du héros, la cité ne frappe pas de la manche.
+      if (side === 1 && stunned) continue
+      const other = 1 - side
+      const from = groups[side]
+      const into = groups[other]
+      const present = total(counts(into.stacks, current[other]).map((count, j) => count * (into.stacks[j].presence ?? 1)))
+      if (present <= 0) continue
+      // Au corps à corps, seul le premier rang se bat (un seul pan au contact) ; les autres tirent tous.
+      const standing = counts(from.stacks, current[side])
+      const melee = total(from.stacks.map((stack, i) => (stack.front ? standing[i] : 0)))
+      const engaged = melee > 0 ? Math.min(1, width / melee) : 0
+      const last = from.stacks.length - 1
+      const bite = breathing[side] ? last : -1
+      const factor = factorOf(side)
+      const striking = from.stacks.map((stack, i) => ({
+        ...stack,
+        attack: i === bite || (stack.stats?.speed ?? 2) !== speed ? 0 : stack.attack * factor,
+      }))
+      if (!striking.every((stack) => stack.attack <= 0)) {
+        const cap = Math.max(0, roundCap(sides[other].fighter.start) - dealt[side])
+        const share = from.stacks.map((stack) => (stack.front ? engaged : 1))
+        const result = strike(striking, current[side], into.stacks, current[other], cap, [warId, round, side, speed], share)
+        blows.push({ from: side, result, extra: false })
+      }
+      // Le cône de flammes, au temps du dragon : un coup de plus, avec sa propre limite.
+      if (breathing[side] && (from.stacks[last].stats?.speed ?? 2) === speed) {
+        const nature = dragonNature(sides[side].state)
+        const flames: Stack = { ...from.stacks[last], attack: from.stacks[last].attack * DRAGON_BREATH_POWER * (nature?.breath ?? 1) }
+        const luck = [warId, round, side, 'souffle']
+        const result = strike([flames], [current[side][last]], into.stacks, current[other], roundCap(sides[other].fighter.start), luck)
+        blows.push({ from: side, result, extra: true })
+        breaths[side] = { foes: 1, damage: total(result.damage) }
+        if ((nature?.chill ?? 0) > 0) chilled[other] = round + 1
+      }
+    }
+    // Les coups de ce temps portent tous ensemble.
+    for (const blow of blows) land(blow.from, blow.result, blow.extra)
+  }
+
+  // Ce que chaque camp a perdu sous les coups (avant les soins), pour les troupes abattues de l'autre.
+  const before = groups.map((group) => counts(group.stacks, group.health))
+  const struck = groups.map((group, side) => counts(group.stacks, current[side]))
+  const routed = [false, false]
+  const next = sides.map((side, s) => {
+    const fighter = side.fighter
+    const group = groups[s]
+    const after = current[s]
+    // Ses soigneurs encore debout, s'ils ont assez de mana, rendent de la vie à ses troupes.
+    const { healed, casters: healers } = healTroops(fighter, struck[s], after, 1 + techBonus(side.state, 'heal'))
+    const left = counts(group.stacks, after)
+    const health = emptyArmy()
+    const lost: Partial<Army> = {}
+    const raised: Partial<Army> = {}
+    UNIT_IDS.forEach((id, i) => {
+      health[id] = after[i]
+      if (before[s][i] > struck[s][i]) lost[id] = before[s][i] - struck[s][i]
+      if (left[i] > struck[s][i]) raised[id] = left[i] - struck[s][i]
+    })
+    // Les troupes de l'autre camp abattues par celui-ci, et ce qu'elles valent en expérience.
+    const enemyTroops: Partial<Army> = {}
+    let xp = 0
+    UNIT_IDS.forEach((id, i) => {
+      const felled = before[1 - s][i] - struck[1 - s][i]
+      if (felled <= 0) return
+      enemyTroops[id] = felled
+      xp += felled * troopXp(side.state, id)
+    })
+    // Étourdie, la cité n'a pas frappé : ses lanceurs de sorts n'ont rien lancé.
+    const strikers = strikingCasters(UNIT_IDS, UNITS, fighter.mana, before[s], !(s === 1 && stunned))
+    const spells = UNIT_IDS.filter((id) => strikers.includes(id) || healers.includes(id))
+    const mana = manaAfterRound(fighter.mana, castersIn(fighter.sent), spells, (id) => getUnit(id).spellCost ?? 0)
+    const drained = CASTER_IDS.filter((id) => before[s][UNIT_IDS.indexOf(id)] > 0 && !canCast(getUnit(id).spellCost, fighter.mana[id]))
+    const played: BattleRound = { dealt: Math.round(dealt[s]), taken: Math.round(taken[s]), lost, enemyLost: {} }
+    if (Object.keys(enemyTroops).length > 0) {
+      played.enemyTroops = enemyTroops
+      played.xp = Math.round(xp * 100) / 100
+    }
+    const breath = breaths[s]
+    if (breath) played.breath = { foes: breath.foes, damage: Math.round(breath.damage) }
+    if (s === 0 && skillLog) played.skill = { foes: skillLog.foes, damage: Math.round(skillLog.damage) }
+    if (Math.round(healed) > 0) played.healed = Math.round(healed)
+    if (Object.keys(raised).length > 0) played.raised = raised
+    if (spells.length > 0) played.spells = spells
+    if (drained.length > 0) played.drained = drained
+    if (Math.round(crits[s]) > 0) played.crits = Math.round(crits[s])
+    if (Math.round(evaded[s]) > 0) played.evaded = Math.round(evaded[s])
+    let index = UNIT_IDS.length
+    let hero = fighter.hero
+    if (hero) {
+      const standing = left[index] > 0
+      if (before[s][index] > 0 && !standing) played.heroFell = true
+      const rage = s === 0 && skillLog ? 0 : hero.rage
+      hero = { ...hero, health: after[index], rage: standing ? Math.min(RAGE_MAX, rage + RAGE_PER_ROUND) : rage }
+      index++
+    }
+    let siege = fighter.siege
+    if (siege) {
+      played.guardsLost = before[s][index] - left[index]
+      siege = { ...siege, guardHealth: after[index] }
+      index++
+    }
+    let dragon = fighter.dragon
+    if (dragon) {
+      if (before[s][index] > 0 && left[index] === 0) played.dragonFell = true
+      dragon = { ...dragon, health: after[index] }
+    }
+    // Son premier rang, quand tous ses soldats au corps à corps ne pouvaient pas se battre.
+    const melee = UNIT_IDS.reduce((sum, _, i) => (inFront(UNITS[i].family) ? sum + before[s][i] : sum), 0)
+    if (Math.min(melee, width) < melee) played.front = { engaged: width, melee }
+    const updated: AllyFighter = {
+      ...fighter,
+      health,
+      hero,
+      siege,
+      dragon,
+      mana,
+      taken: taken[s],
+      inspired: s === 0 && inspired && inspired.until > round ? inspired : null,
+      rounds: [...fighter.rounds, played],
+    }
+    // Le moral de l'armée (la cité n'en manque jamais) : ses pertes de la manche, soins compris, dont l'Esprit de son
+    // héros lui épargne une part, et la chute de son héros.
+    if (fighter.army !== null) {
+      const lostShare = fighter.start > 0 ? (total(group.health) - total(after)) / fighter.start : 0
+      const steadiness = leader ? heroSteadiness(leader) : 0
+      updated.morale = moraleAfter(morale, lostShare, false, false, steadiness)
+      if (played.heroFell) updated.morale = Math.max(0, updated.morale - HERO_FALL_MORALE)
+      played.morale = Math.round(updated.morale)
+      if (updated.morale <= 0 && !allyFallen(updated)) {
+        played.routed = true
+        updated.routed = true
+        routed[s] = true
+      }
+    }
+    return updated
+  })
+  // L'armée à bout de moral fuit : la cité la voit s'enfuir.
+  if (routed[0]) next[1].rounds[next[1].rounds.length - 1].fled = 1
+  sides[0].fighter = next[0]
+  sides[1].fighter = next[1]
+}
+
+/**
+ * L'issue d'une attaque, pour l'armée qui attaquait, à l'heure de son arrivée : ses morts et ses blessés (à l'Hôpital
+ * de sa cité), l'expérience de son héros et de son dragon (blessés, ils se reposent), son rapport ; puis, si elle a des
+ * survivants, elle rentre à la cité avec son pillage.
+ */
+function endWar(state: GameState, armyId: number, at: number): GameState {
+  const army = getArmy(state, armyId)
+  const war = army?.war
+  const result = war?.result
+  if (!army || !war || !result) return state
+  const survivors = emptyArmy()
+  const lost = emptyArmy()
+  for (const id of UNIT_IDS) {
+    survivors[id] = Math.max(0, Math.min(army.troops[id], result.survivors[id] ?? 0))
+    lost[id] = army.troops[id] - survivors[id]
+  }
+  const hurt = woundFallen(state, lost)
+  let next = hurt.state
+  const xp = roundsXp(result.rounds)
+  let dragonGain: DragonGain | null = null
+  if (army.dragon && next.dragon && !result.missed) {
+    const gained = dragonGains(next, xp, result.dragonFell || result.outcome === 'defeat', at)
+    next = gained.state
+    dragonGain = gained.gain
+  }
+  const hero = army.hero === null || result.missed ? undefined : getHero(next, army.hero)
+  let heroGain: HeroGain | null = null
+  if (hero) {
+    // Tombé au combat, ou toute son armée tombée autour de lui : il se repose avant de se battre de nouveau.
+    const wounded = result.heroFought && (result.heroFell || result.outcome === 'defeat')
+    const after = gainXp(hero, xp)
+    next = updateHero(next, wounded ? { ...after, restUntil: at + HERO_REST_SECONDS * SECOND } : after)
+    heroGain = {
+      hero: hero.id,
+      xp,
+      level: after.level,
+      levelsGained: after.level - hero.level,
+      ...(wounded ? { wounded: true as const } : {}),
+    }
+  }
+  const foe: Foe = { type: 'player', ...war.target }
+  const report: BattleReport = {
+    at,
+    startedAt: at,
+    army: army.id,
+    foe,
+    foes: [foe],
+    ambush: false,
+    outcome: result.outcome,
+    sent: { ...army.troops },
+    lost,
+    wounded: hurt.wounded,
+    enemies: {},
+    enemyLost: {},
+    loot: { ...result.plunder },
+    starving: result.starving,
+    rounds: result.rounds,
+    hero: heroGain,
+    siege: null,
+    dragon: dragonGain,
+    ...(result.outcome === 'retreat' ? { routed: true as const } : {}),
+    war: result.defenders,
+  }
+  next = { ...next, reports: [report, ...next.reports].slice(0, MAX_REPORTS) }
+  if (result.outcome === 'victory' && !result.missed) {
+    next = { ...next, stats: { ...next.stats, victories: next.stats.victories + 1, citiesPlundered: next.stats.citiesPlundered + 1 } }
+  }
+  // Personne n'en revient : ses clefs retournent à leurs gardiens.
+  if (armySize(survivors) === 0) return returnKeys(removeArmy(next, army.id), army.keys, at)
+  return updateArmy(next, {
+    ...army,
+    troops: survivors,
+    load: mergeLoot(army.load, result.plunder),
+    // Blessé, le dragon quitte l'armée pour regagner son aire.
+    dragon: army.dragon && !dragonGain?.wounded,
+    mana: { points: keepMana(result.mana, castersIn(survivors)), at },
+    position: { ...war.place },
+    order: { type: 'city' },
+    status: 'marching',
+    war: null,
+  })
+}
+
+/**
+ * L'issue d'une attaque, pour la cité attaquée, à l'heure de l'arrivée de l'assaillant : ses morts et ses blessés (à
+ * l'Hôpital), le mana de ses lanceurs de sorts, l'expérience de son dragon (tombé, il se repose), son rapport ; pillée,
+ * elle perd ce que l'assaillant emporte, et elle est à l'abri des autres joueurs pendant WAR_RESPITE_SECONDS.
+ */
+function defendWar(state: GameState, attackId: number, at: number): GameState {
+  const attack = state.incoming.find((entry) => entry.id === attackId)
+  const result = attack?.result
+  if (!attack || !result) return state
+  const lost = emptyArmy()
+  const troops = { ...state.troops }
+  for (const id of UNIT_IDS) {
+    lost[id] = Math.max(0, Math.min(state.troops[id], result.lost[id] ?? 0))
+    troops[id] -= lost[id]
+  }
+  const hurt = woundFallen(state, lost)
+  const resources = { ...state.resources }
+  for (const id of RESOURCE_IDS) resources[id] = Math.max(0, resources[id] - (result.plunder[id] ?? 0))
+  let next: GameState = {
+    ...hurt.state,
+    troops,
+    garrisonMana: { points: keepMana(result.mana, castersIn(troops)), at },
+    resources,
+    incoming: state.incoming.filter((entry) => entry.id !== attackId),
+  }
+  // Pendant un siège de monstres, la cité défend aussi ses portes contre l'armée : celle-ci a abattu des défenseurs
+  // que le siège ne compte plus.
+  const besieged = siegeOf(next)
+  const city = besieged?.allies.find((ally) => ally.ref === CITY_REF)
+  if (besieged && city) {
+    const sent = { ...city.sent }
+    const health = { ...city.health }
+    for (const id of UNIT_IDS) {
+      const gone = Math.min(sent[id], lost[id])
+      if (gone <= 0) continue
+      health[id] *= (sent[id] - gone) / sent[id]
+      sent[id] -= gone
+    }
+    next = updateBattle(next, replaceFighter(besieged, { ...city, sent, health }))
+  }
+  let dragonGain: DragonGain | null = null
+  if (result.dragonFought && next.dragon) {
+    const gained = dragonGains(next, roundsXp(result.rounds), result.dragonFell, at)
+    next = gained.state
+    dragonGain = gained.gain
+  }
+  const foe: Foe = { type: 'player', ...attack.attacker }
+  const siege: SiegeReport = { guards: result.guards, guardsLost: result.guardsLost, healed: emptyArmy(), plunder: { ...result.plunder } }
+  const report: BattleReport = {
+    at,
+    startedAt: at,
+    army: null,
+    foe,
+    foes: [foe],
+    ambush: false,
+    outcome: result.outcome,
+    sent: { ...state.troops },
+    lost,
+    wounded: hurt.wounded,
+    enemies: {},
+    enemyLost: {},
+    loot: {},
+    starving: result.starving,
+    rounds: result.rounds,
+    hero: null,
+    siege,
+    dragon: dragonGain,
+    war: result.attackers,
+  }
+  next = { ...next, reports: [report, ...next.reports].slice(0, MAX_REPORTS) }
+  if (result.outcome === 'victory') {
+    next = { ...next, stats: { ...next.stats, victories: next.stats.victories + 1, attacksRepelled: next.stats.attacksRepelled + 1 } }
+  }
+  // Pillée, la cité est à l'abri des autres joueurs un moment.
+  if (result.outcome === 'defeat') next = { ...next, shieldUntil: Math.max(next.shieldUntil, at + WAR_RESPITE_SECONDS * SECOND) }
+  return next
+}
+
+/**
+ * Une armée qui arrive à une place où il n'y a plus de cité (elle est partie, ou la partie a été effacée) : elle rentre
+ * sans combattre. (Le serveur l'écrit à la place d'une bataille.)
+ */
+export function missedWar(army: FieldArmy): WarResult {
+  return {
+    outcome: 'draw',
+    missed: true,
+    survivors: { ...army.troops },
+    mana: manaNow(army.mana, castersIn(army.troops), army.war?.arriveAt ?? army.mana.at),
+    heroFought: false,
+    heroFell: false,
+    dragonFell: false,
+    starving: false,
+    rounds: [],
+    defenders: { troops: emptyArmy(), lost: emptyArmy(), hero: null, dragon: false, missed: true },
+    plunder: {},
+  }
+}
+
+/** Le serveur écrit l'issue d'une attaque dans la partie de l'assaillant, telle qu'elle était enregistrée. */
+export function withWarResult(state: GameState, attackId: number, result: WarResult): GameState {
+  return {
+    ...state,
+    armies: state.armies.map((army) => (army.war?.id === attackId ? { ...army, war: { ...army.war, result } } : army)),
+  }
+}
+
+/** Le serveur inscrit une armée qui vient dans la partie de la cité visée, telle qu'elle était enregistrée. */
+export function withIncoming(state: GameState, attack: IncomingAttack): GameState {
+  const incoming = [...state.incoming.filter((entry) => entry.id !== attack.id), attack]
+  return { ...state, incoming: incoming.sort((a, b) => a.arriveAt - b.arriveAt || a.id - b.id) }
+}
+
+/** Le serveur écrit l'issue d'une attaque dans la partie de la cité attaquée ; ou l'efface (null : l'armée a renoncé). */
+export function withDefense(state: GameState, attackId: number, result: DefenseResult | null): GameState {
+  return {
+    ...state,
+    incoming: result
+      ? state.incoming.map((entry) => (entry.id === attackId ? { ...entry, result } : entry))
+      : state.incoming.filter((entry) => entry.id !== attackId),
+  }
+}
+
 // --- Les gisements de ressources ---
 
 /** Ce que contient un gisement neuf, selon sa ressource et son niveau. */
@@ -5562,7 +6406,7 @@ function spawnNode(state: GameState, at: number): GameState {
     next = { ...current, nodes: [...current.nodes, node], seed, nextId: current.nextId + 1 }
   }
   const room = areas.some((area) => area.nodes > nodesIn(next, area))
-  return { ...next, nextNodeAt: room || next.armies.length > 0 ? at + NODE_SPAWN_SECONDS * SECOND : null }
+  return { ...next, nextNodeAt: room || fieldArmies(next).length > 0 ? at + NODE_SPAWN_SECONDS * SECOND : null }
 }
 
 function updateNode(state: GameState, node: ResourceNode): GameState {
@@ -5611,7 +6455,7 @@ function spawnCamp(state: GameState, at: number): GameState {
         !nearCampOf(current, spot) &&
         current.bands.every((band) => band.encampment !== null || distance(band.home, spot) >= CAMP_SPOT_CLEAR) &&
         current.nodes.every((node) => distance(node.position, spot) >= CAMP_SPOT_CLEAR) &&
-        current.armies.every((army) => distance(army.position, spot) >= CAMP_SPOT_CLEAR),
+        fieldArmies(current).every((army) => distance(army.position, spot) >= CAMP_SPOT_CLEAR),
     )
   const free =
     byRoom(areas, (area) => campsIn(current, area), (area) => area.camps)
@@ -5629,7 +6473,7 @@ function spawnCamp(state: GameState, at: number): GameState {
     next = { ...current, camps: [...current.camps, camp], seed, nextId: current.nextId + 1 }
   }
   const room = areas.some((area) => area.camps > campsIn(next, area))
-  return { ...next, nextCampAt: room || next.armies.length > 0 ? at + CAMP_SPAWN_SECONDS * SECOND : null }
+  return { ...next, nextCampAt: room || fieldArmies(next).length > 0 ? at + CAMP_SPAWN_SECONDS * SECOND : null }
 }
 
 /**
@@ -5769,6 +6613,19 @@ function nextEvent(state: GameState): PendingEvent | null {
     const arrival = raidArrival(band)
     if (arrival !== null) events.push({ at: arrival, apply: (s) => startSiege(s, band.id, arrival) })
   }
+  // Les batailles entre joueurs que le serveur a jouées, à l'heure de l'arrivée de l'assaillant : après tout ce qui
+  // arrive au même instant (elles viennent en dernier), et entre elles dans l'ordre de leurs numéros, comme le serveur
+  // les a jouées.
+  const wars: (PendingEvent & { id: number })[] = []
+  for (const army of state.armies) {
+    const war = army.war
+    if (war?.result) wars.push({ at: war.arriveAt, id: war.id, apply: (s) => endWar(s, army.id, war.arriveAt) })
+  }
+  for (const attack of state.incoming) {
+    if (attack.result) wars.push({ at: attack.arriveAt, id: attack.id, apply: (s) => defendWar(s, attack.id, attack.arriveAt) })
+  }
+  events.push(...wars.sort((a, b) => a.at - b.at || a.id - b.id))
+  // À la même heure, le premier de la liste passe d'abord.
   return events.reduce<PendingEvent | null>((first, e) => (!first || e.at < first.at ? e : first), null)
 }
 

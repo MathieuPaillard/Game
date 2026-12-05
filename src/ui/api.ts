@@ -1,6 +1,6 @@
 // Les échanges avec le serveur du jeu (voir server/app.ts pour la liste des adresses).
 
-import type { Action } from '../game/actions'
+import type { Action, WarRequest } from '../game/actions'
 import type { GuildRankId, GuildTechId, Point, RaceId, Resources, StructureKind } from '../game/config'
 import type { GuildResearch } from '../game/guilds'
 import type { GameState, HelpWork } from '../game/rules'
@@ -234,4 +234,6 @@ export const server = {
   /** Autour de sa cité : celles des autres joueurs, et les forts et les tours des guildes. */
   world: (token: string) =>
     call<{ cities: Neighbour[]; structures: MapStructure[]; holy: HolyView[]; now: number }>('GET', 'world', { token }),
+  /** Attaquer la cité d'un autre joueur : une nouvelle armée sort de la cité, ou une armée déjà dehors y marche. */
+  war: (token: string, request: WarRequest) => call<WithGame>('POST', 'war', { token, body: request }),
 }

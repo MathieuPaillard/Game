@@ -2715,6 +2715,24 @@ export const RAID_LOAD_PER_MONSTER = 40
 /** … multipliée par autant à chaque palier du monstre : un raid de la fin de partie emporte gros. */
 export const RAID_LOAD_GROWTH = 4
 
+// --- Les attaques entre joueurs ---
+// En ligne, une armée peut marcher sur la cité d'un autre joueur. Les bandes la laissent passer : on sait dès son
+// départ quand elle arrivera. À son arrivée, le serveur joue la bataille d'un coup, contre les troupes de la cité, les
+// gardes de ses Remparts et son dragon, avec les mêmes règles que les sièges ; victorieuse, l'armée pille la cité.
+
+/** On ne peut attaquer un autre joueur, ni être attaqué, qu'à partir de ce niveau du Château (le premier palier). */
+export const WAR_CASTLE_LEVEL = 10
+/** Une armée victorieuse emporte cette part de chaque ressource que l'Entrepôt ne met pas à l'abri (autant qu'un raid)… */
+export const WAR_PLUNDER_SHARE = 0.2
+/** … dans la limite de ce que portent ses survivants. Pillée, la cité est ensuite à l'abri des joueurs ce temps (en secondes). */
+export const WAR_RESPITE_SECONDS = 2 * 60 * 60
+/**
+ * Chaque troupe abattue rapporte au héros et au dragon l'expérience d'un monstre de même force : la racine de son attaque
+ * fois sa vie, divisée par ce nombre (un Guerrier vaut 5, comme un Loup), et comme pour les monstres, d'autant moins
+ * que les bandes de la cité sont grandes (bandGrowth).
+ */
+export const WAR_XP_DIVISOR = 4.4
+
 // --- Les gisements de ressources ---
 // Des champs, des scieries, des carrières, des mines et des sources de mana, sur la carte des
 // alentours. Une armée peut aller y récolter : chaque troupe récolte un peu chaque seconde, et

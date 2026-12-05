@@ -46,14 +46,30 @@ const SIEGE_OUTCOME_NAMES: Record<Outcome, string> = {
   draw: 'Siège sans vainqueur',
 }
 
+/** L'issue d'une attaque d'un autre joueur, vue de la cité. */
+const DEFENSE_OUTCOME_NAMES: Record<Outcome, string> = {
+  victory: 'Attaque repoussée',
+  defeat: 'Cité pillée',
+  retreat: 'Retraite',
+  draw: 'Attaque sans vainqueur',
+}
+
 /**
- * Le titre d'un rapport : « Victoire », « Défaite »… ou, pour un siège, « Raid repoussé », « Cité pillée »…
- * (et « Piège », et « Déroute » pour une armée qui a fui, à bout de moral).
+ * Le titre d'un rapport : « Victoire », « Défaite »… ou, pour un siège, « Raid repoussé », « Cité pillée »…, et pour
+ * l'attaque d'un autre joueur, « Attaque repoussée » (et « Piège », « Déroute » pour une armée qui a fui, à bout de
+ * moral, et « Cité introuvable » pour une armée qui n'a trouvé personne).
  */
 export function reportTitle(report: BattleReport): string {
   if (report.foe.type === 'trap') return 'Piège'
+  if (report.war?.missed) return 'Cité introuvable'
   if (report.routed) return 'Déroute'
+  if (report.siege && report.foe.type === 'player') return DEFENSE_OUTCOME_NAMES[report.outcome]
   return (report.siege ? SIEGE_OUTCOME_NAMES : OUTCOME_NAMES)[report.outcome]
+}
+
+/** Un autre joueur : son nom, et le sigle de sa guilde (« Morgane [LYS] »). */
+export function playerName(player: { name: string; tag: string | null }): string {
+  return player.tag ? `${player.name} [${player.tag}]` : player.name
 }
 
 /** « 3 coups critiques », « 1 coup esquivé » : un nombre et son nom, accordé. */
@@ -68,10 +84,12 @@ export function bandLabel(kind: BandKindId, level: number): string {
 
 /**
  * Le nom d'un adversaire : « Tanière de loups », « Meute de loups (niv. 2) », « Raid : Meute de loups
- * (niv. 2) », « Gardiens : Sanctuaire · Forêt des Murmures », ou un piège du grand campement.
+ * (niv. 2) », « Gardiens : Sanctuaire · Forêt des Murmures », un piège du grand campement, ou un autre joueur
+ * (« ⚔️ Morgane [LYS] »).
  */
 export function foeName(foe: Foe): string {
   if (foe.type === 'trap') return 'Piège du grand campement'
+  if (foe.type === 'player') return `⚔️ ${playerName(foe)}`
   if (foe.type === 'camp') return getCampKind(foe.kind).name
   if (foe.type === 'place') return `Gardiens : ${getPlace(foe.place)?.name ?? 'un lieu saint'}`
   if (foe.assault) return `Grand assaut : ${bandLabel(foe.kind, foe.level)}`
@@ -90,6 +108,45 @@ export interface BattleStory {
   advantages: string
   rounds: { title: string; text: string }[]
   ending: string
+}
+
+/** « de Morgane », « d’Arthur » : le complément du nom d'un joueur, élidé devant une voyelle. */
+function of(name: string): string {
+  return /^[aeiouyhàâéèêëîïôöûüAEIOUYHÀÂÉÈÊËÎÏÔÖÛÜ]/.test(name) ? `d’${name}` : `de ${name}`
+}
+
+/** La fin d'une bataille contre un autre joueur, vue de ton armée qui l'attaquait ou de ta cité qu'il attaquait. */
+function warEnding(report: BattleReport, name: string, count: number, length: string): string {
+  if (report.war?.missed) return `La cité ${of(name)} n’était plus là : ton armée rentre sans combattre.`
+  if (report.siege) {
+    const endings: Record<Outcome, string> = {
+      victory: report.rounds.some((round) => round.fled)
+        ? `Attaque repoussée en ${length} : à bout de moral, l’armée ${of(name)} a fui.`
+        : `Attaque repoussée en ${length} : l’armée ${of(name)} est tombée.`,
+      defeat:
+        count === 0
+          ? `Personne ne défendait la cité : l’armée ${of(name)} l’a pillée sans combat.`
+          : `Après ${length}, tes défenseurs sont tombés : l’armée ${of(name)} a pillé la cité.`,
+      retreat: `Après ${length}, tes défenseurs se sont retirés.`,
+      draw: `Après ${length}, l’armée ${of(name)} renonce et repart sans rien emporter.`,
+    }
+    return endings[report.outcome]
+  }
+  const survivors = UNIT_IDS.some((id) => report.sent[id] > report.lost[id])
+  const endings: Record<Outcome, string> = {
+    victory:
+      count === 0
+        ? `Personne ne défendait la cité ${of(name)} : ton armée l’a pillée sans combat.`
+        : survivors
+          ? `Victoire en ${length} : la cité ${of(name)} est tombée, et ton armée la pille.`
+          : `Victoire en ${length}, mais aucun de tes soldats n’a survécu pour emporter le pillage.`,
+    defeat: `Défaite en ${length} : ton armée est tombée devant la cité ${of(name)}.`,
+    retreat: report.routed
+      ? `Après ${length}, à bout de moral, ton armée a fui vers ta cité avec ses survivants.`
+      : `Après ${length}, ton armée s’est retirée.`,
+    draw: `Après ${length}, les deux camps se séparent sans vainqueur.`,
+  }
+  return endings[report.outcome]
 }
 
 /** « A », « A et B », « A, B et C ». */
@@ -138,29 +195,34 @@ export function describeBattle(report: BattleReport): BattleStory {
   // Pendant un siège, les gardes des Remparts se battent aux côtés des troupes de la cité.
   const siege = report.siege
   let guards = siege?.guards ?? 0
+  // Contre un autre joueur : ses troupes, au lieu de monstres.
+  const opponent = report.foe.type === 'player' ? report.foe : null
+  const war = report.war
+  const theirs = war ? UNIT_IDS.filter((id) => war.troops[id] > 0) : []
 
   // Les forces et faiblesses en jeu dans cette bataille.
+  const against = [
+    ...monsters.map((id) => ({ name: getMonster(id).name, family: getMonster(id).family })),
+    ...theirs.map((id) => ({ name: `${getUnit(id).name} adverses`, family: getUnit(id).family })),
+  ]
   const edges: string[] = []
   for (const unit of units) {
-    for (const id of monsters) {
-      const monster = getMonster(id)
+    for (const foe of against) {
       const family = getUnit(unit).family
-      if (isStrongAgainst(family, monster.family)) edges.push(`tes ${getUnit(unit).name} dominent les ${monster.name}`)
-      if (isStrongAgainst(monster.family, family)) edges.push(`les ${monster.name} dominent tes ${getUnit(unit).name}`)
+      if (isStrongAgainst(family, foe.family)) edges.push(`tes ${getUnit(unit).name} dominent les ${foe.name}`)
+      if (isStrongAgainst(foe.family, family)) edges.push(`les ${foe.name} dominent tes ${getUnit(unit).name}`)
     }
   }
   if (report.dragon) {
-    for (const id of monsters) {
-      const monster = getMonster(id)
-      if (isStrongAgainst(DRAGON_FAMILY, monster.family)) edges.push(`ton dragon domine les ${monster.name}`)
-      if (isStrongAgainst(monster.family, DRAGON_FAMILY)) edges.push(`les ${monster.name} dominent ton dragon`)
+    for (const foe of against) {
+      if (isStrongAgainst(DRAGON_FAMILY, foe.family)) edges.push(`ton dragon domine les ${foe.name}`)
+      if (isStrongAgainst(foe.family, DRAGON_FAMILY)) edges.push(`les ${foe.name} dominent ton dragon`)
     }
   }
   if (guards > 0) {
-    for (const id of monsters) {
-      const monster = getMonster(id)
-      if (isStrongAgainst(WALL_GUARD.family, monster.family)) edges.push(`les gardes des Remparts dominent les ${monster.name}`)
-      if (isStrongAgainst(monster.family, WALL_GUARD.family)) edges.push(`les ${monster.name} dominent les gardes des Remparts`)
+    for (const foe of against) {
+      if (isStrongAgainst(WALL_GUARD.family, foe.family)) edges.push(`les gardes des Remparts dominent les ${foe.name}`)
+      if (isStrongAgainst(foe.family, WALL_GUARD.family)) edges.push(`les ${foe.name} dominent les gardes des Remparts`)
     }
   }
   const bonus = Math.round((COUNTER_BONUS - 1) * 100)
@@ -172,6 +234,7 @@ export function describeBattle(report: BattleReport): BattleStory {
   // tes troupes en abattent aussi : on ne dit alors que ceux que celle-ci a abattus.)
   const army = { ...report.sent }
   const foes = { ...report.enemies }
+  const enemyTroops = { ...(war?.troops ?? report.sent) }
   const alone = report.foes.length <= 1
   // Le héros qui menait l'armée : sa compétence active, et sa chute.
   const leader = report.hero ? getHeroDef(report.hero.hero) : null
@@ -193,6 +256,14 @@ export function describeBattle(report: BattleReport): BattleStory {
         const monster = getMonster(id)
         return `${monster.icon} ${monster.name} −${lost}${alone ? ` (reste ${foes[id]})` : ''}`
       })
+    // Les troupes de l'autre joueur abattues.
+    for (const id of theirs) {
+      const lost = round.enemyTroops?.[id] ?? 0
+      if (lost <= 0) continue
+      enemyTroops[id] -= lost
+      const unit = getUnit(id)
+      foeLosses.push(`${unit.icon} ${unit.name} adverses −${lost} (reste ${enemyTroops[id]})`)
+    }
     const ownLosses = units
       .filter((id) => (round.lost[id] ?? 0) > 0)
       .map((id) => {
@@ -232,7 +303,12 @@ export function describeBattle(report: BattleReport): BattleStory {
     const riposte = round.riposte
       ? `, en ripostant contre ${round.riposte > 1 ? `les ${round.riposte} troupes de monstres` : 'la troupe de monstres'} qui ${siege ? 'les' : 'la'} ${round.riposte > 1 ? 'frappent' : 'frappe'} aussi`
       : ''
-    const strikers = round.attackers ? `Les ${round.attackers} troupes de monstres qui la frappent` : 'Les monstres'
+    // Ceux qui frappent : l'armée ou la cité de l'autre joueur, ou les monstres.
+    const strikers = opponent
+      ? siege
+        ? `L’armée ${of(opponent.name)} inflige`
+        : `La cité ${of(opponent.name)} inflige`
+      : `${round.attackers ? `Les ${round.attackers} troupes de monstres qui la frappent` : 'Les monstres'} infligent`
     const encircled = round.encircled
       ? ` Encerclée, ton armée frappe moins fort (−${Math.round(ENCIRCLED_ATTACK_MALUS * 100)} %).`
       : ''
@@ -246,7 +322,9 @@ export function describeBattle(report: BattleReport): BattleStory {
     const poisoned = round.poisoned ? ` ☠️ Le poison ronge ton armée : ${formatAmount(round.poisoned)} points de vie.` : ''
     const morale = round.morale !== undefined && round.morale < MORALE_MAX ? ` Moral : ${round.morale}.` : ''
     const fled = round.fled
-      ? round.fled > 1
+      ? opponent
+        ? ` 🏳️ À bout de moral, l’armée ${of(opponent.name)} s’enfuit !`
+        : round.fled > 1
         ? ` 🏳️ Démoralisés, ${round.fled} groupes de monstres s’enfuient !`
         : ' 🏳️ Démoralisés, les monstres s’enfuient !'
       : ''
@@ -260,13 +338,14 @@ export function describeBattle(report: BattleReport): BattleStory {
       title: `Manche ${i + 1}`,
       text:
         `${skill}${side} ${formatAmount(round.dealt)} dégâts${flank}${riposte}${dealt}.${frontText}${spellsText(round)}${breath} ` +
-        `${strikers} infligent ${formatAmount(round.taken)} dégâts${taken}.${chance}${poisoned}${healing}${encircled}` +
+        `${strikers} ${formatAmount(round.taken)} dégâts${taken}.${chance}${poisoned}${healing}${encircled}` +
         `${dragonFell}${heroFell}${morale}${fled}${routed}`,
     }
   })
 
   const count = report.rounds.length
   const length = `${count} manche${count > 1 ? 's' : ''}`
+  if (opponent) return { advantages, rounds, ending: warEnding(report, opponent.name, count, length) }
   const endings: Record<Outcome, string> = siege
     ? {
         victory: `Raid repoussé en ${length}.`,

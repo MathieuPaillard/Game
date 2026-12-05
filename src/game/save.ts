@@ -61,12 +61,14 @@ import {
   type GuildChange,
   type GuildLink,
   type Hero,
+  type IncomingAttack,
   type Item,
   type ManaPool,
   type Monsters,
   type Siege,
   type Stats,
   type Training,
+  type WarMarch,
 } from './rules.ts'
 
 /**
@@ -114,7 +116,7 @@ type SavedReport = Partial<Omit<BattleReport, 'foe' | 'foes'>> & { foe?: SavedFo
  * Une armée enregistrée : avant qu'il y ait plusieurs grands campements, elle portait ou non la clef du
  * seul ; et avant le mana, elle n'en avait pas.
  */
-type SavedArmy = Omit<FieldArmy, 'keys' | 'mana'> & { keys?: EncampmentId[]; key?: boolean; mana?: ManaPool }
+type SavedArmy = Omit<FieldArmy, 'keys' | 'mana' | 'war'> & { keys?: EncampmentId[]; key?: boolean; mana?: ManaPool; war?: unknown }
 
 /** Le seul grand campement d'avant qu'il y en ait plusieurs. */
 const OLD_ENCAMPMENT: EncampmentId = 'crocs'
@@ -312,7 +314,12 @@ export function restoreState(saved: unknown): GameState | null {
         keys: (army.keys ?? (key ? [OLD_ENCAMPMENT] : [])).filter(isEncampment),
         escaped: army.escaped ?? [],
         mana: restoreMana(army.mana, state.updatedAt),
+        // Avant les attaques entre joueurs, aucune armée ne marchait sur une autre cité ; une marche abîmée est oubliée.
+        war: isWar(army.war) ? army.war : null,
       })),
+      // Avant les attaques entre joueurs, personne ne marchait sur la cité, et elle n'avait jamais été pillée.
+      incoming: Array.isArray(state.incoming) ? state.incoming.filter(isIncoming) : [],
+      shieldUntil: finite(state.shieldUntil) ? (state.shieldUntil as number) : 0,
       battles: (state.battles ?? []).map(upgradeBattle),
       reports: (state.reports ?? [])
         .filter((report) => isObject(report) && (report.foe || report.camp))
@@ -494,6 +501,57 @@ function isSound(state: GameState): boolean {
       (camp) => isObject(camp) && typeof camp.id === 'string' && isPoint(camp.position) && finite(camp.growth) && camp.growth > 0,
     ) &&
     (dragon === null || (isObject(dragon) && finite(dragon.xp) && finiteOrNull(dragon.hatchAt) && finiteOrNull(dragon.restUntil)))
+  )
+}
+
+/** Un joueur d'une attaque : un compte, un nom, un sigle ou null. */
+function isWarPlayer(value: unknown): boolean {
+  return isObject(value) && finite(value.account) && typeof value.name === 'string' && (value.tag === null || typeof value.tag === 'string')
+}
+
+/** Ce qu'une attaque a coûté à l'autre camp, pour les rapports. */
+function isWarReport(value: unknown): boolean {
+  return isObject(value) && isCounts(value.troops) && isCounts(value.lost)
+}
+
+/** L'issue d'une bataille entre joueurs, telle que le serveur l'a écrite. */
+function isWarOutcome(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    typeof value.outcome === 'string' &&
+    isCounts(value.mana) &&
+    Array.isArray(value.rounds) &&
+    isCounts(value.plunder) &&
+    (isCounts(value.survivors) || isCounts(value.lost)) &&
+    (isWarReport(value.defenders) || isWarReport(value.attackers))
+  )
+}
+
+/** Un chemin : au moins un point. */
+function isRoute(value: unknown): boolean {
+  return Array.isArray(value) && value.length > 0 && value.every(isPoint)
+}
+
+/** La marche d'une armée sur une autre cité. */
+function isWar(value: unknown): value is WarMarch {
+  return (
+    isObject(value) &&
+    [value.id, value.departAt, value.arriveAt].every(finite) &&
+    isWarPlayer(value.target) &&
+    isPoint(value.place) &&
+    isRoute(value.route) &&
+    (value.result === null || isWarOutcome(value.result))
+  )
+}
+
+/** Une armée d'un autre joueur en marche sur la cité. */
+function isIncoming(value: unknown): value is IncomingAttack {
+  return (
+    isObject(value) &&
+    [value.id, value.departAt, value.arriveAt].every(finite) &&
+    isWarPlayer(value.attacker) &&
+    isRoute(value.route) &&
+    (value.result === null || isWarOutcome(value.result))
   )
 }
 
@@ -789,7 +847,10 @@ function isCampKind(id: unknown): boolean {
 /** Chaque adversaire de ce rapport peut être nommé : un camp, par sa sorte ; des gardiens, par leur lieu saint. */
 function namesFoes(report: BattleReport): boolean {
   return [report.foe, ...report.foes].every(
-    (foe) => (foe.type !== 'camp' || isCampKind(foe.kind)) && (foe.type !== 'place' || isPlaceId(foe.place)),
+    (foe) =>
+      (foe.type !== 'camp' || isCampKind(foe.kind)) &&
+      (foe.type !== 'place' || isPlaceId(foe.place)) &&
+      (foe.type !== 'player' || isWarPlayer(foe)),
   )
 }
 

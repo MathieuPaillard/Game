@@ -110,6 +110,15 @@ export interface MarchAction {
 /** La partie après un ordre, et la raison du refus si l'ordre était impossible. */
 export type ActionResult = { ok: true; state: GameState } | { ok: false; reason: string; state: GameState }
 
+/**
+ * Une attaque contre la cité d'un autre joueur (`target` : son compte). Elle passe par le serveur seul, qui connaît
+ * les autres cités : une nouvelle armée sort de la cité (ses troupes, son héros, le dragon), ou une armée déjà dehors
+ * y marche (`army`).
+ */
+export type WarRequest =
+  | { target: number; troops: Army; hero: HeroId | null; dragon: boolean }
+  | { target: number; army: number }
+
 /** L'ordre est-il possible dans cet état de la partie ? Sinon, pourquoi ? */
 export function checkAction(state: GameState, action: Action): Check {
   switch (action.type) {
@@ -288,6 +297,24 @@ export function parseAction(input: unknown): Action | null {
     default:
       return null
   }
+}
+
+/** Une attaque envoyée au serveur, si elle est bien formée (sinon null) : les règles vérifient ensuite qu'elle est possible. */
+export function parseWar(input: unknown): WarRequest | null {
+  if (!isRecord(input) || !isCount(input.target) || input.target === 0) return null
+  if (input.army !== undefined) {
+    if (Object.keys(input).some((key) => key !== 'target' && key !== 'army')) return null
+    return isCount(input.army) ? { target: input.target, army: input.army } : null
+  }
+  if (Object.keys(input).some((key) => !['target', 'troops', 'hero', 'dragon'].includes(key))) return null
+  const troops = parseArmy(input.troops)
+  if (!troops) return null
+  // Le héros et le dragon sont facultatifs : absents (ou null, false), l'armée part sans eux.
+  const hero = input.hero ?? null
+  if (hero !== null && !isOneOf(hero, HERO_IDS)) return null
+  const dragon = input.dragon ?? false
+  if (typeof dragon !== 'boolean') return null
+  return { target: input.target, troops, hero, dragon }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

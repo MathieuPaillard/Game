@@ -25,7 +25,7 @@ import {
   type Monsters,
   type Target,
 } from '../game/rules'
-import { foeName } from './battleLog'
+import { foeName, playerName } from './battleLog'
 
 /**
  * Ce qui est choisi sur la carte : une cible (camp, bande, gisement), une de tes armées, la cité d'un autre joueur
@@ -227,6 +227,11 @@ export function orderText(state: GameState, target: Target): string {
 /** Ce que fait une armée en ce moment. */
 export function armyStatusText(state: GameState, army: FieldArmy): string {
   const order = army.order
+  // En marche sur la cité d'un autre joueur, puis aux portes, le temps que la bataille se joue.
+  if (army.war) {
+    const name = playerName(army.war.target)
+    return state.updatedAt < army.war.arriveAt ? `Marche sur la cité de ${name}` : `À l’assaut de la cité de ${name}`
+  }
   switch (army.status) {
     case 'marching':
       if (!order) return 'En marche'

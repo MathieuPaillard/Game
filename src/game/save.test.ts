@@ -607,8 +607,8 @@ describe('restoreState', () => {
     }
     const state = restoreState({ ...newGame('orcs', T0), heroes: undefined, armies: [army] })!
     expect(state.heroes).toEqual([])
-    // Et avant le mana, ses lanceurs de sorts étaient au plein.
-    expect(state.armies).toEqual([{ ...army, hero: null, dragon: false, keys: [], escaped: [], mana: { points: {}, at: T0 } }])
+    // Et avant le mana, ses lanceurs de sorts étaient au plein ; avant les attaques entre joueurs, elle ne marchait sur aucune cité.
+    expect(state.armies).toEqual([{ ...army, hero: null, dragon: false, keys: [], escaped: [], mana: { points: {}, at: T0 }, war: null }])
   })
 
   it('une cité d’avant les raids attire son premier raid si son Château est assez grand', () => {
@@ -684,5 +684,56 @@ describe('restoreState', () => {
     })
     expect(bandPosition(state.bands[0], T0 + 10_000)).not.toEqual(bandPosition(state.bands[0], T0))
     expect(state.reports[0]).toMatchObject({ ambush: true, outcome: 'defeat' })
+  })
+})
+
+describe('les attaques entre joueurs', () => {
+  const WAR = {
+    id: 7,
+    target: { account: 2, name: 'Morgane', tag: null },
+    place: { x: CITY.x + 300, y: CITY.y },
+    route: [CITY, { x: CITY.x + 300, y: CITY.y }],
+    departAt: T0,
+    arriveAt: T0 + 30_500,
+    result: null,
+  }
+
+  it('une partie d’avant les attaques n’en a aucune ; une marche ou une attaque abîmée est oubliée', () => {
+    const old = { ...newGame('humans', T0) } as Partial<GameState>
+    delete old.incoming
+    delete old.shieldUntil
+    const state = restoreState(old)!
+    expect(state.incoming).toEqual([])
+    expect(state.shieldUntil).toBe(0)
+
+    const marching = newGame('humans', T0)
+    const army = {
+      id: 5,
+      troops: { ...emptyArmy(), warrior: 4 },
+      position: { ...CITY },
+      order: null,
+      status: 'marching' as const,
+      load: {},
+      fought: [],
+      escaped: [],
+      hero: null,
+      dragon: false,
+      keys: [],
+      mana: { points: {}, at: T0 },
+    }
+    const incoming = { id: 9, attacker: { account: 3, name: 'Gauvain', tag: 'TAB' }, route: WAR.route, departAt: T0, arriveAt: T0 + 30_500, result: null }
+    const kept = restoreState({ ...marching, armies: [{ ...army, war: WAR }], incoming: [incoming], shieldUntil: T0 + 1000 })!
+    expect(kept.armies[0].war).toEqual(WAR)
+    expect(kept.incoming).toEqual([incoming])
+    expect(kept.shieldUntil).toBe(T0 + 1000)
+    const damaged = restoreState({
+      ...marching,
+      armies: [{ ...army, war: { ...WAR, arriveAt: 'bientôt' } }],
+      incoming: [{ ...incoming, route: [] }, incoming],
+      shieldUntil: 'jamais',
+    })!
+    expect(damaged.armies[0].war).toBeNull()
+    expect(damaged.incoming).toEqual([incoming])
+    expect(damaged.shieldUntil).toBe(0)
   })
 })

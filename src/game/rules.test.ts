@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { isStrongAgainst, statsOf } from './battle.ts'
 import { withoutLuck } from './chance.ts'
-import { insideAny } from './terrain.ts'
+import { insideAny, routeLength, walk } from './terrain.ts'
 import {
   DAY,
   assaultAfter,
@@ -165,6 +165,8 @@ import {
   SIDE_ATTACK_BONUS,
   TRAP_DAMAGE,
   WATCH_RADIUS,
+  WAR_CASTLE_LEVEL,
+  WAR_RESPITE_SECONDS,
 } from './config.ts'
 import {
   addResources,
@@ -335,6 +337,21 @@ import {
   type Target,
   placeDefenders,
   placeGrowth,
+  armyPosition,
+  assault,
+  checkWarMarch,
+  checkWarOrder,
+  checkWarReady,
+  checkWarTarget,
+  missedWar,
+  sendToWar,
+  startWar,
+  warPlunder,
+  withDefense,
+  withIncoming,
+  withWarResult,
+  type IncomingAttack,
+  type WarOrder,
 } from './rules.ts'
 
 const HOUR = 60 * 60 * 1000
@@ -4717,5 +4734,183 @@ describe('les lieux saints', () => {
     let step = lost
     for (let t = T0 + 2 * HOUR - 3000; t <= T0 + 2 * HOUR + 3000; t += 1000) step = advance(step, t)
     expectSameGame(advance(lost, T0 + 2 * HOUR + 3000), step)
+  })
+})
+
+describe('les attaques entre joueurs', () => {
+  /** La place de départ la plus proche de la cité des tests : celle d'un autre joueur. */
+  const ENEMY = GEOGRAPHY.starts
+    .filter((start) => distance(start, CITY) > 1)
+    .sort((a, b) => distance(a, CITY) - distance(b, CITY))[0]
+  const ARTHUR = { account: 1, name: 'Arthur', tag: null }
+  const MORGANE = { account: 2, name: 'Morgane', tag: 'LYS' }
+  const ORDER: WarOrder = { id: 7, target: MORGANE, place: ENEMY }
+  const READY = { castle: WAR_CASTLE_LEVEL }
+
+  /** La cité attaquée : à sa place, son Château au premier palier, ses Remparts, ces troupes. */
+  function defender(troops: Partial<Army>, levels: Partial<Record<BuildingId, number>> = { walls: 5 }): GameState {
+    return { ...richGame({ ...READY, ...levels }, troops), city: { ...ENEMY } }
+  }
+
+  /** Ce que le serveur inscrit dans la partie de la cité visée quand l'armée part. */
+  function incomingOf(attacker: GameState): IncomingAttack {
+    const war = attacker.armies[0].war!
+    return { id: war.id, attacker: ARTHUR, route: war.route, departAt: war.departAt, arriveAt: war.arriveAt, result: null }
+  }
+
+  /** Une armée de ces troupes part de la cité des tests sur celle de Morgane, qui la voit venir. */
+  function attack(troops: Partial<Army>, defenders: Partial<Army>, levels?: Partial<Record<BuildingId, number>>) {
+    const attacker = startWar(richGame(READY, troops), ORDER, army(troops), T0)
+    const target = withIncoming(defender(defenders, levels), incomingOf(attacker))
+    const at = attacker.armies[0].war!.arriveAt
+    // Le serveur fait avancer les deux parties jusqu'à l'arrivée, et y joue la bataille.
+    return { attacker, target, at, ...assault(advance(attacker, at), attacker.armies[0].id, advance(target, at), at) }
+  }
+
+  it('il faut le Château du premier palier pour attaquer comme pour être attaqué', () => {
+    const young = richGame({ castle: WAR_CASTLE_LEVEL - 1 }, { warrior: 10 })
+    expect(checkWarReady(young).ok).toBe(false)
+    expect(checkWarMarch(young, ENEMY, army({ warrior: 10 })).ok).toBe(false)
+    expect(checkWarTarget(young, T0).ok).toBe(false)
+    const ready = richGame(READY, { warrior: 10 })
+    expect(checkWarMarch(ready, ENEMY, army({ warrior: 10 })).ok).toBe(true)
+    expect(checkWarTarget(ready, T0).ok).toBe(true)
+    expect(checkWarMarch(ready, ready.city, army({ warrior: 10 }))).toEqual({ ok: false, reason: 'C’est ta propre cité' })
+    expect(checkWarMarch(ready, ENEMY, army({ warrior: 11 })).ok).toBe(false)
+  })
+
+  it('une armée marche sur une autre cité : les bandes la laissent passer, et son arrivée est connue dès son départ', () => {
+    // Une meute sur le chemin, qui attaquerait toute autre armée.
+    const { game } = withBand(richGame(READY, { warrior: 500 }), onRoad(ENEMY, 0.5), { wolf: 50 })
+    const sent = startWar(game, ORDER, army({ warrior: 500 }), T0)
+    const out = sent.armies[0]
+    const war = out.war!
+    expect(war).toMatchObject({ id: ORDER.id, target: MORGANE, place: ENEMY, departAt: T0, result: null })
+    expect(war.route).toEqual(routeBetween(sent, CITY, ENEMY))
+    // Elle arrive au milieu d'une seconde du monde, quand la marche est finie.
+    expect(war.arriveAt % 1000).toBe(500)
+    expect(war.arriveAt).toBeGreaterThanOrEqual(T0 + marchDuration(sent, CITY, ENEMY))
+    expect(war.arriveAt).toBeLessThan(T0 + marchDuration(sent, CITY, ENEMY) + 1000)
+    // À mi-temps, elle est à mi-chemin ; à l'heure dite, aux portes.
+    const middle = (T0 + war.arriveAt) / 2
+    expect(armyPosition(out, middle)).toEqual(walk(war.route, routeLength(war.route) / 2))
+    // Les bandes la laissent passer : ni poursuite, ni bataille.
+    const there = advance(sent, war.arriveAt + 10_000)
+    expect(there.battles).toEqual([])
+    expect(there.bands.every((band) => band.chase === null)).toBe(true)
+    expect(armyPosition(there.armies[0], there.updatedAt)).toEqual(ENEMY)
+    // Tant que le serveur n'a pas joué la bataille, elle attend aux portes ; elle ne peut plus reculer.
+    expect(there.armies[0].war).toEqual(war)
+    expect(checkOrder(there, out.id, CITY_TARGET).ok).toBe(false)
+    // En chemin, un nouvel ordre la fait renoncer : elle part d'où elle est.
+    const recalled = orderArmy(sent, out.id, CITY_TARGET, T0 + 5000)
+    expect(recalled.armies[0]).toMatchObject({ war: null, order: CITY_TARGET, status: 'marching' })
+    expect(recalled.armies[0].position).toEqual(armyPosition(out, T0 + 5000))
+  })
+
+  it('une armée déjà dehors peut marcher sur une autre cité, d’où elle est', () => {
+    const out = quiet(startMarch(richGame(READY, { warrior: 50 }), toPoint(nearCity(300)), army({ warrior: 50 }), T0))
+    const id = out.armies[0].id
+    const sent = sendToWar(out, id, ORDER, T0 + 10_000)
+    const war = sent.armies[0].war!
+    expect(war.route[0]).toEqual(advance(out, T0 + 10_000).armies[0].position)
+    expect(war.departAt).toBe(T0 + 10_000)
+    expect(sent.armies[0]).toMatchObject({ order: null, status: 'marching' })
+    expect(checkWarOrder(sent, id, ENEMY).ok).toBe(false)
+  })
+
+  it('à son arrivée, la bataille se joue d’un coup contre les troupes, les gardes et le dragon ; victorieuse, l’armée pille la cité', () => {
+    const defenders = { archer: 40, warrior: 60 }
+    const { attacker, target, at, attack: won, defense: lost } = attack({ warrior: 5000 }, defenders, { walls: 5, hospital: 3 })
+    expect(won.outcome).toBe('victory')
+    expect(lost.outcome).toBe('defeat')
+    // Tous les défenseurs sont tombés, les gardes des Remparts aussi.
+    expect(lost.lost).toEqual(army(defenders))
+    expect(lost.guards).toBe(wallGuards(target))
+    expect(lost.guardsLost).toBe(lost.guards)
+    expect(won.defenders).toMatchObject({ troops: army(defenders), lost: army(defenders), guards: lost.guards })
+    // Les manches suivent les règles des mêlées : un seul assaillant ne peut ôter qu'une part de la vie de la cité par manche.
+    expect(won.rounds.length).toBeGreaterThanOrEqual(MIN_BATTLE_ROUNDS)
+    expect(lost.rounds.length).toBe(won.rounds.length)
+    // Chaque camp compte ce qu'il a abattu de l'autre.
+    const felled = emptyArmy()
+    for (const round of won.rounds) for (const id of UNIT_IDS) felled[id] += round.enemyTroops?.[id] ?? 0
+    expect(felled).toEqual(army(defenders))
+    // Elle pille ce que l'Entrepôt ne met pas à l'abri, dans la limite de ce que portent ses survivants.
+    const room = carryCapacity(advance(attacker, at), won.survivors)
+    expect(won.plunder).toEqual(warPlunder(advance(target, at), room))
+    expect(loadSize(won.plunder)).toBeLessThanOrEqual(room)
+    expect(loadSize(won.plunder)).toBeGreaterThan(room - RESOURCE_IDS.length)
+    expect(lost.plunder).toEqual(won.plunder)
+
+    // L'issue, écrite dans chaque partie, compte à l'heure exacte.
+    const home = advance(withWarResult(attacker, ORDER.id, won), at + 1000)
+    expect(home.reports[0]).toMatchObject({ foe: { type: 'player', ...MORGANE }, outcome: 'victory', loot: won.plunder, siege: null })
+    expect(home.armies[0]).toMatchObject({ war: null, order: CITY_TARGET, status: 'marching', load: won.plunder })
+    expect(home.armies[0].troops).toEqual(won.survivors)
+    expect(home.stats).toMatchObject({ victories: 1, citiesPlundered: 1 })
+    const city = advance(withDefense(target, ORDER.id, lost), at + 1000)
+    expect(city.incoming).toEqual([])
+    expect(city.troops).toEqual(emptyArmy())
+    expect(armySize(city.wounded)).toBeGreaterThan(0)
+    expect(city.reports[0]).toMatchObject({ army: null, foe: { type: 'player', ...ARTHUR }, outcome: 'defeat', siege: { plunder: won.plunder } })
+    for (const id of RESOURCE_IDS) {
+      expect(city.resources[id]).toBeCloseTo(advance(target, at + 1000).resources[id] - (won.plunder[id] ?? 0), 0)
+    }
+    // Pillée, elle est à l'abri des joueurs un moment.
+    expect(city.shieldUntil).toBe(at + WAR_RESPITE_SECONDS * 1000)
+    expect(checkWarTarget(city, at + 1000).ok).toBe(false)
+    expect(checkWarTarget(city, at + WAR_RESPITE_SECONDS * 1000).ok).toBe(true)
+  })
+
+  it('repoussée, l’armée tombe ou fuit, et la cité garde ses réserves', () => {
+    const { attacker, target, at, attack: beaten, defense: held } = attack({ warrior: 20 }, { archer: 2000, warrior: 2000 })
+    expect(['defeat', 'retreat']).toContain(beaten.outcome)
+    expect(held.outcome).toBe('victory')
+    expect(beaten.plunder).toEqual({})
+    const city = advance(withDefense(target, ORDER.id, held), at + 1000)
+    expect(city.reports[0]).toMatchObject({ outcome: 'victory', war: { troops: army({ warrior: 20 }) } })
+    expect(city.stats).toMatchObject({ victories: 1, attacksRepelled: 1 })
+    expect(city.shieldUntil).toBe(0)
+    const home = advance(withWarResult(attacker, ORDER.id, beaten), at + 1000)
+    if (beaten.outcome === 'defeat') expect(home.armies).toEqual([])
+    else expect(home.armies[0]).toMatchObject({ order: CITY_TARGET, troops: beaten.survivors })
+  })
+
+  it('une cité sans défenseur est pillée sans combat', () => {
+    const { attack: won, defense } = attack({ warrior: 100 }, {}, { walls: 0 })
+    expect(won.outcome).toBe('victory')
+    expect(won.rounds).toEqual([])
+    expect(defense.outcome).toBe('defeat')
+    expect(loadSize(won.plunder)).toBeGreaterThan(0)
+  })
+
+  it('l’issue compte après ce qui arrive au même instant, d’un saut comme seconde par seconde', () => {
+    const attacker = startWar(richGame(READY, { warrior: 5000 }), ORDER, army({ warrior: 5000 }), T0)
+    const at = attacker.armies[0].war!.arriveAt
+    // Des archers finissent leur entraînement à l'instant même où l'armée arrive : ils défendent la cité.
+    const training = { unit: 'archer' as const, count: 50, startedAt: T0, endsAt: at }
+    const target = withIncoming({ ...defender({ warrior: 30 }), trainings: [training] }, incomingOf(attacker))
+    const { defense } = assault(advance(attacker, at), attacker.armies[0].id, advance(target, at), at)
+    expect(defense.lost).toEqual(army({ warrior: 30, archer: 50 }))
+    const written = withDefense(target, ORDER.id, defense)
+    const jump = advance(written, at + 3000)
+    expect(jump.troops).toEqual(emptyArmy())
+    let step = written
+    for (let t = written.updatedAt + 1000; t <= at + 3000; t += 1000) step = advance(step, t)
+    expectSameGame(jump, advance(step, at + 3000))
+  })
+
+  it('une armée qui ne trouve plus la cité rentre sans combattre ; une cité qui part laisse les attaques à venir', () => {
+    const attacker = startWar(richGame(READY, { warrior: 50 }), ORDER, army({ warrior: 50 }), T0)
+    const at = attacker.armies[0].war!.arriveAt
+    const home = advance(withWarResult(attacker, ORDER.id, missedWar(attacker.armies[0])), at + 1000)
+    expect(home.reports[0]).toMatchObject({ outcome: 'draw', war: { missed: true }, rounds: [] })
+    expect(home.armies[0]).toMatchObject({ war: null, order: CITY_TARGET, troops: army({ warrior: 50 }) })
+    // La cité visée part : les armées qui marchent sur elle n'y trouveront personne ; une bataille déjà jouée compte encore.
+    const target = withIncoming(withIncoming(defender({}), incomingOf(attacker)), { ...incomingOf(attacker), id: 8 })
+    const played = withDefense(target, 8, attack({ warrior: 50 }, {}).defense)
+    const moved = relocateCity(played, CITY)
+    expect(moved.incoming.map((entry) => entry.id)).toEqual([8])
   })
 })
