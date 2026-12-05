@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { RAID_SPEED } from '../src/game/config.ts'
+import { RAID_SPEED, type Point } from '../src/game/config.ts'
 import { GEOGRAPHY, freeStart, levelOf, placeKey, raidGatesAround } from '../src/game/geography.ts'
 import {
   armySize,
@@ -380,6 +380,20 @@ describe('le monde partagé', () => {
       places.push(placeKey(city))
     }
     expect(new Set(places).size).toBe(places.length)
+  })
+
+  it('chaque nouveau joueur arrive à côté du dernier arrivé : le bord se remplit de proche en proche', async () => {
+    const server = testServer()
+    const taken = new Set<string>()
+    let last: Point | null = null
+    for (const name of ['Arthur', 'Merlin', 'Viviane']) {
+      const token = await server.register(name)
+      const city = (await server.call('POST', '/api/game', { token, body: { race: 'humans' } })).data.game.city as Point
+      // Le premier a une place tirée au hasard ; les suivants, la place libre la plus proche du précédent.
+      if (last) expect(city).toEqual(freeStart(taken, 0, last))
+      taken.add(placeKey(city))
+      last = city
+    }
   })
 
   it('deux cités ne partagent pas une place : la plus récente en reçoit une autre, et ses armées rentrent', async () => {

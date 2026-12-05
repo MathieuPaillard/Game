@@ -171,7 +171,7 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
    */
   function ownPlace(account: Account, game: GameState): GameState {
     if (!store.placeHeldBefore(game.city, account.id)) return game
-    const place = freeStart(store.takenPlaces(), game.seed)
+    const place = freeStart(store.takenPlaces(), game.seed, store.latestPlace())
     return place ? relocateCity(game, place) : game
   }
 
@@ -194,8 +194,9 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
     if (loadGame(account)) return c.json({ error: 'Tu as déjà une partie en cours.' }, 409)
 
     const now = clock()
-    // Le monde partagé : la cité prend une place que personne n'a, là où les monstres sont les plus faibles.
-    const place = freeStart(store.takenPlaces(), now) ?? soloStart(now)
+    // Le monde partagé : la cité prend une place que personne n'a, là où les monstres sont les plus faibles, au plus
+    // près du dernier arrivé : les débutants ont des voisins de leur niveau.
+    const place = freeStart(store.takenPlaces(), now, store.latestPlace()) ?? soloStart(now)
     // Un membre d'une guilde qui recommence garde sa guilde : sa nouvelle cité profite de ses recherches.
     const game = withGuild(store, account.id, newGame(race.id, now, now, place), now)
     store.saveGame(account.id, game, now)

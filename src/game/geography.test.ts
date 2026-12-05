@@ -12,8 +12,10 @@ import {
   START_INNER,
   RIDGE_COLS,
   START_MOUNTAIN_CLEAR,
+  START_SPACING,
   ZONES,
   ZONE_LEVELS,
+  type Point,
 } from './config.ts'
 import {
   GEOGRAPHY,
@@ -308,5 +310,23 @@ describe('la carte commune', () => {
     expect(levelOf(next)).toBeGreaterThan(1)
     // Plus aucune place : pas de place.
     expect(freeStart(new Set(starts.map(placeKey)), 42)).toBeNull()
+  })
+
+  it('le bord se remplit de proche en proche : la place libre la plus proche du dernier arrivé', () => {
+    const gap = (a: Point, b: Point) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2)
+    const taken = new Set<string>()
+    let last = freeStart(taken, 42)!
+    taken.add(placeKey(last))
+    for (let i = 0; i < 6; i++) {
+      const next = freeStart(taken, 42, last)!
+      expect(levelOf(next)).toBe(1)
+      // Aucune place libre du bord n'est plus près du dernier arrivé.
+      const edge = starts.filter((start) => levelOf(start) === 1 && !taken.has(placeKey(start)))
+      expect(Math.min(...edge.map((start) => gap(start, last)))).toBe(gap(next, last))
+      // Une voisine : à quelques places de lui au plus (le bord a ses trous, près des montagnes).
+      expect(gap(next, last)).toBeLessThan(START_SPACING * 4)
+      taken.add(placeKey(next))
+      last = next
+    }
   })
 })

@@ -819,12 +819,24 @@ export function placeKey(point: Point): string {
 /**
  * Une place libre pour une nouvelle cité du monde partagé : parmi les places de départ que personne n'a prises
  * (`taken`, leurs clés : placeKey), celles où les monstres sont les plus faibles (au bord des Marches d'abord, puis
- * de plus en plus près des barrières) ; l'une d'elles, tirée de `seed`. null quand toutes sont prises.
+ * de plus en plus près des barrières). Le bord se remplit de proche en proche : la plus proche de `near`, la cité
+ * du dernier arrivé (à égalité, la première des places) ; sans personne avant, une place tirée de `seed`. null
+ * quand toutes sont prises.
  */
-export function freeStart(taken: ReadonlySet<string>, seed: number): Point | null {
+export function freeStart(taken: ReadonlySet<string>, seed: number, near: Point | null = null): Point | null {
   const free = GEOGRAPHY.starts.flatMap((start, i) => (taken.has(placeKey(start)) ? [] : [{ start, level: START_LEVELS[i] }]))
   if (free.length === 0) return null
   const lowest = free.reduce((least, place) => Math.min(least, place.level), Infinity)
   const calm = free.filter((place) => place.level === lowest)
-  return { ...calm[Math.floor(hashed(seed | 0, 13) * calm.length)].start }
+  if (!near) return { ...calm[Math.floor(hashed(seed | 0, 13) * calm.length)].start }
+  let best = calm[0]
+  let bestGap = Infinity
+  for (const place of calm) {
+    const away = (place.start.x - near.x) ** 2 + (place.start.y - near.y) ** 2
+    if (away < bestGap) {
+      best = place
+      bestGap = away
+    }
+  }
+  return { ...best.start }
 }

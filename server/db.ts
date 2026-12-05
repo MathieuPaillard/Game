@@ -92,6 +92,7 @@ export function openStore(file: string) {
          city_x = excluded.city_x, city_y = excluded.city_y, castle = excluded.castle`,
     ),
     takenPlaces: db.prepare('SELECT city_x, city_y FROM games WHERE city_x IS NOT NULL'),
+    latestPlace: db.prepare('SELECT city_x, city_y FROM games WHERE city_x IS NOT NULL ORDER BY account_id DESC LIMIT 1'),
     placeHolder: db.prepare(
       'SELECT account_id FROM games WHERE city_x = ? AND city_y = ? AND account_id < ? ORDER BY account_id LIMIT 1',
     ),
@@ -156,6 +157,12 @@ export function openStore(file: string) {
     /** Les places où se dresse déjà une cité (leurs clés « x,y »). */
     takenPlaces(): Set<string> {
       return new Set(sql.takenPlaces.all().map((row) => `${row.city_x},${row.city_y}`))
+    },
+
+    /** La place de la cité du dernier arrivé (le plus récent des comptes qui ont une partie), ou null. */
+    latestPlace(): Point | null {
+      const row = sql.latestPlace.get()
+      return row ? { x: Number(row.city_x), y: Number(row.city_y) } : null
     },
 
     /** Un joueur plus ancien a-t-il déjà sa cité à cette place ? Alors elle est à lui. */
