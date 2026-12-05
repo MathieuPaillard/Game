@@ -36,7 +36,7 @@ import {
   type Target,
 } from '../game/rules'
 import { getStructure, standing } from '../game/territory'
-import type { MapStructure, Neighbour } from './api'
+import type { HolyView, MapStructure, Neighbour } from './api'
 import HealthBar from './HealthBar.vue'
 import MapEmoji from './MapEmoji'
 import MapGround from './MapGround.vue'
@@ -76,6 +76,8 @@ const props = defineProps<{
   preview: { x: number; y: number; radius: number; icon: string } | null
   /** La guilde du joueur (null : sans guilde) : ses cités et son territoire ressortent. */
   guild: number | null
+  /** Les lieux saints tenus par des guildes, ou que des guildes veulent prendre (en ligne). */
+  holy: HolyView[]
 }>()
 
 /** L'insigne des chefs des grands campements, et de leur tour de guet. */
@@ -220,8 +222,37 @@ const decor = computed(() => {
   }
 })
 
-/** Les lieux saints que montre la carte. */
-const places = computed(() => GEOGRAPHY.places.filter((place) => shown(place.position.x, place.position.y)))
+/**
+ * Les lieux saints que montre la carte : toucher l'un d'eux ouvre sa fiche, où l'on attaque ses gardiens. Celui
+ * que tient une guilde porte son blason, et se cerne de sa couleur (verte pour la sienne).
+ */
+const places = computed(() =>
+  GEOGRAPHY.places
+    .filter((place) => shown(place.position.x, place.position.y))
+    .map((place) => {
+      const target: Target = { type: 'place', place: place.id }
+      const holder = props.holy.find((view) => view.id === place.id)?.holder ?? null
+      const ours = holder !== null && holder.id === props.guild
+      return {
+        ...place,
+        target,
+        holder,
+        ours,
+        colour: holder ? (ours ? OWN_LAND.edge : OTHER_LANDS[holder.id % OTHER_LANDS.length].edge) : null,
+        selected: isSelectedTarget(target) || isOrdered(target),
+        flames: placeFlames(place.id),
+      }
+    }),
+)
+
+/** Le cône du dragon vient de toucher les gardiens de ce lieu saint : la manche où il les a touchés, sinon null. */
+function placeFlames(id: string): number | null {
+  for (const battle of props.state.battles) {
+    const foe = battle.foes.find((f) => f.foe.type === 'place' && f.foe.place === id)
+    if (foe && battle.round > 0 && foe.burned === battle.round) return battle.round
+  }
+  return null
+}
 
 const CITY_TARGET: Target = { type: 'city' }
 const viewport = ref<InstanceType<typeof MapViewport> | null>(null)
@@ -924,19 +955,35 @@ const battles = computed(() =>
       <path :d="neighbourDots.allies" class="neighbour-dot allied" />
     </g>
 
-    <!-- Les lieux saints, que les guildes captureront : on peut y envoyer une armée en touchant le sol tout près -->
+    <!-- Les lieux saints : toucher l'un d'eux ouvre sa fiche, d'où l'on attaque ses gardiens -->
     <g
       v-for="place in places"
       :key="`place-${place.id}`"
       :transform="`translate(${place.position.x} ${place.position.y})`"
-      class="place"
-      role="img"
-      :aria-label="`${place.name} : un lieu saint, que les guildes pourront capturer`"
+      class="spot place"
+      :class="{ selected: place.selected }"
+      role="button"
+      tabindex="0"
+      :aria-label="`${place.name} : un lieu saint${place.holder ? `, tenu par ${place.holder.name}` : ', tenu par ses gardiens'}`"
+      :aria-pressed="place.selected"
+      :data-target="JSON.stringify(place.target)"
+      @click.stop="select({ kind: 'target', target: place.target })"
+      @keydown.enter.prevent="select({ kind: 'target', target: place.target })"
+      @keydown.space.prevent="select({ kind: 'target', target: place.target })"
     >
       <g class="far-scale steady">
         <ellipse class="place-base" rx="70" ry="26" cy="30" />
+        <ellipse v-if="place.colour" class="place-holder" rx="78" ry="30" cy="30" :style="{ stroke: place.colour }" />
+        <ellipse class="spot-ring" rx="88" ry="36" cy="30" />
         <MapEmoji class="emoji" :icon="place.icon" :size="place.kind === 'shrine' ? 64 : 84" />
-        <text v-if="lod === 'near'" class="map-label" y="74">{{ place.name }}</text>
+        <MapEmoji v-if="place.holder" class="emoji" :icon="place.holder.emblem" :size="32" :x="54" :y="-34" />
+        <MapEmoji v-if="place.flames !== null" :key="`place-burned-${place.flames}`" class="emoji flame-burst" icon="🔥" :size="56" />
+        <template v-if="lod === 'near'">
+          <text class="map-label" y="74">{{ place.name }}</text>
+          <text v-if="place.holder" class="map-sublabel place-holder-name" :class="{ allied: place.ours }" y="98">
+            [{{ place.holder.tag }}] {{ place.holder.name }}
+          </text>
+        </template>
       </g>
     </g>
 
@@ -1529,14 +1576,20 @@ const battles = computed(() =>
   opacity: 0.7;
 }
 
-/* Les lieux saints : un parvis clair sous leur temple. On touche le sol à côté pour y envoyer une armée. */
-.place {
-  pointer-events: none;
-}
-
+/* Les lieux saints : un parvis clair sous leur temple, cerné de la couleur de la guilde qui le tient. */
 .place-base {
   fill: var(--map-place);
   opacity: 0.35;
+}
+
+.place-holder {
+  fill: none;
+  stroke-width: 6;
+  opacity: 0.9;
+}
+
+.place-holder-name.allied {
+  fill: var(--heal);
 }
 
 /*

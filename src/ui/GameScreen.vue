@@ -47,7 +47,7 @@ import {
   type Target,
 } from '../game/rules'
 import AccountLine from './AccountLine.vue'
-import type { MapStructure, Neighbour } from './api'
+import type { HolyView, MapStructure, Neighbour } from './api'
 import ArmyCard from './ArmyCard.vue'
 import type { AwayReport } from './away'
 import BuildingPanel from './BuildingPanel.vue'
@@ -79,6 +79,7 @@ import { resourcesText, rewardTitle } from './events'
 import { festivalAt } from '../game/events'
 import { can } from '../game/guilds'
 import { getStructure, nearestBuildable } from '../game/territory'
+import { getPlace } from '../game/holy'
 import type { Point } from './maps'
 import type { CitySelection, Panel } from './screen'
 import { STATUS_ICONS, armyStatusText, chasers, incomingRaids, type Selection } from './world'
@@ -98,6 +99,8 @@ const props = defineProps<{
   neighbours: Neighbour[]
   /** Les forts et les tours des guildes alentour (en ligne). */
   structures: MapStructure[]
+  /** Les lieux saints tenus par des guildes, ou que des guildes veulent prendre (en ligne). */
+  holy: HolyView[]
 }>()
 const emit = defineEmits<{
   upgrade: [building: BuildingId]
@@ -250,6 +253,8 @@ function targetKey(t: Target): string {
       return `band-${t.band}`
     case 'node':
       return `node-${t.node}`
+    case 'place':
+      return `place-${t.place}`
     default:
       return t.type
   }
@@ -278,7 +283,10 @@ function command(armyId: number, to: Target, forced = false) {
   open({ kind: 'army', id: armyId })
   const melee = armyBattle(props.state, armyId)?.battle
   const sameMelee = melee?.foes.some(
-    (foe) => (to.type === 'band' && foe.band === to.band) || (to.type === 'camp' && foe.camp === to.camp),
+    (foe) =>
+      (to.type === 'band' && foe.band === to.band) ||
+      (to.type === 'camp' && foe.camp === to.camp) ||
+      (to.type === 'place' && foe.foe.type === 'place' && foe.foe.place === to.place),
   )
   if (army.status === 'fighting' && !forced && !sameMelee) {
     flash('Ton armée se bat. Pour la dégager, touche « Battre en retraite ».')
@@ -590,6 +598,15 @@ watch(
     // Une pierre de passage gagnée (un objectif, un palier, un camp vaincu) s'annonce aussi.
     const found = state.travelStones - before.travelStones
     if (found > 0) flash(`${TRAVEL_STONE.icon} ${found > 1 ? `${found} ${TRAVEL_STONE.plural.toLowerCase()}` : `Une ${TRAVEL_STONE.name.toLowerCase()}`} !`, true)
+    // Un lieu saint pris ou perdu par la guilde (le même membre, toujours dans la même guilde).
+    if (before.guild && state.guild) {
+      const had = before.guild.places ?? []
+      const has = state.guild.places ?? []
+      const taken = has.filter((id) => !had.includes(id)).map((id) => getPlace(id)?.name)
+      const lost = had.filter((id) => !has.includes(id)).map((id) => getPlace(id)?.name)
+      if (taken.length) flash(`🏛️ Ta guilde prend un lieu saint : ${taken.join(', ')} !`, true)
+      else if (lost.length) flash(`Ta guilde a perdu un lieu saint : ${lost.join(', ')}.`, false)
+    }
   },
 )
 
@@ -712,6 +729,7 @@ onBeforeUnmount(() => {
             :city-name="cityName"
             :neighbours="neighbours"
             :structures="structures"
+            :holy="holy"
             :preview="preview"
             :guild="guildInfo?.id ?? null"
             @select="selectInWorld"
@@ -982,6 +1000,8 @@ onBeforeUnmount(() => {
           :target="target"
           :state="state"
           :now="now"
+          :holy="holy"
+          :guild="guildInfo?.id ?? null"
           @march="(troops, hero, dragon) => march(target!, troops, hero, dragon)"
           @order="(army) => command(army, target!)"
         />
@@ -1012,7 +1032,9 @@ onBeforeUnmount(() => {
           v-else-if="panel.kind === 'guild'"
           :state="state"
           :now="now"
+          :holy="holy"
           @show-structure="(id) => open({ kind: 'structure', id })"
+          @show-place="(id) => open({ kind: 'target', target: { type: 'place', place: id } })"
         />
 
         <section v-else-if="panel.kind === 'menu'" class="menu" aria-labelledby="menu-title">

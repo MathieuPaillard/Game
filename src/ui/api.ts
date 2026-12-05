@@ -164,6 +164,27 @@ export interface MapStructure extends GuildStructure {
   emblem: string
 }
 
+/** Une guilde, telle qu'on la montre à côté d'un lieu saint. */
+export interface GuildBadge {
+  id: number
+  name: string
+  tag: string
+  emblem: string
+}
+
+/**
+ * Un lieu saint tenu par une guilde, ou que des guildes veulent prendre (voir server/holy.ts) : la guilde qui le
+ * tient, le renfort que lui ont donné ses membres, les compagnies qu'il faut vaincre pour le prendre, et les
+ * guildes les plus avancées (et toujours la sienne).
+ */
+export interface HolyView {
+  id: string
+  holder: (GuildBadge & { takenAt: number }) | null
+  reinforcement: number
+  needed: number
+  progress: { guild: GuildBadge; victories: number }[]
+}
+
 /** La réponse d'une demande à la guilde : la partie, quand elle a changé (un don, une entrée, un départ…). */
 type WithGame = { game?: GameState; now: number }
 
@@ -211,5 +232,6 @@ export const server = {
     call<{ ok: boolean; reason?: string; game: GameState; now: number }>('POST', 'game/actions', { token, body: action }),
   restart: (token: string) => call<void>('DELETE', 'game', { token }),
   /** Autour de sa cité : celles des autres joueurs, et les forts et les tours des guildes. */
-  world: (token: string) => call<{ cities: Neighbour[]; structures: MapStructure[]; now: number }>('GET', 'world', { token }),
+  world: (token: string) =>
+    call<{ cities: Neighbour[]; structures: MapStructure[]; holy: HolyView[]; now: number }>('GET', 'world', { token }),
 }

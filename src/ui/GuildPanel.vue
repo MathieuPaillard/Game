@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { GUILD_MAX_MEMBERS } from '../game/config'
 import type { GameState } from '../game/rules'
+import type { HolyView } from './api'
 import GuildChat from './GuildChat.vue'
 import GuildHelp from './GuildHelp.vue'
 import GuildJoin from './GuildJoin.vue'
@@ -12,8 +13,8 @@ import { useGuild } from './guild'
 
 // La page de la guilde (en ligne seulement) : sans guilde, en trouver ou en fonder une ; dans une guilde,
 // ses onglets Membres, Discussion, Entraide, Trésor et Territoire. Ouverte, elle se relit toutes les 5 secondes.
-defineProps<{ state: GameState; now: number }>()
-const emit = defineEmits<{ showStructure: [id: number] }>()
+defineProps<{ state: GameState; now: number; holy: HolyView[] }>()
+const emit = defineEmits<{ showStructure: [id: number]; showPlace: [id: string] }>()
 const guild = useGuild()
 const page = computed(() => guild?.page.value ?? null)
 
@@ -82,7 +83,15 @@ onUnmounted(() => window.clearInterval(timer))
       <GuildChat v-else-if="tab === 'chat'" :messages="page.messages" />
       <GuildHelp v-else-if="tab === 'help'" :page="page" :state="state" :now="now" />
       <GuildTreasury v-else-if="tab === 'treasury'" :page="page" :state="state" :now="now" />
-      <GuildTerritory v-else :page="page" :state="state" :now="now" @show="(id) => emit('showStructure', id)" />
+      <GuildTerritory
+        v-else
+        :page="page"
+        :state="state"
+        :now="now"
+        :holy="holy"
+        @show="(id) => emit('showStructure', id)"
+        @show-place="(id) => emit('showPlace', id)"
+      />
     </template>
   </section>
 </template>

@@ -3021,11 +3021,13 @@ export function campFoe(camp: Camp): Foe {
 }
 
 /**
- * La croissance d'une compagnie de gardiens de ce lieu saint, contre cette cité : celle d'un camp qui s'installerait
- * autour d'elle (campGrowth), fois la force de la sorte du lieu. Chaque cité trouve donc des gardiens à sa mesure.
+ * La croissance d'une compagnie de gardiens de ce lieu saint, contre cette cité : celle des bandes qui naissent autour
+ * d'elle (bandGrowth), fois la force de la sorte du lieu. Les défenseurs d'une sorte de camp valant à peu près une
+ * bande de son niveau, une compagnie d'un sanctuaire vaut une bande de niveau 4, à la mesure de chaque cité : le tiers
+ * d'un Antre du troll qui s'y installerait (CAMP_STRENGTH), qu'une bonne armée peut vaincre seule.
  */
 export function placeGrowth(state: GameState, place: Place): number {
-  return campGrowth(state) * placeKind(place).strength
+  return bandGrowth(state) * placeKind(place).strength
 }
 
 /** Les défenseurs d'une compagnie de gardiens : ceux du camp du niveau du lieu, autant de fois que le veut sa croissance. */

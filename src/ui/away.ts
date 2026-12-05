@@ -22,9 +22,11 @@ import {
   type BattleReport,
   type GameState,
 } from '../game/rules'
+import { getPlace } from '../game/holy'
 import { OUTCOME_NAMES, bandLabel, foeName, foesName } from './battleLog'
 import { resourcesText, rewardTitle } from './events'
 import { formatAmount } from './format'
+import { placeBonusText } from './holy'
 import { dragonOfNature } from './world'
 
 // En dessous d'une minute d'absence, pas de résumé.
@@ -146,6 +148,17 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
     for (const tech of GUILD_TECHS) {
       const level = isIn.techs[tech.id] ?? 0
       if (level > (wasIn.techs[tech.id] ?? 0)) events.push(`Recherche de guilde terminée : ${tech.name}, niveau ${level}.`)
+    }
+    // Les lieux saints que la guilde a pris, ou perdus, pendant l'absence.
+    const had = wasIn.places ?? []
+    const has = isIn.places ?? []
+    for (const id of has.filter((place) => !had.includes(place))) {
+      const place = getPlace(id)
+      if (place) events.push(`🏛️ Ta guilde a pris un lieu saint : ${place.name} (${placeBonusText(place)}).`)
+    }
+    for (const id of had.filter((place) => !has.includes(place))) {
+      const place = getPlace(id)
+      if (place) events.push(`Ta guilde a perdu un lieu saint : ${place.name}.`)
     }
   }
   // Un objectif atteint pendant l'absence : sa récompense attend en haut de l'écran.

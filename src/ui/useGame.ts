@@ -14,6 +14,7 @@ import {
   ServerError,
   serverNow,
   type GuildPage,
+  type HolyView,
   type MapStructure,
   type Neighbour,
   type Session,
@@ -229,6 +230,8 @@ export function useGame() {
   const neighbours = shallowRef<Neighbour[]>([])
   /** Les forts et les tours des guildes alentour, et la terre qu'ils tiennent. */
   const structures = shallowRef<MapStructure[]>([])
+  /** Les lieux saints tenus par des guildes, ou que des guildes veulent prendre. */
+  const holy = shallowRef<HolyView[]>([])
   let worldReadAt = 0
 
   async function refreshWorld() {
@@ -237,6 +240,7 @@ export function useGame() {
     if (!answer || !session) return
     neighbours.value = answer.cities
     structures.value = answer.structures ?? []
+    holy.value = answer.holy ?? []
   }
 
   /** Applique un ordre du joueur, s'il est possible à cet instant. */
@@ -296,6 +300,7 @@ export function useGame() {
     guildPage.value = null
     neighbours.value = []
     structures.value = []
+    holy.value = []
     notice.value = message
     offline.value = false
     screen.value = 'account'
@@ -356,6 +361,7 @@ export function useGame() {
     guild,
     neighbours,
     structures,
+    holy,
     login: (name: string, password: string) => enter(() => server.login(name, password)),
     register: (name: string, password: string) => enter(() => server.register(name, password)),
     logout,

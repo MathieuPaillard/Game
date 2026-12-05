@@ -5,6 +5,7 @@ import {
   RESOURCES,
   RESOURCE_IDS,
   MAX_ATTACKERS,
+  PLACE_REINFORCE_MAX,
   REAR_ATTACK_BONUS,
   SIDE_ATTACK_BONUS,
   STARVATION_ATTACK_MALUS,
@@ -43,6 +44,10 @@ import {
   heroArmy,
   heroResting,
   marchDuration,
+  placeDefenders,
+  placeFoe,
+  placeGrowth,
+  placeRef,
   raidArrival,
   siegeOf,
   targetPosition,
@@ -52,17 +57,30 @@ import {
   type Target,
 } from '../game/rules'
 import { getInvasionTheme } from '../game/events'
+import { getPlace, guardianCamp, placeKind } from '../game/holy'
+import type { HolyView } from './api'
 import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration } from './format'
+import { holyOf, ownProgress, placeBonusText } from './holy'
 import { monsterMana, restingMana, tired } from './mana'
 import { heroWords, statLines, traitLines } from './stats'
 import { STATUS_ICONS, armyStatusText, bandName } from './world'
 
-// La fiche d'une cible : un camp, une bande de monstres (ou un raid en marche vers la cité) ou un
-// gisement. On y compose une nouvelle armée, qui part aussitôt de la cité, ou on y envoie d'un geste
-// une armée déjà dehors.
-const props = defineProps<{ target: Target; state: GameState; now: number }>()
+// La fiche d'une cible : un camp, une bande de monstres (ou un raid en marche vers la cité), un gisement, ou
+// les gardiens d'un lieu saint. On y compose une nouvelle armée, qui part aussitôt de la cité, ou on y envoie
+// d'un geste une armée déjà dehors.
+const props = withDefaults(
+  defineProps<{
+    target: Target
+    state: GameState
+    now: number
+    /** Les lieux saints tenus ou disputés (en ligne), et la guilde du joueur. */
+    holy?: HolyView[]
+    guild?: number | null
+  }>(),
+  { holy: () => [], guild: null },
+)
 const emit = defineEmits<{ march: [troops: Army, hero: HeroId | null, dragon: boolean]; order: [army: number] }>()
 
 /** « de bois », « d’or » : le nom d'une ressource après « un gisement ». */
@@ -141,6 +159,35 @@ const info = computed(() => {
       invasion: band.invasion ? getInvasionTheme(band.invasion.theme) : null,
       invasionEnds: band.invasion?.endsAt ?? 0,
       assault: band.assault,
+    }
+  }
+  if (target.type === 'place') {
+    const place = getPlace(target.place)
+    if (!place) return null
+    // Une compagnie de gardiens à la mesure de ta cité : celle qui t'attend.
+    const growth = placeGrowth(props.state, place)
+    const view = holyOf(props.holy, place)
+    const holder = view?.holder ?? null
+    return {
+      key: place.id,
+      kind: 'place' as const,
+      icon: place.icon,
+      name: place.name,
+      level: getCampKind(guardianCamp(place)).level,
+      monsters: placeDefenders(place, growth),
+      loot: foeLoot(placeFoe(props.state, place)),
+      fighting: props.state.battles.some((battle) => battle.foes.some((foe) => foe.ref === placeRef(place.id))),
+      bonus: placeBonusText(place),
+      companies: placeKind(place).companies,
+      holder,
+      ours: holder !== null && holder.id === props.guild,
+      reinforcement: view?.reinforcement ?? 0,
+      needed: view?.needed ?? placeKind(place).companies,
+      // La course : les guildes les plus avancées, et la tienne.
+      race: (view?.progress ?? []).map((entry) => ({ ...entry, ours: entry.guild.id === props.guild })),
+      done: ownProgress(view, props.guild),
+      // Tes victoires ici, depuis le début de ta partie.
+      mine: props.state.stats.placeVictories[place.id] ?? 0,
     }
   }
   if (target.type === 'node') {
@@ -279,7 +326,7 @@ const fieldArmies = computed(() =>
   <article v-if="info" class="plaque target-card">
     <header class="plaque-head">
       <span class="plaque-icon" aria-hidden="true">
-        {{ info.kind === 'node' ? NODE_KINDS[info.resource].icon : foes[0]?.monster.icon }}
+        {{ info.kind === 'node' ? NODE_KINDS[info.resource].icon : info.kind === 'place' ? info.icon : foes[0]?.monster.icon }}
       </span>
       <div>
         <h2 class="plaque-name">{{ info.name }}</h2>
@@ -314,6 +361,49 @@ const fieldArmies = computed(() =>
           portes. En chemin, il attaque toute armée qui entre dans sa zone d’aggro.<template v-if="info.weakened">
             Une bataille l’a affaibli : il n’est plus au complet.</template
           >
+        </p>
+      </template>
+      <template v-else-if="info.kind === 'place'">
+        <p class="hint">
+          <span aria-hidden="true">🏛️</span> Un lieu saint. La guilde qui le tient en profite dans toutes ses cités :
+          <strong>{{ info.bonus }}</strong>.
+        </p>
+        <p v-if="info.holder" :class="{ allied: info.ours }">
+          Tenu par {{ info.holder.emblem }} [{{ info.holder.tag }}] {{ info.holder.name }}<template v-if="info.ours">,
+            ta guilde</template
+          >.
+        </p>
+        <p v-else>Ses gardiens le tiennent : aucune guilde ne l’a encore pris.</p>
+        <p v-if="info.fighting" class="warning" role="status">
+          Ses gardiens se battent contre une de tes armées. Envoie d’autres armées les frapper de côté (+{{ sidePercent }} %
+          d’attaque) ou de dos (+{{ rearPercent }} %).
+        </p>
+        <p class="muted">
+          Des compagnies de gardiens le tiennent, chacune aussi forte qu’une bande de son niveau autour de ta cité (le
+          tiers d’un camp) : une bonne armée en vient à bout seule, plusieurs armées plus sûrement. Chaque compagnie vaincue par un membre compte pour sa guilde : la première qui en a vaincu
+          {{ info.needed }} prend le lieu.
+          <template v-if="info.ours">
+            Chaque compagnie que ta guilde y vainc encore le renforce : il en faut une de plus aux autres guildes, jusqu’à
+            {{ info.companies * PLACE_REINFORCE_MAX }}.
+          </template>
+          <template v-else-if="info.holder">
+            La guilde qui le tient l’a renforcé : il faut {{ info.needed }} compagnies pour le lui prendre.
+          </template>
+        </p>
+        <ul v-if="info.race.length" class="race" aria-label="Les guildes qui veulent le prendre">
+          <li v-for="entry in info.race" :key="entry.guild.id" :class="{ allied: entry.ours }">
+            {{ entry.guild.emblem }} [{{ entry.guild.tag }}] {{ entry.guild.name }} :
+            <strong>{{ entry.victories }} / {{ info.needed }}</strong>
+          </li>
+        </ul>
+        <p v-if="state.guild === null" class="muted">
+          Tes victoires ne comptent que pour une guilde : rejoins-en une (en ligne) pour prendre ce lieu.
+        </p>
+        <p v-else-if="info.ours && info.reinforcement > 0" class="muted">
+          Renfort de ta guilde : {{ info.reinforcement }} compagnie{{ info.reinforcement > 1 ? 's' : '' }}.
+        </p>
+        <p v-if="info.mine > 0" class="muted">
+          Tu y as vaincu {{ info.mine }} compagnie{{ info.mine > 1 ? 's' : '' }} de gardiens.
         </p>
       </template>
       <template v-else-if="info.kind === 'camp'">
@@ -523,6 +613,15 @@ const fieldArmies = computed(() =>
 .hint {
   font-size: 0.9rem;
   color: var(--gilt);
+}
+
+.allied {
+  color: var(--heal);
+}
+
+.race {
+  margin: 0;
+  padding-left: 1.2rem;
 }
 
 .caster {

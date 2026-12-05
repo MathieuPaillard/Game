@@ -1933,8 +1933,14 @@ export interface ShrineKindDef {
    */
   companies: number
   /**
-   * La force d'une compagnie : tant de fois les défenseurs d'un camp du niveau du lieu, grandis comme ceux d'un
-   * camp qui s'installerait autour de la cité qui l'attaque (campGrowth).
+   * Ce que sont ses gardiens : les défenseurs de cette sorte de camp, les mêmes dans chaque lieu de cette sorte (ceux
+   * d'un camp valent à peu près une bande de son niveau).
+   */
+  guardians: CampKindId
+  /**
+   * La force d'une compagnie : tant de fois ces défenseurs, grandis comme les bandes autour de la cité qui l'attaque
+   * (placeGrowth). Une compagnie d'un sanctuaire vaut donc une bande de niveau 4 à la mesure de chaque cité : une
+   * bonne armée la vainc seule, plusieurs armées plus sûrement.
    */
   strength: number
   /** Ce qu'il rapporte à chaque cité de la guilde qui le tient : en plus, cette part de la ressource de sa région… */
@@ -1944,14 +1950,15 @@ export interface ShrineKindDef {
 }
 
 export const SHRINE_KINDS: ShrineKindDef[] = [
-  { id: 'shrine', name: 'Sanctuaire', icon: '🏛️', zone: 1, companies: 30, strength: 1, regional: 0.1, effects: [] },
-  { id: 'temple', name: 'Temple', icon: '🏛️', zone: 2, companies: 40, strength: 2, regional: 0.2, effects: [] },
+  { id: 'shrine', name: 'Sanctuaire', icon: '🏛️', zone: 1, companies: 30, guardians: 'trollLair', strength: 1, regional: 0.1, effects: [] },
+  { id: 'temple', name: 'Temple', icon: '🏛️', zone: 2, companies: 40, guardians: 'wyvernNest', strength: 2, regional: 0.2, effects: [] },
   {
     id: 'greatTemple',
     name: 'Grand temple',
     icon: '🏛️',
     zone: 3,
     companies: 50,
+    guardians: 'wyvernNest',
     strength: 3,
     regional: 0,
     effects: [
@@ -1965,6 +1972,7 @@ export const SHRINE_KINDS: ShrineKindDef[] = [
     icon: '🌟',
     zone: 3,
     companies: 60,
+    guardians: 'wyvernNest',
     strength: 4,
     regional: 0,
     effects: [

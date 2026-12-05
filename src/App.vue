@@ -19,6 +19,7 @@ const {
   guild,
   neighbours,
   structures,
+  holy,
   login,
   register,
   logout,
@@ -104,6 +105,7 @@ watch(
     :player="player"
     :neighbours="neighbours"
     :structures="structures"
+    :holy="holy"
     @upgrade="upgrade"
     @research="research"
     @train="train"

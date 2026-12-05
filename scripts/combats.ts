@@ -14,7 +14,8 @@
 // Comme la simulation, il dépend des chiffres de l'équilibrage : ce n'est pas un test.
 
 import { RAID_SPEED, type Army, type BandKindId, type CampKindId, type ResourceId } from '../src/game/config.ts'
-import { raidGatesAround } from '../src/game/geography.ts'
+import { GEOGRAPHY, raidGatesAround } from '../src/game/geography.ts'
+import { guardianCamp } from '../src/game/holy.ts'
 import {
   advance,
   armySize,
@@ -22,6 +23,7 @@ import {
   bandMonsters,
   campDefenders,
   campGrowth,
+  placeGrowth,
   distance,
   dragonXpForLevel,
   emptyArmy,
@@ -59,7 +61,8 @@ interface Stage {
 
 type Foe =
   | { type: 'band'; kind: BandKindId; level: number }
-  | { type: 'camp'; kind: CampKindId; armies: 1 | 3 }
+  /** Un camp ; ou, `guardians`, une compagnie des gardiens d'un sanctuaire, qui se bat de même. */
+  | { type: 'camp'; kind: CampKindId; armies: 1 | 3; guardians?: boolean }
   | { type: 'raid'; kind: BandKindId; level: number }
 
 /**
@@ -82,6 +85,18 @@ function camp(kind: CampKindId): Foe[] {
   return [
     { type: 'camp', kind, armies: 1 },
     { type: 'camp', kind, armies: 3 },
+  ]
+}
+
+/** Un sanctuaire des Marches, dont on attaque une compagnie de gardiens (placeGrowth). */
+const SHRINE = GEOGRAPHY.places.find((place) => place.kind === 'shrine')!
+
+/** Une compagnie des gardiens du sanctuaire : attaquée par une seule armée, puis en trois armées. */
+function guardians(): Foe[] {
+  const kind = guardianCamp(SHRINE)
+  return [
+    { type: 'camp', kind, armies: 1, guardians: true },
+    { type: 'camp', kind, armies: 3, guardians: true },
   ]
 }
 
@@ -120,6 +135,7 @@ const STAGES: { stage: Stage; foes: Foe[] }[] = [
       { type: 'raid', kind: 'trolls', level: 4 },
       ...camp('trollLair'),
       ...camp('wyvernNest'),
+      ...guardians(),
     ],
   },
   {
@@ -132,6 +148,7 @@ const STAGES: { stage: Stage; foes: Foe[] }[] = [
       { type: 'raid', kind: 'trolls', level: 5 },
       ...camp('hauntedRuins'),
       ...camp('wyvernNest'),
+      ...guardians(),
     ],
   },
   {
@@ -143,6 +160,7 @@ const STAGES: { stage: Stage; foes: Foe[] }[] = [
       { type: 'band', kind: 'wraiths', level: 3 },
       { type: 'raid', kind: 'bears', level: 3 },
       ...camp('wyvernNest'),
+      ...guardians(),
     ],
   },
 ]
@@ -193,9 +211,13 @@ function setup(stage: Stage, troops: Partial<Army>, seed: number): GameState {
   }
 }
 
-/** Un camp de cette sorte, installé tout près de la cité de la partie, avec la force qu'il y prendrait. */
-function placeCamp(game: GameState, kind: CampKindId): Camp {
-  return { id: 'camp-9000', kind, position: { x: game.city.x + 300, y: game.city.y }, growth: campGrowth(game) }
+/**
+ * Un camp de cette sorte, installé tout près de la cité de la partie, avec la force qu'il y prendrait ; ou, pour des
+ * gardiens, avec la force d'une compagnie du sanctuaire contre cette cité (le combat est le même).
+ */
+function placeCamp(game: GameState, kind: CampKindId, guardians = false): Camp {
+  const growth = guardians ? placeGrowth(game, SHRINE) : campGrowth(game)
+  return { id: 'camp-9000', kind, position: { x: game.city.x + 300, y: game.city.y }, growth }
 }
 
 /** Des troupes partagées en `parts` armées à peu près égales. */
@@ -244,7 +266,7 @@ function play(stage: Stage, army: Partial<Army>, foe: Foe, seed: number): { repo
   let game = setup(stage, army, seed)
   const troops = { ...emptyArmy(), ...army }
   const hero = stage.hero === null ? null : 'ysolde'
-  if (foe.type === 'camp') return playCamp(game, stage, army, foe.kind, foe.armies)
+  if (foe.type === 'camp') return playCamp(game, stage, army, foe.kind, foe.armies, foe.guardians)
   let monsters: Monsters
   if (foe.type === 'raid') {
     const raid = band(game, foe.kind, foe.level, true)
@@ -268,8 +290,15 @@ function play(stage: Stage, army: Partial<Army>, foe: Foe, seed: number): { repo
  * Un camp attaqué par `parts` armées (le héros et le dragon avec la première), posées tout près de lui, de
  * côtés différents : à l'ouest, au nord, puis à l'est. Le rapport additionne ceux de toutes les armées.
  */
-function playCamp(start: GameState, stage: Stage, army: Partial<Army>, kind: CampKindId, parts: number): { report: BattleReport; monsters: number } | null {
-  const camp = placeCamp(start, kind)
+function playCamp(
+  start: GameState,
+  stage: Stage,
+  army: Partial<Army>,
+  kind: CampKindId,
+  parts: number,
+  guardians = false,
+): { report: BattleReport; monsters: number } | null {
+  const camp = placeCamp(start, kind, guardians)
   let game: GameState = { ...start, camps: [camp] }
   const sides = [
     { x: -40, y: 0 },
@@ -313,7 +342,7 @@ function playCamp(start: GameState, stage: Stage, army: Partial<Army>, kind: Cam
 }
 
 function foeLabel(foe: Foe): string {
-  if (foe.type === 'camp') return `camp ${foe.kind}${foe.armies > 1 ? ` (${foe.armies} armées)` : ''}`
+  if (foe.type === 'camp') return `${foe.guardians ? 'gardiens sanctuaire' : `camp ${foe.kind}`}${foe.armies > 1 ? ` (${foe.armies} armées)` : ''}`
   return `${foe.type === 'raid' ? 'raid' : 'bande'} ${foe.kind} niv. ${foe.level}`
 }
 
@@ -339,7 +368,9 @@ function bench() {
     console.log(`\n${stage.name}${extra}${stage.walls ? `, Remparts ${stage.walls}` : ''} : troupes tombées, avec ${modest} | ${active} troupes`)
     for (const foe of foes) {
       const game = setup(stage, {}, 1)
-      const size = count(foe.type === 'camp' ? campDefenders(placeCamp(game, foe.kind)) : band(game, foe.kind, foe.level, foe.type === 'raid').monsters)
+      const size = count(
+        foe.type === 'camp' ? campDefenders(placeCamp(game, foe.kind, foe.guardians)) : band(game, foe.kind, foe.level, foe.type === 'raid').monsters,
+      )
       console.log(
         `  ${foeLabel(foe).padEnd(26)} ${String(size).padStart(5)} monstres · ${summary(stage, stage.armies.modest, foe).padEnd(30)} | ${summary(stage, stage.armies.active, foe)}`,
       )

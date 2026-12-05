@@ -4650,8 +4650,8 @@ describe('les lieux saints', () => {
     const start = atShrine({ warrior: 3000 })
     const fighting = runUntil(start, (s) => s.battles.length > 0)
     const growth = placeGrowth(start, SHRINE)
-    // Autant de fois les défenseurs du camp du niveau du lieu que le veut la force d'un camp pour cette cité.
-    expect(growth).toBeCloseTo(campGrowth(start) * placeKind(SHRINE).strength)
+    // Autant de fois les défenseurs du camp du niveau du lieu que le veulent les bandes autour de cette cité.
+    expect(growth).toBeCloseTo(bandGrowth(start) * placeKind(SHRINE).strength)
     expect(foeIn(fighting)).toMatchObject({ ref: `place:${SHRINE.id}`, foe: { type: 'place', place: SHRINE.id, growth } })
     expect(foeIn(fighting)!.enemies).toEqual(placeDefenders(SHRINE, growth))
     // Comme un camp qui défend son repaire, les gardiens ne fuient jamais.

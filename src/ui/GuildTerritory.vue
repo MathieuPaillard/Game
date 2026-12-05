@@ -1,18 +1,38 @@
 <script setup lang="ts">
-// Le territoire de la guilde : son fort et ses tours, finis ou en chantier, et comment l'agrandir ou s'y installer.
-// On bâtit et on s'installe depuis la carte des alentours, en touchant un endroit ou un bâtiment.
+// Le territoire de la guilde : son fort et ses tours, finis ou en chantier, et comment l'agrandir ou s'y installer ;
+// puis les lieux saints qu'elle tient, et ceux qu'elle est en train de prendre. On bâtit, on s'installe et on attaque
+// les gardiens depuis la carte des alentours, en touchant un endroit, un bâtiment ou un lieu saint.
 import { computed } from 'vue'
 import { GUILD_MAX_TOWERS, TRAVEL_STONE } from '../game/config'
+import { getPlace } from '../game/holy'
 import { can } from '../game/guilds'
 import type { GameState } from '../game/rules'
 import { getStructure, standing } from '../game/territory'
-import type { GuildPage } from './api'
+import type { GuildPage, HolyView } from './api'
 import { formatClock } from './format'
+import { ownProgress, placeBonusText } from './holy'
 
 type InGuild = Extract<GuildPage, { guild: object }>
 
-const props = defineProps<{ page: InGuild; state: GameState; now: number }>()
-const emit = defineEmits<{ show: [id: number] }>()
+const props = defineProps<{ page: InGuild; state: GameState; now: number; holy: HolyView[] }>()
+const emit = defineEmits<{ show: [id: number]; showPlace: [id: string] }>()
+
+/** Les lieux saints que tient la guilde, avec ce qu'ils rapportent ; puis ceux qu'elle est en train de prendre. */
+const held = computed(() =>
+  props.holy.flatMap((view) => {
+    const place = getPlace(view.id)
+    if (!place || view.holder?.id !== props.page.guild.id) return []
+    return [{ id: place.id, icon: place.icon, name: place.name, bonus: placeBonusText(place), reinforcement: view.reinforcement }]
+  }),
+)
+const racing = computed(() =>
+  props.holy.flatMap((view) => {
+    const place = getPlace(view.id)
+    const done = ownProgress(view, props.page.guild.id)
+    if (!place || view.holder?.id === props.page.guild.id || done === 0) return []
+    return [{ id: place.id, icon: place.icon, name: place.name, done, needed: view.needed }]
+  }),
+)
 
 const builder = computed(() => can(props.page.me.rank, 'build'))
 const towers = computed(() => props.page.structures.filter((structure) => structure.kind === 'tower').length)
@@ -53,6 +73,36 @@ const list = computed(() =>
       La guilde n’a pas encore de territoire.<template v-if="builder"> Touche un endroit de la carte des alentours pour y bâtir son fort.</template>
     </p>
     <p v-if="list.length" class="muted">Tours : {{ towers }} / {{ GUILD_MAX_TOWERS }}</p>
+
+    <h3 class="sub-title">Les lieux saints</h3>
+    <p class="muted">
+      Des compagnies de gardiens les tiennent. Chaque compagnie qu’un membre y vainc compte pour la guilde : la première
+      qui les a toutes vaincues prend le lieu, et chacune de ses cités en profite. Touche un lieu saint sur la carte des
+      alentours pour attaquer ses gardiens.
+    </p>
+    <ul v-if="held.length" class="structures">
+      <li v-for="item in held" :key="item.id">
+        <span aria-hidden="true">{{ item.icon }}</span>
+        <span class="place-text">
+          <span class="name">{{ item.name }}</span>
+          <span class="muted">
+            {{ item.bonus }}<template v-if="item.reinforcement > 0"> · renforcé de {{ item.reinforcement }}</template>
+          </span>
+        </span>
+        <button class="btn-quiet" type="button" @click="emit('showPlace', item.id)">Voir</button>
+      </li>
+    </ul>
+    <p v-else class="muted">La guilde ne tient encore aucun lieu saint.</p>
+    <ul v-if="racing.length" class="structures">
+      <li v-for="item in racing" :key="item.id">
+        <span aria-hidden="true">⚔️</span>
+        <span class="place-text">
+          <span class="name">{{ item.name }}</span>
+          <span class="muted">{{ item.done }} / {{ item.needed }} compagnies vaincues</span>
+        </span>
+        <button class="btn-quiet" type="button" @click="emit('showPlace', item.id)">Voir</button>
+      </li>
+    </ul>
   </section>
 </template>
 
@@ -84,5 +134,11 @@ const list = computed(() =>
 
 .structures .btn-quiet {
   margin-left: auto;
+}
+
+.place-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 </style>

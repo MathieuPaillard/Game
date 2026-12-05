@@ -14,7 +14,7 @@ import {
   type ShrineKindDef,
   type TechEffect,
 } from './config.ts'
-import { GEOGRAPHY, campKindAt, type Place } from './geography.ts'
+import { GEOGRAPHY, type Place } from './geography.ts'
 
 /** Le nom d'un lieu saint : `shrine-1-3` (le sanctuaire de la quatrième région des Marches), `altar`… */
 export type PlaceId = string
@@ -35,9 +35,9 @@ export function placeKind(place: Place): ShrineKindDef {
   return SHRINE_KINDS.find((kind) => kind.id === place.kind)!
 }
 
-/** La sorte de camp dont une compagnie de gardiens a les défenseurs : celle du niveau du lieu. */
+/** La sorte de camp dont une compagnie de gardiens a les défenseurs : la même pour tous les lieux d'une sorte. */
 export function guardianCamp(place: Place): CampKindId {
-  return campKindAt(place.position)
+  return placeKind(place).guardians
 }
 
 /** La ressource de la région du lieu : celle que favorise son terrain. */
