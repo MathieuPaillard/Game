@@ -235,5 +235,5 @@ export const server = {
   world: (token: string) =>
     call<{ cities: Neighbour[]; structures: MapStructure[]; holy: HolyView[]; now: number }>('GET', 'world', { token }),
   /** Attaquer la cité d'un autre joueur : une nouvelle armée sort de la cité, ou une armée déjà dehors y marche. */
-  war: (token: string, request: WarRequest) => call<WithGame>('POST', 'war', { token, body: request }),
+  war: (token: string, request: WarRequest) => call<{ game: GameState; now: number }>('POST', 'war', { token, body: request }),
 }

@@ -17,7 +17,8 @@
     "test:watch": "vitest",
     "simulation": "node --disable-warning=ExperimentalWarning scripts/simulation.ts",
     "combats": "node --disable-warning=ExperimentalWarning scripts/combats.ts",
-    "pacing": "node --disable-warning=ExperimentalWarning scripts/pacing.ts"
+    "pacing": "node --disable-warning=ExperimentalWarning scripts/pacing.ts",
+    "essai-guerre": "node --disable-warning=ExperimentalWarning scripts/essai-guerre.ts"
   },
   "dependencies": {
     "@hono/node-server": "2.1.5",

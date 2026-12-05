@@ -20,7 +20,7 @@ import {
   type GameState,
   type HeroGain,
 } from '../game/rules'
-import { describeBattle, foesName, reportTitle } from './battleLog'
+import { describeBattle, foesName, playerName, reportTitle } from './battleLog'
 import { formatAgo, formatAmount, formatArmy, formatDuration } from './format'
 import { heroWords } from './stats'
 import ItemLine from './ItemLine.vue'
@@ -87,6 +87,24 @@ function defendersText(report: BattleReport): string {
   return [troops, guards].filter(Boolean).join(' + ') || 'personne'
 }
 
+/** L'autre camp d'une bataille contre un autre joueur : ses troupes, ses gardes, son héros, son dragon. */
+function opponentText(report: BattleReport): string {
+  const war = report.war
+  if (!war) return ''
+  const guards = war.guards ? `🧱 ${war.guards} gardes des Remparts` : ''
+  const hero = war.hero ? `${getHeroDef(war.hero).icon} ${getHeroDef(war.hero).name}` : ''
+  const dragon = war.dragon ? '🐉 son dragon' : ''
+  return [formatArmy(war.troops), guards, hero, dragon].filter(Boolean).join(' + ') || 'personne'
+}
+
+/** Ce que l'autre camp a perdu : ses troupes abattues, et les gardes de ses Remparts. */
+function opponentLosses(report: BattleReport): string {
+  const war = report.war
+  if (!war) return ''
+  const guards = war.guardsLost ? `🧱 ${war.guardsLost} gardes des Remparts` : ''
+  return [formatArmy(war.lost), guards].filter(Boolean).join(' + ') || 'aucune'
+}
+
 function lootText(loot: Partial<Resources>): string {
   return RESOURCE_IDS.filter((id) => loot[id])
     .map((id) => `${RESOURCES[id].icon} ${formatAmount(loot[id] ?? 0)}`)
@@ -129,8 +147,16 @@ function lootText(loot: Partial<Resources>): string {
             <template v-if="report.ambush">· <strong class="lost">embuscade</strong></template>
             <span class="muted">· {{ formatAgo(now - report.at) }}</span>
           </p>
-          <p v-if="report.siege && report.rounds.length === 0" class="muted">
+          <p v-if="report.war?.missed" class="muted">
+            La cité visée n’était plus là : elle avait changé de place, ou n’existait plus. Ton armée rentre sans combattre.
+          </p>
+          <p v-else-if="report.siege && report.rounds.length === 0" class="muted">
             Personne ne défendait la cité : ni troupes, ni gardes sur les Remparts.
+          </p>
+          <p v-else-if="report.foe.type === 'player'" class="muted">
+            {{ report.siege ? 'Aux portes de la cité' : `Aux portes de la cité de ${playerName(report.foe)}` }} :
+            {{ report.rounds.length }} manche{{ report.rounds.length > 1 ? 's' : '' }}, jouée{{ report.rounds.length > 1 ? 's' : '' }}
+            d’un coup à l’arrivée de l’armée.
           </p>
           <p v-else class="muted">
             <template v-if="report.siege">Aux portes de la cité : </template>
@@ -162,8 +188,18 @@ function lootText(loot: Partial<Resources>): string {
               🩹 Dont blessés, partis à l’Hôpital : {{ formatArmy(report.wounded) }}
             </p>
           </template>
-          <p>Monstres vaincus : {{ monstersText(report.enemyLost) || 'aucun' }}</p>
-          <p v-if="report.outcome === 'victory'">
+          <template v-if="report.war">
+            <template v-if="!report.war.missed">
+              <p>{{ report.siege ? 'L’assaillant' : 'Les défenseurs' }} : {{ opponentText(report) }}</p>
+              <p>Abattus : {{ opponentLosses(report) }}</p>
+            </template>
+            <p v-if="!report.siege && report.outcome === 'victory'" class="won">
+              Pillé : {{ lootText(report.loot) || 'rien' }}
+              <span class="muted">· ton armée le rapporte à la cité</span>
+            </p>
+          </template>
+          <p v-else>Monstres vaincus : {{ monstersText(report.enemyLost) || 'aucun' }}</p>
+          <p v-if="report.outcome === 'victory' && !report.war">
             Butin : {{ lootText(report.loot) || 'rien' }}
             <span v-if="report.siege" class="muted">· déjà dans tes réserves</span>
             <span v-else-if="lootLeft(report)" class="muted">· {{ lootLeft(report) }}</span>

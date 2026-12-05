@@ -4,6 +4,7 @@ import {
   RAID_CASTLE_LEVEL,
   RAID_PLUNDER_SHARE,
   WALL_GUARDS_PER_LEVEL,
+  WAR_CASTLE_LEVEL,
   WOUNDED_SHARE,
   type MonsterId,
 } from '../game/config'
@@ -22,7 +23,7 @@ import {
   type Monsters,
 } from '../game/rules'
 import BattleScene from './BattleScene.vue'
-import { foeName } from './battleLog'
+import { foeName, playerName } from './battleLog'
 import { formatAmount, formatArmy, formatDuration } from './format'
 import { bandName, incomingRaids, monstersIcon } from './world'
 
@@ -88,6 +89,21 @@ const nextRaid = computed(() => {
   if (at === null) return null
   return Math.max(0, Math.max(at, raidsHeldUntil(props.state) ?? 0) - props.now)
 })
+// Les armées d'autres joueurs en marche sur la cité, et quand elles arrivent (null : aux portes, la bataille se joue).
+const attacks = computed(() =>
+  props.state.incoming
+    .filter((attack) => attack.result === null)
+    .map((attack) => ({
+      id: attack.id,
+      name: playerName(attack.attacker),
+      left: attack.arriveAt > props.now ? attack.arriveAt - props.now : null,
+    })),
+)
+// Pillée par un autre joueur, la cité est à l'abri des attaques un moment.
+const respite = computed(() => (props.state.shieldUntil > props.now ? props.state.shieldUntil - props.now : null))
+// Avant le premier palier, aucun joueur ne peut l'attaquer.
+const sheltered = computed(() => props.state.levels.castle < WAR_CASTLE_LEVEL)
+
 // L'Égide des remparts : les défenseurs ont plus de vie pendant les sièges.
 const aegis = computed(() => Math.round(spellBonus(props.state, 'siegeHealth') * 100))
 </script>
@@ -139,6 +155,21 @@ const aegis = computed(() => Math.round(spellBonus(props.state, 'siegeHealth') *
       </li>
     </ul>
 
+    <ul v-if="attacks.length" class="raids" aria-label="Attaques d’autres joueurs">
+      <li v-for="attack in attacks" :key="attack.id" class="raid" role="status">
+        <span aria-hidden="true">⚔️</span>
+        <span class="raid-text">
+          L’armée de <strong>{{ attack.name }}</strong>
+          <span v-if="attack.left !== null"> marche sur ta cité : elle arrive dans {{ formatDuration(attack.left) }}</span>
+          <span v-else> est à tes portes : la bataille se joue</span>
+        </span>
+      </li>
+    </ul>
+    <p v-if="respite !== null" class="magic">
+      <span aria-hidden="true">🛡️</span> Pillée, la cité est à l’abri des autres joueurs encore
+      {{ formatDuration(respite) }}.
+    </p>
+
     <ul v-if="raids.length" class="raids" aria-label="Raids en route">
       <li v-for="raid in raids" :key="raid.id" class="raid">
         <span aria-hidden="true">{{ raid.icon }}</span>
@@ -168,6 +199,16 @@ const aegis = computed(() => Math.round(spellBonus(props.state, 'siegeHealth') *
       repousser aux portes. Repoussé, il laisse son butin dans tes réserves. Victorieux, il emporte
       {{ plunderPercent }} % de ce qui n’est pas à l’abri. {{ woundedPercent }} % des défenseurs qui tombent ne sont
       que blessés : ils vont à l’Hôpital, s’il y reste des lits.
+    </p>
+    <p class="muted">
+      <template v-if="sheltered">
+        Les autres joueurs ne peuvent pas attaquer ta cité avant le Château niveau {{ WAR_CASTLE_LEVEL }} (ni toi les
+        leurs).
+      </template>
+      <template v-else>
+        En ligne, d’autres joueurs peuvent aussi attaquer ta cité : à l’arrivée de leur armée, tes troupes, tes gardes et
+        ton dragon s’y battent comme pendant un siège. Pillée, ta cité est ensuite à l’abri d’eux deux heures.
+      </template>
     </p>
   </section>
 </template>

@@ -5683,11 +5683,19 @@ export function warArrival(departAt: number, length: number, speed: number): num
   return Math.ceil((end - TICK / 2) / TICK) * TICK + TICK / 2
 }
 
-/** Où se trouve une armée en marche de guerre à l'instant `at` : sur son chemin, selon le temps écoulé (aux portes, une fois arrivée). */
-export function warPosition(war: WarMarch, at: number): Point {
+/**
+ * Où se trouve une armée en marche de guerre à l'instant `at` (la tienne, ou celle d'un autre joueur qui vient vers ta
+ * cité) : sur son chemin, selon le temps écoulé ; aux portes, une fois arrivée.
+ */
+export function warPosition(war: Pick<WarMarch, 'route' | 'departAt' | 'arriveAt'>, at: number): Point {
+  return walk(war.route, warWalked(war, at))
+}
+
+/** Le chemin qu'une armée en marche de guerre a déjà parcouru à l'instant `at`. */
+export function warWalked(war: Pick<WarMarch, 'route' | 'departAt' | 'arriveAt'>, at: number): number {
   const span = war.arriveAt - war.departAt
   const share = span > 0 ? Math.min(1, Math.max(0, (at - war.departAt) / span)) : 1
-  return walk(war.route, routeLength(war.route) * share)
+  return routeLength(war.route) * share
 }
 
 /** Où se trouve une armée à l'instant `at` : sur son chemin si elle marche sur une autre cité, sinon là où elle est. */

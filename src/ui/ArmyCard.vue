@@ -40,7 +40,7 @@ import {
 } from '../game/rules'
 import BattleScene from './BattleScene.vue'
 import ManaList from './ManaList.vue'
-import { foeName } from './battleLog'
+import { foeName, playerName } from './battleLog'
 import { formatAmount, formatArmy, formatDuration } from './format'
 import { fightingMana, restingMana, tired } from './mana'
 import { heroWords, moraleWord } from './stats'
@@ -73,8 +73,16 @@ const hunters = computed(() =>
     .map(bandName),
 )
 
+// En marche sur la cité d'un autre joueur : qui, et quand elle arrivera (null : elle est à ses portes).
+const war = computed(() => {
+  const march = props.army.war
+  if (!march) return null
+  return { name: playerName(march.target), left: march.arriveAt > props.now ? march.arriveAt - props.now : null }
+})
+
 // Le temps qu'il lui reste à marcher.
 const eta = computed(() => {
+  if (props.army.war) return null
   const order = props.army.order
   if (props.army.status !== 'marching' || !order) return null
   const to = targetPosition(props.state, order, props.now)
@@ -160,7 +168,7 @@ const load = computed(() =>
 <template>
   <article class="plaque" aria-labelledby="army-title">
     <header class="plaque-head">
-      <span class="plaque-icon" aria-hidden="true">{{ STATUS_ICONS[army.status] }}</span>
+      <span class="plaque-icon" aria-hidden="true">{{ army.war ? '⚔️' : STATUS_ICONS[army.status] }}</span>
       <div>
         <h2 id="army-title" class="plaque-name">Ton armée</h2>
         <p class="plaque-level">{{ status }}</p>
@@ -190,6 +198,21 @@ const load = computed(() =>
       }}
     </p>
     <p v-if="eta !== null">Arrivée dans {{ formatDuration(eta) }}.</p>
+    <template v-if="war">
+      <p v-if="war.left !== null" class="warning" role="status">
+        ⚔️ Elle marche sur la cité de <strong>{{ war.name }}</strong> : arrivée dans
+        <strong>{{ formatDuration(war.left) }}</strong>. Les bandes la laissent passer.
+      </p>
+      <p v-else class="warning" role="status">
+        ⚔️ Elle est aux portes de la cité de <strong>{{ war.name }}</strong> : la bataille se joue sur le serveur, son
+        rapport arrive.
+      </p>
+      <p class="muted">
+        À son arrivée, la bataille se joue d’un coup, contre les troupes de la cité, les gardes de ses Remparts et son
+        dragon. Victorieuse, elle pille la cité, puis rentre avec son butin. D’ici là, tu peux la rappeler : elle renonce
+        à son attaque.
+      </p>
+    </template>
     <BattleScene v-if="fighting" :battle="fighting.battle" :ally="fighting.ally" />
     <div v-if="fight" class="fight">
       <p>
@@ -281,7 +304,7 @@ const load = computed(() =>
       Pendant la bataille, ton armée ne reçoit qu’un ordre : battre en retraite. Elle quitte alors le combat, sans
       butin.
     </p>
-    <p v-else class="hint">
+    <p v-else-if="!war" class="hint">
       Touche la carte : ton armée y va aussitôt. Touche un camp, une bande ou un gisement pour l’attaquer ou y
       récolter. Tu peux aussi la faire glisser du doigt jusqu’à sa destination.
     </p>
@@ -295,8 +318,13 @@ const load = computed(() =>
       >
         Battre en retraite
       </button>
-      <button v-else-if="army.order?.type !== 'city'" class="btn" type="button" @click="emit('order', CITY)">
-        Rentrer à la cité
+      <button
+        v-else-if="army.order?.type !== 'city' && (!war || war.left !== null)"
+        class="btn"
+        type="button"
+        @click="emit('order', CITY)"
+      >
+        {{ war ? 'Renoncer et rentrer' : 'Rentrer à la cité' }}
       </button>
     </div>
   </article>

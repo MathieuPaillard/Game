@@ -29,12 +29,17 @@ import {
   siegeOf,
   sightRadius,
   targetPosition,
+  warPosition,
+  warWalked,
   watchtowers,
   type Band,
   type Battle,
+  type FieldArmy,
   type GameState,
   type Target,
+  type WarMarch,
 } from '../game/rules'
+import { playerName } from './battleLog'
 import { getStructure, standing } from '../game/territory'
 import type { HolyView, MapStructure, Neighbour } from './api'
 import HealthBar from './HealthBar.vue'
@@ -322,9 +327,22 @@ const placed = computed(() => {
   return all
 })
 
-/** Où dessiner une armée : là où elle est, ou à sa place dans sa mêlée. */
-function armyPosition(army: { id: number; position: Point }): Point {
-  return placed.value.get(`army:${army.id}`) ?? army.position
+/** Où dessiner une armée : là où elle est (sur son chemin, si elle marche sur une autre cité), ou à sa place dans sa mêlée. */
+function armyPosition(army: FieldArmy): Point {
+  return placed.value.get(`army:${army.id}`) ?? (army.war ? warPosition(army.war, props.now) : army.position)
+}
+
+/** Ce qu'il reste à parcourir d'une marche de guerre : de là où en est l'armée jusqu'au bout de son chemin. */
+function marchLeft(war: Pick<WarMarch, 'route' | 'departAt' | 'arriveAt'>): string {
+  const route = war.route
+  let walked = warWalked(war, props.now)
+  const rest: Point[] = [warPosition(war, props.now)]
+  for (let i = 1; i < route.length; i++) {
+    const length = distance(route[i - 1], route[i])
+    if (walked < length) rest.push(route[i])
+    walked -= length
+  }
+  return rest.map((point) => `${point.x},${point.y}`).join(' ')
 }
 
 // Ce qu'on vient de choisir vient au milieu de la carte (une fois le panneau ouvert à côté), y compris
@@ -333,7 +351,10 @@ function focus(selection: Selection | null) {
   if (!selection) return
   const point =
     selection.kind === 'army'
-      ? getArmy(props.state, selection.id)?.position
+      ? (() => {
+          const army = getArmy(props.state, selection.id)
+          return army && armyPosition(army)
+        })()
       : selection.kind === 'neighbour'
         ? props.neighbours.find((city) => city.id === selection.id)
         : selection.kind === 'structure'
@@ -431,7 +452,8 @@ const route = computed<{ from: Point; to: Point; target: Target | null } | null>
   if (!selection || selection.kind === 'neighbour' || selection.kind === 'structure' || selection.kind === 'place') return null
   if (selection.kind === 'army') {
     const army = selectedArmy.value
-    if (!army?.order || army.status !== 'marching') return null
+    // Une armée en marche sur une autre cité suit le chemin choisi à son départ (warPaths).
+    if (!army?.order || army.status !== 'marching' || army.war) return null
     const to = targetPosition(props.state, army.order, props.now)
     return to ? { from: army.position, to, target: army.order } : null
   }
@@ -714,7 +736,8 @@ const armies = computed(() =>
     return {
       key: army.id,
       ...armyPosition(army),
-      icon: STATUS_ICONS[army.status],
+      // En marche sur la cité d'un autre joueur : les épées croisées.
+      icon: army.war ? '⚔️' : STATUS_ICONS[army.status],
       hero: army.hero === null ? null : getHeroDef(army.hero),
       size: armySize(army.troops),
       selected: props.selection?.kind === 'army' && props.selection.id === army.id,
@@ -725,6 +748,28 @@ const armies = computed(() =>
       surrounded: fighting ? encircled(fighting.battle, fighting.ally.ref) : false,
       dragon: army.dragon,
       hasKey: army.keys.length > 0,
+    }
+  }),
+)
+
+// Les marches de guerre : le reste du chemin de tes armées qui marchent sur une autre cité, et celui des armées d'autres
+// joueurs qui marchent sur la tienne (elles, avec leur nom et leur compte à rebours).
+const warPaths = computed(() =>
+  props.state.armies.flatMap((army) =>
+    army.war && army.war.arriveAt > props.now ? [{ key: army.id, points: marchLeft(army.war) }] : [],
+  ),
+)
+const enemies = computed(() =>
+  props.state.incoming.map((attack) => {
+    const left = Math.max(0, attack.arriveAt - props.now)
+    const name = playerName(attack.attacker)
+    return {
+      key: attack.id,
+      ...warPosition(attack, props.now),
+      points: left > 0 ? marchLeft(attack) : '',
+      name,
+      sublabel: left > 0 ? `arrive dans ${formatClock(left)}` : 'à tes portes',
+      label: left > 0 ? `L’armée de ${name} marche sur ta cité : elle arrive dans ${formatDuration(left)}` : `L’armée de ${name} est à tes portes`,
     }
   }),
 )
@@ -920,6 +965,9 @@ const battles = computed(() =>
       :y2="city.y"
       class="raid-path"
     />
+    <!-- Les marches de guerre : le chemin de tes armées vers une autre cité, et celui des armées qui viennent vers la tienne -->
+    <polyline v-for="path in warPaths" :key="`war-${path.key}`" :points="path.points" class="war-path" />
+    <polyline v-for="enemy in enemies" v-show="enemy.points" :key="`enemy-path-${enemy.key}`" :points="enemy.points" class="raid-path enemy-path" />
 
     <!-- De très loin, les camps ne sont plus que des points, de la couleur de leur niveau (un chemin par niveau) -->
     <g v-if="lod === 'far'" class="steady" aria-hidden="true">
@@ -1309,6 +1357,26 @@ const battles = computed(() =>
         <MapEmoji v-if="band.fight.burned" :key="`band-burned-${band.fight.round}`" class="emoji flame-burst" icon="🔥" :size="46" />
         <MapEmoji v-if="band.fight.chilled" class="emoji" icon="❄️" :size="20" :x="30" :y="-34" />
       </template>
+      </g>
+    </g>
+
+    <!-- Les armées d'autres joueurs qui marchent sur ta cité : leur nom, et quand elles arrivent -->
+    <g
+      v-for="enemy in enemies"
+      :key="`enemy-${enemy.key}`"
+      class="mover enemy-army"
+      :style="{ transform: `translate(${enemy.x}px, ${enemy.y}px)` }"
+      role="img"
+      :aria-label="enemy.label"
+    >
+      <g class="far-scale steady">
+        <circle r="34" class="spot-ring enemy-ring" />
+        <g class="walker walking">
+          <circle r="26" class="enemy-dot" />
+          <MapEmoji class="emoji" icon="⚔️" :size="28" />
+        </g>
+        <text class="map-label" y="-46">{{ enemy.name }}</text>
+        <text class="map-sublabel" y="60">{{ enemy.sublabel }}</text>
       </g>
     </g>
 
@@ -1792,6 +1860,41 @@ const battles = computed(() =>
 }
 
 /* Le chemin d'un raid jusqu'à la cité : une ligne rouge, qu'on voit de loin. */
+/* Le chemin d'une de tes armées vers la cité d'un autre joueur. */
+.war-path {
+  fill: none;
+  stroke: var(--gilt);
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 16 12;
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+/* L'armée d'un autre joueur qui marche sur ta cité, et son chemin : en rouge, comme un raid. */
+.enemy-path {
+  fill: none;
+  stroke-linejoin: round;
+}
+
+.enemy-army {
+  pointer-events: none;
+}
+
+.enemy-dot {
+  fill: var(--map-aggro-badge);
+  stroke: var(--ember);
+  stroke-width: 4;
+}
+
+.enemy-ring {
+  fill: none;
+  stroke: var(--ember);
+  stroke-width: 4;
+  opacity: 0.8;
+}
+
 .raid-path {
   stroke: var(--ember);
   stroke-width: 5;

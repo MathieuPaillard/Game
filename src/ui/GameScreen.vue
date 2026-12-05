@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { WarRequest } from '../game/actions'
 import {
   DRAGON_EGG_ICON,
   RESOURCES,
@@ -83,6 +84,7 @@ import { getPlace } from '../game/holy'
 import type { Point } from './maps'
 import type { CitySelection, Panel } from './screen'
 import { STATUS_ICONS, armyStatusText, chasers, incomingRaids, type Selection } from './world'
+import { playerName, reportTitle } from './battleLog'
 
 // L'écran de jeu, pensé pour le mode paysage : la carte (la cité, ou ses alentours) remplit l'écran.
 // Par-dessus : les ressources en haut, des boutons aux coins, et ce qui est en cours sur les côtés.
@@ -117,6 +119,7 @@ const emit = defineEmits<{
   hatch: []
   march: [target: Target, troops: Army, hero: HeroId | null, dragon: boolean]
   order: [army: number, target: Target]
+  attack: [request: WarRequest]
   dismiss: [troops: Army]
   heal: [troops: Army]
   trial: [on: boolean]
@@ -292,6 +295,11 @@ function command(armyId: number, to: Target, forced = false) {
     flash('Ton armée se bat. Pour la dégager, touche « Battre en retraite ».')
     return
   }
+  // Une armée en marche sur une autre cité ne renonce que par son bouton : un toucher malheureux ne doit pas l'arrêter.
+  if (army.war && !forced) {
+    flash('Ton armée marche sur une autre cité. Pour la rappeler, touche « Renoncer et rentrer ».')
+    return
+  }
   const check = checkOrder(props.state, armyId, to)
   if (!check.ok) {
     flash(`${check.reason}.`)
@@ -307,7 +315,7 @@ function selectInWorld(selection: Selection) {
     // Toucher de nouveau l'armée choisie la lâche.
     open(army?.id === selection.id ? null : selection)
   } else if (selection.kind === 'neighbour' || selection.kind === 'structure' || selection.kind === 'place') {
-    // La cité d'un autre joueur, un fort ou une tour : on ne peut pas encore y envoyer d'armée, on regarde.
+    // La cité d'un autre joueur (sa fiche permet de l'attaquer), un fort ou une tour : on ouvre sa fiche.
     open(selection)
   } else if (army) {
     command(army.id, selection.target)
@@ -359,9 +367,21 @@ watch(
     const before = knownArmies
     if (!before) return
     const fresh = armies.find((army) => !before.includes(army.id))
-    if (fresh) open({ kind: 'army', id: fresh.id })
+    if (!fresh) return
+    open({ kind: 'army', id: fresh.id })
+    knownArmies = null
   },
 )
+
+/**
+ * Attaquer la cité d'un autre joueur : la demande passe par le serveur, qui seul connaît les autres cités. La nouvelle
+ * armée (ou celle qu'on envoie) est choisie dès que la réponse arrive, pour qu'on la suive sur la carte.
+ */
+function attackCity(request: WarRequest) {
+  if ('army' in request) open({ kind: 'army', id: request.army })
+  else knownArmies = props.state.armies.map((army) => army.id)
+  emit('attack', request)
+}
 
 // --- Ce qui est affiché par-dessus la carte ---
 
@@ -399,6 +419,17 @@ const raidAlert = computed(() => {
     text: left === null ? 'Raid : bataille en chemin' : `Raid dans ${formatClock(left)}`,
     label: left === null ? undefined : `Un raid arrive à la cité dans ${formatDuration(left)}`,
   }
+})
+
+// L'armée d'un autre joueur marche sur la cité : son nom et le compte à rebours, jusqu'à ce que la bataille soit jouée.
+const warAlert = computed(() => {
+  const first = props.state.incoming.find((attack) => attack.result === null)
+  if (!first) return null
+  const name = playerName(first.attacker)
+  const left = first.arriveAt - props.now
+  return left > 0
+    ? { text: `${name} dans ${formatClock(left)}`, label: `L’armée de ${name} arrive à ta cité dans ${formatDuration(left)}` }
+    : { text: `${name} à tes portes`, label: `L’armée de ${name} attaque ta cité` }
 })
 
 // Le grand assaut de la semaine : son compte à rebours s'affiche le jour d'avant (s'il vise la cité).
@@ -595,6 +626,11 @@ watch(
     const left = new Set(worksOf(state).map((work) => work.key))
     const done = worksOf(before).filter((work) => !left.has(work.key) && work.endsAt <= state.updatedAt)
     if (done.length) flash(done.map((work) => work.done).join(' · '), true)
+    // Une bataille contre un autre joueur, jouée par le serveur : son issue s'annonce.
+    const since = before.reports[0]?.at ?? -Infinity
+    for (const report of state.reports.filter((r) => r.at > since && r.foe.type === 'player').slice(0, 2)) {
+      if (report.foe.type === 'player') flash(`⚔️ ${reportTitle(report)} : ${playerName(report.foe)}`, report.outcome === 'victory')
+    }
     // Une pierre de passage gagnée (un objectif, un palier, un camp vaincu) s'annonce aussi.
     const found = state.travelStones - before.travelStones
     if (found > 0) flash(`${TRAVEL_STONE.icon} ${found > 1 ? `${found} ${TRAVEL_STONE.plural.toLowerCase()}` : `Une ${TRAVEL_STONE.name.toLowerCase()}`} !`, true)
@@ -613,7 +649,8 @@ watch(
 const armies = computed(() =>
   props.state.armies.map((army) => ({
     id: army.id,
-    icon: STATUS_ICONS[army.status],
+    // En marche sur la cité d'un autre joueur : les épées croisées.
+    icon: army.war ? '⚔️' : STATUS_ICONS[army.status],
     hero: army.hero === null ? null : getHeroDef(army.hero).icon,
     size: armySize(army.troops),
     status: armyStatusText(props.state, army),
@@ -762,6 +799,16 @@ onBeforeUnmount(() => {
             >
               <span aria-hidden="true">{{ raidAlert.siege ? '⚔️' : '🔥' }}</span>
               <span class="text">{{ raidAlert.text }}</span>
+            </button>
+            <button
+              v-if="warAlert"
+              type="button"
+              class="hud-chip alert raid-alert"
+              :aria-label="warAlert.label"
+              @click="open({ kind: 'building', id: 'walls' })"
+            >
+              <span aria-hidden="true">⚔️</span>
+              <span class="text">{{ warAlert.text }}</span>
             </button>
             <button
               v-if="assaultAlert && !raidAlert"
@@ -1006,7 +1053,14 @@ onBeforeUnmount(() => {
           @order="(army) => command(army, target!)"
         />
 
-        <NeighbourCard v-else-if="neighbour" :state="state" :city="neighbour" :guild="guildInfo?.id ?? null" />
+        <NeighbourCard
+          v-else-if="neighbour"
+          :state="state"
+          :now="now"
+          :city="neighbour"
+          :guild="guildInfo?.id ?? null"
+          @attack="attackCity"
+        />
 
         <StructureCard v-else-if="structure" :state="state" :now="now" :structure="structure" @flash="flash" />
 

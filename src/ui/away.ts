@@ -23,7 +23,7 @@ import {
   type GameState,
 } from '../game/rules'
 import { getPlace } from '../game/holy'
-import { OUTCOME_NAMES, bandLabel, foeName, foesName } from './battleLog'
+import { OUTCOME_NAMES, bandLabel, foeName, foesName, playerName } from './battleLog'
 import { resourcesText, rewardTitle } from './events'
 import { formatAmount } from './format'
 import { placeBonusText } from './holy'
@@ -69,6 +69,11 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
     events.push(`Soins terminés : ${count} blessé${count > 1 ? 's ont' : ' a'} rejoint la garnison.`)
   }
   for (const report of after.reports.filter((r) => r.at > before.updatedAt).reverse()) {
+    // Une bataille contre un autre joueur : sa cité attaquée par une de tes armées, ou ta cité attaquée.
+    if (report.foe.type === 'player') {
+      events.push(warText(report, playerName(report.foe)))
+      continue
+    }
     if (report.siege) {
       events.push(siegeText(report))
       continue
@@ -170,6 +175,10 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   const newBands = fresh.filter((band) => !band.raid).length
   if (newBands === 1) events.push('Une nouvelle bande de monstres rôde aux alentours.')
   if (newBands > 1) events.push(`${newBands} nouvelles bandes de monstres rôdent aux alentours.`)
+  // L'armée d'un autre joueur en marche sur la cité.
+  for (const attack of after.incoming.filter((entry) => entry.result === null)) {
+    events.push(`⚔️ L’armée de ${playerName(attack.attacker)} marche sur ta cité !`)
+  }
   // Un raid encore en route : le joueur a peut-être le temps de l'arrêter.
   if (siegeOf(after)) events.push('En ce moment, un raid assiège ta cité !')
   else if (after.bands.some((band) => band.raid)) events.push('Un raid de monstres marche sur ta cité !')
@@ -183,6 +192,29 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
     events.push(newCamps.length === 1 ? `Un camp de monstres s’est installé : ${names}.` : `Des camps de monstres se sont installés : ${names}.`)
   }
   return { duration, gains, events }
+}
+
+/** Une bataille contre un autre joueur, en une phrase : vue de ton armée qui attaquait, ou de ta cité attaquée. */
+function warText(report: BattleReport, name: string): string {
+  const taken = (loot: Partial<Resources>) =>
+    RESOURCE_IDS.filter((id) => loot[id])
+      .map((id) => `${RESOURCES[id].icon} ${formatAmount(loot[id] ?? 0)}`)
+      .join(' · ')
+  if (report.war?.missed) return `⚔️ Ton armée n’a pas trouvé la cité de ${name} : elle rentre sans combattre.`
+  if (report.siege) {
+    if (report.outcome === 'victory') return `⚔️ ${name} a attaqué ta cité : attaque repoussée !`
+    if (report.outcome === 'defeat') {
+      const plunder = taken(report.siege.plunder)
+      return `⚔️ ${name} a pillé ta cité${plunder ? ` : il a emporté ${plunder}` : ''}. Elle est à l’abri des attaques un moment.`
+    }
+    return `⚔️ ${name} a attaqué ta cité, sans vainqueur.`
+  }
+  if (report.outcome === 'victory') {
+    const plunder = taken(report.loot)
+    return `⚔️ Victoire contre la cité de ${name}${plunder ? ` : ton armée rapporte ${plunder}` : ''}.`
+  }
+  if (report.routed) return `⚔️ Déroute devant la cité de ${name} : à bout de moral, ton armée a fui.`
+  return `⚔️ ${OUTCOME_NAMES[report.outcome]} devant la cité de ${name}.`
 }
 
 /** Une armée tombée dans un piège du grand campement. */

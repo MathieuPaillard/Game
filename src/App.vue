@@ -42,6 +42,7 @@ const {
   hatch,
   march,
   order,
+  attack,
   dismiss,
   heal,
   setTrial,
@@ -120,6 +121,7 @@ watch(
     @hatch="hatch"
     @march="march"
     @order="order"
+    @attack="attack"
     @dismiss="dismiss"
     @heal="heal"
     @trial="setTrial"

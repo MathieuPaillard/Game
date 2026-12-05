@@ -4,7 +4,7 @@
 // Dans les deux cas, l'écran fait avancer le temps chaque seconde, avec les règles du jeu.
 
 import { onMounted, onUnmounted, shallowRef } from 'vue'
-import { performAction, type Action } from '../game/actions'
+import { performAction, type Action, type WarRequest } from '../game/actions'
 import type { Army, AttributeId, BuildingId, HeroId, RaceId, SlotId, SpellId, TechId, UnitId } from '../game/config'
 import { advance, newGame, type GameState, type Target } from '../game/rules'
 import {
@@ -95,6 +95,20 @@ export function useGame() {
   function tick() {
     now.value = clock()
     if (state.value && !elsewhere.value) show(advance(state.value, now.value))
+    if (session && state.value) syncAfterWars(state.value)
+  }
+
+  // Une bataille entre joueurs se joue sur le serveur, à l'arrivée de l'armée : une seconde après, on lui demande
+  // l'issue, pour la montrer aussitôt (une fois par attaque).
+  const warsAsked = new Set<number>()
+  function syncAfterWars(game: GameState) {
+    const due = [
+      ...game.armies.flatMap((army) => (army.war && army.war.result === null ? [army.war] : [])),
+      ...game.incoming.filter((attack) => attack.result === null),
+    ].filter((war) => now.value >= war.arriveAt + 1000 && !warsAsked.has(war.id))
+    if (due.length === 0) return
+    for (const war of due) warsAsked.add(war.id)
+    void sync()
   }
 
   // Deux onglets qui joueraient la même partie sans compte l'écraseraient chacun leur tour, à chaque
@@ -409,6 +423,19 @@ export function useGame() {
     march: (target: Target, troops: Army, hero: HeroId | null, dragon = false) =>
       perform({ type: 'march', target, troops, ...(hero ? { hero } : {}), ...(dragon ? { dragon: true } : {}) }),
     order: (army: number, target: Target) => perform({ type: 'order', army, target }),
+    /** Attaquer la cité d'un autre joueur : seul le serveur connaît les autres cités, la partie change à sa réponse. */
+    async attack(request: WarRequest) {
+      if (!session || !state.value) return
+      if (offline.value) {
+        notice.value = 'Le serveur ne répond pas : ton armée n’est pas partie. Réessaie quand la connexion sera revenue.'
+        return
+      }
+      await enqueue(async () => {
+        if (!session) return
+        const response = await server.war(session.token, request)
+        if (lastInLine()) receive(response.game)
+      })
+    },
     dismiss: (troops: Army) => perform({ type: 'dismiss', troops }),
     heal: (troops: Army) => perform({ type: 'heal', troops }),
     /** Le mode d'essai, pour tester seul : seulement sans compte (le serveur refuse cet ordre). */
