@@ -18,7 +18,6 @@ import {
   noAttributes,
   startMarch,
   armyOf,
-  type Foe,
   type GameState,
 } from './rules.ts'
 import { assaultAfter } from './events.ts'

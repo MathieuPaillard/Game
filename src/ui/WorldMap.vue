@@ -19,7 +19,6 @@ import {
   fighterOf,
   fighterPosition,
   getArmy,
-  getBand,
   getCampKind,
   foeLevel,
   getBandKind,

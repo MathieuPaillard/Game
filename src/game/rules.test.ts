@@ -17,11 +17,9 @@ import { ENCAMPMENTS, GEOGRAPHY, MOUNTAINS, bandSpotsNear, campKindAt, campSpots
 import { getPlace, guardianCamp, placeEffects, placeKind, placeResource } from './holy.ts'
 import { emptyFog, isExplored, reveal } from './fog.ts'
 import {
-  BUILDINGS,
   DRAGON_BREATH_EVERY,
   DRAGON_BREATH_TARGETS,
   DRAGON_NATURES,
-  TECHS,
   GUILD_TECHS,
   GUILD_HALL_BOOST,
   ARMOR_SCALE,
@@ -49,7 +47,6 @@ import {
   RARITIES,
   SLOTS,
   type CombatStats,
-  type Resources,
   BAND_KINDS,
   BAND_SPAWN_SECONDS,
   BAND_TIER_LEVELS,
@@ -234,7 +231,6 @@ import {
   dragonXpForLevel,
   emptyArmy,
   emptyResources,
-  emptyTechs,
   finishNow,
   freeBeds,
   frontRank,
@@ -315,7 +311,6 @@ import {
   levelScale,
   plunderOf,
   rankTech,
-  researchAcademyLevel,
   researchCost,
   researchDuration,
   routeBetween,

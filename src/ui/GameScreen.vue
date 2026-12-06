@@ -140,8 +140,6 @@ const emit = defineEmits<{
   goOnline: []
 }>()
 
-const CITY: Target = { type: 'city' }
-
 /** Les panneaux de ce qu'on touche aux alentours. */
 const WORLD_PANELS: Panel['kind'][] = ['target', 'army', 'neighbour', 'structure', 'place']
 
