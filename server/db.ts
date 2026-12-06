@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { GameState } from '../src/game/rules.ts'
 import type { Point } from '../src/game/config.ts'
 import { restoreState } from '../src/game/save.ts'
+import type { Neighbour } from '../src/game/views.ts'
 import { GARRISON_TABLES, garrisonStore } from './garrisonStore.ts'
 import { GUILD_TABLES, TERRITORY_TABLES, guildStore } from './guildStore.ts'
 import { HOLY_TABLES, holyStore } from './holyStore.ts'
@@ -62,16 +63,6 @@ const MIGRATIONS = [
   // Les éclaireurs partis espionner la cité d'un autre joueur, ou le poste d'une autre guilde.
   SPY_TABLES,
 ]
-
-/** La cité d'un autre joueur, sur la carte du monde partagé : son compte, son nom, sa place, son Château et sa guilde. */
-export interface Neighbour {
-  id: number
-  name: string
-  x: number
-  y: number
-  castle: number
-  guild: { id: number; name: string; tag: string; emblem: string } | null
-}
 
 export interface Account {
   id: number

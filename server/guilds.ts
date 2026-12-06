@@ -65,6 +65,7 @@ import {
 } from '../src/game/rules.ts'
 import { guildLink, linkGuild } from './holy.ts'
 import { MAX_STRUCTURE_RADIUS, checkStructure, getStructure, isStructureKind, standing, territoryPlace } from '../src/game/territory.ts'
+import type { GuildHelp, GuildMember, GuildPage, GuildSummary } from '../src/game/views.ts'
 import type { Store } from './db.ts'
 import type { Garrisons } from './garrisons.ts'
 import type { Guild, HelpRequest, Member } from './guildStore.ts'
@@ -84,7 +85,7 @@ export function withGuild(store: Store, accountId: number, game: GameState, now:
 }
 
 /** Ce que le navigateur voit d'une guilde dans une liste. */
-function summary(guild: Guild, members: number) {
+function summary(guild: Guild, members: number): GuildSummary {
   return {
     id: guild.id,
     name: guild.name,
@@ -96,7 +97,7 @@ function summary(guild: Guild, members: number) {
   }
 }
 
-function memberView(member: Member) {
+function memberView(member: Member): GuildMember {
   return {
     id: member.accountId,
     name: member.name,
@@ -107,7 +108,7 @@ function memberView(member: Member) {
   }
 }
 
-function helpView(help: HelpRequest, me: number, max: number) {
+function helpView(help: HelpRequest, me: number, max: number): GuildHelp {
   return {
     id: help.id,
     name: help.name,
@@ -229,7 +230,7 @@ export function guildRoutes(
         const guild = guilds.findGuild(request.guildId)
         return guild ? [{ guild: summary(guild, guilds.countMembers(guild.id)), at: request.createdAt }] : []
       })
-      return c.json({ guild: null, requests, now })
+      return c.json({ guild: null, requests, now } satisfies GuildPage)
     }
     const guild = settle(found, now)
     const members = guilds.members(guild.id)
@@ -244,7 +245,7 @@ export function guildRoutes(
       helps: guilds.helpsFor(guild.id, now).map((help) => helpView(help, account.id, maxHelps(guild.techs, help.hallHelps))),
       messages: guilds.messagesAfter(guild.id, 0, MESSAGES_SENT),
       structures: guilds.structuresOf(guild.id),
-    })
+    } satisfies GuildPage)
   })
 
   app.get('/api/guilds', signedIn, (c) => {

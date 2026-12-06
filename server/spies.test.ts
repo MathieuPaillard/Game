@@ -3,6 +3,7 @@ import { CITY_SIGHT, SPY_CASTLE_LEVEL, type Army, type BuildingId, type Point } 
 import { emptyFog, reveal } from '../src/game/fog.ts'
 import { GEOGRAPHY } from '../src/game/geography.ts'
 import { advance, armyOf, distance, wallGuards, type GameState } from '../src/game/rules.ts'
+import type { WorldView } from '../src/game/views.ts'
 import { ABC, HOME, HOUR, LYS, NEXT_DOOR, T0, cityAt, spotNear, testServer, type TestServer } from './testServer.ts'
 
 /** Arthur est à HOME, sa plus proche voisine, Morgane, à NEXT_DOOR ; et une cité bien plus loin, que la brume cache à Arthur. */
@@ -167,7 +168,7 @@ describe('les éclaireurs qui espionnent', () => {
     const server = testServer()
     const tokens = await server.players({ Arthur: fogged(city(HOME)), Morgane: city(NEXT_DOOR), Gauvain: city(AFAR) })
     const names = async () =>
-      ((await server.call('GET', '/api/world', { token: tokens.Arthur })).data.cities as { name: string }[]).map((entry) => entry.name)
+      ((await server.call('GET', '/api/world', { token: tokens.Arthur })).data as WorldView).cities.map((entry) => entry.name)
     expect(await names()).toEqual(['Morgane'])
     // Ses terres explorées, Gauvain apparaît.
     server.giveGame('Arthur', { ...fogged(city(HOME)), explored: reveal(reveal(emptyFog(), HOME, CITY_SIGHT), AFAR, 300) })

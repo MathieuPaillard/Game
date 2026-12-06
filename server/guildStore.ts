@@ -14,6 +14,7 @@ import {
 import type { GuildResearch } from '../src/game/guilds.ts'
 import type { HelpWork } from '../src/game/rules.ts'
 import type { GuildStructure } from '../src/game/territory.ts'
+import type { GuildMessage, NamedStructure } from '../src/game/views.ts'
 
 export const GUILD_TABLES = `
   CREATE TABLE guilds (
@@ -82,13 +83,6 @@ export const TERRITORY_TABLES = `
   CREATE INDEX guild_structures_by_place ON guild_structures (x, y);
 `
 
-/** Un bâtiment d'une guilde, avec de quoi la reconnaître sur la carte : son nom, son sigle, son blason. */
-export interface MapStructure extends GuildStructure {
-  guildName: string
-  tag: string
-  emblem: string
-}
-
 export interface Guild {
   id: number
   name: string
@@ -121,14 +115,6 @@ export interface JoinRequest {
   name: string
   guildId: number
   createdAt: number
-}
-
-export interface Message {
-  id: number
-  /** Le nom de qui l'a écrit ; null pour un message du jeu (une arrivée, une recherche terminée…). */
-  author: string | null
-  text: string
-  at: number
 }
 
 export interface HelpRequest {
@@ -413,14 +399,14 @@ export function guildStore(db: DatabaseSync) {
     },
 
     /** Écrit un message (author null : un message du jeu) ; la guilde ne garde que les plus récents. */
-    addMessage(guildId: number, author: string | null, text: string, at: number): Message {
+    addMessage(guildId: number, author: string | null, text: string, at: number): GuildMessage {
       const row = sql.addMessage.get(guildId, author, text, at)
       sql.trimMessages.run(guildId, guildId, GUILD_MESSAGES_KEPT)
       return { id: Number(row?.id), author, text, at }
     },
 
     /** Les messages écrits après celui-ci (les `limit` derniers), du plus ancien au plus récent. */
-    messagesAfter(guildId: number, afterId: number, limit: number): Message[] {
+    messagesAfter(guildId: number, afterId: number, limit: number): GuildMessage[] {
       return sql.messagesAfter.all(guildId, afterId, limit).map((row) => ({
         id: Number(row.id),
         author: row.author === null ? null : String(row.author),
@@ -474,7 +460,7 @@ export function guildStore(db: DatabaseSync) {
     },
 
     /** Les bâtiments de toutes les guildes à moins de `reach` d'un point (sur chaque axe : un carré autour de lui). */
-    structuresNear(place: Point, reach: number): MapStructure[] {
+    structuresNear(place: Point, reach: number): NamedStructure[] {
       return sql.structuresNear.all(place.x - reach, place.x + reach, place.y - reach, place.y + reach).map((row) => ({
         ...toStructure(row),
         guildName: String(row.guild_name),

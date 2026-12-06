@@ -2,20 +2,18 @@
 
 import type { Action, GarrisonRequest, SpyRequest, WarRequest } from '../game/actions'
 import type { GuildRankId, GuildTechId, Point, RaceId, Resources, StructureKind } from '../game/config'
-import type { GuildResearch } from '../game/guilds'
-import type { GameState, HelpWork, WarPlayer } from '../game/rules'
-import type { GuildStructure } from '../game/territory'
+import type { GameState, HelpWork } from '../game/rules'
+import type { GuildMessage, GuildPage, GuildSummary, Session, WorldView } from '../game/views'
+
+// La forme de ce que le serveur renvoie (les cités voisines, la page de la guilde…) est dans views.ts, que le serveur
+// utilise aussi. Les écrans la trouvent ici, avec les demandes qui l'apportent.
+export type * from '../game/views'
 
 /** L'adresse du serveur. Vide (le cas normal) : le serveur est sur le même site que le jeu. */
 const SERVER_URL: string = import.meta.env.VITE_SERVER_URL ?? ''
 
 /** La page de démo sur claude.ai n'a pas de serveur : on n'y joue que sur l'appareil. */
 export const ONLINE_AVAILABLE = import.meta.env.VITE_LOCAL_ONLY !== 'true'
-
-export interface Session {
-  token: string
-  player: { name: string }
-}
 
 /** Une erreur à montrer au joueur. `status` vaut 0 quand le serveur n'a pas répondu du tout. */
 export class ServerError extends Error {
@@ -67,76 +65,6 @@ async function call<T>(method: string, path: string, options: { token?: string; 
 
 // --- Les guildes (voir server/guilds.ts) ---
 
-/** Une guilde dans une liste : sa carte de visite. */
-export interface GuildSummary {
-  id: number
-  name: string
-  tag: string
-  emblem: string
-  description: string
-  open: boolean
-  members: number
-  /** Le joueur a demandé à y entrer. */
-  requested?: boolean
-}
-
-/** Sa propre guilde : en plus, son trésor et ses recherches. */
-export interface GuildInfo extends GuildSummary {
-  treasury: Resources
-  techs: Partial<Record<GuildTechId, number>>
-  research: GuildResearch | null
-}
-
-export interface GuildMember {
-  id: number
-  name: string
-  rank: GuildRankId
-  contribution: number
-  joinedAt: number
-  /** La dernière fois que ce joueur a joué (null : jamais depuis longtemps). */
-  seenAt: number | null
-}
-
-export interface GuildHelp {
-  id: number
-  /** Qui demande l'aide. */
-  name: string
-  mine: boolean
-  work: HelpWork
-  startedAt: number
-  duration: number
-  endsAt: number
-  /** Les aides reçues, et combien elle peut en recevoir. */
-  helps: number
-  max: number
-  /** Le joueur a déjà aidé. */
-  helped: boolean
-}
-
-export interface GuildMessage {
-  id: number
-  /** null : un message du jeu (une arrivée, une recherche terminée…). */
-  author: string | null
-  text: string
-  at: number
-}
-
-/** La page de la guilde : sans guilde, les demandes d'entrée qui attendent ; sinon, tout ce qu'il faut voir. */
-export type GuildPage =
-  | { now: number; guild: null; requests: { guild: GuildSummary; at: number }[] }
-  | {
-      now: number
-      guild: GuildInfo
-      me: { id: number; rank: GuildRankId }
-      members: GuildMember[]
-      /** Les demandes d'entrée, pour qui peut y répondre. */
-      requests: { id: number; name: string; at: number }[]
-      helps: GuildHelp[]
-      messages: GuildMessage[]
-      /** Le territoire de la guilde : son fort et ses tours, finis ou en chantier. */
-      structures: GuildStructure[]
-    }
-
 /** Ce qu'on choisit en fondant une guilde, ou en changeant ses réglages. */
 export interface GuildFields {
   name: string
@@ -144,78 +72,6 @@ export interface GuildFields {
   emblem: string
   description: string
   open: boolean
-}
-
-/** La cité d'un autre joueur, sur la grande carte : où elle est, son Château, sa guilde. */
-export interface Neighbour {
-  /** Le compte de son joueur. */
-  id: number
-  name: string
-  x: number
-  y: number
-  castle: number
-  guild: { id: number; name: string; tag: string; emblem: string } | null
-}
-
-/** Ce qu'on voit de la garnison d'un poste : ses armées arrivées, et leurs troupes. */
-export interface GarrisonCount {
-  armies: number
-  troops: number
-}
-
-/** Une armée de la garnison d'un poste de sa guilde : son joueur, ses troupes, si elle est encore en chemin, si c'est la sienne. */
-export interface Defender {
-  name: string
-  troops: number
-  arriving: boolean
-  mine: boolean
-}
-
-/** Ce que montre la carte de la garnison d'un poste : pour tous, combien ; pour sa guilde, qui la tient. */
-export interface Garrisoned {
-  garrison: GarrisonCount
-  defenders?: Defender[]
-}
-
-/**
- * Un fort ou une tour d'une guilde sur la carte, avec de quoi la reconnaître : son nom, son sigle, son blason ; et sa
- * garnison.
- */
-export interface MapStructure extends GuildStructure, Garrisoned {
-  guildName: string
-  tag: string
-  emblem: string
-}
-
-/** L'armée d'un autre joueur en marche sur un poste de sa guilde (`structure:12`, `place:altar`) : son chemin, son heure. */
-export interface PostMarch {
-  id: number
-  attacker: WarPlayer
-  post: string
-  route: Point[]
-  departAt: number
-  arriveAt: number
-}
-
-/** Une guilde, telle qu'on la montre à côté d'un lieu saint. */
-export interface GuildBadge {
-  id: number
-  name: string
-  tag: string
-  emblem: string
-}
-
-/**
- * Un lieu saint tenu par une guilde, ou que des guildes veulent prendre (voir server/holy.ts) : la guilde qui le
- * tient, le renfort que lui ont donné ses membres, les compagnies qu'il faut vaincre pour le prendre, et les
- * guildes les plus avancées (et toujours la sienne).
- */
-export interface HolyView extends Garrisoned {
-  id: string
-  holder: (GuildBadge & { takenAt: number }) | null
-  reinforcement: number
-  needed: number
-  progress: { guild: GuildBadge; victories: number }[]
 }
 
 /** La réponse d'une demande à la guilde : la partie, quand elle a changé (un don, une entrée, un départ…). */
@@ -267,10 +123,7 @@ export const server = {
    * Autour de sa cité : celles des autres joueurs, les forts et les tours des guildes, les lieux saints, et les armées
    * en marche sur les postes de sa guilde.
    */
-  world: (token: string) =>
-    call<{ cities: Neighbour[]; structures: MapStructure[]; holy: HolyView[]; marches: PostMarch[]; now: number }>('GET', 'world', {
-      token,
-    }),
+  world: (token: string) => call<WorldView>('GET', 'world', { token }),
   /**
    * Attaquer la cité d'un autre joueur, ou le poste d'une autre guilde : une nouvelle armée sort de la cité, ou une armée
    * déjà dehors y marche.

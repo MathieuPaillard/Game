@@ -33,6 +33,7 @@ import { isExplored } from '../src/game/fog.ts'
 import { getPlace } from '../src/game/holy.ts'
 import { advance, exploredAt, newGame, postKey, relocateCity, type GameState, type Post } from '../src/game/rules.ts'
 import { MAX_STRUCTURE_RADIUS } from '../src/game/territory.ts'
+import type { Session, WorldView } from '../src/game/views.ts'
 import { garrisonRoutes, garrisons } from './garrisons.ts'
 import { holyPlaces } from './holy.ts'
 import {
@@ -110,7 +111,7 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
   // --- Les comptes ---
 
   /** Ouvre une session : le jeton part une seule fois vers le joueur, le serveur n'en garde que l'empreinte. */
-  function openSession(account: Account) {
+  function openSession(account: Account): Session {
     const now = clock()
     const token = newToken()
     store.deleteOldSessions(now - SESSION_IDLE_MS)
@@ -344,7 +345,7 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
           arriveAt: war.arriveAt,
         }))
       : []
-    return c.json({ cities, structures, holy: places, marches, now })
+    return c.json({ cities, structures, holy: places, marches, now } satisfies WorldView)
   })
 
   guildRoutes(app, { store, clock: tick, signedIn, garrisons: posts })

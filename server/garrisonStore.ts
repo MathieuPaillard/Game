@@ -4,6 +4,7 @@
 // les garnisons sur la carte. Les attaques visent aussi les postes : la table des attaques est refaite pour les noter.
 
 import type { DatabaseSync } from 'node:sqlite'
+import type { GarrisonCount } from '../src/game/views.ts'
 
 /**
  * La huitième étape de la base. La table des attaques est refaite : une attaque vise une cité (`defender_id`) ou un
@@ -68,12 +69,6 @@ function rowOf(row: Record<string, unknown>): GarrisonRow {
     arriveAt: Number(row.arrive_at),
     troops: Number(row.troops),
   }
-}
-
-/** Ce qu'on voit de la garnison d'un poste sur la carte : ses armées arrivées, et leurs troupes. */
-export interface GarrisonCount {
-  armies: number
-  troops: number
 }
 
 export function garrisonStore(db: DatabaseSync) {

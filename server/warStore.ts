@@ -37,8 +37,9 @@ export interface War {
   arriveAt: number
 }
 
-/** Une attaque sur un poste, telle que la voit la guilde qui le tient : avec le nom de l'assaillant. */
+/** Une attaque sur un poste, telle que la voit la guilde qui le tient : son poste, et le nom de l'assaillant. */
 export interface PostAttack extends War {
+  post: string
   attackerName: string
 }
 
@@ -95,7 +96,10 @@ export function warStore(db: DatabaseSync) {
     },
     /** Les attaques en marche sur les postes de cette guilde (pas encore arrivées), avec le nom de l'assaillant. */
     towardGuild(guildId: number, now: number): PostAttack[] {
-      return sql.towardGuild.all(guildId, now, NEVER).map((row) => ({ ...warOf(row), attackerName: String(row.attacker_name) }))
+      // Seules les attaques sur un poste ont une guilde : leur poste est toujours noté.
+      return sql.towardGuild
+        .all(guildId, now, NEVER)
+        .map((row) => ({ ...warOf(row), post: String(row.post), attackerName: String(row.attacker_name) }))
     },
     remove(id: number) {
       sql.remove.run(id)

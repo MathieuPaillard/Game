@@ -4,6 +4,7 @@
 
 import type { DatabaseSync } from 'node:sqlite'
 import type { PlaceId } from '../src/game/holy.ts'
+import type { GuildBadge } from '../src/game/views.ts'
 
 export const HOLY_TABLES = `
   CREATE TABLE holy_places (
@@ -26,14 +27,6 @@ export const HOLY_TABLES = `
     PRIMARY KEY (account_id, place_id)
   );
 `
-
-/** Une guilde, telle qu'on la montre à côté d'un lieu saint. */
-export interface GuildBadge {
-  id: number
-  name: string
-  tag: string
-  emblem: string
-}
 
 /** Un lieu saint tenu par une guilde. */
 export interface Holding {

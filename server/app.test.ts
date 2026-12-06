@@ -15,6 +15,7 @@ import {
   type Band,
   type GameState,
 } from '../src/game/rules.ts'
+import type { Neighbour } from '../src/game/views.ts'
 import { LOGIN_LOCK_MS, LOGIN_MAX_FAILURES, SESSION_IDLE_MS } from './app.ts'
 import { ABC, richGame, T0, testServer } from './testServer.ts'
 
@@ -431,7 +432,7 @@ describe('le monde partagé', () => {
 
     const seen = await server.call('GET', '/api/world', { token: tokens.Arthur })
     expect(seen.status).toBe(200)
-    const cities = seen.data.cities as { name: string; x: number; y: number; castle: number; guild: unknown }[]
+    const cities = seen.data.cities as Neighbour[]
     // Pas la sienne : celles des autres, chacune à sa place.
     expect(cities.map((city) => city.name).sort()).toEqual(['Merlin', 'Viviane'])
     expect(cities.find((city) => city.name === 'Merlin')).toMatchObject({

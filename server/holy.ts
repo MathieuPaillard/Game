@@ -8,10 +8,10 @@ import { PLACE_REINFORCE_MAX } from '../src/game/config.ts'
 import { GEOGRAPHY, type Place } from '../src/game/geography.ts'
 import { companiesToTake, placeKind, type PlaceId } from '../src/game/holy.ts'
 import { scheduleGuild, type GameState, type GuildLink } from '../src/game/rules.ts'
+import type { HolyRace } from '../src/game/views.ts'
 import type { Store } from './db.ts'
 import type { Garrisons } from './garrisons.ts'
 import type { Guild } from './guildStore.ts'
-import type { GuildBadge } from './holyStore.ts'
 
 /** Le lien d'une partie à sa guilde : ses recherches, et les lieux saints qu'elle tient s'il y en a. */
 export function guildLink(techs: GuildLink['techs'], places: PlaceId[]): GuildLink {
@@ -30,18 +30,6 @@ export function linkGuild(state: GameState, guild: Guild, places: PlaceId[], now
     next = scheduleGuild(next, research.endsAt, guildLink({ ...guild.techs, [research.tech]: research.level }, places))
   }
   return next
-}
-
-/** Ce que le navigateur voit d'un lieu saint : la guilde qui le tient, ce qu'il faut pour le prendre, et la course. */
-export interface HolyView {
-  id: PlaceId
-  holder: (GuildBadge & { takenAt: number }) | null
-  /** Les compagnies que les membres de la guilde qui le tient y ont ajoutées. */
-  reinforcement: number
-  /** Les compagnies qu'une autre guilde doit vaincre pour le prendre : toutes, plus ce renfort. */
-  needed: number
-  /** Les guildes les plus avancées pour le prendre (et toujours celle du joueur, si elle a commencé). */
-  progress: { guild: GuildBadge; victories: number }[]
 }
 
 /** Combien de guildes la course d'un lieu saint montre, en plus de celle du joueur. */
@@ -112,7 +100,7 @@ export function holyPlaces(store: Store, garrisons: Garrisons) {
   }
 
   /** Les lieux saints que tient une guilde, ou que des guildes veulent prendre ; `guildId` : celle du joueur. */
-  function view(guildId: number | null): HolyView[] {
+  function view(guildId: number | null): HolyRace[] {
     const holdings = store.holy.holdings()
     const progress = store.holy.progress()
     return GEOGRAPHY.places.flatMap((place) => {
