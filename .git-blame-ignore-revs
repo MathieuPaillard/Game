@@ -1,0 +1,5 @@
+# Les commits que « git blame » doit passer : ils ne changent que la mise en forme du code.
+# (git config blame.ignoreRevsFile .git-blame-ignore-revs ; GitHub les passe tout seul.)
+
+# Met en forme tout le code avec Prettier
+caf5f2697ff56c242ef9b2aa99316c76351eaf69
