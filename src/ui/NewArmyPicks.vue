@@ -25,10 +25,10 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
     <legend>Héros à sa tête</legend>
     <ul class="chips">
       <li>
-        <button type="button" class="chip" :aria-pressed="army.hero === null" @click="army.hero = null">Aucun</button>
+        <button type="button" class="chip" :aria-pressed="army.hero === null" @click="army.chooseHero(null)">Aucun</button>
       </li>
       <li v-for="h in army.freeHeroes" :key="h.id">
-        <button type="button" class="chip" :aria-pressed="army.hero === h.id" @click="army.hero = h.id">
+        <button type="button" class="chip" :aria-pressed="army.hero === h.id" @click="army.chooseHero(h.id)">
           <span aria-hidden="true">{{ h.def.icon }}</span>
           {{ h.def.name }}
           <span class="chip-tag">niv. {{ h.level }}</span>
@@ -49,7 +49,7 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
       class="chip"
       :aria-pressed="army.takeDragon"
       :disabled="!army.dragon.ok"
-      @click="army.withDragon = !army.withDragon"
+      @click="army.toggleDragon()"
     >
       <span aria-hidden="true">🐉</span>
       Emmener le dragon
@@ -63,7 +63,13 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
     <label :for="`${formId}-${id}`">
       {{ getUnit(id).icon }} {{ getUnit(id).name }} <span class="muted">(max {{ state.troops[id] }})</span>
     </label>
-    <CountPicker :id="`${formId}-${id}`" v-model="army.selection[id]" :max="state.troops[id]" :label="`${getUnit(id).name} à envoyer`" />
+    <CountPicker
+      :id="`${formId}-${id}`"
+      :model-value="army.selection[id]"
+      :max="state.troops[id]"
+      :label="`${getUnit(id).name} à envoyer`"
+      @update:model-value="army.setCount(id, $event)"
+    />
   </div>
 
   <slot />

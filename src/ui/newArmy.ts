@@ -3,7 +3,7 @@
 // la composent de la même façon, et NewArmyPicks la montre.
 
 import { computed, reactive, ref } from 'vue'
-import { UNIT_IDS, type Army, type HeroId } from '../game/config'
+import { UNIT_IDS, type Army, type HeroId, type UnitId } from '../game/config'
 import { armySize, checkDragon, dragonLevel, getHeroDef, heroArmy, heroResting, type GameState } from '../game/rules'
 import { restingMana, tired } from './mana'
 import { heroWords } from './stats'
@@ -47,7 +47,34 @@ export function useNewArmy(props: { state: GameState; now: number }, gathering =
   const sentCount = computed(() => armySize({ ...selection }))
   // Ses lanceurs de sorts qui n'ont pas retrouvé tout leur mana.
   const sentMana = computed(() => tired(restingMana({ ...selection }, props.state.garrisonMana, props.now)))
-  return reactive({ gathering, freeHeroes, hero, chosenHero, selection, dragon, withDragon, takeDragon, available, sentCount, sentMana })
+
+  // Les gestes du formulaire (NewArmyPicks) : le héros à sa tête (ou aucun), le dragon, le nombre d'une troupe.
+  function chooseHero(id: HeroId | null) {
+    hero.value = id
+  }
+  function toggleDragon() {
+    withDragon.value = !withDragon.value
+  }
+  function setCount(unit: UnitId, count: number) {
+    selection[unit] = count
+  }
+
+  return reactive({
+    gathering,
+    freeHeroes,
+    hero,
+    chosenHero,
+    selection,
+    dragon,
+    withDragon,
+    takeDragon,
+    available,
+    sentCount,
+    sentMana,
+    chooseHero,
+    toggleDragon,
+    setCount,
+  })
 }
 
 export type NewArmy = ReturnType<typeof useNewArmy>

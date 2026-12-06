@@ -21,6 +21,8 @@ const SERVER = process.env.SERVER_URL || 'http://localhost:3000'
 const DATABASE = process.env.DATABASE_FILE || 'data/royaume.db'
 const PASSWORD = 'motdepasse-royal'
 
+// Les réponses de l'API, lues telles quelles : ce script d'essai n'en vérifie pas la forme.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function call(method: string, path: string, token: string | null, body?: object): Promise<{ status: number; data: any }> {
   const response = await fetch(SERVER + path, {
     method,

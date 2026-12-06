@@ -1,6 +1,10 @@
 <script lang="ts">
 /** Chaque carte reçoit un numéro, pour la règle de style qui ne vaut que pour elle (voir plus bas). */
 let mapCount = 0
+function nextMapId(): string {
+  mapCount += 1
+  return `carte-${mapCount}`
+}
 </script>
 
 <script setup lang="ts">
@@ -343,7 +347,7 @@ onBeforeUnmount(() => {
 // porte la classe `steady`, et reçoit l'inverse du zoom (--inv-zoom) d'une règle de style propre à cette
 // carte. Donné au calque, il passait à tout le dessin : à chaque cran de zoom, le navigateur recalculait le
 // style de milliers d'éléments. Par cette règle, il ne recalcule que ceux qui s'en servent.
-const mapId = `carte-${++mapCount}`
+const mapId = nextMapId()
 const steadyStyle = document.createElement('style')
 steadyStyle.textContent = `[data-map="${mapId}"] .steady { --inv-zoom: 1; }`
 document.head.appendChild(steadyStyle)

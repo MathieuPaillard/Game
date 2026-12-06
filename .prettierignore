@@ -1,0 +1,6 @@
+# Ce que Prettier ne touche pas : ce qui est construit ou installé, les données, et les textes (Markdown), écrits à la main.
+dist/
+node_modules/
+data/
+package-lock.json
+*.md

@@ -93,24 +93,24 @@ async function found() {
         {{ query.trim() ? 'Aucune guilde ne porte ce nom.' : 'Aucune guilde pour l’instant.' }} Et si tu fondais la tienne ?
       </p>
       <ul v-if="results?.length" class="cards">
-        <li v-for="found in results" :key="found.id" class="plaque">
+        <li v-for="result in results" :key="result.id" class="plaque">
           <header class="plaque-head">
-            <span class="plaque-icon" aria-hidden="true">{{ found.emblem }}</span>
+            <span class="plaque-icon" aria-hidden="true">{{ result.emblem }}</span>
             <div>
-              <h4 class="plaque-name">[{{ found.tag }}] {{ found.name }}</h4>
+              <h4 class="plaque-name">[{{ result.tag }}] {{ result.name }}</h4>
               <p class="plaque-level">
-                {{ found.members }} / {{ GUILD_MAX_MEMBERS }} membres · {{ found.open ? 'ouverte' : 'sur demande' }}
+                {{ result.members }} / {{ GUILD_MAX_MEMBERS }} membres · {{ result.open ? 'ouverte' : 'sur demande' }}
               </p>
             </div>
           </header>
-          <p v-if="found.description">{{ found.description }}</p>
+          <p v-if="result.description">{{ result.description }}</p>
           <button
             class="btn"
             type="button"
-            :disabled="found.requested || found.members >= GUILD_MAX_MEMBERS"
-            @click="join(found)"
+            :disabled="result.requested || result.members >= GUILD_MAX_MEMBERS"
+            @click="join(result)"
           >
-            {{ joinLabel(found) }}
+            {{ joinLabel(result) }}
           </button>
         </li>
       </ul>

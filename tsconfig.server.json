@@ -13,6 +13,9 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
     "strict": true,
+    // Comme pour le navigateur : rien d'inutilisé.
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "skipLibCheck": true
   },
   "include": ["server/**/*.ts", "src/game/**/*.ts", "scripts/**/*.ts"]

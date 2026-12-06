@@ -137,7 +137,7 @@ const homeMana = computed(() =>
         ><template v-if="spell"> · son sort coûte {{ spell.cost }} de mana sur {{ MANA_MAX }}</template>
       </p>
       <ul class="stats combat" aria-label="Caractéristiques de combat">
-        <li v-for="line in statLines(unit)" :key="line">{{ line }}</li>
+        <li v-for="stat in statLines(unit)" :key="stat">{{ stat }}</li>
       </ul>
       <p v-if="spell" class="spell">
         <span aria-hidden="true">✨</span>

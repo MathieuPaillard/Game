@@ -1240,7 +1240,7 @@ const ROUND = BATTLE_ROUND_SECONDS * SECOND
  * lui donne une place que personne n'a prise (freeStart).
  */
 export function newGame(race: RaceId, now: number, seed = now, city: Point = soloStart(seed)): GameState {
-  let state: GameState = {
+  const state: GameState = {
     race,
     city: { ...city },
     resources: { ...START_RESOURCES },
