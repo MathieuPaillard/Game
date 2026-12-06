@@ -237,6 +237,7 @@ import {
   STRENGTH_ATTACK,
   VIGOR_DEFENSE,
   VIGOR_HEALTH,
+  type ActiveSkillDef,
   type AttributeId,
   type Attributes,
   CHEST_MAX,
@@ -4412,6 +4413,194 @@ function apportion(amount: number, weights: number[]): number[] {
  * soignent, le moral de chacun bouge (un héros qui tombe le fait chuter), la rage des héros monte, puis
  * on relève ceux qui sont tombés (et ceux qui fuient).
  */
+// Ce que partagent les manches des mêlées contre les monstres (playRound) et des batailles entre joueurs (playWarRound).
+
+/** Le coup de la compétence d'un héros : son groupe, frappant plus fort (`power` : celle de son Esprit), avec ce que la compétence change à ses coups. */
+function skillBlow(hero: Stack, skill: NonNullable<ActiveSkillDef['strike']>, power: number): Stack {
+  const stats = hero.stats ?? statsOf(hero)
+  return {
+    ...hero,
+    attack: hero.attack * skill.power * power,
+    stats: {
+      ...stats,
+      magic: skill.magic ?? stats.magic,
+      pierce: skill.pierce ?? stats.pierce,
+      sure: skill.sure ?? stats.sure,
+    },
+  }
+}
+
+/**
+ * Combien un combattant a encore de monde debout (un héros attire les coups comme plusieurs) : quand un combattant en
+ * frappe plusieurs, ses coups se partagent d'après ce nombre.
+ */
+function presence(stacks: Stack[], health: number[]): number {
+  return total(counts(stacks, health).map((count, j) => count * (stacks[j].presence ?? 1)))
+}
+
+/** Les groupes d'un combattant qui frappent à ce temps (`speed`), leurs coups multipliés par `factor` ; le groupe `bite` (un dragon qui crache son cône) ne mord pas. */
+function strikingAt(stacks: Stack[], speed: number, factor: number, bite: number): Stack[] {
+  return stacks.map((stack, i) => ({
+    ...stack,
+    attack: i === bite || (stack.stats?.speed ?? 2) !== speed ? 0 : stack.attack * factor,
+  }))
+}
+
+/**
+ * La part de ses coups qu'un combattant donne à chacun de ses adversaires (`weights` : le monde que chacun a debout ;
+ * la part du k-ième, groupe par groupe). Au corps à corps, seul le premier rang de chaque pan au contact se bat :
+ * `width` soldats au plus par pan, partagés également entre les pans (chaque pan frappe l'ennemi qui lui fait face) ;
+ * les autres attendent. Les archers, les mages, le héros, le dragon et les gardes tirent par-dessus : ils frappent tous,
+ * et leurs coups se partagent entre les adversaires selon leur nombre.
+ */
+function sharesOf(stacks: Stack[], health: number[], weights: number[], width: number): (k: number) => number[] {
+  const standing = counts(stacks, health)
+  const pans = weights.filter((weight) => weight > 0).length
+  const melee = total(stacks.map((stack, i) => (stack.front ? standing[i] : 0)))
+  const engaged = melee > 0 ? Math.min(1, (pans * width) / melee) : 0
+  const people = total(weights)
+  return (k) => stacks.map((stack) => (stack.front ? engaged / pans : weights[k] / people))
+}
+
+/**
+ * Un combattant de ton camp après les coups d'une manche (`before` : ses groupes debout au début de la manche ; `struck` :
+ * après les coups ; `after` : la vie de ses groupes, que ses soins changent). Ses soigneurs encore debout, s'ils ont assez
+ * de mana, rendent de la vie à ses troupes : des tombés se relèvent. Ses lanceurs de sorts qui ont frappé de leur sort
+ * (s'il a frappé : `striking`), ou soigné, le paient ; tous récupèrent un peu de mana. Renvoie ce qu'il a perdu, ceux
+ * qui se sont relevés, ses groupes debout (`left`), sa vie, son mana, ses sorts et ses lanceurs à court de mana.
+ */
+function afterBlows(
+  state: GameState,
+  fighter: AllyFighter,
+  stacks: Stack[],
+  before: number[],
+  struck: number[],
+  after: number[],
+  striking: boolean,
+) {
+  const { healed, casters: healers } = healTroops(fighter, struck, after, 1 + techBonus(state, 'heal'))
+  const left = counts(stacks, after)
+  const health = emptyArmy()
+  const lost: Partial<Army> = {}
+  const raised: Partial<Army> = {}
+  UNIT_IDS.forEach((id, i) => {
+    health[id] = after[i]
+    if (before[i] > struck[i]) lost[id] = before[i] - struck[i]
+    if (left[i] > struck[i]) raised[id] = left[i] - struck[i]
+  })
+  const strikers = strikingCasters(UNIT_IDS, UNITS, fighter.mana, before, striking)
+  const spells = UNIT_IDS.filter((id) => strikers.includes(id) || healers.includes(id))
+  const mana = manaAfterRound(fighter.mana, castersIn(fighter.sent), spells, (id) => getUnit(id).spellCost ?? 0)
+  const drained = CASTER_IDS.filter((id) => before[UNIT_IDS.indexOf(id)] > 0 && !canCast(getUnit(id).spellCost, fighter.mana[id]))
+  return { healed, left, health, lost, raised, spells, mana, drained }
+}
+
+/** Ce que le journal d'une manche note, quand c'est arrivé : le cône du dragon, la compétence du héros, les soins, les sorts, les critiques et les esquives. */
+function noteDeeds(
+  played: BattleRound,
+  deeds: {
+    breath: { foes: number; damage: number } | undefined
+    skill: { foes: number; damage: number } | undefined
+    healed: number
+    raised: Partial<Army>
+    spells: UnitId[]
+    drained: UnitId[]
+    crits: number
+    evaded: number
+  },
+): void {
+  if (deeds.breath) played.breath = { foes: deeds.breath.foes, damage: Math.round(deeds.breath.damage) }
+  if (deeds.skill) played.skill = { foes: deeds.skill.foes, damage: Math.round(deeds.skill.damage) }
+  if (Math.round(deeds.healed) > 0) played.healed = Math.round(deeds.healed)
+  if (Object.keys(deeds.raised).length > 0) played.raised = deeds.raised
+  if (deeds.spells.length > 0) played.spells = deeds.spells
+  if (deeds.drained.length > 0) played.drained = deeds.drained
+  if (Math.round(deeds.crits) > 0) played.crits = Math.round(deeds.crits)
+  if (Math.round(deeds.evaded) > 0) played.evaded = Math.round(deeds.evaded)
+}
+
+/**
+ * Après une manche, le héros, les gardes des Remparts et le dragon d'un combattant de ton camp, ses groupes après ses
+ * troupes, dans cet ordre (`before`, `left` : debout avant et après ; `after` : leur vie) : leur vie, la rage du héros
+ * (que sa compétence vient de vider : `skilled`), et ce que note le journal (sa chute, les gardes tombés, la chute du dragon).
+ */
+function companionsAfter(
+  fighter: AllyFighter,
+  before: number[],
+  left: number[],
+  after: number[],
+  skilled: boolean,
+  played: BattleRound,
+): Pick<AllyFighter, 'hero' | 'siege' | 'dragon'> {
+  let index = UNIT_IDS.length
+  let hero = fighter.hero
+  if (hero) {
+    const standing = left[index] > 0
+    if (before[index] > 0 && !standing) played.heroFell = true
+    const rage = skilled ? 0 : hero.rage
+    hero = { ...hero, health: after[index], rage: standing ? Math.min(RAGE_MAX, rage + RAGE_PER_ROUND) : rage }
+    index++
+  }
+  let siege = fighter.siege
+  if (siege) {
+    played.guardsLost = before[index] - left[index]
+    siege = { ...siege, guardHealth: after[index] }
+    index++
+  }
+  let dragon = fighter.dragon
+  if (dragon) {
+    if (before[index] > 0 && left[index] === 0) played.dragonFell = true
+    dragon = { ...dragon, health: after[index] }
+  }
+  return { hero, siege, dragon }
+}
+
+/**
+ * Le premier rang d'un combattant de ton camp (`before` : ses groupes debout au début de la manche ; `pans` : un par
+ * adversaire), quand tous ses soldats au corps à corps ne pouvaient pas se battre : ceux qui se sont battus, et combien ils étaient.
+ */
+function frontNote(before: number[], pans: number, width: number): { engaged: number; melee: number } | null {
+  const melee = UNIT_IDS.reduce((sum, _, i) => (inFront(UNITS[i].family) ? sum + before[i] : sum), 0)
+  const engaged = Math.min(melee, pans * width)
+  return engaged < melee ? { engaged, melee } : null
+}
+
+/**
+ * Le moral d'une armée après une manche (`next`, qu'il change ; la cité n'en manque jamais) : ses pertes de la manche,
+ * soins compris (`health` : la vie de ses groupes au début ; `after` : à la fin), et l'encerclement, dont l'Esprit de
+ * son héros lui épargne une part (blessé, son héros la mène encore : son Esprit compte) ; et la chute de son héros. À
+ * bout de moral, elle fuit, si elle n'est pas tombée : renvoie si elle fuit à cette manche.
+ */
+function armyMorale(
+  state: GameState,
+  next: AllyFighter,
+  morale: number,
+  health: number[],
+  after: number[],
+  surrounded: boolean,
+  played: BattleRound,
+): boolean {
+  if (next.army === null) return false
+  const lostShare = next.start > 0 ? (total(health) - total(after)) / next.start : 0
+  const leaderId = getArmy(state, next.army)?.hero ?? null
+  const leader = leaderId === null ? undefined : getHero(state, leaderId)
+  const steadiness = leader ? heroSteadiness(leader) : 0
+  next.morale = moraleAfter(morale, lostShare, surrounded, false, steadiness)
+  if (played.heroFell) next.morale = Math.max(0, next.morale - HERO_FALL_MORALE)
+  played.morale = Math.round(next.morale)
+  if (next.morale <= 0 && !allyFallen(next)) {
+    played.routed = true
+    next.routed = true
+    return true
+  }
+  return false
+}
+
+/** Le cône de flammes d'un dragon (son groupe), de la force de sa nature. */
+function flamesOf(dragon: Stack, nature: DragonNatureDef | null): Stack {
+  return { ...dragon, attack: dragon.attack * DRAGON_BREATH_POWER * (nature?.breath ?? 1) }
+}
+
 function playRound(state: GameState, battleId: number, at: number): GameState {
   const battle = getBattle(state, battleId)
   if (!battle) return state
@@ -4467,18 +4656,7 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     let damage = 0
     if (skill.strike) {
       const index = UNIT_IDS.length
-      const own = groups.get(ally.ref)!.stacks[index]
-      const stats = own.stats ?? statsOf(own)
-      const blow: Stack = {
-        ...own,
-        attack: own.attack * skill.strike.power * power,
-        stats: {
-          ...stats,
-          magic: skill.strike.magic ?? stats.magic,
-          pierce: skill.strike.pierce ?? stats.pierce,
-          sure: skill.strike.sure ?? stats.sure,
-        },
-      }
+      const blow = skillBlow(groups.get(ally.ref)!.stacks[index], skill.strike, power)
       const blows = touched.map((foe) => {
         const luck = [state.seed, battle.id, round, ally.ref, 'compétence', foe.ref]
         const result = strike([blow], [current.get(ally.ref)![index]], groups.get(foe.ref)!.stacks, current.get(foe.ref)!, roundCap(foe.start), luck)
@@ -4512,10 +4690,7 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
 
   // Combien un combattant a encore de monde debout (un héros attire les coups comme plusieurs) : quand un
   // combattant en frappe plusieurs, ses coups se partagent d'après ce nombre.
-  const presenceOf = (ref: string) => {
-    const { stacks } = groups.get(ref)!
-    return total(counts(stacks, current.get(ref)!).map((count, j) => count * (stacks[j].presence ?? 1)))
-  }
+  const presenceOf = (ref: string) => presence(groups.get(ref)!.stacks, current.get(ref)!)
 
   // La largeur d'un pan : combien de soldats au corps à corps s'y battent à la fois.
   const width = frontRank(state)
@@ -4529,35 +4704,23 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
       // n'en reçoit plus). Chacun touche un de ses pans.
       const opponents = opponentsOf(battle, fighter)
       const weights = opponents.map((opponent) => presenceOf(opponent.ref))
-      const people = total(weights)
-      if (people <= 0) continue
+      if (total(weights) <= 0) continue
       const from = groups.get(fighter.ref)!
-      // Au corps à corps, seul le premier rang de chaque pan au contact se bat : `width` soldats au plus par
-      // pan, partagés également entre les pans (chaque pan frappe l'ennemi qui lui fait face) ; les autres
-      // attendent. Les archers, les mages, le héros, le dragon et les gardes tirent par-dessus : ils frappent
-      // tous, et leurs coups se partagent entre les adversaires selon leur nombre.
-      const standing = counts(from.stacks, current.get(fighter.ref)!)
-      const pans = weights.filter((weight) => weight > 0).length
-      const melee = total(from.stacks.map((stack, i) => (stack.front ? standing[i] : 0)))
-      const engaged = melee > 0 ? Math.min(1, (pans * width) / melee) : 0
+      const shareOf = sharesOf(from.stacks, current.get(fighter.ref)!, weights, width)
       // Le dragon qui crache son cône ne mord pas : c'est le dernier groupe de son camp.
       const bite = breathing.has(fighter.ref) ? from.stacks.length - 1 : -1
       opponents.forEach((opponent, k) => {
         if (weights[k] <= 0) return
         const aimed = opponent.ref === fighter.target
         const factor = factorOf(fighter, aimed ? flankBonus(relativeSlot(battle, fighter)) : 0)
-        const striking = from.stacks.map((stack, i) => ({
-          ...stack,
-          attack: i === bite || (stack.stats?.speed ?? 2) !== speed ? 0 : stack.attack * factor,
-        }))
+        const striking = strikingAt(from.stacks, speed, factor, bite)
         if (striking.every((stack) => stack.attack <= 0)) return
         const cap = Math.max(0, roundCap(opponent.start) - dealtTo(fighter.ref, opponent.ref))
         const luck = aimed
           ? [state.seed, battle.id, round, fighter.ref, speed]
           : [state.seed, battle.id, round, fighter.ref, speed, 'riposte', opponent.ref]
         const into = groups.get(opponent.ref)!.stacks
-        const share = from.stacks.map((stack) => (stack.front ? engaged / pans : weights[k] / people))
-        const result = strike(striking, current.get(fighter.ref)!, into, current.get(opponent.ref)!, cap, luck, share)
+        const result = strike(striking, current.get(fighter.ref)!, into, current.get(opponent.ref)!, cap, luck, shareOf(k))
         blows.push({ from: fighter.ref, to: opponent.ref, result, extra: false })
       })
     }
@@ -4568,7 +4731,7 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
       const from = groups.get(ally.ref)!
       const last = from.stacks.length - 1
       if ((from.stacks[last].stats?.speed ?? 2) !== speed) continue
-      const flames: Stack = { ...from.stacks[last], attack: from.stacks[last].attack * DRAGON_BREATH_POWER * (nature?.breath ?? 1) }
+      const flames = flamesOf(from.stacks[last], nature)
       const burned = coneTargets(state, battle, ally, at, DRAGON_BREATH_TARGETS + (nature?.extraTargets ?? 0))
       let dealt = 0
       for (const foe of burned) {
@@ -4673,22 +4836,15 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
       }
     }
     const struck = counts(group.stacks, after)
-    // Ses soigneurs encore debout, s'ils ont assez de mana, rendent de la vie à ses troupes : des tombés se relèvent.
-    const { healed, casters: healers } = healTroops(ally, struck, after, 1 + techBonus(state, 'heal'))
-    const left = counts(group.stacks, after)
-    const health = emptyArmy()
-    const lost: Partial<Army> = {}
-    const raised: Partial<Army> = {}
-    UNIT_IDS.forEach((id, i) => {
-      health[id] = after[i]
-      if (before[i] > struck[i]) lost[id] = before[i] - struck[i]
-      if (left[i] > struck[i]) raised[id] = left[i] - struck[i]
-    })
-    // Ses lanceurs de sorts qui ont frappé de leur sort, ou soigné, le paient ; tous récupèrent un peu de mana.
-    const strikers = strikingCasters(UNIT_IDS, UNITS, ally.mana, before, opponentsOf(battle, ally).length > 0)
-    const spells = UNIT_IDS.filter((id) => strikers.includes(id) || healers.includes(id))
-    const mana = manaAfterRound(ally.mana, castersIn(ally.sent), spells, (id) => getUnit(id).spellCost ?? 0)
-    const drained = CASTER_IDS.filter((id) => before[UNIT_IDS.indexOf(id)] > 0 && !canCast(getUnit(id).spellCost, ally.mana[id]))
+    const { healed, left, health, lost, raised, spells, mana, drained } = afterBlows(
+      state,
+      ally,
+      group.stacks,
+      before,
+      struck,
+      after,
+      opponentsOf(battle, ally).length > 0,
+    )
     const taken = total(hits.get(ally.ref) ?? []) + poisonDamage
     const played: BattleRound = {
       dealt: Math.round(strikes.reduce((sum, s) => (s.from === ally.ref && !s.extra ? sum + s.damage : sum), 0)),
@@ -4698,38 +4854,19 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     }
     if (kills.has(ally.ref)) played.xp = Math.round((xpBy.get(ally.ref) ?? 0) * 100) / 100
     const breath = breaths.get(ally.ref)
-    if (breath) played.breath = { foes: breath.foes.length, damage: Math.round(breath.damage) }
     const skill = skills.get(ally.ref)
-    if (skill) played.skill = { foes: skill.foes, damage: Math.round(skill.damage) }
-    if (Math.round(healed) > 0) played.healed = Math.round(healed)
-    if (Object.keys(raised).length > 0) played.raised = raised
-    if (spells.length > 0) played.spells = spells
-    if (drained.length > 0) played.drained = drained
-    const critical = Math.round(crits.get(ally.ref) ?? 0)
-    if (critical > 0) played.crits = critical
-    const dodged = Math.round(evaded.get(ally.ref) ?? 0)
-    if (dodged > 0) played.evaded = dodged
+    noteDeeds(played, {
+      breath: breath && { foes: breath.foes.length, damage: breath.damage },
+      skill,
+      healed,
+      raised,
+      spells,
+      drained,
+      crits: crits.get(ally.ref) ?? 0,
+      evaded: evaded.get(ally.ref) ?? 0,
+    })
     if (Math.round(poisonDamage) > 0) played.poisoned = Math.round(poisonDamage)
-    let index = UNIT_IDS.length
-    let hero = ally.hero
-    if (hero) {
-      const standing = left[index] > 0
-      if (before[index] > 0 && !standing) played.heroFell = true
-      const rage = skill ? 0 : hero.rage
-      hero = { ...hero, health: after[index], rage: standing ? Math.min(RAGE_MAX, rage + RAGE_PER_ROUND) : rage }
-      index++
-    }
-    let siege = ally.siege
-    if (siege) {
-      played.guardsLost = before[index] - left[index]
-      siege = { ...siege, guardHealth: after[index] }
-      index++
-    }
-    let dragon = ally.dragon
-    if (dragon) {
-      if (before[index] > 0 && left[index] === 0) played.dragonFell = true
-      dragon = { ...dragon, health: after[index] }
-    }
+    const { hero, siege, dragon } = companionsAfter(ally, before, left, after, skill !== undefined, played)
     const flank = ally.target === null ? 'front' : flankOf(relativeSlot(battle, ally))
     if (flank !== 'front') played.flank = flank
     const attackers = battle.foes.filter((foe) => foe.target === ally.ref).length
@@ -4737,10 +4874,8 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     // Ceux contre qui elle a riposté (ceux qui la frappaient, sa cible mise à part), s'ils ont pris des coups.
     const riposte = new Set(strikes.filter((s) => s.from === ally.ref && !s.extra && s.to !== ally.target && s.damage > 0).map((s) => s.to))
     if (riposte.size > 0) played.riposte = riposte.size
-    // Son premier rang : ceux de ses soldats au corps à corps qui se sont battus, quand d'autres attendaient leur tour.
-    const melee = UNIT_IDS.reduce((sum, _, i) => (inFront(UNITS[i].family) ? sum + before[i] : sum), 0)
-    const fronting = Math.min(melee, opponentsOf(battle, ally).length * width)
-    if (fronting < melee) played.front = { engaged: fronting, melee }
+    const front = frontNote(before, opponentsOf(battle, ally).length, width)
+    if (front) played.front = front
     const surrounded = encircled(battle, ally.ref)
     if (surrounded) played.encircled = true
     // Les adversaires qu'elle combattait (sa cible, et ceux qui la frappaient) et qui s'enfuient.
@@ -4765,21 +4900,7 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
       inspired: boost,
       rounds: [...ally.rounds, played],
     }
-    // Le moral d'une armée (la cité n'en manque jamais) : ses pertes de la manche, soins compris, et
-    // l'encerclement, dont l'Esprit de son héros lui épargne une part ; et la chute de son héros.
-    if (ally.army !== null) {
-      const lostShare = ally.start > 0 ? (total(group.health) - total(after)) / ally.start : 0
-      const leaderId = getArmy(state, ally.army)?.hero ?? null
-      const leader = leaderId === null ? undefined : getHero(state, leaderId)
-      const steadiness = leader ? heroSteadiness(leader) : 0
-      next.morale = moraleAfter(morale.get(ally.ref) ?? ally.morale, lostShare, surrounded, false, steadiness)
-      if (played.heroFell) next.morale = Math.max(0, next.morale - HERO_FALL_MORALE)
-      played.morale = Math.round(next.morale)
-      if (next.morale <= 0 && !allyFallen(next)) {
-        played.routed = true
-        next.routed = true
-      }
-    }
+    armyMorale(state, next, morale.get(ally.ref) ?? ally.morale, group.health, after, surrounded, played)
     return next
   })
 
@@ -6297,18 +6418,7 @@ function playWarRound(
     let hit = 0
     if (skill.strike) {
       const index = UNIT_IDS.length
-      const self = groups[s].stacks[index]
-      const stats = self.stats ?? statsOf(self)
-      const blow: Stack = {
-        ...self,
-        attack: self.attack * skill.strike.power * power,
-        stats: {
-          ...stats,
-          magic: skill.strike.magic ?? stats.magic,
-          pierce: skill.strike.pierce ?? stats.pierce,
-          sure: skill.strike.sure ?? stats.sure,
-        },
-      }
+      const blow = skillBlow(groups[s].stacks[index], skill.strike, power)
       const blows = touched.map((k) => {
         const luck = [warId, round, s, 'compétence', k]
         const result = strike([blow], [current[s][index]], groups[k].stacks, current[k], roundCap(sides[k].fighter.start), luck)
@@ -6339,8 +6449,7 @@ function playWarRound(
   }
   // Combien un camp a encore de monde debout (un héros attire les coups comme plusieurs) : quand l'assaillant frappe
   // plusieurs défenseurs, ses coups se partagent d'après ce nombre.
-  const presenceOf = (k: number) =>
-    total(counts(groups[k].stacks, current[k]).map((count, j) => count * (groups[k].stacks[j].presence ?? 1)))
+  const presenceOf = (k: number) => presence(groups[k].stacks, current[k])
 
   // Les dragons qui crachent leur cône à cette manche : ils ne mordent pas.
   const breathing = sides.map((side, s) => fighting.includes(s) && breathes(side.fighter))
@@ -6352,14 +6461,9 @@ function playWarRound(
       if (stunned.has(s)) continue
       const opponents = opponentsOf(s)
       const weights = opponents.map(presenceOf)
-      const people = total(weights)
-      if (people <= 0) continue
+      if (total(weights) <= 0) continue
       const from = groups[s]
-      // Au corps à corps, seul le premier rang de chaque pan au contact se bat ; les autres tirent tous.
-      const standing = counts(from.stacks, current[s])
-      const pans = weights.filter((weight) => weight > 0).length
-      const melee = total(from.stacks.map((stack, i) => (stack.front ? standing[i] : 0)))
-      const engaged = melee > 0 ? Math.min(1, (pans * width) / melee) : 0
+      const shareOf = sharesOf(from.stacks, current[s], weights, width)
       const last = from.stacks.length - 1
       const bite = breathing[s] ? last : -1
       opponents.forEach((k, j) => {
@@ -6367,22 +6471,18 @@ function playWarRound(
         // Sa cible : un défenseur la frappe de sa place ; une riposte frappe de face.
         const aimed = j === 0
         const factor = factorOf(s, aimed && s !== 0 ? flankBonus(relative(s)) : 0)
-        const striking = from.stacks.map((stack, i) => ({
-          ...stack,
-          attack: i === bite || (stack.stats?.speed ?? 2) !== speed ? 0 : stack.attack * factor,
-        }))
+        const striking = strikingAt(from.stacks, speed, factor, bite)
         if (striking.every((stack) => stack.attack <= 0)) return
         const cap = Math.max(0, roundCap(sides[k].fighter.start) - dealt[s][k])
         const luck = aimed ? [warId, round, s, speed] : [warId, round, s, speed, 'riposte', k]
-        const share = from.stacks.map((stack) => (stack.front ? engaged / pans : weights[j] / people))
-        const result = strike(striking, current[s], groups[k].stacks, current[k], cap, luck, share)
+        const result = strike(striking, current[s], groups[k].stacks, current[k], cap, luck, shareOf(j))
         blows.push({ from: s, to: k, result, extra: false })
       })
       // Le cône de flammes, au temps du dragon : il touche la cible de son camp, puis les adversaires les plus proches,
       // chacun comme sous les coups d'un assaillant de plus.
       if (breathing[s] && (from.stacks[last].stats?.speed ?? 2) === speed) {
         const nature = dragonNature(sides[s].state)
-        const flames: Stack = { ...from.stacks[last], attack: from.stacks[last].attack * DRAGON_BREATH_POWER * (nature?.breath ?? 1) }
+        const flames = flamesOf(from.stacks[last], nature)
         const burned = opponents.slice(0, 1 + DRAGON_BREATH_TARGETS + (nature?.extraTargets ?? 0))
         let flamed = 0
         for (const k of burned) {
@@ -6432,22 +6532,16 @@ function playWarRound(
     const fighter = side.fighter
     const group = groups[s]
     const after = current[s]
-    // Ses soigneurs encore debout, s'ils ont assez de mana, rendent de la vie à ses troupes.
-    const { healed, casters: healers } = healTroops(fighter, struck[s], after, 1 + techBonus(side.state, 'heal'))
-    const standing = counts(group.stacks, after)
-    const health = emptyArmy()
-    const lost: Partial<Army> = {}
-    const raised: Partial<Army> = {}
-    UNIT_IDS.forEach((id, i) => {
-      health[id] = after[i]
-      if (before[s][i] > struck[s][i]) lost[id] = before[s][i] - struck[s][i]
-      if (standing[i] > struck[s][i]) raised[id] = standing[i] - struck[s][i]
-    })
     // Étourdi, il n'a pas frappé : ses lanceurs de sorts n'ont rien lancé.
-    const strikers = strikingCasters(UNIT_IDS, UNITS, fighter.mana, before[s], !stunned.has(s))
-    const spells = UNIT_IDS.filter((id) => strikers.includes(id) || healers.includes(id))
-    const mana = manaAfterRound(fighter.mana, castersIn(fighter.sent), spells, (id) => getUnit(id).spellCost ?? 0)
-    const drained = CASTER_IDS.filter((id) => before[s][UNIT_IDS.indexOf(id)] > 0 && !canCast(getUnit(id).spellCost, fighter.mana[id]))
+    const { healed, left, health, lost, raised, spells, mana, drained } = afterBlows(
+      side.state,
+      fighter,
+      group.stacks,
+      before[s],
+      struck[s],
+      after,
+      !stunned.has(s),
+    )
     const opponents = opponentsOf(s)
     const played: BattleRound = {
       dealt: Math.round(opponents.reduce((sum, k) => sum + dealt[s][k], 0)),
@@ -6459,36 +6553,9 @@ function playWarRound(
       played.enemyTroops = kills[s]
       played.xp = Math.round(xp[s] * 100) / 100
     }
-    const breath = breaths.get(s)
-    if (breath) played.breath = { foes: breath.foes, damage: Math.round(breath.damage) }
     const skill = skills.get(s)
-    if (skill) played.skill = { foes: skill.foes, damage: Math.round(skill.damage) }
-    if (Math.round(healed) > 0) played.healed = Math.round(healed)
-    if (Object.keys(raised).length > 0) played.raised = raised
-    if (spells.length > 0) played.spells = spells
-    if (drained.length > 0) played.drained = drained
-    if (Math.round(crits[s]) > 0) played.crits = Math.round(crits[s])
-    if (Math.round(evaded[s]) > 0) played.evaded = Math.round(evaded[s])
-    let index = UNIT_IDS.length
-    let hero = fighter.hero
-    if (hero) {
-      const up = standing[index] > 0
-      if (before[s][index] > 0 && !up) played.heroFell = true
-      const rage = skill ? 0 : hero.rage
-      hero = { ...hero, health: after[index], rage: up ? Math.min(RAGE_MAX, rage + RAGE_PER_ROUND) : rage }
-      index++
-    }
-    let siege = fighter.siege
-    if (siege) {
-      played.guardsLost = before[s][index] - standing[index]
-      siege = { ...siege, guardHealth: after[index] }
-      index++
-    }
-    let dragon = fighter.dragon
-    if (dragon) {
-      if (before[s][index] > 0 && standing[index] === 0) played.dragonFell = true
-      dragon = { ...dragon, health: after[index] }
-    }
+    noteDeeds(played, { breath: breaths.get(s), skill, healed, raised, spells, drained, crits: crits[s], evaded: evaded[s] })
+    const { hero, siege, dragon } = companionsAfter(fighter, before[s], left, after, skill !== undefined, played)
     // Un défenseur qui frappe de côté ou de dos ; l'assaillant que plusieurs frappent, et contre qui il a riposté.
     if (s !== 0) {
       const flank = flankOf(relative(s))
@@ -6499,10 +6566,8 @@ function playWarRound(
       if (riposte > 0) played.riposte = riposte
       if (surrounded) played.encircled = true
     }
-    // Son premier rang, quand tous ses soldats au corps à corps ne pouvaient pas se battre.
-    const melee = UNIT_IDS.reduce((sum, _, i) => (inFront(UNITS[i].family) ? sum + before[s][i] : sum), 0)
-    const fronting = Math.min(melee, opponents.length * width)
-    if (fronting < melee) played.front = { engaged: fronting, melee }
+    const front = frontNote(before[s], opponents.length, width)
+    if (front) played.front = front
     const boost = inspired[s]
     const updated: AllyFighter = {
       ...fighter,
@@ -6515,23 +6580,7 @@ function playWarRound(
       inspired: boost && boost.until > round ? boost : null,
       rounds: [...fighter.rounds, played],
     }
-    // Le moral d'une armée (la cité n'en manque jamais) : ses pertes de la manche, soins compris, et l'encerclement,
-    // dont l'Esprit de son héros lui épargne une part ; et la chute de son héros.
-    if (fighter.army !== null) {
-      const lostShare = fighter.start > 0 ? (total(group.health) - total(after)) / fighter.start : 0
-      // (Blessé, son héros la mène encore : son Esprit compte.)
-      const leaderId = getArmy(side.state, fighter.army)?.hero ?? null
-      const leader = leaderId === null ? undefined : getHero(side.state, leaderId)
-      const steadiness = leader ? heroSteadiness(leader) : 0
-      updated.morale = moraleAfter(morale[s], lostShare, s === 0 && surrounded, false, steadiness)
-      if (played.heroFell) updated.morale = Math.max(0, updated.morale - HERO_FALL_MORALE)
-      played.morale = Math.round(updated.morale)
-      if (updated.morale <= 0 && !allyFallen(updated)) {
-        played.routed = true
-        updated.routed = true
-        routed.add(s)
-      }
-    }
+    if (armyMorale(side.state, updated, morale[s], group.health, after, s === 0 && surrounded, played)) routed.add(s)
     side.fighter = updated
   }
   // Ceux qui fuient : chacun de leurs adversaires les voit s'enfuir.
