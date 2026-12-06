@@ -4,7 +4,7 @@
 // Dans les deux cas, l'écran fait avancer le temps chaque seconde, avec les règles du jeu.
 
 import { onMounted, onUnmounted, shallowRef } from 'vue'
-import { performAction, type Action, type WarRequest } from '../game/actions'
+import { performAction, type Action, type GarrisonRequest, type WarRequest } from '../game/actions'
 import type { Army, AttributeId, BuildingId, HeroId, RaceId, SlotId, SpellId, TechId, UnitId } from '../game/config'
 import { advance, newGame, type GameState, type Target } from '../game/rules'
 import {
@@ -15,6 +15,7 @@ import {
   serverNow,
   type GuildPage,
   type HolyView,
+  type PostMarch,
   type MapStructure,
   type Neighbour,
   type Session,
@@ -99,16 +100,18 @@ export function useGame() {
   }
 
   // Une bataille entre joueurs se joue sur le serveur, à l'arrivée de l'armée : une seconde après, on lui demande
-  // l'issue, pour la montrer aussitôt (une fois par attaque).
+  // l'issue, pour la montrer aussitôt (une fois par attaque) : celle de ses armées, de sa cité, des postes de sa guilde
+  // (où l'une de ses armées tient peut-être garnison). Un poste a pu tomber : on relit aussi la carte.
   const warsAsked = new Set<number>()
   function syncAfterWars(game: GameState) {
     const due = [
       ...game.armies.flatMap((army) => (army.war && army.war.result === null ? [army.war] : [])),
       ...game.incoming.filter((attack) => attack.result === null),
+      ...marches.value,
     ].filter((war) => now.value >= war.arriveAt + 1000 && !warsAsked.has(war.id))
     if (due.length === 0) return
     for (const war of due) warsAsked.add(war.id)
-    void sync()
+    void sync().then(() => refreshWorld())
   }
 
   // Deux onglets qui joueraient la même partie sans compte l'écraseraient chacun leur tour, à chaque
@@ -246,6 +249,8 @@ export function useGame() {
   const structures = shallowRef<MapStructure[]>([])
   /** Les lieux saints tenus par des guildes, ou que des guildes veulent prendre. */
   const holy = shallowRef<HolyView[]>([])
+  /** Les armées d'autres joueurs en marche sur les postes de sa guilde. */
+  const marches = shallowRef<PostMarch[]>([])
   let worldReadAt = 0
 
   async function refreshWorld() {
@@ -255,6 +260,23 @@ export function useGame() {
     neighbours.value = answer.cities
     structures.value = answer.structures ?? []
     holy.value = answer.holy ?? []
+    marches.value = answer.marches ?? []
+  }
+
+  /** Une armée part vers un endroit que seul le serveur connaît (une autre cité, un poste) : la partie change à sa réponse. */
+  async function sendArmy(request: (token: string) => Promise<{ game: GameState }>) {
+    if (!session || !state.value) return
+    if (offline.value) {
+      notice.value = 'Le serveur ne répond pas : ton armée n’est pas partie. Réessaie quand la connexion sera revenue.'
+      return
+    }
+    await enqueue(async () => {
+      if (!session) return
+      const response = await request(session.token)
+      if (lastInLine()) receive(response.game)
+    })
+    // Une garnison, une marche sur un poste : la carte le montre aussitôt.
+    void refreshWorld()
   }
 
   /** Applique un ordre du joueur, s'il est possible à cet instant. */
@@ -315,6 +337,7 @@ export function useGame() {
     neighbours.value = []
     structures.value = []
     holy.value = []
+    marches.value = []
     notice.value = message
     offline.value = false
     screen.value = 'account'
@@ -376,6 +399,7 @@ export function useGame() {
     neighbours,
     structures,
     holy,
+    marches,
     login: (name: string, password: string) => enter(() => server.login(name, password)),
     register: (name: string, password: string) => enter(() => server.register(name, password)),
     logout,
@@ -423,19 +447,13 @@ export function useGame() {
     march: (target: Target, troops: Army, hero: HeroId | null, dragon = false) =>
       perform({ type: 'march', target, troops, ...(hero ? { hero } : {}), ...(dragon ? { dragon: true } : {}) }),
     order: (army: number, target: Target) => perform({ type: 'order', army, target }),
-    /** Attaquer la cité d'un autre joueur : seul le serveur connaît les autres cités, la partie change à sa réponse. */
-    async attack(request: WarRequest) {
-      if (!session || !state.value) return
-      if (offline.value) {
-        notice.value = 'Le serveur ne répond pas : ton armée n’est pas partie. Réessaie quand la connexion sera revenue.'
-        return
-      }
-      await enqueue(async () => {
-        if (!session) return
-        const response = await server.war(session.token, request)
-        if (lastInLine()) receive(response.game)
-      })
-    },
+    /**
+     * Attaquer la cité d'un autre joueur, ou le poste d'une autre guilde : seul le serveur connaît les autres cités et
+     * les postes, la partie change à sa réponse.
+     */
+    attack: (request: WarRequest) => sendArmy((token) => server.war(token, request)),
+    /** Tenir garnison à un poste de sa guilde : le serveur vérifie le poste, la partie change à sa réponse. */
+    garrison: (request: GarrisonRequest) => sendArmy((token) => server.garrison(token, request)),
     dismiss: (troops: Army) => perform({ type: 'dismiss', troops }),
     heal: (troops: Army) => perform({ type: 'heal', troops }),
     /** Le mode d'essai, pour tester seul : seulement sans compte (le serveur refuse cet ordre). */

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NODE_KINDS, PATROL_RADIUS, WATCH_RADIUS, type CampId } from '../game/config'
 import { getInvasionTheme } from '../game/events'
 import { ENCAMPMENTS, GEOGRAPHY, MOUNTAINS } from '../game/geography'
+import { getPlace } from '../game/holy'
 import {
   aggroRadius,
   armyBattle,
@@ -29,6 +30,7 @@ import {
   siegeOf,
   sightRadius,
   targetPosition,
+  inGarrison,
   warPosition,
   warWalked,
   watchtowers,
@@ -41,7 +43,7 @@ import {
 } from '../game/rules'
 import { playerName } from './battleLog'
 import { getStructure, standing } from '../game/territory'
-import type { HolyView, MapStructure, Neighbour } from './api'
+import type { HolyView, MapStructure, Neighbour, PostMarch } from './api'
 import HealthBar from './HealthBar.vue'
 import MapEmoji from './MapEmoji'
 import MapGround from './MapGround.vue'
@@ -83,6 +85,8 @@ const props = defineProps<{
   guild: number | null
   /** Les lieux saints tenus par des guildes, ou que des guildes veulent prendre (en ligne). */
   holy: HolyView[]
+  /** Les armées d'autres joueurs en marche sur les postes de sa guilde (en ligne). */
+  marches?: PostMarch[]
 }>()
 
 /** L'insigne des chefs des grands campements, et de leur tour de guet. */
@@ -236,13 +240,16 @@ const places = computed(() =>
     .filter((place) => shown(place.position.x, place.position.y))
     .map((place) => {
       const target: Target = { type: 'place', place: place.id }
-      const holder = props.holy.find((view) => view.id === place.id)?.holder ?? null
+      const view = props.holy.find((entry) => entry.id === place.id)
+      const holder = view?.holder ?? null
       const ours = holder !== null && holder.id === props.guild
       return {
         ...place,
         target,
         holder,
         ours,
+        // Les armées de sa garnison, s'il y en a.
+        garrison: view?.garrison?.armies ?? 0,
         colour: holder ? (ours ? OWN_LAND.edge : OTHER_LANDS[holder.id % OTHER_LANDS.length].edge) : null,
         selected: isSelectedTarget(target) || isOrdered(target),
         flames: placeFlames(place.id),
@@ -327,10 +334,21 @@ const placed = computed(() => {
   return all
 })
 
-/** Où dessiner une armée : là où elle est (sur son chemin, si elle marche sur une autre cité), ou à sa place dans sa mêlée. */
+/**
+ * Où dessiner une armée : là où elle est (sur son chemin, si elle marche sur une autre cité ou vers sa garnison), ou à
+ * sa place dans sa mêlée.
+ */
 function armyPosition(army: FieldArmy): Point {
-  return placed.value.get(`army:${army.id}`) ?? (army.war ? warPosition(army.war, props.now) : army.position)
+  const fighting = placed.value.get(`army:${army.id}`)
+  if (fighting) return fighting
+  // Arrivée à sa garnison, elle se tient à côté de son poste, sans le cacher.
+  if (army.post && inGarrison(army, props.now)) return { x: army.post.place.x + GARRISON_OFFSET.x, y: army.post.place.y + GARRISON_OFFSET.y }
+  const journey = army.war ?? army.post
+  return journey ? warPosition(journey, props.now) : army.position
 }
+
+/** Où se tient une armée en garnison, par rapport à son poste : en bas à gauche, sous son badge. */
+const GARRISON_OFFSET = { x: -70, y: 40 }
 
 /** Ce qu'il reste à parcourir d'une marche de guerre : de là où en est l'armée jusqu'au bout de son chemin. */
 function marchLeft(war: Pick<WarMarch, 'route' | 'departAt' | 'arriveAt'>): string {
@@ -571,6 +589,8 @@ const structureSpots = computed(() =>
             tag: structure.tag,
             guildName: structure.guildName,
             allied: structure.guild === props.guild,
+            // Les armées de sa garnison, s'il y en a.
+            garrison: structure.garrison?.armies ?? 0,
             building: !standing(structure, props.now),
             left: Math.max(0, structure.endsAt - props.now),
             selected: props.selection?.kind === 'structure' && props.selection.id === structure.id,
@@ -736,8 +756,8 @@ const armies = computed(() =>
     return {
       key: army.id,
       ...armyPosition(army),
-      // En marche sur la cité d'un autre joueur : les épées croisées.
-      icon: army.war ? '⚔️' : STATUS_ICONS[army.status],
+      // En marche sur la cité d'un autre joueur (ou un poste) : les épées croisées ; en garnison, le bouclier.
+      icon: army.war ? '⚔️' : army.post ? '🛡️' : STATUS_ICONS[army.status],
       hero: army.hero === null ? null : getHeroDef(army.hero),
       size: armySize(army.troops),
       selected: props.selection?.kind === 'army' && props.selection.id === army.id,
@@ -759,12 +779,26 @@ const warPaths = computed(() =>
     army.war && army.war.arriveAt > props.now ? [{ key: army.id, points: marchLeft(army.war) }] : [],
   ),
 )
-const enemies = computed(() =>
-  props.state.incoming.map((attack) => {
+// Le reste du chemin de tes armées qui rejoignent leur garnison.
+const postPaths = computed(() =>
+  props.state.armies.flatMap((army) =>
+    army.post && army.post.arriveAt > props.now && army.post.leaveAt === null ? [{ key: army.id, points: marchLeft(army.post) }] : [],
+  ),
+)
+
+/** Un poste de sa guilde, d'après son nom sur le serveur (`structure:12`, `place:altar`) : « une de tes tours »… */
+function guildPostText(key: string): string {
+  if (key.startsWith('place:')) return getPlace(key.slice(6))?.name ?? 'un lieu saint de ta guilde'
+  const structure = props.structures.find((entry) => `structure:${entry.id}` === key)
+  return structure?.kind === 'fort' ? 'le fort de ta guilde' : 'une tour de ta guilde'
+}
+
+const enemies = computed(() => [
+  ...props.state.incoming.map((attack) => {
     const left = Math.max(0, attack.arriveAt - props.now)
     const name = playerName(attack.attacker)
     return {
-      key: attack.id,
+      key: `city-${attack.id}`,
       ...warPosition(attack, props.now),
       points: left > 0 ? marchLeft(attack) : '',
       name,
@@ -772,7 +806,23 @@ const enemies = computed(() =>
       label: left > 0 ? `L’armée de ${name} marche sur ta cité : elle arrive dans ${formatDuration(left)}` : `L’armée de ${name} est à tes portes`,
     }
   }),
-)
+  // Les armées d'autres joueurs en marche sur les postes de ta guilde.
+  ...(props.marches ?? [])
+    .filter((march) => march.route.length > 0 && march.arriveAt > props.now)
+    .map((march) => {
+      const left = march.arriveAt - props.now
+      const name = playerName(march.attacker)
+      const post = guildPostText(march.post)
+      return {
+        key: `post-${march.id}`,
+        ...warPosition(march, props.now),
+        points: marchLeft(march),
+        name,
+        sublabel: `arrive dans ${formatClock(left)}`,
+        label: `L’armée de ${name} marche sur ${post} : elle arrive dans ${formatDuration(left)}`,
+      }
+    }),
+])
 
 // Pendant un siège, les défenseurs de la cité : leur vie, et les coups qu'ils reçoivent.
 const cityFight = computed(() => {
@@ -967,6 +1017,7 @@ const battles = computed(() =>
     />
     <!-- Les marches de guerre : le chemin de tes armées vers une autre cité, et celui des armées qui viennent vers la tienne -->
     <polyline v-for="path in warPaths" :key="`war-${path.key}`" :points="path.points" class="war-path" />
+    <polyline v-for="path in postPaths" :key="`post-${path.key}`" :points="path.points" class="post-path" />
     <polyline v-for="enemy in enemies" v-show="enemy.points" :key="`enemy-path-${enemy.key}`" :points="enemy.points" class="raid-path enemy-path" />
 
     <!-- De très loin, les camps ne sont plus que des points, de la couleur de leur niveau (un chemin par niveau) -->
@@ -1012,7 +1063,7 @@ const battles = computed(() =>
       :class="{ selected: place.selected }"
       role="button"
       tabindex="0"
-      :aria-label="`${place.name} : un lieu saint${place.holder ? `, tenu par ${place.holder.name}` : ', tenu par ses gardiens'}`"
+      :aria-label="`${place.name} : un lieu saint${place.holder ? `, tenu par ${place.holder.name}` : ', tenu par ses gardiens'}${place.garrison ? `, gardé par ${place.garrison} armée${place.garrison > 1 ? 's' : ''}` : ''}`"
       :aria-pressed="place.selected"
       :data-target="JSON.stringify(place.target)"
       @click.stop="select({ kind: 'target', target: place.target })"
@@ -1026,6 +1077,11 @@ const battles = computed(() =>
         <MapEmoji class="emoji" :icon="place.icon" :size="place.kind === 'shrine' ? 64 : 84" />
         <MapEmoji v-if="place.holder" class="emoji" :icon="place.holder.emblem" :size="32" :x="54" :y="-34" />
         <MapEmoji v-if="place.flames !== null" :key="`place-burned-${place.flames}`" class="emoji flame-burst" icon="🔥" :size="56" />
+        <!-- Sa garnison : le nombre de ses armées -->
+        <g v-if="place.garrison > 0" transform="translate(-56 -34)">
+          <circle r="17" class="badge garrison-badge" />
+          <text class="badge-text">{{ place.garrison }}</text>
+        </g>
         <template v-if="lod === 'near'">
           <text class="map-label" y="74">{{ place.name }}</text>
           <text v-if="place.holder" class="map-sublabel place-holder-name" :class="{ allied: place.ours }" y="98">
@@ -1266,7 +1322,7 @@ const battles = computed(() =>
       :transform="`translate(${spot.x} ${spot.y})`"
       role="button"
       tabindex="0"
-      :aria-label="`${spot.name}, de la guilde ${spot.guildName}${spot.building ? ', en chantier' : ''}`"
+      :aria-label="`${spot.name}, de la guilde ${spot.guildName}${spot.building ? ', en chantier' : ''}${spot.garrison ? `, gardé par ${spot.garrison} armée${spot.garrison > 1 ? 's' : ''}` : ''}`"
       :aria-pressed="spot.selected"
       @click.stop="select({ kind: 'structure', id: spot.key })"
       @keydown.enter.prevent="select({ kind: 'structure', id: spot.key })"
@@ -1277,6 +1333,11 @@ const battles = computed(() =>
       <MapEmoji class="emoji structure-icon" :icon="spot.icon" :size="spot.fort ? 72 : 54" />
       <MapEmoji class="emoji" :icon="spot.emblem" :size="24" :x="spot.fort ? 38 : 28" :y="spot.fort ? -30 : -24" />
       <MapEmoji v-if="spot.building" class="emoji" icon="🔨" :size="24" :x="spot.fort ? -38 : -28" :y="spot.fort ? -30 : -24" />
+      <!-- Sa garnison : le nombre de ses armées -->
+      <g v-else-if="spot.garrison > 0" :transform="`translate(${spot.fort ? -40 : -30} ${spot.fort ? -30 : -24})`">
+        <circle r="17" class="badge garrison-badge" />
+        <text class="badge-text">{{ spot.garrison }}</text>
+      </g>
       <template v-if="lod === 'near'">
         <text class="map-label structure-name" :y="spot.fort ? 66 : 52">
           <tspan class="structure-tag">[{{ spot.tag }}] </tspan>{{ spot.fort ? 'Fort' : 'Tour' }}
@@ -1861,6 +1922,21 @@ const battles = computed(() =>
 
 /* Le chemin d'un raid jusqu'à la cité : une ligne rouge, qu'on voit de loin. */
 /* Le chemin d'une de tes armées vers la cité d'un autre joueur. */
+.post-path {
+  fill: none;
+  stroke: var(--heal);
+  stroke-width: 5;
+  stroke-dasharray: 4 14;
+  stroke-linecap: round;
+  opacity: 0.8;
+}
+
+.garrison-badge {
+  fill: var(--stone);
+  stroke: var(--heal);
+  stroke-width: 2.5;
+}
+
 .war-path {
   fill: none;
   stroke: var(--gilt);

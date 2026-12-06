@@ -13,8 +13,11 @@ import {
   getMonster,
   getNode,
   getUnit,
+  inGarrison,
   opponentsOf,
+  postText,
   raidArrival,
+  warGoalText,
   type AllyFighter,
   type ArmyStatus,
   type Band,
@@ -25,7 +28,7 @@ import {
   type Monsters,
   type Target,
 } from '../game/rules'
-import { foeName, playerName } from './battleLog'
+import { foeName } from './battleLog'
 
 /**
  * Ce qui est choisi sur la carte : une cible (camp, bande, gisement), une de tes armées, la cité d'un autre joueur
@@ -227,10 +230,15 @@ export function orderText(state: GameState, target: Target): string {
 /** Ce que fait une armée en ce moment. */
 export function armyStatusText(state: GameState, army: FieldArmy): string {
   const order = army.order
-  // En marche sur la cité d'un autre joueur, puis aux portes, le temps que la bataille se joue.
+  // En marche sur la cité d'un autre joueur (ou un poste), puis aux portes, le temps que la bataille se joue.
   if (army.war) {
-    const name = playerName(army.war.target)
-    return state.updatedAt < army.war.arriveAt ? `Marche sur la cité de ${name}` : `À l’assaut de la cité de ${name}`
+    const goal = warGoalText(army.war)
+    return state.updatedAt < army.war.arriveAt ? `Marche sur ${goal}` : `À l’assaut : ${goal}`
+  }
+  // En garnison à un poste de sa guilde, ou en chemin.
+  if (army.post) {
+    const post = postText(army.post)
+    return inGarrison(army, state.updatedAt) ? `En garnison : ${post}` : `Rejoint la garnison : ${post}`
   }
   switch (army.status) {
     case 'marching':

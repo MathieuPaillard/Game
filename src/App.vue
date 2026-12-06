@@ -20,6 +20,7 @@ const {
   neighbours,
   structures,
   holy,
+  marches,
   login,
   register,
   logout,
@@ -43,6 +44,7 @@ const {
   march,
   order,
   attack,
+  garrison,
   dismiss,
   heal,
   setTrial,
@@ -107,6 +109,7 @@ watch(
     :neighbours="neighbours"
     :structures="structures"
     :holy="holy"
+    :marches="marches"
     @upgrade="upgrade"
     @research="research"
     @train="train"
@@ -122,6 +125,7 @@ watch(
     @march="march"
     @order="order"
     @attack="attack"
+    @garrison="garrison"
     @dismiss="dismiss"
     @heal="heal"
     @trial="setTrial"

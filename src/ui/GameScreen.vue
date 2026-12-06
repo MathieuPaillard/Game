@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { WarRequest } from '../game/actions'
+import type { GarrisonRequest, WarRequest } from '../game/actions'
 import {
   DRAGON_EGG_ICON,
   RESOURCES,
@@ -44,11 +44,12 @@ import {
   skillPoints,
   protectedAmount,
   timeUntilFamine,
+  warGoalText,
   type GameState,
   type Target,
 } from '../game/rules'
 import AccountLine from './AccountLine.vue'
-import type { HolyView, MapStructure, Neighbour } from './api'
+import type { HolyView, MapStructure, Neighbour, PostMarch } from './api'
 import ArmyCard from './ArmyCard.vue'
 import type { AwayReport } from './away'
 import BuildingPanel from './BuildingPanel.vue'
@@ -84,7 +85,7 @@ import { getPlace } from '../game/holy'
 import type { Point } from './maps'
 import type { CitySelection, Panel } from './screen'
 import { STATUS_ICONS, armyStatusText, chasers, incomingRaids, type Selection } from './world'
-import { playerName, reportTitle } from './battleLog'
+import { foeName, playerName, reportTitle } from './battleLog'
 
 // L'écran de jeu, pensé pour le mode paysage : la carte (la cité, ou ses alentours) remplit l'écran.
 // Par-dessus : les ressources en haut, des boutons aux coins, et ce qui est en cours sur les côtés.
@@ -103,6 +104,8 @@ const props = defineProps<{
   structures: MapStructure[]
   /** Les lieux saints tenus par des guildes, ou que des guildes veulent prendre (en ligne). */
   holy: HolyView[]
+  /** Les armées d'autres joueurs en marche sur les postes de sa guilde (en ligne). */
+  marches: PostMarch[]
 }>()
 const emit = defineEmits<{
   upgrade: [building: BuildingId]
@@ -120,6 +123,7 @@ const emit = defineEmits<{
   march: [target: Target, troops: Army, hero: HeroId | null, dragon: boolean]
   order: [army: number, target: Target]
   attack: [request: WarRequest]
+  garrison: [request: GarrisonRequest]
   dismiss: [troops: Army]
   heal: [troops: Army]
   trial: [on: boolean]
@@ -295,9 +299,14 @@ function command(armyId: number, to: Target, forced = false) {
     flash('Ton armée se bat. Pour la dégager, touche « Battre en retraite ».')
     return
   }
-  // Une armée en marche sur une autre cité ne renonce que par son bouton : un toucher malheureux ne doit pas l'arrêter.
+  // Une armée en marche sur une autre cité (ou un poste) ne renonce que par son bouton, et une garnison ne se quitte que
+  // par le sien : un toucher malheureux ne doit pas les arrêter.
   if (army.war && !forced) {
-    flash('Ton armée marche sur une autre cité. Pour la rappeler, touche « Renoncer et rentrer ».')
+    flash(`Ton armée marche sur ${warGoalText(army.war)}. Pour la rappeler, touche « Renoncer et rentrer ».`)
+    return
+  }
+  if (army.post && !forced) {
+    flash('Ton armée tient garnison. Pour la rappeler, touche « Quitter la garnison ».')
     return
   }
   const check = checkOrder(props.state, armyId, to)
@@ -374,13 +383,15 @@ watch(
 )
 
 /**
- * Attaquer la cité d'un autre joueur : la demande passe par le serveur, qui seul connaît les autres cités. La nouvelle
- * armée (ou celle qu'on envoie) est choisie dès que la réponse arrive, pour qu'on la suive sur la carte.
+ * Attaquer la cité d'un autre joueur ou le poste d'une autre guilde, ou tenir garnison à un poste de la sienne : la
+ * demande passe par le serveur, qui seul connaît les autres cités et les postes. La nouvelle armée (ou celle qu'on
+ * envoie) est choisie dès que la réponse arrive, pour qu'on la suive sur la carte.
  */
-function attackCity(request: WarRequest) {
+function sendFar(request: WarRequest | GarrisonRequest, garrison = false) {
   if ('army' in request) open({ kind: 'army', id: request.army })
   else knownArmies = props.state.armies.map((army) => army.id)
-  emit('attack', request)
+  if (garrison && 'post' in request) emit('garrison', request)
+  else emit('attack', request as WarRequest)
 }
 
 // --- Ce qui est affiché par-dessus la carte ---
@@ -628,8 +639,10 @@ watch(
     if (done.length) flash(done.map((work) => work.done).join(' · '), true)
     // Une bataille contre un autre joueur, jouée par le serveur : son issue s'annonce.
     const since = before.reports[0]?.at ?? -Infinity
-    for (const report of state.reports.filter((r) => r.at > since && r.foe.type === 'player').slice(0, 2)) {
-      if (report.foe.type === 'player') flash(`⚔️ ${reportTitle(report)} : ${playerName(report.foe)}`, report.outcome === 'victory')
+    const wars = state.reports.filter((r) => r.at > since && (r.foe.type === 'player' || r.foe.type === 'post')).slice(0, 2)
+    for (const report of wars) {
+      const name = report.foe.type === 'player' ? playerName(report.foe) : foeName(report.foe)
+      flash(`${report.post ? '🛡️' : '⚔️'} ${reportTitle(report)} : ${name.replace(/^⚔️ /, '')}`, report.outcome === 'victory')
     }
     // Une pierre de passage gagnée (un objectif, un palier, un camp vaincu) s'annonce aussi.
     const found = state.travelStones - before.travelStones
@@ -650,7 +663,7 @@ const armies = computed(() =>
   props.state.armies.map((army) => ({
     id: army.id,
     // En marche sur la cité d'un autre joueur : les épées croisées.
-    icon: army.war ? '⚔️' : STATUS_ICONS[army.status],
+    icon: army.war ? '⚔️' : army.post ? '🛡️' : STATUS_ICONS[army.status],
     hero: army.hero === null ? null : getHeroDef(army.hero).icon,
     size: armySize(army.troops),
     status: armyStatusText(props.state, army),
@@ -767,6 +780,7 @@ onBeforeUnmount(() => {
             :neighbours="neighbours"
             :structures="structures"
             :holy="holy"
+            :marches="marches"
             :preview="preview"
             :guild="guildInfo?.id ?? null"
             @select="selectInWorld"
@@ -1051,6 +1065,8 @@ onBeforeUnmount(() => {
           :guild="guildInfo?.id ?? null"
           @march="(troops, hero, dragon) => march(target!, troops, hero, dragon)"
           @order="(army) => command(army, target!)"
+          @attack="sendFar"
+          @garrison="(request) => sendFar(request, true)"
         />
 
         <NeighbourCard
@@ -1059,10 +1075,20 @@ onBeforeUnmount(() => {
           :now="now"
           :city="neighbour"
           :guild="guildInfo?.id ?? null"
-          @attack="attackCity"
+          @attack="sendFar"
         />
 
-        <StructureCard v-else-if="structure" :state="state" :now="now" :structure="structure" @flash="flash" />
+        <StructureCard
+          v-else-if="structure"
+          :key="structure.id"
+          :state="state"
+          :now="now"
+          :structure="structure"
+          :structures="structures"
+          @flash="flash"
+          @attack="sendFar"
+          @garrison="(request) => sendFar(request, true)"
+        />
 
         <PlaceCard v-else-if="place" :state="state" :now="now" :place="place" :structures="structures" @flash="flash" />
 

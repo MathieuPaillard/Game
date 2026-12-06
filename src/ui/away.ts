@@ -1,6 +1,6 @@
 // Le résumé « Bon retour » : ce qui s'est passé pendant que le joueur n'était pas là.
 
-import { GUILD_TECHS, RESOURCES, RESOURCE_IDS, TRAVEL_STONE, type Resources } from '../game/config'
+import { FORT_HITS, GUILD_TECHS, RESOURCES, RESOURCE_IDS, TRAVEL_STONE, type Resources } from '../game/config'
 import {
   armySize,
   currentQuest,
@@ -17,6 +17,7 @@ import {
   getUnit,
   hospitalBeds,
   itemName,
+  postText,
   questDone,
   siegeOf,
   type BattleReport,
@@ -69,6 +70,11 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
     events.push(`Soins terminés : ${count} blessé${count > 1 ? 's ont' : ' a'} rejoint la garnison.`)
   }
   for (const report of after.reports.filter((r) => r.at > before.updatedAt).reverse()) {
+    // Une bataille pour un poste : ton armée contre la garnison d'une autre guilde, ou ta garnison attaquée.
+    if (report.foe.type === 'post' || (report.foe.type === 'player' && report.post)) {
+      events.push(postWarText(report))
+      continue
+    }
     // Une bataille contre un autre joueur : sa cité attaquée par une de tes armées, ou ta cité attaquée.
     if (report.foe.type === 'player') {
       events.push(warText(report, playerName(report.foe)))
@@ -89,6 +95,14 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
       continue
     }
     events.push(`${OUTCOME_NAMES[report.outcome]} contre : ${foesName(report)}${ambush}.`)
+  }
+  // Une garnison rappelée : son poste est tombé, a été démoli ou repris, ou tu as quitté ta guilde.
+  for (const army of before.armies) {
+    const was = army.post
+    const now = after.armies.find((a) => a.id === army.id)
+    if (was && now && now.post === null && was.leaveAt !== null) {
+      events.push(`🛡️ Ta garnison a quitté son poste (${postText(was)}) : il est perdu pour ta guilde. Ton armée rentre.`)
+    }
   }
   for (const army of before.armies) {
     if (after.armies.some((a) => a.id === army.id)) continue
@@ -215,6 +229,30 @@ function warText(report: BattleReport, name: string): string {
   }
   if (report.routed) return `⚔️ Déroute devant la cité de ${name} : à bout de moral, ton armée a fui.`
   return `⚔️ ${OUTCOME_NAMES[report.outcome]} devant la cité de ${name}.`
+}
+
+/** Une bataille pour un poste, en une phrase : vue de ton armée qui attaquait sa garnison, ou de ta garnison attaquée. */
+function postWarText(report: BattleReport): string {
+  const foe = report.foe
+  if (foe.type === 'player') {
+    const name = playerName(foe)
+    const post = report.post ? postText(report.post) : 'ton poste'
+    if (report.outcome === 'victory') return `🛡️ ${name} a attaqué ${post} : ta garnison l’a repoussé !`
+    if (report.routed || report.outcome === 'retreat') return `🛡️ ${name} a attaqué ${post} : à bout de moral, ta garnison a fui.`
+    if (report.outcome === 'defeat') return `🛡️ ${name} a vaincu ta garnison : ${post}.`
+    return `🛡️ ${name} a attaqué ${post}, sans vainqueur.`
+  }
+  if (foe.type !== 'post') return ''
+  const post = postText(foe)
+  if (report.war?.missed) return `⚔️ Ton armée n’a pas trouvé ${post} : il était tombé, démoli ou repris.`
+  if (report.outcome === 'victory') {
+    const fate = report.fate
+    if (foe.post.type === 'place') return `⚔️ Ton armée a chassé la garnison de [${foe.guild.tag}] : ${post}.`
+    if (fate?.fell) return `⚔️ Ton armée a abattu ${post}${foe.post.kind === 'fort' ? ', et tout le territoire de sa guilde avec lui' : ''} !`
+    return fate?.counted ? `⚔️ Ton armée a entamé ${post} : ${fate.hits} victoire${(fate.hits ?? 0) > 1 ? 's' : ''} sur ${FORT_HITS}.` : `⚔️ Victoire devant ${post}.`
+  }
+  if (report.routed) return `⚔️ Déroute devant ${post} : à bout de moral, ton armée a fui.`
+  return `⚔️ ${OUTCOME_NAMES[report.outcome]} devant ${post}.`
 }
 
 /** Une armée tombée dans un piège du grand campement. */

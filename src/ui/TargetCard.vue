@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
+import type { ArmyRequest, GarrisonRequest, WarRequest } from '../game/actions'
 import {
+  GARRISON_MAX_ARMIES,
   NODE_KINDS,
   RESOURCES,
   RESOURCE_IDS,
@@ -25,6 +27,11 @@ import {
   checkDragon,
   checkMarch,
   checkMarchSlot,
+  checkPostMarch,
+  checkPostOrder,
+  checkWarMarch,
+  checkWarOrder,
+  inGarrison,
   dragonLevel,
   gatherRate,
   getBand,
@@ -52,13 +59,16 @@ import {
   siegeOf,
   targetPosition,
   timeUntilFamine,
+  type Check,
   type GameState,
   type Monsters,
+  type PostOrder,
   type Target,
 } from '../game/rules'
 import { getInvasionTheme } from '../game/events'
 import { getPlace, guardianCamp, placeKind } from '../game/holy'
 import type { HolyView } from './api'
+import ArmySender from './ArmySender.vue'
 import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration } from './format'
@@ -81,7 +91,12 @@ const props = withDefaults(
   }>(),
   { holy: () => [], guild: null },
 )
-const emit = defineEmits<{ march: [troops: Army, hero: HeroId | null, dragon: boolean]; order: [army: number] }>()
+const emit = defineEmits<{
+  march: [troops: Army, hero: HeroId | null, dragon: boolean]
+  order: [army: number]
+  attack: [request: WarRequest]
+  garrison: [request: GarrisonRequest]
+}>()
 
 /** « de bois », « d’or » : le nom d'une ressource après « un gisement ». */
 function ofResource(id: keyof typeof RESOURCES): string {
@@ -188,6 +203,10 @@ const info = computed(() => {
       done: ownProgress(view, props.guild),
       // Tes victoires ici, depuis le début de ta partie.
       mine: props.state.stats.placeVictories[place.id] ?? 0,
+      // Sa garnison : les armées que les membres de la guilde qui le tient y ont postées.
+      garrison: view?.garrison ?? { armies: 0, troops: 0 },
+      defenders: view?.defenders ?? [],
+      position: { ...place.position },
     }
   }
   if (target.type === 'node') {
@@ -307,6 +326,43 @@ function send() {
   if (check.value.ok) emit('march', { ...selection }, hero.value, takeDragon.value)
 }
 
+// --- La garnison d'un lieu saint que tient une guilde : la tenir (la sienne), ou l'attaquer (une autre) ---
+
+/** Un lieu saint tenu montre ses gardiens, puis sa garnison dans un second onglet. */
+const tab = ref<'guardians' | 'garrison'>('guardians')
+const holdingGuild = computed(() => (info.value?.kind === 'place' ? info.value.holder : null))
+const garrisonTab = computed(() => holdingGuild.value !== null && tab.value === 'garrison')
+/** Tes armées qui gardent ce lieu, ou qui s'y rendent. */
+const posted = computed(() => {
+  const target = props.target
+  if (target.type !== 'place') return []
+  return props.state.armies
+    .filter((army) => army.post?.post.type === 'place' && army.post.post.place === target.place)
+    .map((army) => ({ id: army.id, size: armySize(army.troops), left: inGarrison(army, props.now) ? null : Math.max(0, army.post!.arriveAt - props.now) }))
+})
+const postPlace = computed(() => (info.value?.kind === 'place' ? info.value.position : { x: 0, y: 0 }))
+const postOrder = computed<PostOrder | null>(() => {
+  const holder = holdingGuild.value
+  if (!holder || props.target.type !== 'place') return null
+  return { post: { type: 'place', place: props.target.place }, guild: { id: holder.id, name: holder.name, tag: holder.tag }, place: postPlace.value }
+})
+const garrisonFull = computed(() => info.value?.kind === 'place' && info.value.defenders.length >= GARRISON_MAX_ARMIES)
+const checkStation = (troops: Army, chosen: HeroId | null, flying: boolean): Check =>
+  garrisonFull.value ? { ok: false, reason: 'La garnison est au complet' } : checkPostMarch(props.state, postPlace.value, troops, chosen, flying)
+const checkMove = (army: number): Check =>
+  !postOrder.value ? { ok: false, reason: 'Aucune guilde ne tient ce lieu' } : garrisonFull.value ? { ok: false, reason: 'La garnison est au complet' } : checkPostOrder(props.state, army, postOrder.value)
+const checkAssault = (troops: Army, chosen: HeroId | null, flying: boolean): Check =>
+  checkWarMarch(props.state, postPlace.value, troops, chosen, flying)
+const checkCharge = (army: number): Check => checkWarOrder(props.state, army, postPlace.value)
+
+function station(request: ArmyRequest) {
+  if (props.target.type === 'place') emit('garrison', { post: { place: props.target.place }, ...request })
+}
+
+function assaultGarrison(request: ArmyRequest) {
+  if (props.target.type === 'place') emit('attack', { post: { place: props.target.place }, ...request })
+}
+
 // --- Les armées déjà dehors : un geste suffit pour les envoyer ici ---
 
 const fieldArmies = computed(() =>
@@ -334,6 +390,21 @@ const fieldArmies = computed(() =>
       </div>
     </header>
 
+    <div v-if="info.kind === 'place' && info.holder" class="tabs card-tabs" role="tablist">
+      <button type="button" class="tab" role="tab" :aria-selected="tab === 'guardians'" @click="tab = 'guardians'">🏛️ Gardiens</button>
+      <button type="button" class="tab" role="tab" :aria-selected="tab === 'garrison'" @click="tab = 'garrison'">
+        🛡️ Garnison<template v-if="info.garrison.armies"> · {{ info.garrison.armies }}</template>
+      </button>
+    </div>
+
+    <template v-if="info.kind === 'place' && info.holder && !info.ours && info.garrison.armies > 0 && !garrisonTab">
+      <p class="warning" role="status">
+        🛡️ Une garnison de [{{ info.holder.tag }}] garde ce lieu : tant qu’elle s’y tient, les victoires des autres guildes
+        sur ses gardiens ne comptent pas. Vaincs-la d’abord (onglet Garnison).
+      </p>
+    </template>
+
+    <template v-if="!garrisonTab">
     <template v-if="info.kind === 'node'">
       <p>
         Un gisement {{ ofResource(info.resource) }} : il en reste
@@ -580,13 +651,89 @@ const fieldArmies = computed(() =>
         {{ info.kind === 'node' ? 'Récolter' : info.kind === 'band' && info.raid ? 'Intercepter' : 'Attaquer' }}
       </button>
     </div>
+    </template>
+
+    <!-- La garnison d'un lieu saint tenu -->
+    <template v-else-if="info.kind === 'place' && info.holder">
+      <p v-if="info.garrison.armies > 0" class="garrison">
+        🛡️ <strong>{{ info.garrison.armies }} armée{{ info.garrison.armies > 1 ? 's' : '' }}</strong> en garnison :
+        {{ formatAmount(info.garrison.troops) }} troupes.
+      </p>
+      <p v-else class="muted">🛡️ Personne ne le garde.</p>
+      <template v-if="info.ours">
+        <ul v-if="info.defenders.length" class="defenders">
+          <li v-for="(defender, i) in info.defenders" :key="i" :class="{ allied: defender.mine }">
+            {{ defender.name }} · {{ formatAmount(defender.troops) }} troupes<template v-if="defender.arriving"> · en chemin</template>
+          </li>
+        </ul>
+        <p v-for="army in posted" :key="army.id" class="allied">
+          Ton armée de {{ formatAmount(army.size) }} troupes
+          <template v-if="army.left === null">y tient garnison.</template>
+          <template v-else>y arrive dans {{ formatDuration(army.left) }}.</template>
+        </p>
+        <p class="muted">
+          Tant qu’une garnison de ta guilde le garde, les victoires des autres guildes sur ses gardiens ne comptent pas :
+          elles doivent d’abord la vaincre. Ses armées s’y battent ensemble, chacune avec les bonus de sa cité
+          ({{ GARRISON_MAX_ARMIES }} au plus). Les bandes laissent passer une armée qui rejoint sa garnison ; elle y reste
+          jusqu’à ce que tu la rappelles.
+        </p>
+        <ArmySender
+          :state="state"
+          :now="now"
+          :place="postPlace"
+          verb="Tenir garnison"
+          :form-id="`garrison-${info.key}`"
+          :check-new="checkStation"
+          :check-army="checkMove"
+          @send="station"
+        />
+      </template>
+      <template v-else>
+        <p class="muted">
+          La bataille se joue d’un coup, à l’arrivée de ton armée, contre toute la garnison de [{{ info.holder.tag }}] : ses
+          armées l’entourent. Victorieuse, ton armée la chasse du lieu, et reste devant : les victoires de ta guilde sur
+          ses gardiens comptent de nouveau, tant qu’aucune autre garnison n’y revient. Les bandes laissent passer une
+          armée qui marche sur un poste.
+        </p>
+        <ArmySender
+          :state="state"
+          :now="now"
+          :place="postPlace"
+          verb="Attaquer la garnison"
+          :form-id="`attack-${info.key}`"
+          :check-new="checkAssault"
+          :check-army="checkCharge"
+          @send="assaultGarrison"
+        />
+      </template>
+    </template>
   </article>
 </template>
 
 <style scoped>
+/* Les onglets d'une fiche : sous son en-tête, dans le cours du texte. */
+.card-tabs {
+  position: static;
+  margin: 0;
+  border-radius: 6px;
+}
+
 /* La fiche remplit le panneau : la barre d'action se pose en bas, et y reste quand il défile. */
 .target-card {
   flex: 1 0 auto;
+}
+
+.garrison strong {
+  color: var(--gilt);
+}
+
+.defenders {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .foes {

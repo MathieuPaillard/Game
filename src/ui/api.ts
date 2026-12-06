@@ -1,9 +1,9 @@
 // Les échanges avec le serveur du jeu (voir server/app.ts pour la liste des adresses).
 
-import type { Action, WarRequest } from '../game/actions'
+import type { Action, GarrisonRequest, WarRequest } from '../game/actions'
 import type { GuildRankId, GuildTechId, Point, RaceId, Resources, StructureKind } from '../game/config'
 import type { GuildResearch } from '../game/guilds'
-import type { GameState, HelpWork } from '../game/rules'
+import type { GameState, HelpWork, WarPlayer } from '../game/rules'
 import type { GuildStructure } from '../game/territory'
 
 /** L'adresse du serveur. Vide (le cas normal) : le serveur est sur le même site que le jeu. */
@@ -157,11 +157,44 @@ export interface Neighbour {
   guild: { id: number; name: string; tag: string; emblem: string } | null
 }
 
-/** Un fort ou une tour d'une guilde sur la carte, avec de quoi la reconnaître : son nom, son sigle, son blason. */
-export interface MapStructure extends GuildStructure {
+/** Ce qu'on voit de la garnison d'un poste : ses armées arrivées, et leurs troupes. */
+export interface GarrisonCount {
+  armies: number
+  troops: number
+}
+
+/** Une armée de la garnison d'un poste de sa guilde : son joueur, ses troupes, si elle est encore en chemin, si c'est la sienne. */
+export interface Defender {
+  name: string
+  troops: number
+  arriving: boolean
+  mine: boolean
+}
+
+/** Ce que montre la carte de la garnison d'un poste : pour tous, combien ; pour sa guilde, qui la tient. */
+export interface Garrisoned {
+  garrison: GarrisonCount
+  defenders?: Defender[]
+}
+
+/**
+ * Un fort ou une tour d'une guilde sur la carte, avec de quoi la reconnaître : son nom, son sigle, son blason ; et sa
+ * garnison.
+ */
+export interface MapStructure extends GuildStructure, Garrisoned {
   guildName: string
   tag: string
   emblem: string
+}
+
+/** L'armée d'un autre joueur en marche sur un poste de sa guilde (`structure:12`, `place:altar`) : son chemin, son heure. */
+export interface PostMarch {
+  id: number
+  attacker: WarPlayer
+  post: string
+  route: Point[]
+  departAt: number
+  arriveAt: number
 }
 
 /** Une guilde, telle qu'on la montre à côté d'un lieu saint. */
@@ -177,7 +210,7 @@ export interface GuildBadge {
  * tient, le renfort que lui ont donné ses membres, les compagnies qu'il faut vaincre pour le prendre, et les
  * guildes les plus avancées (et toujours la sienne).
  */
-export interface HolyView {
+export interface HolyView extends Garrisoned {
   id: string
   holder: (GuildBadge & { takenAt: number }) | null
   reinforcement: number
@@ -231,9 +264,20 @@ export const server = {
   act: (token: string, action: Action) =>
     call<{ ok: boolean; reason?: string; game: GameState; now: number }>('POST', 'game/actions', { token, body: action }),
   restart: (token: string) => call<void>('DELETE', 'game', { token }),
-  /** Autour de sa cité : celles des autres joueurs, et les forts et les tours des guildes. */
+  /**
+   * Autour de sa cité : celles des autres joueurs, les forts et les tours des guildes, les lieux saints, et les armées
+   * en marche sur les postes de sa guilde.
+   */
   world: (token: string) =>
-    call<{ cities: Neighbour[]; structures: MapStructure[]; holy: HolyView[]; now: number }>('GET', 'world', { token }),
-  /** Attaquer la cité d'un autre joueur : une nouvelle armée sort de la cité, ou une armée déjà dehors y marche. */
+    call<{ cities: Neighbour[]; structures: MapStructure[]; holy: HolyView[]; marches: PostMarch[]; now: number }>('GET', 'world', {
+      token,
+    }),
+  /**
+   * Attaquer la cité d'un autre joueur, ou le poste d'une autre guilde : une nouvelle armée sort de la cité, ou une armée
+   * déjà dehors y marche.
+   */
   war: (token: string, request: WarRequest) => call<{ game: GameState; now: number }>('POST', 'war', { token, body: request }),
+  /** Tenir garnison à un poste de sa guilde : une nouvelle armée, ou une armée déjà dehors. */
+  garrison: (token: string, request: GarrisonRequest) =>
+    call<{ game: GameState; now: number }>('POST', 'garrison', { token, body: request }),
 }

@@ -5,6 +5,8 @@ import {
   COUNTER_BONUS,
   DRAGON_FAMILY,
   ENCIRCLED_ATTACK_MALUS,
+  FORT_HITS,
+  FORT_HIT_GAP_SECONDS,
   MORALE_MAX,
   REAR_ATTACK_BONUS,
   SIDE_ATTACK_BONUS,
@@ -22,13 +24,15 @@ import {
   getHeroDef,
   getMonster,
   getUnit,
+  postText,
   type BattleReport,
   type Foe,
+  type GuildPost,
   type Outcome,
 } from '../game/rules'
 import { getInvasionTheme } from '../game/events'
 import { getPlace } from '../game/holy'
-import { formatAmount } from './format'
+import { formatAmount, formatDuration } from './format'
 
 /** L'issue d'une bataille, pour le titre d'un rapport. */
 export const OUTCOME_NAMES: Record<Outcome, string> = {
@@ -54,17 +58,39 @@ const DEFENSE_OUTCOME_NAMES: Record<Outcome, string> = {
   draw: 'Attaque sans vainqueur',
 }
 
+/** L'issue d'une attaque d'un autre joueur, vue d'une armée de la garnison du poste. */
+const GARRISON_OUTCOME_NAMES: Record<Outcome, string> = {
+  victory: 'Poste défendu',
+  defeat: 'Garnison vaincue',
+  retreat: 'Retraite',
+  draw: 'Attaque sans vainqueur',
+}
+
 /**
  * Le titre d'un rapport : « Victoire », « Défaite »… ou, pour un siège, « Raid repoussé », « Cité pillée »…, et pour
- * l'attaque d'un autre joueur, « Attaque repoussée » (et « Piège », « Déroute » pour une armée qui a fui, à bout de
- * moral, et « Cité introuvable » pour une armée qui n'a trouvé personne).
+ * l'attaque d'un autre joueur, « Attaque repoussée » ; « Poste défendu » pour une garnison, « Tour abattue », « Fort
+ * entamé » pour l'assaillant d'un poste (et « Piège », « Déroute » pour une armée qui a fui, à bout de moral, et
+ * « Cité introuvable », « Poste disparu » pour une armée qui n'a trouvé personne).
  */
 export function reportTitle(report: BattleReport): string {
   if (report.foe.type === 'trap') return 'Piège'
-  if (report.war?.missed) return 'Cité introuvable'
+  if (report.war?.missed) return report.foe.type === 'post' ? 'Poste disparu' : 'Cité introuvable'
   if (report.routed) return 'Déroute'
   if (report.siege && report.foe.type === 'player') return DEFENSE_OUTCOME_NAMES[report.outcome]
+  if (report.post && report.foe.type === 'player') return GARRISON_OUTCOME_NAMES[report.outcome]
+  if (report.foe.type === 'post' && report.outcome === 'victory') {
+    const fate = report.fate
+    if (report.foe.post.type === 'place') return 'Garnison vaincue'
+    if (fate?.fell) return report.foe.post.kind === 'fort' ? 'Fort abattu' : 'Tour abattue'
+    if (fate?.counted) return 'Fort entamé'
+  }
   return (report.siege ? SIEGE_OUTCOME_NAMES : OUTCOME_NAMES)[report.outcome]
+}
+
+/** Le poste d'une guilde, avec une majuscule : « La tour de [LYS] », « Le fort de [LYS] », ou le nom du lieu saint. */
+export function postTitle(target: GuildPost): string {
+  const text = postText(target)
+  return text[0].toUpperCase() + text.slice(1)
 }
 
 /** Un autre joueur : son nom, et le sigle de sa guilde (« Morgane [LYS] »). */
@@ -90,6 +116,7 @@ export function bandLabel(kind: BandKindId, level: number): string {
 export function foeName(foe: Foe): string {
   if (foe.type === 'trap') return 'Piège du grand campement'
   if (foe.type === 'player') return `⚔️ ${playerName(foe)}`
+  if (foe.type === 'post') return foe.post.type === 'place' ? `⚔️ Garnison de [${foe.guild.tag}] : ${postText(foe)}` : `⚔️ ${postTitle(foe)}`
   if (foe.type === 'camp') return getCampKind(foe.kind).name
   if (foe.type === 'place') return `Gardiens : ${getPlace(foe.place)?.name ?? 'un lieu saint'}`
   if (foe.assault) return `Grand assaut : ${bandLabel(foe.kind, foe.level)}`
@@ -149,6 +176,48 @@ function warEnding(report: BattleReport, name: string, count: number, length: st
   return endings[report.outcome]
 }
 
+/**
+ * La fin d'une bataille pour un poste : vue de ton armée qui attaquait la garnison d'une autre guilde (`foe` : le poste),
+ * ou de ton armée qui défendait le poste de la tienne (`report.post`, et l'assaillant, `name`).
+ */
+function postEnding(report: BattleReport, name: string, count: number, length: string): string {
+  const foe = report.foe
+  if (foe.type !== 'post') {
+    const endings: Record<Outcome, string> = {
+      victory: report.rounds.some((round) => round.fled)
+        ? `Poste défendu en ${length} : à bout de moral, l’armée ${of(name)} a fui.`
+        : `Poste défendu en ${length} : l’armée ${of(name)} est tombée.`,
+      defeat: `Après ${length}, ton armée est tombée : la garnison n’a pas tenu.`,
+      retreat: `Après ${length}, à bout de moral, ton armée a quitté son poste pour rentrer à ta cité.`,
+      draw: `Après ${length}, l’armée ${of(name)} renonce : ton armée garde son poste.`,
+    }
+    return endings[report.outcome]
+  }
+  const post = postText(foe)
+  if (report.war?.missed) return `${postTitle(foe)} n’était plus là (tombé, démoli ou repris) : ton armée attend sur place.`
+  const fate = report.fate
+  let won: string
+  if (foe.post.type === 'place') won = count === 0 ? `Personne ne gardait ${post} : ton armée attend devant.` : `Victoire en ${length} : la garnison de [${foe.guild.tag}] est chassée de ${post}.`
+  else {
+    const fallen = foe.post.kind === 'fort' ? 'Le fort est tombé, et tout le territoire de sa guilde avec lui.' : 'La tour est tombée, avec sa terre.'
+    const struck = fate?.fell
+      ? fallen
+      : fate?.counted
+        ? `Le fort est entamé : ${fate.hits} victoire${(fate.hits ?? 0) > 1 ? 's' : ''} sur ${FORT_HITS}.`
+        : `Le fort a déjà cédé une victoire il y a moins de ${formatDuration(FORT_HIT_GAP_SECONDS * 1000)} : il n’est pas entamé davantage.`
+    won = count === 0 ? `Personne ne gardait ${post}. ${struck}` : `Victoire en ${length} : sa garnison est vaincue. ${struck}`
+  }
+  const endings: Record<Outcome, string> = {
+    victory: won,
+    defeat: `Défaite en ${length} : ton armée est tombée devant la garnison de [${foe.guild.tag}].`,
+    retreat: report.routed
+      ? `Après ${length}, à bout de moral, ton armée a fui vers ta cité avec ses survivants.`
+      : `Après ${length}, ton armée s’est retirée.`,
+    draw: `Après ${length}, les deux camps se séparent sans vainqueur.`,
+  }
+  return endings[report.outcome]
+}
+
 /** « A », « A et B », « A, B et C ». */
 function andList(items: string[]): string {
   return items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} et ${items[items.length - 1]}`
@@ -195,8 +264,9 @@ export function describeBattle(report: BattleReport): BattleStory {
   // Pendant un siège, les gardes des Remparts se battent aux côtés des troupes de la cité.
   const siege = report.siege
   let guards = siege?.guards ?? 0
-  // Contre un autre joueur : ses troupes, au lieu de monstres.
+  // Contre un autre joueur (ou la garnison d'un poste) : ses troupes, au lieu de monstres.
   const opponent = report.foe.type === 'player' ? report.foe : null
+  const garrison = report.foe.type === 'post' ? report.foe : null
   const war = report.war
   const theirs = war ? UNIT_IDS.filter((id) => war.troops[id] > 0) : []
 
@@ -300,15 +370,20 @@ export function describeBattle(report: BattleReport): BattleStory {
           ? ` (de côté : +${Math.round(SIDE_ATTACK_BONUS * 100)} %)`
           : ''
     // Elle riposte contre ceux qui la frappent, sa cible mise à part.
+    const others = garrison ? ['l’autre armée', 'autres armées'] : ['la troupe de monstres', 'troupes de monstres']
     const riposte = round.riposte
-      ? `, en ripostant contre ${round.riposte > 1 ? `les ${round.riposte} troupes de monstres` : 'la troupe de monstres'} qui ${siege ? 'les' : 'la'} ${round.riposte > 1 ? 'frappent' : 'frappe'} aussi`
+      ? `, en ripostant contre ${round.riposte > 1 ? `les ${round.riposte} ${others[1]}` : others[0]} qui ${siege ? 'les' : 'la'} ${round.riposte > 1 ? 'frappent' : 'frappe'} aussi`
       : ''
-    // Ceux qui frappent : l'armée ou la cité de l'autre joueur, ou les monstres.
-    const strikers = opponent
-      ? siege
-        ? `L’armée ${of(opponent.name)} inflige`
-        : `La cité ${of(opponent.name)} inflige`
-      : `${round.attackers ? `Les ${round.attackers} troupes de monstres qui la frappent` : 'Les monstres'} infligent`
+    // Ceux qui frappent : l'armée ou la cité de l'autre joueur, la garnison d'un poste, ou les monstres.
+    const strikers = garrison
+      ? round.attackers
+        ? `Les ${round.attackers} armées de la garnison infligent`
+        : 'La garnison inflige'
+      : opponent
+        ? siege || report.post
+          ? `L’armée ${of(opponent.name)} inflige`
+          : `La cité ${of(opponent.name)} inflige`
+        : `${round.attackers ? `Les ${round.attackers} troupes de monstres qui la frappent` : 'Les monstres'} infligent`
     const encircled = round.encircled
       ? ` Encerclée, ton armée frappe moins fort (−${Math.round(ENCIRCLED_ATTACK_MALUS * 100)} %).`
       : ''
@@ -322,7 +397,11 @@ export function describeBattle(report: BattleReport): BattleStory {
     const poisoned = round.poisoned ? ` ☠️ Le poison ronge ton armée : ${formatAmount(round.poisoned)} points de vie.` : ''
     const morale = round.morale !== undefined && round.morale < MORALE_MAX ? ` Moral : ${round.morale}.` : ''
     const fled = round.fled
-      ? opponent
+      ? garrison
+        ? round.fled > 1
+          ? ` 🏳️ À bout de moral, ${round.fled} armées de la garnison s’enfuient !`
+          : ' 🏳️ À bout de moral, une armée de la garnison s’enfuit !'
+        : opponent
         ? ` 🏳️ À bout de moral, l’armée ${of(opponent.name)} s’enfuit !`
         : round.fled > 1
         ? ` 🏳️ Démoralisés, ${round.fled} groupes de monstres s’enfuient !`
@@ -345,6 +424,7 @@ export function describeBattle(report: BattleReport): BattleStory {
 
   const count = report.rounds.length
   const length = `${count} manche${count > 1 ? 's' : ''}`
+  if (garrison || (opponent && report.post)) return { advantages, rounds, ending: postEnding(report, opponent?.name ?? '', count, length) }
   if (opponent) return { advantages, rounds, ending: warEnding(report, opponent.name, count, length) }
   const endings: Record<Outcome, string> = siege
     ? {

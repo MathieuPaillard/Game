@@ -1,10 +1,13 @@
-// Prépare deux comptes voisins sur le serveur local, pour essayer tout de suite les attaques entre joueurs (il faut le
-// Château 10, des jours de jeu) : Arthur (humains), avec une grosse armée et Ysolde, et Morgane (elfes), avec ses
-// Remparts, un Hôpital, un Entrepôt, une garnison et un dragon. Le mot de passe des deux : motdepasse-royal.
+// Prépare deux comptes voisins sur le serveur local, pour essayer tout de suite les attaques entre joueurs et les
+// garnisons (il faut le Château 10, des jours de jeu) : Arthur (humains), avec une grosse armée et Ysolde, et Morgane
+// (elfes), avec ses Remparts, un Hôpital, un Entrepôt, une garnison et un dragon. Morgane a fondé les Lys [LYS], qui ont
+// un fort et une tour entre les deux cités ; une armée de Morgane garde la tour. Le mot de passe des deux :
+// motdepasse-royal.
 //
 // Usage : lancer le serveur (`npm run server`), puis, dans un autre terminal, `npm run essai-guerre`. Ensuite, ouvrir le
 // jeu (`npm run dev`) : se connecter en Arthur, et en Morgane dans une fenêtre de navigation privée (chaque fenêtre garde
-// sa session). Arthur touche la cité de Morgane, sur la grande carte, pour l'attaquer.
+// sa session). Arthur touche la cité de Morgane, sur la grande carte, pour l'attaquer ; ou la tour des Lys (puis leur
+// fort, une fois la tour abattue).
 // Réglages : SERVER_URL (http://localhost:3000 par défaut) et DATABASE_FILE (data/royaume.db), comme le serveur.
 //
 // Un compte qui existe déjà garde sa partie si son mot de passe n'est pas celui-ci : le script s'arrête sans rien changer.
@@ -13,6 +16,7 @@ import { openStore } from '../server/db.ts'
 import { nameKey } from '../server/auth.ts'
 import { dragonXpForLevel, marchDuration, type GameState } from '../src/game/rules.ts'
 import { restoreState } from '../src/game/save.ts'
+import { nearestBuildable } from '../src/game/territory.ts'
 
 const SERVER = process.env.SERVER_URL || 'http://localhost:3000'
 const DATABASE = process.env.DATABASE_FILE || 'data/royaume.db'
@@ -73,12 +77,40 @@ store.close()
 // Ysolde mène l'armée d'Arthur (si elle n'est pas déjà recrutée).
 await call('POST', '/api/game/actions', tokens.Arthur, { type: 'recruit', hero: 'ysolde' })
 
+// Les Lys : Morgane les fonde (si elle n'a pas encore de guilde). Leur fort et leur tour, finis, se dressent entre les
+// deux cités ; une armée de Morgane garde la tour.
+await call('POST', '/api/guilds', tokens.Morgane, { name: 'Les Lys', tag: 'LYS', emblem: '🌹', description: 'Pour l’essai des garnisons.', open: true })
+const page = await call('GET', '/api/guild', tokens.Morgane)
+const guild = page.data?.guild?.id as number | undefined
+if (guild && (page.data.structures ?? []).length === 0) {
+  const territory = openStore(DATABASE)
+  const morganeCity = restoreState(territory.loadGame(territory.findAccount(nameKey('Morgane'))!.id))!.city
+  // La tour au milieu ; le fort derrière elle, du côté de Morgane, assez près pour que la tour soit sur sa terre.
+  const towerSpot = nearestBuildable({ x: (morganeCity.x + arthur.city.x) / 2, y: (morganeCity.y + arthur.city.y) / 2 }, 500)
+  const away = Math.max(1, Math.sqrt((morganeCity.x - arthur.city.x) ** 2 + (morganeCity.y - arthur.city.y) ** 2))
+  const fortSpot =
+    towerSpot &&
+    nearestBuildable(
+      { x: towerSpot.x + ((morganeCity.x - arthur.city.x) / away) * 400, y: towerSpot.y + ((morganeCity.y - arthur.city.y) / away) * 400 },
+      150,
+    )
+  if (fortSpot && towerSpot) {
+    const now = Date.now()
+    territory.guilds.addStructure(guild, 'fort', fortSpot, now - 6 * 3600_000, now - 2 * 3600_000)
+    territory.guilds.addStructure(guild, 'tower', towerSpot, now - 2 * 3600_000, now - 3600_000)
+  }
+  territory.close()
+}
+const tower = guild ? ((await call('GET', '/api/guild', tokens.Morgane)).data?.structures ?? []).find((s: { kind: string }) => s.kind === 'tower') : null
+if (tower) await call('POST', '/api/garrison', tokens.Morgane, { post: { structure: tower.id }, troops: { warrior: 200, archer: 150 } })
+
 const world = await call('GET', '/api/world', tokens.Arthur)
 const morgane = (world.data?.cities ?? []).find((city: { name: string }) => city.name === 'Morgane')
 console.log('Arthur et Morgane sont prêts (mot de passe : motdepasse-royal).')
 if (morgane) {
   const seconds = Math.round(marchDuration(arthur, arthur.city, morgane) / 1000)
   console.log(`La cité de Morgane est à ${seconds} s de marche de celle d’Arthur : connecte-toi en Arthur, et touche-la sur la grande carte.`)
+  if (tower) console.log('La tour des Lys [LYS] se dresse entre vos deux cités, gardée par une armée de Morgane : Arthur peut l’attaquer.')
 } else {
   console.log('Arthur ne voit pas la cité de Morgane sur sa carte : elles sont trop loin l’une de l’autre.')
 }
