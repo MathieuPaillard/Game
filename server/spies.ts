@@ -24,7 +24,6 @@ import {
   type SpyOrder,
   type SpyResult,
 } from '../src/game/rules.ts'
-import { restoreState } from '../src/game/save.ts'
 import { fortHits } from '../src/game/territory.ts'
 import type { Account, Store } from './db.ts'
 import type { Garrisons } from './garrisons.ts'
@@ -39,16 +38,12 @@ function of(name: string): string {
 
 /** Les espionnages : ce que voient les éclaireurs à leur arrivée, et l'oubli de ceux qui ne partiront plus. */
 export function spies(store: Store, garrisons: Garrisons, wars: Wars) {
-  function stored(accountId: number): GameState | null {
-    return restoreState(store.loadGame(accountId))
-  }
-
   /**
    * Un espionnage arrivé : ce qu'a vu l'éclaireur, écrit dans la partie de celui qui l'a envoyé ; le joueur espionné en
    * est prévenu. Une cité partie (ou effacée), un poste tombé ou repris : l'éclaireur n'a trouvé personne.
    */
   function deliver(spy: Spy, now: number) {
-    const game = stored(spy.spyId)
+    const game = store.loadGame(spy.spyId)
     const scout = game?.scouts.find((entry) => entry.spy === spy.id)
     const account = store.accountById(spy.spyId)
     if (!game || !scout || !account) return
@@ -57,7 +52,7 @@ export function spies(store: Store, garrisons: Garrisons, wars: Wars) {
     const spotter = wars.player(account)
     const target = scout.target
     if (target.type === 'player') {
-      const city = spy.targetId === null ? null : stored(spy.targetId)
+      const city = spy.targetId === null ? null : store.loadGame(spy.targetId)
       if (spy.targetId === null || !city || city.city.x !== scout.place.x || city.city.y !== scout.place.y) {
         return seen({ type: 'missed' })
       }
@@ -148,7 +143,7 @@ export function spyRoutes(
     } else {
       if (request.target === account.id) return c.json({ error: 'C’est ta propre cité.' }, 409)
       const enemy = store.accountById(request.target)
-      const target = enemy && restoreState(store.loadGame(request.target))
+      const target = enemy && store.loadGame(request.target)
       if (!enemy || !target) return c.json({ error: 'Cette cité n’existe plus.' }, 404)
       const theirs = store.guilds.memberOf(enemy.id)
       if (mine && theirs && mine.guildId === theirs.guildId) return c.json({ error: 'C’est une cité de ta guilde.' }, 409)

@@ -64,7 +64,6 @@ import {
   type GameState,
 } from '../src/game/rules.ts'
 import { guildLink, linkGuild } from './holy.ts'
-import { restoreState } from '../src/game/save.ts'
 import {
   MAX_STRUCTURE_RADIUS,
   checkStructure,
@@ -138,7 +137,7 @@ export function guildRoutes(
 
   /** La partie d'un joueur, changée puis enregistrée telle quelle (null s'il n'a pas de partie). */
   function updateGame(accountId: number, now: number, change: (state: GameState) => GameState): GameState | null {
-    const game = restoreState(store.loadGame(accountId))
+    const game = store.loadGame(accountId)
     if (!game) return null
     const next = change(game)
     store.saveGame(accountId, next, now)
@@ -147,7 +146,7 @@ export function guildRoutes(
 
   /** La partie du joueur, pour la renvoyer avec la réponse (rien s'il n'en a pas). */
   function gameOf(accountId: number): { game?: GameState } {
-    const game = restoreState(store.loadGame(accountId))
+    const game = store.loadGame(accountId)
     return game ? { game } : {}
   }
 
@@ -203,7 +202,7 @@ export function guildRoutes(
     if (help.accountId === helper) return 'Tu ne peux pas t’aider toi-même.'
     if (help.helpers.includes(helper)) return 'Tu as déjà aidé pour ce travail.'
     if (help.helpers.length >= max) return 'Ce travail a reçu toutes les aides possibles.'
-    const game = restoreState(store.loadGame(help.accountId))
+    const game = store.loadGame(help.accountId)
     if (!game || !workInProgress(game, help.work, now, help.startedAt)) {
       guilds.deleteHelp(help.id)
       return 'Ce travail est déjà terminé.'
@@ -273,7 +272,7 @@ export function guildRoutes(
     const problem = checkGuildName(name) ?? checkTag(tag) ?? checkEmblem(emblem) ?? checkDescription(description)
     if (problem) return c.json({ error: problem }, 400)
     if (guilds.memberOf(account.id)) return c.json({ error: 'Tu es déjà dans une guilde.' }, 409)
-    const saved = restoreState(store.loadGame(account.id))
+    const saved = store.loadGame(account.id)
     if (!saved) return c.json({ error: 'Choisis d’abord ta race.' }, 409)
     const game = advance(saved, now)
     if (game.levels.castle < GUILD_CASTLE_LEVEL) {
@@ -507,7 +506,7 @@ export function guildRoutes(
     const { member, guild } = mine
     const work = parseHelpWork(field(body, 'work'))
     if (!work) return c.json({ error: 'Ce travail n’existe pas.' }, 400)
-    const game = restoreState(store.loadGame(member.accountId))
+    const game = store.loadGame(member.accountId)
     const current = game && workInProgress(game, work, now)
     if (!current) return c.json({ error: 'Ce travail est déjà terminé.' }, 409)
     const asked = guilds
@@ -557,7 +556,7 @@ export function guildRoutes(
     const { member, guild } = mine
     const gift = parseGift(field(body, 'resources'))
     if (!gift) return c.json({ error: 'Ce don n’est pas valable.' }, 400)
-    const saved = restoreState(store.loadGame(member.accountId))
+    const saved = store.loadGame(member.accountId)
     if (!saved) return c.json({ error: 'Choisis d’abord ta race.' }, 409)
     const game = advance(saved, now)
     const check = checkGift(game, gift)
@@ -610,7 +609,7 @@ export function guildRoutes(
     const place = pointField(body, MAP_SIZE)
     if (!isStructureKind(kind) || !place) return c.json({ error: 'Ce bâtiment n’est pas valable.' }, 400)
     // On ne bâtit que sur une terre qu'on a explorée.
-    const game = restoreState(store.loadGame(member.accountId))
+    const game = store.loadGame(member.accountId)
     const seen = game ? checkExplored(game, place, now) : { ok: false as const, reason: 'Choisis d’abord ta race' }
     if (!seen.ok) return c.json({ error: `${seen.reason}.` }, 409)
     const def = getStructure(kind)
@@ -653,7 +652,7 @@ export function guildRoutes(
     const { member, guild } = mine
     const target = pointField(body, MAP_SIZE)
     if (!target) return c.json({ error: 'Cet endroit n’est pas sur la carte.' }, 400)
-    const saved = restoreState(store.loadGame(member.accountId))
+    const saved = store.loadGame(member.accountId)
     if (!saved) return c.json({ error: 'Choisis d’abord ta race.' }, 409)
     const game = advance(saved, now)
     const check = checkTeleport(game)

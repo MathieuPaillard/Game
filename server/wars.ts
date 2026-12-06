@@ -42,7 +42,6 @@ import {
   type WarOrder,
   type WarPlayer,
 } from '../src/game/rules.ts'
-import { restoreState } from '../src/game/save.ts'
 import { fortSheltered, fortStrike } from '../src/game/territory.ts'
 import type { Account, Store } from './db.ts'
 import type { Garrisons } from './garrisons.ts'
@@ -82,15 +81,10 @@ export function wars(store: Store, garrisons: Garrisons) {
     return { account: account.id, name: account.name, tag: guild ? guild.tag : null }
   }
 
-  /** La partie d'un joueur telle qu'elle est enregistrée (null s'il n'en a pas). */
-  function stored(accountId: number): GameState | null {
-    return restoreState(store.loadGame(accountId))
-  }
-
   /** La cité attaquée oublie l'armée qui venait (elle a renoncé, ou il n'y a plus personne pour l'envoyer). */
   function forget(war: War, now: number) {
     if (war.defenderId === null) return
-    const defender = stored(war.defenderId)
+    const defender = store.loadGame(war.defenderId)
     if (defender?.incoming.some((entry) => entry.id === war.id)) {
       store.saveGame(war.defenderId, withDefense(defender, war.id, null), now)
     }
@@ -102,12 +96,12 @@ export function wars(store: Store, garrisons: Garrisons) {
    * (partie, ou effacée), ou plus le poste (tombé, démoli, repris), rentre sans combattre.
    */
   function deliver(war: War, now: number) {
-    const attacker = stored(war.attackerId)
+    const attacker = store.loadGame(war.attackerId)
     const army = attacker?.armies.find((candidate) => candidate.war?.id === war.id)
     if (!attacker || !army?.war) return forget(war, now)
     if (army.war.post) return deliverPost(war, attacker, army.id, army.war.post, army.war.arriveAt, now)
     const at = army.war.arriveAt
-    const defender = war.defenderId === null ? null : stored(war.defenderId)
+    const defender = war.defenderId === null ? null : store.loadGame(war.defenderId)
     const there =
       defender !== null &&
       defender.incoming.some((entry) => entry.id === war.id) &&
@@ -308,7 +302,7 @@ export function warRoutes(
     // Sur la cité d'un autre joueur, hors de sa guilde.
     if (request.target === account.id) return c.json({ error: 'C’est ta propre cité.' }, 409)
     const enemy = store.accountById(request.target)
-    const target = enemy && stored(request.target)
+    const target = enemy && store.loadGame(request.target)
     if (!enemy || !target) return c.json({ error: 'Cette cité n’existe plus.' }, 404)
     const theirs = store.guilds.memberOf(enemy.id)
     if (mine && theirs && mine.guildId === theirs.guildId) return c.json({ error: 'C’est une cité de ta guilde.' }, 409)
@@ -341,8 +335,4 @@ export function warRoutes(
     garrisons.reconcile(account.id, next)
     return c.json({ game: next, now })
   })
-
-  function stored(accountId: number): GameState | null {
-    return restoreState(store.loadGame(accountId))
-  }
 }

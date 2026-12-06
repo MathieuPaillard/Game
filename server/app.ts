@@ -35,7 +35,6 @@ import { advance, exploredAt, newGame, postKey, relocateCity, type GameState, ty
 import { MAX_STRUCTURE_RADIUS } from '../src/game/territory.ts'
 import { garrisonRoutes, garrisons } from './garrisons.ts'
 import { holyPlaces } from './holy.ts'
-import { restoreState } from '../src/game/save.ts'
 import {
   PASSWORD_HASHING,
   checkName,
@@ -194,7 +193,7 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
 
   /** La partie du joueur, ou null s'il n'a pas encore choisi sa race. */
   function loadGame(account: Account): GameState | null {
-    const game = restoreState(store.loadGame(account.id))
+    const game = store.loadGame(account.id)
     return game && ownPlace(account, game)
   }
 

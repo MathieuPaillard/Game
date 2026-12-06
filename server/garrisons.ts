@@ -26,7 +26,6 @@ import {
   type PostOrder,
   type WarPlayer,
 } from '../src/game/rules.ts'
-import { restoreState } from '../src/game/save.ts'
 import type { Account, Store } from './db.ts'
 import type { GarrisonRow } from './garrisonStore.ts'
 import { readJson, type Env } from './http.ts'
@@ -45,10 +44,6 @@ export interface GarrisonEntry extends GarrisonFighter {
 }
 
 export function garrisons(store: Store) {
-  function stored(accountId: number): GameState | null {
-    return restoreState(store.loadGame(accountId))
-  }
-
   /** La guilde de ce numéro, telle que la connaissent ses garnisons et ceux qui les attaquent. */
   function guildName(guildId: number): GuildName | null {
     const guild = store.guilds.findGuild(guildId)
@@ -83,7 +78,7 @@ export function garrisons(store: Store) {
     const byAccount = new Map<number, GarrisonRow[]>()
     for (const row of rows) byAccount.set(row.accountId, [...(byAccount.get(row.accountId) ?? []), row])
     for (const [accountId, own] of byAccount) {
-      let game = stored(accountId)
+      let game = store.loadGame(accountId)
       if (game) {
         for (const row of own) game = withPostLeave(game, row.armyId, at)
         store.saveGame(accountId, game, at)
@@ -142,7 +137,7 @@ export function garrisons(store: Store) {
       for (const row of store.garrisons.atPost(post)) {
         if (row.guildId !== guildId) continue
         if (!games.has(row.accountId)) {
-          const game = stored(row.accountId)
+          const game = store.loadGame(row.accountId)
           if (!game) continue
           games.set(row.accountId, game)
           advanced.set(row.accountId, advance(game, at))

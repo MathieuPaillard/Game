@@ -6,6 +6,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { GameState } from '../src/game/rules.ts'
 import type { Point } from '../src/game/config.ts'
+import { restoreState } from '../src/game/save.ts'
 import { GARRISON_TABLES, garrisonStore } from './garrisonStore.ts'
 import { GUILD_TABLES, TERRITORY_TABLES, guildStore } from './guildStore.ts'
 import { HOLY_TABLES, holyStore } from './holyStore.ts'
@@ -165,10 +166,10 @@ export function openStore(file: string) {
       sql.deleteOldSessions.run(before)
     },
 
-    /** La partie enregistrée (à relire avec restoreState), ou null s'il n'y en a pas. */
-    loadGame(accountId: number): unknown {
+    /** La partie enregistrée d'un joueur, relue par `restoreState` : null s'il n'en a pas, ou si elle est abîmée. */
+    loadGame(accountId: number): GameState | null {
       const row = sql.loadGame.get(accountId)
-      return row ? JSON.parse(String(row.state)) : null
+      return row ? restoreState(JSON.parse(String(row.state))) : null
     },
 
     saveGame(accountId: number, state: GameState, now: number) {

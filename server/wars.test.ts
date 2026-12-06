@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { WAR_CASTLE_LEVEL, WAR_RESPITE_SECONDS, type Army, type BuildingId, type Point } from '../src/game/config.ts'
 import { GEOGRAPHY } from '../src/game/geography.ts'
 import { advance, armySize, distance, emptyArmy, loadSize, type GameState } from '../src/game/rules.ts'
-import { restoreState } from '../src/game/save.ts'
 import { nameKey } from './auth.ts'
 import { richGame, T0, testServer } from './testServer.ts'
 
@@ -33,7 +32,7 @@ function accountId(server: Server, name: string): number {
 
 /** La partie d'un joueur, telle que le serveur l'a enregistrée. */
 function savedGame(server: Server, name: string): GameState {
-  return restoreState(server.store.loadGame(accountId(server, name)))!
+  return server.store.loadGame(accountId(server, name))!
 }
 
 /** Arthur et Morgane, voisins, chacun avec sa cité. */

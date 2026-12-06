@@ -3,7 +3,6 @@ import { CITY_SIGHT, SPY_CASTLE_LEVEL, type Army, type BuildingId, type Point } 
 import { emptyFog, reveal } from '../src/game/fog.ts'
 import { GEOGRAPHY } from '../src/game/geography.ts'
 import { advance, distance, emptyArmy, wallGuards, type GameState } from '../src/game/rules.ts'
-import { restoreState } from '../src/game/save.ts'
 import { buildable } from '../src/game/territory.ts'
 import { nameKey } from './auth.ts'
 import { richGame, T0, testServer } from './testServer.ts'
@@ -40,7 +39,7 @@ function accountId(server: Server, name: string): number {
 }
 
 function savedGame(server: Server, name: string): GameState {
-  return restoreState(server.store.loadGame(accountId(server, name)))!
+  return server.store.loadGame(accountId(server, name))!
 }
 
 /** Ces joueurs, chacun avec sa partie. Renvoie leurs jetons. */

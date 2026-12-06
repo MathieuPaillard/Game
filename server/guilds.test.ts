@@ -22,7 +22,6 @@ import {
 } from '../src/game/rules.ts'
 import { buildable, getStructure, territoryPlace } from '../src/game/territory.ts'
 import { getPlace, placeKind } from '../src/game/holy.ts'
-import { restoreState } from '../src/game/save.ts'
 import { nameKey } from './auth.ts'
 import { richGame, T0, testServer } from './testServer.ts'
 
@@ -56,7 +55,7 @@ async function guildOf(server: Server, tokens: Record<string, string>, guild: ob
 /** La partie d'un joueur, telle que le serveur l'a enregistrée. */
 function savedGame(server: Server, name: string): GameState {
   const account = server.store.findAccount(nameKey(name))
-  return restoreState(server.store.loadGame(account!.id))!
+  return server.store.loadGame(account!.id)!
 }
 
 /** Le numéro de compte d'un joueur. */

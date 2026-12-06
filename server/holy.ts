@@ -8,7 +8,6 @@ import { PLACE_REINFORCE_MAX } from '../src/game/config.ts'
 import { GEOGRAPHY, type Place } from '../src/game/geography.ts'
 import { companiesToTake, placeKind, type PlaceId } from '../src/game/holy.ts'
 import { scheduleGuild, type GameState, type GuildLink } from '../src/game/rules.ts'
-import { restoreState } from '../src/game/save.ts'
 import type { Store } from './db.ts'
 import type { Garrisons } from './garrisons.ts'
 import type { Guild } from './guildStore.ts'
@@ -55,7 +54,7 @@ export function holyPlaces(store: Store, garrisons: Garrisons) {
     if (!guild) return
     const places = store.holy.placesOf(guildId)
     for (const member of store.guilds.members(guildId)) {
-      const game = restoreState(store.loadGame(member.accountId))
+      const game = store.loadGame(member.accountId)
       if (game) store.saveGame(member.accountId, linkGuild(game, guild, places, now), now)
     }
   }

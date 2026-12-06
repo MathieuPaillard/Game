@@ -10,7 +10,6 @@ import {
 import { GEOGRAPHY } from '../src/game/geography.ts'
 import { getPlace } from '../src/game/holy.ts'
 import { advance, armySize, distance, emptyArmy, type GameState } from '../src/game/rules.ts'
-import { restoreState } from '../src/game/save.ts'
 import { buildable } from '../src/game/territory.ts'
 import { nameKey } from './auth.ts'
 import { richGame, T0, testServer } from './testServer.ts'
@@ -53,7 +52,7 @@ function accountId(server: Server, name: string): number {
 }
 
 function savedGame(server: Server, name: string): GameState {
-  return restoreState(server.store.loadGame(accountId(server, name)))!
+  return server.store.loadGame(accountId(server, name))!
 }
 
 /**

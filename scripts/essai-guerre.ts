@@ -15,7 +15,6 @@
 import { openStore } from '../server/db.ts'
 import { nameKey } from '../server/auth.ts'
 import { dragonXpForLevel, marchDuration, type GameState } from '../src/game/rules.ts'
-import { restoreState } from '../src/game/save.ts'
 import { nearestBuildable } from '../src/game/territory.ts'
 
 const SERVER = process.env.SERVER_URL || 'http://localhost:3000'
@@ -56,7 +55,7 @@ for (const [name, race] of [['Arthur', 'humans'], ['Morgane', 'elves']]) {
 const store = openStore(DATABASE)
 function change(name: string, edit: (game: GameState) => GameState): GameState {
   const account = store.findAccount(nameKey(name))!
-  const game = edit(restoreState(store.loadGame(account.id))!)
+  const game = edit(store.loadGame(account.id)!)
   store.saveGame(account.id, game, Date.now())
   return game
 }
@@ -84,7 +83,7 @@ const page = await call('GET', '/api/guild', tokens.Morgane)
 const guild = page.data?.guild?.id as number | undefined
 if (guild && (page.data.structures ?? []).length === 0) {
   const territory = openStore(DATABASE)
-  const morganeCity = restoreState(territory.loadGame(territory.findAccount(nameKey('Morgane'))!.id))!.city
+  const morganeCity = territory.loadGame(territory.findAccount(nameKey('Morgane'))!.id)!.city
   // La tour au milieu ; le fort derrière elle, du côté de Morgane, assez près pour que la tour soit sur sa terre.
   const towerSpot = nearestBuildable({ x: (morganeCity.x + arthur.city.x) / 2, y: (morganeCity.y + arthur.city.y) / 2 }, 500)
   const away = Math.max(1, Math.sqrt((morganeCity.x - arthur.city.x) ** 2 + (morganeCity.y - arthur.city.y) ** 2))
