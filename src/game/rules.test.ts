@@ -15,6 +15,7 @@ import {
 } from './events.ts'
 import { ENCAMPMENTS, GEOGRAPHY, MOUNTAINS, bandSpotsNear, campKindAt, campSpotsNear, levelOf, levelRange, nodeSpotsNear, raidGatesAround } from './geography.ts'
 import { getPlace, guardianCamp, placeEffects, placeKind, placeResource } from './holy.ts'
+import { emptyFog, isExplored, reveal } from './fog.ts'
 import {
   BUILDINGS,
   DRAGON_BREATH_EVERY,
@@ -167,6 +168,15 @@ import {
   WATCH_RADIUS,
   WAR_CASTLE_LEVEL,
   WAR_RESPITE_SECONDS,
+  ARMY_SIGHT,
+  CITY_SIGHT,
+  FOG_CELL,
+  MAX_SCOUT_REPORTS,
+  SCOUT_EXPLORE_RADIUS,
+  SCOUT_LEVEL_STEP,
+  SCOUT_SPEED,
+  SCOUT_SPEED_PER_LEVEL,
+  SPY_CASTLE_LEVEL,
 } from './config.ts'
 import {
   addResources,
@@ -363,6 +373,22 @@ import {
   type IncomingAttack,
   type PostOrder,
   type WarOrder,
+  checkExplored,
+  checkScout,
+  checkSpy,
+  checkSpyTarget,
+  exploredAt,
+  freeScouts,
+  scoutCount,
+  scoutPosition,
+  scoutSpeed,
+  sendScout,
+  spyCity,
+  spyPost,
+  startSpying,
+  withSpotted,
+  withSpyResult,
+  type SpyOrder,
 } from './rules.ts'
 
 const HOUR = 60 * 60 * 1000
@@ -483,6 +509,8 @@ function richGame(levels: Partial<Record<BuildingId, number>> = {}, troops: Part
   return {
     ...game,
     city: { ...CITY },
+    // La cité des tests voit ses alentours, comme une cité qui vient de naître là.
+    explored: reveal(emptyFog(), CITY, CITY_SIGHT),
     resources,
     levels: { ...game.levels, ...levels },
     troops: { ...game.troops, ...troops },
@@ -523,6 +551,7 @@ function withFood(food: number, troops: Partial<Army>): GameState {
   return {
     ...game,
     city: { ...CITY },
+    explored: reveal(emptyFog(), CITY, CITY_SIGHT),
     resources: { ...game.resources, food },
     troops: army(troops),
     bands: [],
@@ -2622,6 +2651,8 @@ function reach(game: GameState, quest: QuestDef): GameState {
     }
     case 'contracts':
       return { ...game, stats: { ...game.stats, contractsFilled: goal.count } }
+    case 'scouted':
+      return { ...game, stats: { ...game.stats, scouted: goal.count } }
   }
 }
 
@@ -5065,5 +5096,206 @@ describe('les garnisons', () => {
     for (let t = written.updatedAt + 1000; t <= at + 3000; t += 1000) step = advance(step, t)
     expectSameGame(jump, advance(step, at + 3000))
     expect(jump.reports[0].post).toEqual(TARGET)
+  })
+})
+
+describe('le brouillard de guerre et les éclaireurs', () => {
+  const RELAY = { scoutRelay: 1 }
+  const CENTER: Point = { x: WORLD.width / 2, y: WORLD.height / 2 }
+  /** Un endroit à 2 600 de la cité des tests, sur une terre libre qu'un chemin atteint, loin des grands campements. */
+  const FAR: Point = (() => {
+    for (let k = 0; k < 16; k++) {
+      const angle = (k * Math.PI) / 8
+      const point = { x: Math.round(CITY.x + 2600 * Math.cos(angle)), y: Math.round(CITY.y + 2600 * Math.sin(angle)) }
+      const inside = point.x > 200 && point.y > 200 && point.x < WORLD.width - 200 && point.y < WORLD.height - 200
+      if (!inside || !roomAround(point, 300)) continue
+      if (ENCAMPMENTS.some((def) => distance(def.center, point) < 2500)) continue
+      if (routeBetween(richGame(), CITY, point)) return point
+    }
+    throw new Error('Aucun endroit lointain accessible')
+  })()
+  /** La place de départ la plus proche de la cité des tests : la cité de Morgane. */
+  const ENEMY = GEOGRAPHY.starts
+    .filter((start) => distance(start, CITY) > 1)
+    .sort((a, b) => distance(a, CITY) - distance(b, CITY))[0]
+  const ARTHUR = { account: 1, name: 'Arthur', tag: null }
+  const MORGANE = { account: 2, name: 'Morgane', tag: 'LYS' }
+  const ORDER: SpyOrder = { id: 31, target: { type: 'player', ...MORGANE }, place: ENEMY }
+  const SPY_READY = { ...RELAY, castle: SPY_CASTLE_LEVEL }
+
+  it('une cité voit ses alentours dès sa fondation, et rien au-delà', () => {
+    const game = newGame('humans', T0, 1, CITY)
+    expect(isExplored(game.explored, CITY)).toBe(true)
+    expect(isExplored(game.explored, toward(CITY, CENTER, CITY_SIGHT - FOG_CELL))).toBe(true)
+    expect(isExplored(game.explored, toward(CITY, CENTER, CITY_SIGHT + FOG_CELL))).toBe(false)
+    expect(isExplored(game.explored, FAR)).toBe(false)
+    expect(checkExplored(game, ENEMY, T0).ok).toBe(true)
+    expect(checkExplored(game, FAR, T0)).toEqual({ ok: false, reason: 'Cet endroit est encore sous la brume : explore-le d’abord' })
+  })
+
+  it('une armée dissipe la brume autour d’elle, tout le long de son chemin', () => {
+    const out = quiet(startMarch(richGame({}, { warrior: 20 }), toPoint(FAR), army({ warrior: 20 }), T0))
+    const route = routeBetween(out, CITY, FAR)!
+    const middle = walk(route, routeLength(route) * 0.7)
+    expect(isExplored(out.explored, middle)).toBe(false)
+    const there = runUntil(out, (state) => state.armies[0]?.status === 'idle')
+    expect(isExplored(there.explored, middle)).toBe(true)
+    expect(isExplored(there.explored, FAR)).toBe(true)
+    expect(isExplored(there.explored, toward(FAR, CITY, -(ARMY_SIGHT - FOG_CELL)))).toBe(true)
+    expect(isExplored(there.explored, toward(FAR, CITY, -(ARMY_SIGHT + 2 * FOG_CELL)))).toBe(false)
+  })
+
+  it('le Relais des éclaireurs : un éclaireur de plus tous les cinq niveaux, et chaque niveau les presse', () => {
+    expect(scoutCount(richGame())).toBe(0)
+    expect(scoutCount(richGame(RELAY))).toBe(1)
+    expect(scoutCount(richGame({ scoutRelay: SCOUT_LEVEL_STEP }))).toBe(1)
+    expect(scoutCount(richGame({ scoutRelay: SCOUT_LEVEL_STEP + 1 }))).toBe(2)
+    expect(scoutCount(richGame({ scoutRelay: 4 * SCOUT_LEVEL_STEP + 1 }))).toBe(5)
+    expect(scoutSpeed(richGame(RELAY))).toBe(SCOUT_SPEED)
+    expect(scoutSpeed(richGame({ scoutRelay: 11 }))).toBeCloseTo(SCOUT_SPEED * (1 + 10 * SCOUT_SPEED_PER_LEVEL))
+  })
+
+  it('un éclaireur ne part pas sans Relais, ni hors de la carte, ni dans les montagnes', () => {
+    expect(checkScout(richGame(), FAR)).toEqual({ ok: false, reason: 'Construis d’abord le Relais des éclaireurs' })
+    const game = richGame(RELAY)
+    expect(checkScout(game, FAR).ok).toBe(true)
+    expect(checkScout(game, { x: -10, y: 50 })).toEqual({ ok: false, reason: 'Cet endroit est hors de la carte' })
+    expect(checkScout(game, CITY)).toEqual({ ok: false, reason: 'C’est ta propre cité' })
+    const rock = (() => {
+      for (let y = 100; y < WORLD.height; y += 100) {
+        for (let x = 100; x < WORLD.width; x += 100) if (insideAny({ x, y }, MOUNTAINS)) return { x, y }
+      }
+      throw new Error('Aucune montagne')
+    })()
+    expect(checkScout(game, rock)).toEqual({ ok: false, reason: 'Aucun éclaireur ne peut franchir ces montagnes' })
+  })
+
+  it('un éclaireur part explorer : les bandes le laissent passer, la brume se lève sur son chemin et autour de l’endroit, puis il rentre', () => {
+    // Une meute sur son chemin, qui attaquerait une armée.
+    const { game } = withBand(richGame(RELAY), onRoad(FAR, 0.6), { wolf: 50 })
+    const sent = sendScout(game, FAR, T0)
+    const scout = sent.scouts[0]
+    expect(scout).toMatchObject({ target: { type: 'point' }, spy: null, place: FAR, departAt: T0, arrived: false, result: null })
+    expect(scout.route).toEqual(routeBetween(game, CITY, FAR))
+    expect(freeScouts(sent)).toBe(0)
+    expect(checkScout(sent, FAR)).toEqual({ ok: false, reason: 'Ton éclaireur est déjà dehors' })
+    // Il arrive au milieu d'une seconde du monde, une fois son chemin parcouru, et rentre en autant de temps.
+    const length = routeLength(scout.route)
+    expect(scout.arriveAt % 1000).toBe(500)
+    expect(scout.arriveAt).toBeGreaterThanOrEqual(T0 + (length / SCOUT_SPEED) * 1000)
+    expect(scout.arriveAt).toBeLessThan(T0 + (length / SCOUT_SPEED) * 1000 + 1000)
+    expect(scout.returnAt - scout.arriveAt).toBe(Math.round((length / SCOUT_SPEED) * 1000))
+    // En route, la brume se lève sur ce qu'il a déjà parcouru (exploredAt) ; la partie l'inscrit à son arrivée.
+    const when = (walked: number) => T0 + (walked / length) * (scout.arriveAt - T0)
+    const mark = walk(scout.route, 1800)
+    expect(isExplored(exploredAt(sent, when(1400)), mark)).toBe(false)
+    expect(isExplored(exploredAt(sent, when(2000)), mark)).toBe(true)
+    expect(isExplored(advance(sent, scout.arriveAt - 1).explored, mark)).toBe(false)
+    const arrived = advance(sent, scout.arriveAt)
+    expect(isExplored(arrived.explored, mark)).toBe(true)
+    expect(isExplored(arrived.explored, toward(FAR, CITY, -(SCOUT_EXPLORE_RADIUS - FOG_CELL)))).toBe(true)
+    expect(isExplored(arrived.explored, toward(FAR, CITY, -(SCOUT_EXPLORE_RADIUS + 2 * FOG_CELL)))).toBe(false)
+    expect(arrived.scouts[0].arrived).toBe(true)
+    expect(arrived.stats.scouted).toBe(1)
+    expect(arrived.scoutReports[0]).toMatchObject({ kind: 'scout', id: scout.id, at: scout.arriveAt, place: FAR, result: null })
+    // Les bandes l'ont laissé passer.
+    expect(arrived.battles).toEqual([])
+    expect(arrived.bands[0].chase).toBeNull()
+    // Il rentre par le même chemin ; rentré, il peut repartir.
+    expect(scoutPosition(scout, (T0 + scout.arriveAt) / 2)).toEqual(walk(scout.route, length / 2))
+    expect(scoutPosition(scout, (scout.arriveAt + scout.returnAt) / 2)).toEqual(walk(scout.route, length / 2))
+    expect(scoutPosition(scout, scout.returnAt)).toEqual(CITY)
+    const home = advance(sent, scout.returnAt)
+    expect(home.scouts).toEqual([])
+    expect(freeScouts(home)).toBe(1)
+  })
+
+  it('son rapport dit les lieux saints qu’il a découverts', () => {
+    const game = richGame(RELAY)
+    const shrine = GEOGRAPHY.places
+      .filter((place) => place.zone === 1 && !isExplored(game.explored, place.position) && routeBetween(game, CITY, place.position))
+      .sort((a, b) => distance(a.position, CITY) - distance(b.position, CITY))[0]
+    const sent = sendScout(game, shrine.position, T0)
+    const arrived = advance(sent, sent.scouts[0].arriveAt)
+    const report = arrived.scoutReports[0]
+    expect(report.kind === 'scout' && report.found.places).toContain(shrine.id)
+    // Une fois la brume levée, un second passage n'y découvre plus rien.
+    const back = sent.scouts[0].returnAt
+    const resent = sendScout(advance(arrived, back), shrine.position, back)
+    const second = advance(resent, resent.scouts[0].arriveAt).scoutReports[0]
+    expect(second.kind === 'scout' && second.found).toEqual({ places: [], encampments: [] })
+  })
+
+  it('espionner une cité : il faut le Château des attaques, et ce qu’a vu l’éclaireur arrive avec lui', () => {
+    expect(checkSpy(richGame(RELAY), ENEMY)).toEqual({ ok: false, reason: `Il faut le Château niveau ${SPY_CASTLE_LEVEL} pour espionner un autre joueur` })
+    expect(checkSpy(richGame({ castle: SPY_CASTLE_LEVEL }), ENEMY)).toEqual({ ok: false, reason: 'Construis d’abord le Relais des éclaireurs' })
+    const game = richGame(SPY_READY)
+    expect(checkSpy(game, ENEMY).ok).toBe(true)
+    expect(checkSpy(game, CITY)).toEqual({ ok: false, reason: 'C’est ta propre cité' })
+    expect(checkSpyTarget(richGame({ castle: SPY_CASTLE_LEVEL - 1 })).ok).toBe(false)
+    expect(checkSpyTarget(richGame({ castle: SPY_CASTLE_LEVEL })).ok).toBe(true)
+    const sent = startSpying(game, ORDER, T0)
+    const scout = sent.scouts[0]
+    expect(scout).toMatchObject({ spy: ORDER.id, target: ORDER.target, place: ENEMY, result: null })
+    // Tant que le serveur n'a rien écrit, il attend là-bas : ni rapport, ni objectif.
+    const waiting = advance(sent, scout.arriveAt + 100)
+    expect(waiting.scoutReports).toEqual([])
+    expect(waiting.stats.scouted).toBe(0)
+    // Le serveur regarde la cité à son arrivée, et l'écrit dans la partie telle qu'elle était enregistrée.
+    const target = { ...withDragon(richGame({ castle: SPY_CASTLE_LEVEL, walls: 4, dragonRoost: 3 }, { warrior: 120, archer: 30 }), 3), city: { ...ENEMY } }
+    const there = advance(target, scout.arriveAt)
+    const seen = spyCity(there, scout.arriveAt)
+    expect(seen).toEqual({
+      type: 'city',
+      castle: SPY_CASTLE_LEVEL,
+      troops: army({ warrior: 120, archer: 30 }),
+      wounded: 0,
+      guards: wallGuards(there),
+      walls: 4,
+      dragon: { level: 3, nature: 'storm' },
+      armiesOut: 0,
+      plunder: warPlunder(there, Infinity),
+      shieldUntil: 0,
+    })
+    const told = advance(withSpyResult(sent, ORDER.id, seen), scout.arriveAt)
+    expect(told.scoutReports[0]).toMatchObject({ kind: 'scout', id: scout.id, at: scout.arriveAt, target: ORDER.target, result: seen })
+    expect(told.stats.scouted).toBe(1)
+    // Les rapports les plus anciens s'effacent.
+    expect(MAX_SCOUT_REPORTS).toBeGreaterThan(1)
+  })
+
+  it('espionner un poste : sa garnison, et ce qu’endure encore un fort', () => {
+    const posted = placeArmy(startMarch(richGame({}, { warrior: 40 }), toPoint(nearCity(300)), army({ warrior: 40 }), T0), nearCity(300))
+    const seen = spyPost([{ state: posted, army: posted.armies[0].id, player: MORGANE }], 4)
+    expect(seen).toEqual({ type: 'post', armies: [{ player: MORGANE, troops: army({ warrior: 40 }), hero: null, dragon: false }], hits: 4 })
+    expect(spyPost([], null)).toEqual({ type: 'post', armies: [], hits: null })
+  })
+
+  it('un espion repéré : le joueur espionné l’apprend à l’heure de son passage', () => {
+    const notice = { id: 31, at: T0 + 60_500, spy: ARTHUR }
+    const game = withSpotted(richGame(), notice)
+    expect(advance(game, notice.at - 1).scoutReports).toEqual([])
+    const told = advance(game, notice.at)
+    expect(told.scoutReports[0]).toEqual({ kind: 'spied', id: 31, at: notice.at, spy: ARTHUR })
+    expect(told.spotted).toEqual([])
+  })
+
+  it('une cité qui change de place voit ses nouveaux alentours, garde ce qu’elle avait exploré, et ses éclaireurs la rejoignent', () => {
+    const away = GEOGRAPHY.starts.find((start) => distance(start, CITY) > 3 * CITY_SIGHT)!
+    const sent = sendScout(richGame(RELAY), FAR, T0)
+    const moved = relocateCity(sent, away)
+    expect(moved.scouts).toEqual([])
+    expect(isExplored(moved.explored, CITY)).toBe(true)
+    expect(isExplored(moved.explored, away)).toBe(true)
+  })
+
+  it('d’un saut ou seconde par seconde, la brume se lève de même', () => {
+    const out = quiet(startMarch(sendScout(richGame(RELAY, { warrior: 20 }), FAR, T0), toPoint(FAR), army({ warrior: 20 }), T0))
+    const end = out.scouts[0].arriveAt + 2000
+    const jump = advance(out, end)
+    let step = out
+    for (let t = T0 + 1000; t <= end; t += 1000) step = advance(step, t)
+    expectSameGame(jump, advance(step, end))
+    expect(jump.explored).not.toBe(out.explored)
   })
 })

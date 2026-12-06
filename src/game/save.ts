@@ -2,9 +2,12 @@
 // version plus ancienne du jeu qui l'a enregistrée.
 
 import {
+  ARMY_SIGHT,
   CAMP_KINDS,
   CAMP_LOOT,
+  CITY_SIGHT,
   DRAGON_NATURES,
+  HEROES,
   GUILD_TECHS,
   ITEM_KINDS,
   RARITIES,
@@ -33,6 +36,7 @@ import { assaultAfter } from './events.ts'
 import { ENCAMPMENTS, GEOGRAPHY, soloStart } from './geography.ts'
 import { isPlaceId, knownPlaces } from './holy.ts'
 import { isStructureKind } from './territory.ts'
+import { emptyFog, isFog, reveal } from './fog.ts'
 import {
   CAMP_BASE_GROWTH,
   addResources,
@@ -68,7 +72,12 @@ import {
   type ManaPool,
   type Monsters,
   type Posting,
+  type Scout,
+  type ScoutReport,
+  type ScoutTarget,
   type Siege,
+  type SpyNotice,
+  type SpyResult,
   type Stats,
   type Training,
   type WarMarch,
@@ -138,8 +147,15 @@ type SavedHero = Omit<Hero, 'attributes' | 'restUntil' | 'equipment'> & {
   equipment?: Partial<Record<SlotId, Item>>
 }
 
-type SavedState = Partial<Omit<GameState, 'reports' | 'bands' | 'battles' | 'armies' | 'heroes'>> & {
+type SavedState = Partial<
+  Omit<GameState, 'reports' | 'bands' | 'battles' | 'armies' | 'heroes' | 'explored' | 'scouts' | 'scoutReports' | 'spotted'>
+> & {
   heroes?: SavedHero[]
+  /** Avant le brouillard de guerre et les éclaireurs, rien de tout cela. */
+  explored?: unknown
+  scouts?: unknown
+  scoutReports?: unknown
+  spotted?: unknown
   battles?: (Battle | OldBattle)[]
   armies?: SavedArmy[]
   /** Avant qu'il y ait plusieurs grands campements, le seul (`resetAt` null : aucun, comme dans les tests). */
@@ -328,6 +344,14 @@ export function restoreState(saved: unknown): GameState | null {
         war: isWar(army.war) ? { ...army.war, post: army.war.post ?? null } : null,
         post: isPosting(army.post) ? army.post : null,
       })),
+      // Avant le brouillard de guerre, rien n'était exploré : la cité voit ses alentours, et ses armées autour d'elles.
+      explored: isFog(state.explored) ? state.explored : startingFog(state.city ?? OLD_CITY, state.armies ?? []),
+      // Avant les éclaireurs, personne n'en avait envoyé ; un éclaireur, un rapport ou un espion abîmé est oublié.
+      scouts: Array.isArray(state.scouts) ? state.scouts.filter(isScout).map(restoreScout) : [],
+      scoutReports: Array.isArray(state.scoutReports) ? state.scoutReports.filter(isScoutReport).map(restoreScoutReport) : [],
+      spotted: Array.isArray(state.spotted)
+        ? state.spotted.filter(isSpyNotice).sort((a, b) => a.at - b.at || a.id - b.id)
+        : [],
       // Avant les attaques entre joueurs, personne ne marchait sur la cité, et elle n'avait jamais été pillée.
       incoming: Array.isArray(state.incoming) ? state.incoming.filter(isIncoming) : [],
       shieldUntil: finite(state.shieldUntil) ? (state.shieldUntil as number) : 0,
@@ -424,6 +448,7 @@ function isSound(state: GameState): boolean {
   const dragon = state.dragon
   return (
     [state.updatedAt, state.tickedAt, state.seed, state.nextId].every(finite) &&
+    isFog(state.explored) &&
     finite(state.travelStones) &&
     state.travelStones >= 0 &&
     isPoint(state.city) &&
@@ -589,6 +614,105 @@ function isPosting(value: unknown): value is Posting {
     ) &&
     (value.leaveAt === null || finite(value.leaveAt))
   )
+}
+
+/** La brume d'une partie d'avant le brouillard de guerre : la cité voit ses alentours, et ses armées dehors autour d'elles. */
+function startingFog(city: Point, armies: SavedArmy[]): string {
+  let fog = reveal(emptyFog(), city, CITY_SIGHT)
+  for (const army of armies) if (isPoint(army.position)) fog = reveal(fog, army.position, ARMY_SIGHT)
+  return fog
+}
+
+/** Ce qu'un éclaireur va voir : un endroit, la cité d'un autre joueur, ou un poste qui existe. */
+function isScoutTarget(value: unknown): value is ScoutTarget {
+  if (!isObject(value)) return false
+  if (value.type === 'point') return true
+  if (value.type === 'player') return isWarPlayer(value)
+  return value.type === 'post' && isGuildPost(value)
+}
+
+/** Ce qu'un éclaireur a vu en espionnant : une cité, la garnison d'un poste (des héros et des natures qui existent), ou personne. */
+function isSpyResult(value: unknown): value is SpyResult {
+  if (!isObject(value)) return false
+  if (value.type === 'missed') return true
+  if (value.type === 'city') {
+    const dragon = value.dragon
+    return (
+      [value.castle, value.wounded, value.guards, value.walls, value.armiesOut, value.shieldUntil].every(finite) &&
+      isCounts(value.troops) &&
+      isCounts(value.plunder) &&
+      (dragon === null ||
+        (isObject(dragon) && finite(dragon.level) && (dragon.nature === null || DRAGON_NATURES.some((nature) => nature.id === dragon.nature))))
+    )
+  }
+  return (
+    value.type === 'post' &&
+    finiteOrNull(value.hits) &&
+    Array.isArray(value.armies) &&
+    value.armies.every(
+      (army) =>
+        isObject(army) &&
+        isWarPlayer(army.player) &&
+        isCounts(army.troops) &&
+        typeof army.dragon === 'boolean' &&
+        (army.hero === null || HEROES.some((hero) => hero.id === army.hero)),
+    )
+  )
+}
+
+/** Ce qu'a vu un éclaireur, avec les troupes qu'une version plus ancienne ne comptait pas encore. */
+function restoreSpyResult(result: SpyResult): SpyResult {
+  if (result.type === 'city') return { ...result, troops: { ...emptyArmy(), ...result.troops } }
+  if (result.type === 'post') return { ...result, armies: result.armies.map((army) => ({ ...army, troops: { ...emptyArmy(), ...army.troops } })) }
+  return result
+}
+
+/** Un éclaireur dehors : ses heures, son chemin, ce qu'il va voir, et ce qu'il a vu. */
+function isScout(value: unknown): value is Scout {
+  return (
+    isObject(value) &&
+    [value.id, value.departAt, value.arriveAt, value.returnAt].every(finite) &&
+    finiteOrNull(value.spy) &&
+    isScoutTarget(value.target) &&
+    isPoint(value.place) &&
+    isRoute(value.route) &&
+    typeof value.arrived === 'boolean' &&
+    (value.result === null || isSpyResult(value.result))
+  )
+}
+
+function restoreScout(scout: Scout): Scout {
+  return scout.result ? { ...scout, result: restoreSpyResult(scout.result) } : scout
+}
+
+/** Un rapport d'éclaireur : ce qu'a vu un des tiens, ou un espion repéré. */
+function isScoutReport(value: unknown): value is ScoutReport {
+  if (!isObject(value) || !finite(value.id) || !finite(value.at)) return false
+  if (value.kind === 'spied') return isWarPlayer(value.spy)
+  return (
+    value.kind === 'scout' &&
+    isScoutTarget(value.target) &&
+    isPoint(value.place) &&
+    (value.result === null || isSpyResult(value.result)) &&
+    isObject(value.found) &&
+    Array.isArray(value.found.places) &&
+    Array.isArray(value.found.encampments)
+  )
+}
+
+/** Un rapport d'éclaireur relu : seulement les lieux saints et les grands campements qui existent encore. */
+function restoreScoutReport(report: ScoutReport): ScoutReport {
+  if (report.kind === 'spied') return report
+  return {
+    ...report,
+    result: report.result && restoreSpyResult(report.result),
+    found: { places: knownPlaces(report.found.places), encampments: report.found.encampments.filter(isEncampment) },
+  }
+}
+
+/** Un espion repéré dans la cité, que la partie apprendra à son heure. */
+function isSpyNotice(value: unknown): value is SpyNotice {
+  return isObject(value) && finite(value.id) && finite(value.at) && isWarPlayer(value.spy)
 }
 
 /** Une armée d'un autre joueur en marche sur la cité. */

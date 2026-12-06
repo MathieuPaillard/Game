@@ -165,6 +165,8 @@ export const CITY_PLOTS: Record<BuildingId, Point> = {
   hospital: { x: 300, y: 610 },
   // La Maison de la guilde, à l'ouest, au bout d'une route qui passe entre la Caserne et la Scierie.
   guildHall: { x: 200, y: 290 },
+  // Le Relais des éclaireurs, tout à l'ouest, à l'orée de la forêt, d'où partent les chemins vers la grande carte.
+  scoutRelay: { x: 150, y: 470 },
 }
 
 /** Dans la cité, on peut aussi toucher la garnison (les troupes au repos) et le quartier des héros. */
@@ -225,7 +227,15 @@ export const CITY_DECOR = {
     .filter(outsideWall)
     .filter(
       farFrom(
-        [CITY_PLOTS.sawmill, CITY_PLOTS.quarry, CITY_PLOTS.dragonRoost, CITY_PLOTS.warehouse, CITY_PLOTS.hospital, CITY_PLOTS.guildHall],
+        [
+          CITY_PLOTS.sawmill,
+          CITY_PLOTS.quarry,
+          CITY_PLOTS.dragonRoost,
+          CITY_PLOTS.warehouse,
+          CITY_PLOTS.hospital,
+          CITY_PLOTS.guildHall,
+          CITY_PLOTS.scoutRelay,
+        ],
         100,
       ),
     )

@@ -1,6 +1,7 @@
 // La base de données du serveur : un simple fichier SQLite, géré par Node.js lui-même.
 // Les comptes, les sessions (qui est connecté) et les parties ; puis les guildes (voir guildStore.ts), les lieux saints
-// (holyStore.ts), les attaques entre joueurs (warStore.ts) et les garnisons (garrisonStore.ts).
+// (holyStore.ts), les attaques entre joueurs (warStore.ts), les garnisons (garrisonStore.ts) et les espionnages
+// (spyStore.ts).
 
 import { DatabaseSync } from 'node:sqlite'
 import type { GameState } from '../src/game/rules.ts'
@@ -8,6 +9,7 @@ import type { Point } from '../src/game/config.ts'
 import { GARRISON_TABLES, garrisonStore } from './garrisonStore.ts'
 import { GUILD_TABLES, TERRITORY_TABLES, guildStore } from './guildStore.ts'
 import { HOLY_TABLES, holyStore } from './holyStore.ts'
+import { SPY_TABLES, spyStore } from './spyStore.ts'
 import { WAR_TABLES, warStore } from './warStore.ts'
 
 /**
@@ -56,6 +58,8 @@ const MIGRATIONS = [
   WAR_TABLES,
   // Les garnisons des postes des guildes, que les attaques visent aussi ; et les coups qu'encaisse le fort.
   GARRISON_TABLES,
+  // Les éclaireurs partis espionner la cité d'un autre joueur, ou le poste d'une autre guilde.
+  SPY_TABLES,
 ]
 
 /** La cité d'un autre joueur, sur la carte du monde partagé : son compte, son nom, sa place, son Château et sa guilde. */
@@ -193,8 +197,8 @@ export function openStore(file: string) {
       return row ? { x: Number(row.city_x), y: Number(row.city_y) } : null
     },
 
-    /** Les cités des autres joueurs autour d'une place, des plus proches aux plus lointaines. */
-    neighbours(place: Point, accountId: number, radius: number, max: number): Neighbour[] {
+    /** Les cités des autres joueurs autour d'une place, des plus proches aux plus lointaines : seulement celles que `seen` montre. */
+    neighbours(place: Point, accountId: number, radius: number, max: number, seen: (city: Point) => boolean = () => true): Neighbour[] {
       const rows = sql.neighbours.all(accountId, place.x - radius, place.x + radius, place.y - radius, place.y + radius)
       const near = rows
         .map((row) => ({
@@ -209,7 +213,7 @@ export function openStore(file: string) {
               : { id: Number(row.guild_id), name: String(row.guild_name), tag: String(row.tag), emblem: String(row.emblem) },
           distance: Math.sqrt((Number(row.city_x) - place.x) ** 2 + (Number(row.city_y) - place.y) ** 2),
         }))
-        .filter((city) => city.distance <= radius)
+        .filter((city) => city.distance <= radius && seen(city))
         .sort((a, b) => a.distance - b.distance || a.id - b.id)
         .slice(0, max)
       return near.map(({ distance: _distance, ...city }) => city)
@@ -230,6 +234,7 @@ export function openStore(file: string) {
 
     /** Les garnisons des postes des guildes. */
     garrisons: garrisonStore(db),
+    spies: spyStore(db),
 
     close() {
       db.close()

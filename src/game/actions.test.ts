@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseAction, parseGarrison, parseWar, performAction, type Action } from './actions.ts'
+import { parseAction, parseGarrison, parseSpy, parseWar, performAction, type Action } from './actions.ts'
 import { RESOURCE_IDS, type Army, type BuildingId } from './config.ts'
 import {
   claimQuest,
@@ -78,6 +78,7 @@ describe('parseAction', () => {
       { type: 'equip', item: 12, hero: 'faelan' },
       { type: 'unequip', hero: 'faelan', slot: 'jewel' },
       { type: 'salvage', item: 3 },
+      { type: 'scout', x: 1200, y: 830.5 },
       { type: 'claim', quest: 'castle2' },
       { type: 'cast', spell: 'harvest' },
       { type: 'order', army: 7, target: { type: 'city' } },
@@ -282,5 +283,29 @@ describe('parseWar et parseGarrison', () => {
     expect(parseGarrison({ target: 4, army: 3 })).toBeNull()
     expect(parseGarrison({ post: { structure: 12 }, target: 4, army: 3 })).toBeNull()
     expect(parseGarrison({ post: 'structure:12', army: 3 })).toBeNull()
+  })
+})
+
+describe('les éclaireurs', () => {
+  it('un éclaireur explore un endroit de la carte ; un espionnage vise une cité ou un poste, rien d’autre', () => {
+    expect(parseAction({ type: 'scout', x: -1, y: 10 })).toBeNull()
+    expect(parseAction({ type: 'scout', x: 10 })).toBeNull()
+    expect(parseSpy({ target: 4 })).toEqual({ target: 4 })
+    expect(parseSpy({ post: { structure: 12 } })).toEqual({ post: { structure: 12 } })
+    expect(parseSpy({ post: { place: 'altar' } })).toEqual({ post: { place: 'altar' } })
+    for (const bad of [{}, { target: 0 }, { target: 4, post: { structure: 12 } }, { target: 4, army: 2 }, { post: { place: 'nulle-part' } }, 'cité']) {
+      expect(parseSpy(bad)).toBeNull()
+    }
+  })
+
+  it('l’ordre d’explorer suit les règles', () => {
+    const game = richGame({ castle: 3, scoutRelay: 1 })
+    const place = { x: game.city.x + 1500, y: game.city.y }
+    const result = performAction(game, { type: 'scout', ...place }, T0 + 1000)
+    expect(result.ok && result.state.scouts.map((scout) => scout.place)).toEqual([place])
+    expect(performAction(richGame({ castle: 3 }), { type: 'scout', ...place }, T0 + 1000)).toMatchObject({
+      ok: false,
+      reason: 'Construis d’abord le Relais des éclaireurs',
+    })
   })
 })

@@ -6,6 +6,7 @@ import { counts, roundCap, statsOf, strike, total, type Stack, type StrikeResult
 import { chance } from './chance.ts'
 import {
   ENCAMPMENTS,
+  GEOGRAPHY,
   MOUNTAINS,
   bandSpotsNear,
   campKindAt,
@@ -21,6 +22,7 @@ import {
 } from './geography.ts'
 import { clear, findRoute, insideAny, routeLength, walk, type Polygon } from './terrain.ts'
 import { getPlace, guardianCamp, placeEffects, placeKind, type PlaceId } from './holy.ts'
+import { emptyFog, isExplored, reveal, revealRoute } from './fog.ts'
 import {
   assaultAfter,
   challengesAt,
@@ -262,6 +264,15 @@ import {
   CITY_CAMPS,
   ARMY_CAMPS,
   SLOTS,
+  ARMY_SIGHT,
+  CITY_SIGHT,
+  MAX_SCOUT_REPORTS,
+  SCOUT_EXPLORE_RADIUS,
+  SCOUT_LEVEL_STEP,
+  SCOUT_SIGHT,
+  SCOUT_SPEED,
+  SCOUT_SPEED_PER_LEVEL,
+  SPY_CASTLE_LEVEL,
 } from './config.ts'
 
 // --- L'état de la partie ---
@@ -545,6 +556,93 @@ export interface WarReport {
   missed?: true
   /** L'autre camp était la garnison d'un poste : chacune de ses armées (vide : personne ne le gardait). */
   armies?: GarrisonArmy[]
+}
+
+/** Ce qu'un éclaireur va voir : un endroit de la grande carte, la cité d'un autre joueur, ou le poste d'une autre guilde. */
+export type ScoutTarget = { type: 'point' } | ({ type: 'player' } & WarPlayer) | ({ type: 'post' } & GuildPost)
+
+/**
+ * Un éclaireur sorti du Relais des éclaireurs. Les bandes le laissent passer : sa place se lit sur son chemin, à
+ * l'heure (scoutPosition), et on sait dès son départ quand il arrivera. Arrivé, il dissipe la brume de son chemin et de
+ * l'endroit, ou il espionne (le serveur écrit ce qu'il a vu, `result`, comme l'issue d'une attaque) ; puis il rentre par
+ * le même chemin.
+ */
+export interface Scout extends Journey {
+  id: number
+  target: ScoutTarget
+  /** Le numéro de l'espionnage sur le serveur ; null pour une exploration. */
+  spy: number | null
+  /** L'endroit où il va. */
+  place: Point
+  /** Arrivé : la brume de son chemin s'est levée, et son rapport est écrit. */
+  arrived: boolean
+  /** L'heure où il sera rentré au Relais, son travail fait. */
+  returnAt: number
+  /** Ce qu'il a vu en espionnant, une fois que le serveur l'a écrit ; null avant, et pour une exploration. */
+  result: SpyResult | null
+}
+
+/** Ce qu'un éclaireur a vu en espionnant : une cité, la garnison d'un poste, ou personne (la cité était partie, le poste tombé). */
+export type SpyResult = CitySpy | PostSpy | { type: 'missed' }
+
+/** Ce qu'un éclaireur a vu d'une cité, à son arrivée. */
+export interface CitySpy {
+  type: 'city'
+  /** Le niveau de son Château. */
+  castle: number
+  /** Ses troupes dans la cité (celles qui la défendraient), et ses blessés à l'Hôpital. */
+  troops: Army
+  wounded: number
+  /** Les gardes de ses Remparts, et leur niveau. */
+  guards: number
+  walls: number
+  /** Son dragon, s'il est dans son aire et en forme pour la défendre ; null sinon. */
+  dragon: { level: number; nature: DragonNature | null } | null
+  /** Ses armées dehors. */
+  armiesOut: number
+  /** Ce qu'une armée victorieuse emporterait, si elle pouvait tout porter (WAR_PLUNDER_SHARE de ce que l'Entrepôt ne protège pas). */
+  plunder: Partial<Resources>
+  /** Pillée, elle est à l'abri des attaques jusqu'à cette heure (0 : elle ne l'est pas). */
+  shieldUntil: number
+}
+
+/** Ce qu'un éclaireur a vu d'un poste : sa garnison, et pour un fort, les victoires qui le feraient tomber. */
+export interface PostSpy {
+  type: 'post'
+  armies: SpiedArmy[]
+  hits: number | null
+}
+
+/** Une armée de la garnison d'un poste, telle que l'a vue un éclaireur. */
+export interface SpiedArmy {
+  player: WarPlayer
+  troops: Army
+  hero: HeroId | null
+  dragon: boolean
+}
+
+/**
+ * Un rapport d'éclaireur : ce qu'a vu ton éclaireur (en espionnant ; en explorant, les lieux saints et les grands
+ * campements qu'il a découverts), ou un espion d'un autre joueur repéré dans ta cité.
+ */
+export type ScoutReport =
+  | {
+      kind: 'scout'
+      id: number
+      at: number
+      target: ScoutTarget
+      place: Point
+      result: SpyResult | null
+      /** En explorant : les lieux saints et les grands campements sortis de la brume. */
+      found: { places: PlaceId[]; encampments: EncampmentId[] }
+    }
+  | { kind: 'spied'; id: number; at: number; spy: WarPlayer }
+
+/** L'espion d'un autre joueur venu voir ta cité : le serveur l'inscrit, et la partie l'apprend à l'heure de son passage. */
+export interface SpyNotice {
+  id: number
+  at: number
+  spy: WarPlayer
 }
 
 /** Une bande d'invasion : de quelle invasion elle vient, son thème, et quand elle s'en ira. */
@@ -1027,6 +1125,8 @@ export interface Stats {
   /** Les cités d'autres joueurs que ses armées ont vaincues (et pillées), et les attaques que sa cité a repoussées. */
   citiesPlundered: number
   attacksRepelled: number
+  /** Les éclaireurs arrivés là où on les avait envoyés (explorer, ou espionner). */
+  scouted: number
 }
 
 /** Tout ce qu'il faut savoir sur une partie. Les heures sont en millisecondes (comme Date.now()). */
@@ -1065,6 +1165,17 @@ export interface GameState {
   dragon: Dragon | null
   /** Les armées sorties de la cité, sur la carte des alentours : pas plus que maxArmies(). */
   armies: FieldArmy[]
+  /**
+   * La brume de guerre : les cases de la grande carte que la cité a explorées (fog.ts). La cité voit ses alentours, ses
+   * armées et ses éclaireurs dissipent la brume là où ils passent, et une terre explorée le reste.
+   */
+  explored: string
+  /** Les éclaireurs sortis du Relais : pas plus que scoutCount(). */
+  scouts: Scout[]
+  /** Les derniers rapports d'éclaireurs, du plus récent au plus ancien. */
+  scoutReports: ScoutReport[]
+  /** Les espions d'autres joueurs que le serveur a vus passer, que la partie apprend à leur heure. */
+  spotted: SpyNotice[]
   /** Les armées d'autres joueurs en marche sur la cité (le serveur les y inscrit), de la plus proche à la plus lointaine. */
   incoming: IncomingAttack[]
   /** Pillée par un autre joueur, la cité est à l'abri des attaques jusqu'à cette heure (0 : elle ne l'est pas). */
@@ -1154,6 +1265,10 @@ export function newGame(race: RaceId, now: number, seed = now, city: Point = sol
     travelStones: 0,
     dragon: null,
     armies: [],
+    explored: reveal(emptyFog(), city, CITY_SIGHT),
+    scouts: [],
+    scoutReports: [],
+    spotted: [],
     incoming: [],
     shieldUntil: 0,
     battles: [],
@@ -1230,6 +1345,10 @@ export function relocateCity(state: GameState, city: Point): GameState {
     garrisonMana,
     resources,
     armies: [],
+    // La cité voit ses nouveaux alentours ; ses éclaireurs la rejoignent aussitôt (ce qu'ils allaient voir, ils ne le
+    // verront pas). Ce qui était exploré le reste.
+    explored: reveal(state.explored, city, CITY_SIGHT),
+    scouts: [],
     // Les armées d'autres joueurs en marche sur l'ancienne place n'y trouveront personne (une bataille déjà jouée,
     // elle, compte encore, à son heure).
     incoming: state.incoming.filter((attack) => attack.result !== null),
@@ -1280,6 +1399,7 @@ export function emptyStats(): Stats {
     contractsFilled: 0,
     citiesPlundered: 0,
     attacksRepelled: 0,
+    scouted: 0,
   }
 }
 
@@ -2036,6 +2156,8 @@ export function questProgress(state: GameState, quest: QuestDef): { current: num
     }
     case 'contracts':
       return { current: state.stats.contractsFilled, target: goal.count }
+    case 'scouted':
+      return { current: state.stats.scouted, target: goal.count }
   }
 }
 
@@ -3363,6 +3485,8 @@ function worldTick(state: GameState, at: number): GameState {
     if (at >= battle.startedAt + (battle.round + 1) * ROUND) next = playRound(next, battle.id, at)
   }
   for (const army of state.armies) next = stepArmy(next, army.id, at)
+  // Les armées dissipent la brume autour d'elles, là où elles passent.
+  next = revealAroundArmies(next)
   // Une armée qui approche d'un grand campement encore vide le réveille, bien avant d'y entrer.
   next = wakeEncampments(next, at)
   next = stepChases(next, at)
@@ -3394,6 +3518,13 @@ function worldIsQuiet(state: GameState): boolean {
  */
 function fieldArmies(state: GameState): FieldArmy[] {
   return state.armies.filter((army) => army.war === null && army.post === null)
+}
+
+/** Les armées dans le monde voient autour d'elles (ARMY_SIGHT) : la brume s'y lève. */
+function revealAroundArmies(state: GameState): GameState {
+  let explored = state.explored
+  for (const army of fieldArmies(state)) explored = reveal(explored, army.position, ARMY_SIGHT)
+  return explored === state.explored ? state : { ...state, explored }
 }
 
 /**
@@ -6916,6 +7047,245 @@ export function withPostLeave(state: GameState, armyId: number, at: number): Gam
   }
 }
 
+// --- Les éclaireurs et la brume de guerre ---
+//
+// La grande carte est sous la brume (fog.ts), sauf autour de la cité et là où ses armées et ses éclaireurs sont passés.
+// Les éclaireurs partent du Relais des éclaireurs : les bandes les laissent passer, et leur place se lit à l'heure,
+// comme une marche de guerre. Ils explorent un endroit (la brume s'y lève, et sur leur chemin), ou ils espionnent la
+// cité d'un autre joueur, ou le poste d'une autre guilde. En ligne, le serveur note l'espionnage ; à l'arrivée de
+// l'éclaireur, il regarde la cité (ou la garnison) telle qu'elle est, et écrit ce qu'il a vu dans la partie de celui
+// qui l'a envoyé (withSpyResult), qui l'apprend à l'heure exacte ; le joueur espionné en est prévenu (withSpotted).
+
+/** Les éclaireurs du Relais : un au niveau 1, puis un de plus tous les SCOUT_LEVEL_STEP niveaux ; aucun sans Relais. */
+export function scoutCount(state: GameState): number {
+  const level = state.levels.scoutRelay
+  return level < 1 ? 0 : 1 + Math.floor((level - 1) / SCOUT_LEVEL_STEP)
+}
+
+/** Les éclaireurs au Relais, prêts à partir. */
+export function freeScouts(state: GameState): number {
+  return Math.max(0, scoutCount(state) - state.scouts.length)
+}
+
+/** La vitesse des éclaireurs, en unités de carte par seconde : chaque niveau du Relais au-dessus du premier les accélère. */
+export function scoutSpeed(state: GameState): number {
+  return SCOUT_SPEED * (1 + SCOUT_SPEED_PER_LEVEL * Math.max(0, state.levels.scoutRelay - 1))
+}
+
+/** Où se trouve un éclaireur à l'instant `at` : sur son chemin à l'aller, puis sur le même chemin au retour. */
+export function scoutPosition(scout: Scout, at: number): Point {
+  if (at <= scout.arriveAt) return warPosition(scout, at)
+  const back = scout.returnAt - scout.arriveAt
+  const share = back > 0 ? Math.min(1, (at - scout.arriveAt) / back) : 1
+  return walk(scout.route, routeLength(scout.route) * (1 - share))
+}
+
+/**
+ * La brume telle qu'elle est à l'instant `at` : celle de la partie, plus le chemin que ses éclaireurs en route ont déjà
+ * parcouru (leur arrivée l'y inscrira pour de bon, avec l'endroit qu'ils explorent).
+ */
+export function exploredAt(state: GameState, at: number): string {
+  let explored = state.explored
+  for (const scout of state.scouts) {
+    if (!scout.arrived) explored = revealRoute(explored, scout.route, SCOUT_SIGHT, warWalked(scout, at))
+  }
+  return explored
+}
+
+/** Cette place est-elle explorée à l'instant `at` ? Sinon, ni une armée ni un éclaireur ne peuvent la viser (une cité, un poste). */
+export function checkExplored(state: GameState, place: Point, at: number): Check {
+  if (isExplored(exploredAt(state, at), place)) return { ok: true }
+  return { ok: false, reason: 'Cet endroit est encore sous la brume : explore-le d’abord' }
+}
+
+/** Un éclaireur peut-il partir ? Il faut le Relais, et un éclaireur qui ne soit pas déjà dehors. */
+function checkScoutReady(state: GameState): Check {
+  if (state.levels.scoutRelay < 1) return { ok: false, reason: 'Construis d’abord le Relais des éclaireurs' }
+  if (freeScouts(state) > 0) return { ok: true }
+  const count = scoutCount(state)
+  return { ok: false, reason: count === 1 ? 'Ton éclaireur est déjà dehors' : `Tes ${count} éclaireurs sont déjà dehors` }
+}
+
+/** Un éclaireur peut-il aller explorer cet endroit ? Comme une armée, il contourne les montagnes. */
+export function checkScout(state: GameState, place: Point): Check {
+  const ready = checkScoutReady(state)
+  if (!ready.ok) return ready
+  const inside = place.x >= 0 && place.x <= WORLD.width && place.y >= 0 && place.y <= WORLD.height
+  if (!inside) return { ok: false, reason: 'Cet endroit est hors de la carte' }
+  if (insideAny(place, WALLS)) return { ok: false, reason: 'Aucun éclaireur ne peut franchir ces montagnes' }
+  if (distance(place, state.city) < 1) return { ok: false, reason: 'C’est ta propre cité' }
+  if (!routeBetween(state, state.city, place)) {
+    return { ok: false, reason: 'Aucun chemin n’y mène : la porte d’un grand campement est fermée' }
+  }
+  return { ok: true }
+}
+
+/** Un éclaireur part explorer cet endroit. */
+export function sendScout(state: GameState, place: Point, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkScout(current, place)
+  if (!check.ok) throw new Error(check.reason)
+  return scoutLeaves(current, { type: 'point' }, null, place, now)
+}
+
+/** Peut-on espionner d'autres joueurs ? Il faut le Château des attaques : avant, on n'espionne pas, et on n'est pas espionné. */
+export function checkSpyReady(state: GameState): Check {
+  if (state.levels.castle < SPY_CASTLE_LEVEL) {
+    return { ok: false, reason: `Il faut le Château niveau ${SPY_CASTLE_LEVEL} pour espionner un autre joueur` }
+  }
+  return checkScoutReady(state)
+}
+
+/** Un éclaireur peut-il aller espionner cette place (la cité d'un autre joueur, un poste) ? */
+export function checkSpy(state: GameState, place: Point): Check {
+  const ready = checkSpyReady(state)
+  if (!ready.ok) return ready
+  const route = warRoute(state, state.city, place)
+  return typeof route === 'string' ? { ok: false, reason: route } : { ok: true }
+}
+
+/** Cette cité peut-elle être espionnée ? Comme pour les attaques, son Château doit avoir atteint SPY_CASTLE_LEVEL. */
+export function checkSpyTarget(state: GameState): Check {
+  if (state.levels.castle < SPY_CASTLE_LEVEL) {
+    return { ok: false, reason: `Cette cité est encore à l’abri : son Château n’a pas atteint le niveau ${SPY_CASTLE_LEVEL}` }
+  }
+  return { ok: true }
+}
+
+/** Un espionnage que le serveur vient de noter : son numéro, la cité ou le poste que l'éclaireur va voir, et sa place. */
+export interface SpyOrder {
+  id: number
+  target: Exclude<ScoutTarget, { type: 'point' }>
+  place: Point
+}
+
+/** Un éclaireur part espionner la cité d'un autre joueur, ou le poste d'une autre guilde (le serveur a noté l'espionnage). */
+export function startSpying(state: GameState, order: SpyOrder, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkSpy(current, order.place)
+  if (!check.ok) throw new Error(check.reason)
+  return scoutLeaves(current, copyScoutTarget(order.target), order.id, order.place, now)
+}
+
+function copyScoutTarget(target: ScoutTarget): ScoutTarget {
+  return target.type === 'post' ? { type: 'post', ...copyPost(target) } : { ...target }
+}
+
+/** Un éclaireur quitte le Relais vers cette place : il y arrive au milieu d'une seconde du monde, et rentre en autant de temps. */
+function scoutLeaves(state: GameState, target: ScoutTarget, spy: number | null, place: Point, now: number): GameState {
+  const route = routeBetween(state, state.city, place)
+  if (!route) throw new Error('Aucun chemin n’y mène')
+  const length = routeLength(route)
+  const speed = scoutSpeed(state)
+  const arriveAt = warArrival(now, length, speed)
+  const scout: Scout = {
+    id: state.nextId,
+    target,
+    spy,
+    place: { ...place },
+    route,
+    departAt: now,
+    arriveAt,
+    arrived: false,
+    returnAt: arriveAt + Math.round((length / speed) * SECOND),
+    result: null,
+  }
+  return { ...state, scouts: [...state.scouts, scout], nextId: state.nextId + 1 }
+}
+
+/**
+ * Un éclaireur arrive : la brume de son chemin se lève (et celle de l'endroit, s'il l'explore), et il écrit son
+ * rapport : ce qu'il a vu en espionnant, ou les lieux saints et les grands campements qu'il a découverts.
+ */
+function scoutArrives(state: GameState, scoutId: number, at: number): GameState {
+  const scout = state.scouts.find((entry) => entry.id === scoutId)
+  if (!scout || scout.arrived) return state
+  const before = state.explored
+  let explored = revealRoute(before, scout.route, SCOUT_SIGHT)
+  if (scout.target.type === 'point') explored = reveal(explored, scout.place, SCOUT_EXPLORE_RADIUS)
+  const report: ScoutReport = {
+    kind: 'scout',
+    id: scout.id,
+    at,
+    target: copyScoutTarget(scout.target),
+    place: { ...scout.place },
+    result: scout.result,
+    found: discovered(before, explored),
+  }
+  return {
+    ...state,
+    explored,
+    scouts: state.scouts.map((entry) => (entry.id === scoutId ? { ...entry, arrived: true } : entry)),
+    scoutReports: [report, ...state.scoutReports].slice(0, MAX_SCOUT_REPORTS),
+    stats: { ...state.stats, scouted: state.stats.scouted + 1 },
+  }
+}
+
+/** Les lieux saints et les grands campements sortis de la brume entre ces deux états de la brume. */
+function discovered(before: string, after: string): { places: PlaceId[]; encampments: EncampmentId[] } {
+  if (before === after) return { places: [], encampments: [] }
+  const appears = (point: Point) => !isExplored(before, point) && isExplored(after, point)
+  return {
+    places: GEOGRAPHY.places.filter((place) => appears(place.position)).map((place) => place.id),
+    encampments: ENCAMPMENTS.filter((def) => appears(def.center)).map((def) => def.id),
+  }
+}
+
+/** Un éclaireur rentre au Relais : il peut repartir. */
+function scoutReturns(state: GameState, scoutId: number): GameState {
+  return { ...state, scouts: state.scouts.filter((entry) => entry.id !== scoutId) }
+}
+
+/** Un espion d'un autre joueur, à l'heure de son passage : il rejoint les rapports d'éclaireurs. */
+function spotSpy(state: GameState, notice: SpyNotice): GameState {
+  const report: ScoutReport = { kind: 'spied', id: notice.id, at: notice.at, spy: { ...notice.spy } }
+  return {
+    ...state,
+    spotted: state.spotted.filter((entry) => entry.id !== notice.id),
+    scoutReports: [report, ...state.scoutReports].slice(0, MAX_SCOUT_REPORTS),
+  }
+}
+
+/** Ce qu'un éclaireur voit d'une cité, telle qu'elle est à l'instant `at` (le serveur l'a avancée jusque-là). */
+export function spyCity(state: GameState, at: number): CitySpy {
+  return {
+    type: 'city',
+    castle: state.levels.castle,
+    troops: { ...state.troops },
+    wounded: armySize(state.wounded),
+    guards: wallGuards(state),
+    walls: state.levels.walls,
+    dragon: dragonAtHome(state, at) ? { level: dragonLevel(state), nature: state.dragon?.nature ?? null } : null,
+    armiesOut: state.armies.length,
+    plunder: warPlunder(state, Infinity),
+    shieldUntil: state.shieldUntil > at ? state.shieldUntil : 0,
+  }
+}
+
+/** Ce qu'un éclaireur voit d'un poste : sa garnison (le serveur la rassemble à son arrivée, comme pour une attaque), et ce qu'endure encore un fort. */
+export function spyPost(garrison: GarrisonFighter[], hits: number | null): PostSpy {
+  const armies: SpiedArmy[] = []
+  for (const entry of garrison) {
+    const army = getArmy(entry.state, entry.army)
+    if (army) armies.push({ player: { ...entry.player }, troops: { ...army.troops }, hero: army.hero, dragon: army.dragon })
+  }
+  return { type: 'post', armies, hits }
+}
+
+/** Le serveur écrit ce qu'a vu un éclaireur dans la partie de celui qui l'a envoyé, telle qu'elle était enregistrée. */
+export function withSpyResult(state: GameState, spyId: number, result: SpyResult): GameState {
+  return {
+    ...state,
+    scouts: state.scouts.map((scout) => (scout.spy === spyId && !scout.arrived ? { ...scout, result } : scout)),
+  }
+}
+
+/** Le serveur inscrit l'espion d'un autre joueur dans la partie de la cité espionnée, telle qu'elle était enregistrée. */
+export function withSpotted(state: GameState, notice: SpyNotice): GameState {
+  const spotted = [...state.spotted.filter((entry) => entry.id !== notice.id), notice]
+  return { ...state, spotted: spotted.sort((a, b) => a.at - b.at || a.id - b.id) }
+}
+
 // --- Les gisements de ressources ---
 
 /** Ce que contient un gisement neuf, selon sa ressource et son niveau. */
@@ -7172,6 +7542,16 @@ function nextEvent(state: GameState): PendingEvent | null {
   if (hatchAt !== null) {
     events.push({ at: hatchAt, apply: hatch })
   }
+  // Les éclaireurs arrivent (un espionnage attend ce que le serveur a vu), puis rentrent au Relais.
+  for (const scout of state.scouts) {
+    if (!scout.arrived && (scout.spy === null || scout.result !== null)) {
+      events.push({ at: scout.arriveAt, apply: (s) => scoutArrives(s, scout.id, scout.arriveAt) })
+    }
+    events.push({ at: scout.returnAt, apply: (s) => scoutReturns(s, scout.id) })
+  }
+  // Un espion d'un autre joueur, que le serveur a vu passer dans la cité.
+  const notice = state.spotted[0]
+  if (notice) events.push({ at: notice.at, apply: (s) => spotSpy(s, notice) })
   for (const band of state.bands) {
     const arrival = raidArrival(band)
     if (arrival !== null) events.push({ at: arrival, apply: (s) => startSiege(s, band.id, arrival) })

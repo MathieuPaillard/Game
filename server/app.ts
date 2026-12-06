@@ -9,13 +9,15 @@
 //   POST   /api/game               commencer une partie   { race } → { game, now }
 //   POST   /api/game/actions       donner un ordre        un ordre (voir actions.ts) → { ok, reason?, game, now }
 //   DELETE /api/game               effacer la partie, pour recommencer
-//   GET    /api/world              autour de sa cité : celles des autres joueurs, les forts et les tours des guildes (et leurs
-//                                  garnisons) ; les lieux saints tenus ou disputés ; les armées en marche sur les postes de
-//                                  sa guilde → { cities, structures, holy, marches, now }
+//   GET    /api/world              autour de sa cité, sur les terres qu'elle a explorées : celles des autres joueurs, les forts
+//                                  et les tours des guildes (et leurs garnisons) ; les lieux saints tenus ou disputés ; les
+//                                  armées en marche sur les postes de sa guilde → { cities, structures, holy, marches, now }
 //   POST   /api/war                attaquer la cité d'un autre joueur, ou le poste d'une autre guilde
 //                                  { target | post, troops, hero?, dragon? } ou { target | post, army } → { game, now } (voir wars.ts)
 //   POST   /api/garrison           tenir garnison à un poste de sa guilde  { post, troops, hero?, dragon? } ou { post, army }
 //                                  → { game, now } (voir garrisons.ts)
+//   POST   /api/spy                envoyer un éclaireur espionner la cité d'un autre joueur, ou le poste d'une autre guilde
+//                                  { target } ou { post } → { game, now } (voir spies.ts)
 // Les guildes et leur territoire ont leurs adresses dans guilds.ts. Toutes, sauf les deux premières, demandent le jeton de session dans l'en-tête
 // « Authorization: Bearer <jeton> ». `now` est l'heure du serveur : c'est elle qui fait foi.
 
@@ -27,7 +29,9 @@ import { secureHeaders } from 'hono/secure-headers'
 import { parseAction, performAction } from '../src/game/actions.ts'
 import { NEIGHBOURS_MAX, NEIGHBOURS_RADIUS, RACES } from '../src/game/config.ts'
 import { freeStart, soloStart } from '../src/game/geography.ts'
-import { advance, newGame, postKey, relocateCity, type GameState, type Post } from '../src/game/rules.ts'
+import { isExplored } from '../src/game/fog.ts'
+import { getPlace } from '../src/game/holy.ts'
+import { advance, exploredAt, newGame, postKey, relocateCity, type GameState, type Post } from '../src/game/rules.ts'
 import { MAX_STRUCTURE_RADIUS } from '../src/game/territory.ts'
 import { garrisonRoutes, garrisons } from './garrisons.ts'
 import { holyPlaces } from './holy.ts'
@@ -47,6 +51,7 @@ import {
 import type { Account, Store } from './db.ts'
 import { guildRoutes, withGuild } from './guilds.ts'
 import { readJson, textField, type Env } from './http.ts'
+import { spies, spyRoutes } from './spies.ts'
 import { warRoutes, wars } from './wars.ts'
 
 const MINUTE = 60 * 1000
@@ -72,14 +77,22 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
   const posts = garrisons(store)
   const holy = holyPlaces(store, posts)
   const attacks = wars(store, posts)
+  const scouting = spies(store, posts, attacks)
   /**
-   * L'heure du serveur, une fois jouées les attaques entre joueurs arrivées jusque-là : chaque demande la prend avant de
-   * faire avancer une partie, pour qu'aucune partie ne dépasse l'heure d'une bataille qui n'a pas encore été jouée.
+   * L'heure du serveur, une fois jouées les attaques entre joueurs arrivées jusque-là, et vus les espionnages arrivés :
+   * chaque demande la prend avant de faire avancer une partie, pour qu'aucune partie ne dépasse l'heure d'une bataille
+   * qui n'a pas encore été jouée, ou d'un espionnage qui n'a pas encore été vu. Les uns et les autres passent dans
+   * l'ordre de leurs heures ; à la même heure, les attaques d'abord (un éclaireur voit la cité après la bataille).
    */
   const tick = () => {
     const now = clock()
-    attacks.settle(now)
-    return now
+    for (;;) {
+      const war = store.wars.nextDue(now)
+      const spy = store.spies.nextDue(now)
+      if (war && (!spy || war.arriveAt <= spy.arriveAt)) attacks.play(war, now)
+      else if (spy) scouting.play(spy, now)
+      else return now
+    }
   }
 
   app.use(secureHeaders())
@@ -210,6 +223,7 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
       // Une cité qui a dû changer de place a fait rentrer ses armées : leurs attaques sont oubliées, leurs garnisons quittées.
       attacks.reconcile(account.id, current, now)
       posts.reconcile(account.id, current)
+      scouting.reconcile(account.id, current)
     }
     return c.json({ player: { name: account.name }, game, now })
   })
@@ -249,6 +263,7 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
     // Une armée rappelée renonce à son attaque : la cité qu'elle visait ne la voit plus venir. Ou elle quitte sa garnison.
     attacks.reconcile(account.id, result.state, now)
     posts.reconcile(account.id, result.state)
+    scouting.reconcile(account.id, result.state)
     if (!result.ok) return c.json({ ok: false, reason: result.reason, game: result.state, now })
     return c.json({ ok: true, game: result.state, now })
   })
@@ -260,26 +275,36 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
     store.deleteGame(account.id)
     attacks.reconcile(account.id, null, now)
     posts.reconcile(account.id, null)
+    scouting.reconcile(account.id, null)
     return c.body(null, 204)
   })
 
   // --- Le monde partagé ---
 
   /**
-   * Autour de la cité du joueur : les cités des autres joueurs (leur joueur, leur place, leur Château et leur guilde),
-   * et les forts et les tours des guildes, dont la terre touche ce qu'il peut voir, avec leurs garnisons (les armées,
-   * et leurs troupes ; pour sa guilde, qui les tient) ; les lieux saints tenus ou disputés, de même ; et les armées en
-   * marche sur les postes de sa guilde.
+   * Autour de la cité du joueur, sur les terres qu'elle a explorées (la brume cache le reste) : les cités des autres
+   * joueurs (leur joueur, leur place, leur Château et leur guilde), et les forts et les tours des guildes, dont la terre
+   * touche ce qu'il peut voir, avec leurs garnisons (les armées, et leurs troupes ; pour sa guilde, qui les tient) ; les
+   * lieux saints tenus ou disputés, de même ; et les armées en marche sur les postes de sa guilde. Ce qui est à sa guilde
+   * (ses bâtiments, les lieux saints qu'elle tient ou veut prendre) se voit même sous la brume.
    */
   app.get('/api/world', signedIn, (c) => {
     const account = c.get('account')
     const now = clock()
     const place = store.placeOf(account.id)
-    const cities = place ? store.neighbours(place, account.id, NEIGHBOURS_RADIUS, NEIGHBOURS_MAX) : []
-    const near = place ? store.guilds.structuresNear(place, NEIGHBOURS_RADIUS + MAX_STRUCTURE_RADIUS) : []
-    // Ceux de sa guilde, même loin : on doit pouvoir les trouver pour s'y installer.
+    const game = loadGame(account)
+    const fog = game && exploredAt(game, now)
+    const seen = (point: { x: number; y: number }) => fog !== null && isExplored(fog, point)
     const member = store.guilds.memberOf(account.id)
     const guild = member && store.guilds.findGuild(member.guildId)
+    const ownGuild = (id: number | undefined) => guild !== null && id === guild.id
+    const cities = place ? store.neighbours(place, account.id, NEIGHBOURS_RADIUS, NEIGHBOURS_MAX, seen) : []
+    const near = place
+      ? store.guilds
+          .structuresNear(place, NEIGHBOURS_RADIUS + MAX_STRUCTURE_RADIUS)
+          .filter((structure) => ownGuild(structure.guild) || seen(structure))
+      : []
+    // Ceux de sa guilde, même loin : on doit pouvoir les trouver pour s'y installer.
     const own = guild
       ? store.guilds
           .structuresOf(guild.id)
@@ -303,7 +328,13 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
       ...garrison({ type: 'structure', id: structure.id, kind: structure.kind }, structure.guild),
     }))
     // Les lieux saints que tiennent des guildes, ou que des guildes veulent prendre.
-    const places = holy.view(guild?.id ?? null).map((view) => ({ ...view, ...garrison({ type: 'place', place: view.id }, view.holder?.id) }))
+    const places = holy
+      .view(guild?.id ?? null)
+      .filter(
+        (view) =>
+          seen(getPlace(view.id)!.position) || ownGuild(view.holder?.id) || view.progress.some((entry) => ownGuild(entry.guild.id)),
+      )
+      .map((view) => ({ ...view, ...garrison({ type: 'place', place: view.id }, view.holder?.id) }))
     // Les armées d'autres joueurs en marche sur les postes de sa guilde.
     const marches = guild
       ? store.wars.towardGuild(guild.id, now).map((war) => ({
@@ -320,6 +351,7 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
 
   guildRoutes(app, { store, clock: tick, signedIn, garrisons: posts })
   warRoutes(app, { store, wars: attacks, garrisons: posts, tick, signedIn, loadGame })
+  spyRoutes(app, { store, garrisons: posts, wars: attacks, tick, signedIn, loadGame })
   garrisonRoutes(app, { store, garrisons: posts, tick, signedIn, loadGame })
 
   app.all('/api/*', (c) => c.json({ error: 'Cette adresse n’existe pas.' }, 404))

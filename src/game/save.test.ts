@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  CITY_ACTIVITY_RADIUS, HERO_ATTRIBUTE_POINTS, MORALE_MAX, DRAGON_NATURES, QUESTS, RAID_CASTLE_LEVEL, RAID_FIRST_SECONDS, START_LEVELS, CAMP_LOOT, type CampKindId } from './config.ts'
+  ARMY_SIGHT, CITY_SIGHT, CITY_ACTIVITY_RADIUS, HERO_ATTRIBUTE_POINTS, MORALE_MAX, DRAGON_NATURES, QUESTS, RAID_CASTLE_LEVEL, RAID_FIRST_SECONDS, START_LEVELS, CAMP_LOOT, type CampKindId } from './config.ts'
 import { ENCAMPMENTS, GEOGRAPHY, soloStart } from './geography.ts'
+import { emptyFog, isExplored, reveal } from './fog.ts'
 import {
   CAMP_BASE_GROWTH,
   advance,
@@ -773,5 +774,65 @@ describe('les attaques entre joueurs', () => {
       [null, null],
       [null, null],
     ])
+  })
+})
+
+describe('le brouillard de guerre et les éclaireurs', () => {
+  const ROUTE = [CITY, { x: CITY.x + 2000, y: CITY.y }]
+  const SCOUT = {
+    id: 40,
+    target: { type: 'point' },
+    spy: null,
+    place: ROUTE[1],
+    route: ROUTE,
+    departAt: T0,
+    arriveAt: T0 + 100_500,
+    arrived: false,
+    returnAt: T0 + 200_500,
+    result: null,
+  }
+  const MORGANE = { account: 2, name: 'Morgane', tag: 'LYS' }
+
+  it('une partie d’avant la brume voit les alentours de sa cité, et ceux de ses armées', () => {
+    const troops = { ...emptyArmy(), warrior: 5 }
+    const out = startMarch({ ...newGame('humans', T0), troops }, { type: 'point', x: CITY.x + 300, y: CITY.y }, troops, T0)
+    const far = { x: CITY.x + 2500, y: CITY.y }
+    const old = { ...out, armies: out.armies.map((army) => ({ ...army, position: far })) } as Partial<GameState>
+    delete old.explored
+    delete old.scouts
+    delete old.scoutReports
+    delete old.spotted
+    const state = restoreState(old)!
+    expect(state.explored).toBe(reveal(reveal(emptyFog(), CITY, CITY_SIGHT), far, ARMY_SIGHT))
+    expect(isExplored(state.explored, far)).toBe(true)
+    expect(state.scouts).toEqual([])
+    expect(state.scoutReports).toEqual([])
+    expect(state.spotted).toEqual([])
+    expect(state.stats.scouted).toBe(0)
+    // Une brume abîmée (une autre taille de carte, un signe inconnu) est refaite de même.
+    expect(restoreState({ ...newGame('humans', T0), explored: 'abîmée' })!.explored).toBe(reveal(emptyFog(), CITY, CITY_SIGHT))
+  })
+
+  it('garde ses éclaireurs, ses rapports et les espions repérés ; oublie ce qui est abîmé, et les lieux qui n’existent plus', () => {
+    const game = newGame('humans', T0)
+    const spy = { ...SCOUT, id: 41, spy: 31, target: { type: 'player', ...MORGANE }, result: { type: 'missed' } }
+    const post = { ...SCOUT, id: 42, spy: 32, target: { type: 'post', post: { type: 'structure', id: 12, kind: 'tower' }, guild: { id: 4, name: 'Les Lys', tag: 'LYS' } } }
+    const shrine = GEOGRAPHY.places[0].id
+    const report = { kind: 'scout', id: 39, at: T0, target: { type: 'point' }, place: ROUTE[1], result: null, found: { places: [shrine, 'nulle-part'], encampments: [ENCAMPMENTS[0].id, 'disparu'] } }
+    const spied = { kind: 'spied', id: 31, at: T0, spy: MORGANE }
+    const notice = { id: 33, at: T0 + 5000, spy: MORGANE }
+    const kept = restoreState({
+      ...game,
+      scouts: [SCOUT, spy, post, { ...SCOUT, id: 43, arriveAt: 'bientôt' }, { ...spy, id: 44, result: { type: 'city', castle: 'dix' } }],
+      scoutReports: [report, spied, { ...spied, spy: null }],
+      spotted: [notice, { ...notice, at: null }],
+    })!
+    expect(kept.scouts).toEqual([SCOUT, spy, post])
+    expect(kept.scoutReports).toEqual([{ ...report, found: { places: [shrine], encampments: [ENCAMPMENTS[0].id] } }, spied])
+    expect(kept.spotted).toEqual([notice])
+    // Ce qu'a vu un éclaireur, avec les troupes qu'une version plus ancienne ne comptait pas encore.
+    const city = { type: 'city', castle: 10, troops: { warrior: 5 }, wounded: 0, guards: 3, walls: 2, dragon: null, armiesOut: 1, plunder: { food: 9 }, shieldUntil: 0 }
+    const seen = restoreState({ ...game, scouts: [{ ...spy, result: city }] })!
+    expect(seen.scouts[0].result).toEqual({ ...city, troops: { ...emptyArmy(), warrior: 5 } })
   })
 })

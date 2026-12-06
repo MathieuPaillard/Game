@@ -2,6 +2,7 @@
 
 import { expect } from 'vitest'
 import { RESOURCE_IDS, type BuildingId } from '../src/game/config.ts'
+import { FOG_CELLS, emptyFog, revealCells } from '../src/game/fog.ts'
 import { emptyResources, newGame, type GameState } from '../src/game/rules.ts'
 import { createApp } from './app.ts'
 import { nameKey } from './auth.ts'
@@ -49,10 +50,13 @@ export function testServer(staticDir?: string) {
   }
 }
 
-/** Une partie aux ressources illimitées. */
+/** Toute la carte explorée : la brume ne cache rien. */
+export const ALL_EXPLORED = revealCells(emptyFog(), Array.from({ length: FOG_CELLS }, (_, cell) => cell))
+
+/** Une partie aux ressources illimitées, qui a exploré toute la carte (les tests de la brume en posent une autre). */
 export function richGame(levels: Partial<Record<BuildingId, number>> = {}): GameState {
   const game = newGame('humans', T0)
   const resources = emptyResources()
   for (const id of RESOURCE_IDS) resources[id] = 1e9
-  return { ...game, resources, levels: { ...game.levels, ...levels } }
+  return { ...game, resources, levels: { ...game.levels, ...levels }, explored: ALL_EXPLORED }
 }

@@ -96,6 +96,7 @@ export type BuildingId =
   | 'warehouse'
   | 'hospital'
   | 'guildHall'
+  | 'scoutRelay'
 
 export interface BuildingDef {
   id: BuildingId
@@ -262,6 +263,18 @@ export const BUILDINGS: BuildingDef[] = [
     baseCost: { wood: 250, stone: 250, gold: 120 },
     baseDurationSeconds: 8,
     maxLevel: 20,
+  },
+  {
+    id: 'scoutRelay',
+    name: 'Relais des éclaireurs',
+    icon: '🔭',
+    description:
+      'Tes éclaireurs en partent pour dissiper la brume de la grande carte, ou pour espionner la cité d’un autre joueur ou le poste d’une autre guilde. Un éclaireur de plus tous les 5 niveaux, et chaque niveau les rend plus rapides.',
+    unlockedAtCastleLevel: 2,
+    baseCost: { food: 100, wood: 150, stone: 80, gold: 40 },
+    baseDurationSeconds: 5,
+    // Son cinquième éclaireur arrive au niveau 21 : au-delà, seule leur vitesse grandirait encore un peu.
+    maxLevel: 25,
   },
 ]
 
@@ -2733,6 +2746,33 @@ export const WAR_RESPITE_SECONDS = 2 * 60 * 60
  */
 export const WAR_XP_DIVISOR = 4.4
 
+// --- Le brouillard de guerre et les éclaireurs ---
+// La grande carte est sous la brume, sauf là où la cité, ses armées et ses éclaireurs sont passés : une terre
+// explorée le reste. Sous la brume, on ne voit ni les lieux saints, ni les grands campements, ni les cités des autres,
+// ni leurs territoires. Les éclaireurs partent du Relais des éclaireurs : ils dissipent la brume là où on les envoie,
+// et espionnent la cité d'un autre joueur ou le poste d'une autre guilde (le joueur espionné en est prévenu).
+
+/** La carte commune se partage en cases de ce côté, en unités de carte : chacune est explorée, ou sous la brume. */
+export const FOG_CELL = 100
+/** Une cité voit ses alentours dès sa fondation (et quand elle s'installe ailleurs) : là où rôdent ses bandes. */
+export const CITY_SIGHT = 1200
+/** Une armée voit autour d'elle, là où elle marche (assez loin pour les bandes et les gisements qui viennent autour d'elle). */
+export const ARMY_SIGHT = 600
+/** Un éclaireur voit à cette distance le long de son chemin… */
+export const SCOUT_SIGHT = 300
+/** … et à celle-ci autour de l'endroit où on l'envoie explorer. */
+export const SCOUT_EXPLORE_RADIUS = 1000
+/** Un éclaireur file à cette vitesse, en unités de carte par seconde (une armée : MARCH_SPEED), sans que les bandes l'arrêtent… */
+export const SCOUT_SPEED = 20
+/** … et chaque niveau du Relais au-dessus du premier l'accélère encore de cette part. */
+export const SCOUT_SPEED_PER_LEVEL = 0.02
+/** Un éclaireur au niveau 1 du Relais, puis un de plus tous les SCOUT_LEVEL_STEP niveaux. */
+export const SCOUT_LEVEL_STEP = 5
+/** Pour espionner un autre joueur (sa cité, ou le poste d'une autre guilde), il faut le Château des attaques. */
+export const SPY_CASTLE_LEVEL = WAR_CASTLE_LEVEL
+/** Les rapports d'éclaireurs gardés (ceux de tes éclaireurs, et les espions repérés chez toi). */
+export const MAX_SCOUT_REPORTS = 20
+
 // --- Les gisements de ressources ---
 // Des champs, des scieries, des carrières, des mines et des sources de mana, sur la carte des
 // alentours. Une armée peut aller y récolter : chaque troupe récolte un peu chaque seconde, et
@@ -2806,6 +2846,8 @@ export type QuestGoal =
   | { kind: 'equipped'; count: number }
   /** Autant de contrats du jour remplis. */
   | { kind: 'contracts'; count: number }
+  /** Autant d'éclaireurs arrivés là où on les avait envoyés (explorer, ou espionner). */
+  | { kind: 'scouted'; count: number }
 
 export interface QuestDef {
   id: string
@@ -3060,6 +3102,14 @@ export const QUESTS: QuestDef[] = [
     description: 'Recrute un deuxième héros : il mènera ta seconde armée.',
     goal: { kind: 'heroes', count: 2 },
     reward: { gold: 2500 },
+  },
+  {
+    id: 'scout',
+    name: 'Par-delà la brume',
+    description:
+      'Construis le Relais des éclaireurs, puis envoie un éclaireur explorer la grande carte : touche un endroit encore sous la brume. Lieux saints, grands campements et cités des autres joueurs s’y cachent.',
+    goal: { kind: 'scouted', count: 1 },
+    reward: { food: 2500, wood: 2500, gold: 1000 },
   },
   {
     id: 'families',
@@ -3517,4 +3567,5 @@ export const START_LEVELS: Record<BuildingId, number> = {
   warehouse: 0,
   hospital: 0,
   guildHall: 0,
+  scoutRelay: 0,
 }

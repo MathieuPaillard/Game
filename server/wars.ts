@@ -24,6 +24,7 @@ import {
   armySize,
   assault,
   assaultPost,
+  checkExplored,
   checkWarMarch,
   checkWarOrder,
   checkWarTarget,
@@ -49,7 +50,7 @@ import { readJson, type Env } from './http.ts'
 import type { War } from './warStore.ts'
 
 /** Un joueur en quelques mots : son nom, et le sigle de sa guilde. */
-function named(player: WarPlayer): string {
+export function named(player: WarPlayer): string {
   return player.tag ? `${player.name} [${player.tag}]` : player.name
 }
 
@@ -59,7 +60,7 @@ function victories(count: number): string {
 }
 
 /** Le poste d'une guilde, vu de ses membres : « notre tour », « notre fort », « notre garnison de … ». */
-function ours(target: GuildPost): string {
+export function ours(target: GuildPost): string {
   const post = target.post
   if (post.type === 'place') return `notre garnison de ${getPlace(post.place)?.name ?? 'ce lieu saint'}`
   return post.kind === 'fort' ? 'notre fort' : 'une de nos tours'
@@ -208,14 +209,12 @@ export function wars(store: Store, garrisons: Garrisons) {
     player,
 
     /**
-     * Joue toutes les attaques arrivées à l'instant `now`, dans l'ordre de leurs heures. Chaque demande l'appelle avant
-     * de faire avancer une partie jusqu'à `now`.
+     * Joue une attaque arrivée, puis l'oublie. Chaque demande joue ainsi toutes celles arrivées à l'instant `now`, avec les
+     * espionnages, dans l'ordre de leurs heures (app.ts), avant de faire avancer une partie jusqu'à `now`.
      */
-    settle(now: number) {
-      for (let war = store.wars.nextDue(now); war; war = store.wars.nextDue(now)) {
-        deliver(war, now)
-        store.wars.remove(war.id)
-      }
+    play(war: War, now: number) {
+      deliver(war, now)
+      store.wars.remove(war.id)
     },
 
     /**
@@ -280,6 +279,9 @@ export function warRoutes(
       if (post.type === 'structure' && post.kind === 'fort' && fortSheltered(store.guilds.structuresOf(known.guild.id))) {
         return c.json({ error: 'Le fort est à l’abri tant qu’une tour de sa guilde tient : abats-les d’abord.' }, 409)
       }
+      // On n'attaque que ce qu'on a vu : un poste encore sous la brume, il faut d'abord l'explorer.
+      const seen = checkExplored(current, known.place, now)
+      if (!seen.ok) return c.json({ error: `${seen.reason}.` }, 409)
       const check =
         'army' in request
           ? checkWarOrder(current, request.army, known.place)
@@ -314,6 +316,8 @@ export function warRoutes(
     const open = checkWarTarget(advance(target, now), now)
     if (!open.ok) return c.json({ error: `${open.reason}.` }, 409)
     const place = target.city
+    const seen = checkExplored(current, place, now)
+    if (!seen.ok) return c.json({ error: `${seen.reason}.` }, 409)
     const check =
       'army' in request
         ? checkWarOrder(current, request.army, place)

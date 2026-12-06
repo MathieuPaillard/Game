@@ -38,6 +38,7 @@ import {
   checkOrder,
   checkRecruit,
   checkResearch,
+  checkScout,
   checkSkill,
   checkTraining,
   checkUpgrade,
@@ -53,6 +54,7 @@ import {
   raiseAttribute,
   recruitHero,
   salvageItem,
+  sendScout,
   setTrial,
   startMarch,
   startHealing,
@@ -93,6 +95,8 @@ export type Action =
   | MarchAction
   /** Un nouvel ordre pour une armée déjà dehors : aller ailleurs, attaquer, récolter, rentrer. */
   | { type: 'order'; army: number; target: Target }
+  /** Un éclaireur part explorer cet endroit de la grande carte. */
+  | { type: 'scout'; x: number; y: number }
   /** Activer ou couper le mode d'essai (parties sans compte : le serveur refuse cet ordre). */
   | { type: 'trial'; on: boolean }
   /** Le mode d'essai : terminer tout de suite ce qui est en cours (le serveur refuse aussi cet ordre). */
@@ -126,6 +130,9 @@ export type WarRequest = ({ target: number } | { post: PostRequest }) & ArmyRequ
 
 /** Une garnison : le poste de sa guilde, et l'armée qui va le tenir. */
 export type GarrisonRequest = { post: PostRequest } & ArmyRequest
+
+/** Un espionnage : la cité d'un autre joueur (`target`, son compte), ou le poste d'une autre guilde (`post`). */
+export type SpyRequest = { target: number } | { post: PostRequest }
 
 /** L'ordre est-il possible dans cet état de la partie ? Sinon, pourquoi ? */
 export function checkAction(state: GameState, action: Action): Check {
@@ -162,6 +169,8 @@ export function checkAction(state: GameState, action: Action): Check {
       return checkMarch(state, action.target, action.troops, action.hero ?? null, action.dragon ?? false)
     case 'order':
       return checkOrder(state, action.army, action.target)
+    case 'scout':
+      return checkScout(state, { x: action.x, y: action.y })
     case 'trial':
       return { ok: true }
     case 'finish':
@@ -211,6 +220,8 @@ function run(state: GameState, action: Action, now: number): GameState {
       return startMarch(state, action.target, action.troops, now, action.hero ?? null, action.dragon ?? false)
     case 'order':
       return orderArmy(state, action.army, action.target, now)
+    case 'scout':
+      return sendScout(state, { x: action.x, y: action.y }, now)
     case 'trial':
       return setTrial(state, action.on, now)
     case 'finish':
@@ -302,6 +313,8 @@ export function parseAction(input: unknown): Action | null {
       const target = parseTarget(input.target)
       return isCount(input.army) && target ? { type: 'order', army: input.army, target } : null
     }
+    case 'scout':
+      return isCoordinate(input.x, WORLD.width) && isCoordinate(input.y, WORLD.height) ? { type: 'scout', x: input.x, y: input.y } : null
     default:
       return null
   }
@@ -325,6 +338,14 @@ export function parseGarrison(input: unknown): GarrisonRequest | null {
   const parsed = parsePost(post)
   const army = parseArmyRequest(rest)
   return parsed && army && { post: parsed, ...army }
+}
+
+/** Un espionnage venu du navigateur : une cité (un compte) ou un poste, et rien d'autre. */
+export function parseSpy(input: unknown): SpyRequest | null {
+  if (!isRecord(input) || Object.keys(input).length !== 1) return null
+  if (input.target !== undefined) return isCount(input.target) && input.target > 0 ? { target: input.target } : null
+  const post = parsePost(input.post)
+  return post && { post }
 }
 
 /** Un poste : une tour ou un fort (un numéro), ou un lieu saint qui existe ; rien d'autre. */

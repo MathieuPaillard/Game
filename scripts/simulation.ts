@@ -30,6 +30,7 @@ import {
   type BuildingId,
   type MonsterId,
   type QuestGoal,
+  type Point,
   type RaceId,
   type TechId,
   type UnitId,
@@ -54,6 +55,7 @@ import {
   checkMarch,
   checkRecruit,
   checkResearch,
+  checkScout,
   checkSkill,
   checkTraining,
   checkUpgrade,
@@ -80,6 +82,7 @@ import {
   questProgress,
   recruitHero,
   researchAcademyLevel,
+  sendScout,
   startMarch,
   startResearch,
   startTraining,
@@ -133,6 +136,8 @@ function build(state: GameState, now: number): GameState {
   // La Caserne pour les troupes (celle de sa race en demande le niveau 4), et pour la grande recherche du rang II.
   if (goal && ['troops', 'victories', 'bands', 'heroLevel', 'families', 'raceTroops', 'tech'].includes(goal.kind)) wanted.push('barracks')
   if (goal?.kind === 'research' || goal?.kind === 'tech') wanted.push('academy')
+  // Le Relais des éclaireurs, pour en envoyer un.
+  if (goal?.kind === 'scouted' && state.levels.scoutRelay < 1) wanted.push('scoutRelay')
   // La nourriture d'abord, quand l'armée mange presque tout ce que les fermes produisent.
   if (netPerHour(state).food < 200) wanted.push('farm')
   const economy = [...ECONOMY].sort((a, b) => state.levels[a] - state.levels[b])
@@ -217,6 +222,22 @@ function lookout(state: GameState, troops: Army): Target | null {
   return null
 }
 
+/** Où envoyer un éclaireur : vers le cœur des Marches, sous la brume, un endroit qu'un chemin atteint. */
+function scoutPlace(state: GameState): Point | null {
+  const dx = MAP_CENTER.x - state.city.x
+  const dy = MAP_CENTER.y - state.city.y
+  const length = Math.sqrt(dx * dx + dy * dy)
+  for (const turn of [0, 0.5, -0.5, 1, -1]) {
+    const [cos, sin] = [Math.cos(turn), Math.sin(turn)]
+    const place = {
+      x: Math.round(state.city.x + ((dx * cos - dy * sin) / length) * 2500),
+      y: Math.round(state.city.y + ((dx * sin + dy * cos) / length) * 2500),
+    }
+    if (checkScout(state, place).ok) return place
+  }
+  return null
+}
+
 /**
  * La bande la plus proche que sa garde peut battre : au moins aussi forte qu'elle (avec son héros et son dragon
  * en plus). Sinon, l'armée reste à la cité.
@@ -246,6 +267,7 @@ const RACE_UNIT = UNITS.find((unit) => unit.race === race && unit.heal === undef
  */
 function goalBuilding(state: GameState, goal: QuestGoal | undefined): BuildingId | null {
   if (goal?.kind === 'building') return goal.building
+  if (goal?.kind === 'scouted' && state.levels.scoutRelay < 1) return 'scoutRelay'
   if (goal?.kind === 'tech') {
     const tech = getTech(goal.tech)
     if (state.levels.academy < researchAcademyLevel(tech, state.techs[goal.tech] + 1)) return 'academy'
@@ -315,6 +337,12 @@ function play(state: GameState, now: number): GameState {
 
   // L'œuf de dragon : on le couve dès que l'aire est construite.
   if (checkHatch(g).ok) g = hatchEgg(g, now)
+
+  // Un éclaireur, quand l'objectif le demande : il part explorer vers le cœur des Marches.
+  if (goal?.kind === 'scouted') {
+    const place = scoutPlace(g)
+    if (place) g = sendScout(g, place, now)
+  }
 
   // La Moisson abondante, depuis la Tour des mages : quand l'objectif le demande, ou quand le mana abonde ; mais pas
   // quand l'objectif attend une recherche qui n'a pas encore commencé (son mana lui est réservé).
