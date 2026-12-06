@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import type { ArmyRequest, GarrisonRequest, WarRequest } from '../game/actions'
+import type { ArmyRequest, GarrisonRequest, SpyRequest, WarRequest } from '../game/actions'
 import {
   GARRISON_MAX_ARMIES,
   NODE_KINDS,
@@ -69,6 +69,7 @@ import { getInvasionTheme } from '../game/events'
 import { getPlace, guardianCamp, placeKind } from '../game/holy'
 import type { HolyView } from './api'
 import ArmySender from './ArmySender.vue'
+import SpySection from './SpySection.vue'
 import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration } from './format'
@@ -96,6 +97,7 @@ const emit = defineEmits<{
   order: [army: number]
   attack: [request: WarRequest]
   garrison: [request: GarrisonRequest]
+  spy: [request: SpyRequest]
 }>()
 
 /** « de bois », « d’or » : le nom d'une ressource après « un gisement ». */
@@ -695,6 +697,14 @@ const fieldArmies = computed(() =>
           ses gardiens comptent de nouveau, tant qu’aucune autre garnison n’y revient. Les bandes laissent passer une
           armée qui marche sur un poste.
         </p>
+        <SpySection
+          v-if="target.type === 'place'"
+          :state="state"
+          :now="now"
+          :place="postPlace"
+          :matches="(seen) => target.type === 'place' && seen.type === 'post' && seen.post.type === 'place' && seen.post.place === target.place"
+          @spy="target.type === 'place' && emit('spy', { post: { place: target.place } })"
+        />
         <ArmySender
           :state="state"
           :now="now"

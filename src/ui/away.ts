@@ -24,11 +24,12 @@ import {
   type GameState,
 } from '../game/rules'
 import { getPlace } from '../game/holy'
-import { OUTCOME_NAMES, bandLabel, foeName, foesName, playerName } from './battleLog'
+import { OUTCOME_NAMES, bandLabel, foeName, foesName, of, playerName } from './battleLog'
 import { resourcesText, rewardTitle } from './events'
 import { formatAmount } from './format'
 import { placeBonusText } from './holy'
 import { dragonOfNature } from './world'
+import { foundText, scoutGoalText } from './scouting'
 
 // En dessous d'une minute d'absence, pas de résumé.
 const AWAY_REPORT_MIN_MS = 60 * 1000
@@ -180,6 +181,18 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
       if (place) events.push(`Ta guilde a perdu un lieu saint : ${place.name}.`)
     }
   }
+  // Les rapports d'éclaireurs : ce qu'ils ont vu, ce que leurs explorations ont découvert, et les espions repérés.
+  const seenScouts = before.scoutReports[0]?.at ?? -Infinity
+  for (const report of after.scoutReports.filter((entry) => entry.at > seenScouts).reverse()) {
+    if (report.kind === 'spied') {
+      events.push(`🔍 Un éclaireur ${of(playerName(report.spy))} a espionné ta cité.`)
+    } else if (report.target.type !== 'point') {
+      events.push(`🔍 Ton éclaireur a espionné ${scoutGoalText(report.target, report.place)} : son rapport t’attend (Rapports, Éclaireurs).`)
+    } else {
+      const found = foundText(report)
+      events.push(`🔭 Ton éclaireur a exploré un coin de la région ${scoutGoalText(report.target, report.place)}${found ? `, et découvert : ${found}` : ''}.`)
+    }
+  }
   // Un objectif atteint pendant l'absence : sa récompense attend en haut de l'écran.
   const quest = currentQuest(after)
   if (quest && questDone(after, quest) && !questDone(before, quest)) {
@@ -191,7 +204,7 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   if (newBands > 1) events.push(`${newBands} nouvelles bandes de monstres rôdent aux alentours.`)
   // L'armée d'un autre joueur en marche sur la cité.
   for (const attack of after.incoming.filter((entry) => entry.result === null)) {
-    events.push(`⚔️ L’armée de ${playerName(attack.attacker)} marche sur ta cité !`)
+    events.push(`⚔️ L’armée ${of(playerName(attack.attacker))} marche sur ta cité !`)
   }
   // Un raid encore en route : le joueur a peut-être le temps de l'arrêter.
   if (siegeOf(after)) events.push('En ce moment, un raid assiège ta cité !')

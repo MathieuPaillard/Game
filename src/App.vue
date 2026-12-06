@@ -45,6 +45,8 @@ const {
   order,
   attack,
   garrison,
+  scout,
+  spy,
   dismiss,
   heal,
   setTrial,
@@ -126,6 +128,8 @@ watch(
     @order="order"
     @attack="attack"
     @garrison="garrison"
+    @scout="scout"
+    @spy="spy"
     @dismiss="dismiss"
     @heal="heal"
     @trial="setTrial"

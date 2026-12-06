@@ -1,13 +1,13 @@
-// Prépare deux comptes voisins sur le serveur local, pour essayer tout de suite les attaques entre joueurs et les
-// garnisons (il faut le Château 10, des jours de jeu) : Arthur (humains), avec une grosse armée et Ysolde, et Morgane
-// (elfes), avec ses Remparts, un Hôpital, un Entrepôt, une garnison et un dragon. Morgane a fondé les Lys [LYS], qui ont
-// un fort et une tour entre les deux cités ; une armée de Morgane garde la tour. Le mot de passe des deux :
-// motdepasse-royal.
+// Prépare deux comptes voisins sur le serveur local, pour essayer tout de suite les attaques entre joueurs, les
+// garnisons et les éclaireurs (il faut le Château 10, des jours de jeu) : Arthur (humains), avec une grosse armée,
+// Ysolde et un Relais des éclaireurs (deux éclaireurs), et Morgane (elfes), avec ses Remparts, un Hôpital, un Entrepôt,
+// une garnison, un dragon et un éclaireur. Morgane a fondé les Lys [LYS], qui ont un fort et une tour entre les deux
+// cités ; une armée de Morgane garde la tour. Le mot de passe des deux : motdepasse-royal.
 //
 // Usage : lancer le serveur (`npm run server`), puis, dans un autre terminal, `npm run essai-guerre`. Ensuite, ouvrir le
 // jeu (`npm run dev`) : se connecter en Arthur, et en Morgane dans une fenêtre de navigation privée (chaque fenêtre garde
-// sa session). Arthur touche la cité de Morgane, sur la grande carte, pour l'attaquer ; ou la tour des Lys (puis leur
-// fort, une fois la tour abattue).
+// sa session). Arthur touche la cité de Morgane, sur la grande carte, pour l'espionner ou l'attaquer ; ou la tour des
+// Lys (puis leur fort, une fois la tour abattue). Toucher le sol, même sous la brume, y envoie un éclaireur.
 // Réglages : SERVER_URL (http://localhost:3000 par défaut) et DATABASE_FILE (data/royaume.db), comme le serveur.
 //
 // Un compte qui existe déjà garde sa partie si son mot de passe n'est pas celui-ci : le script s'arrête sans rien changer.
@@ -63,13 +63,13 @@ function change(name: string, edit: (game: GameState) => GameState): GameState {
 const arthur = change('Arthur', (game) => ({
   ...game,
   resources: { food: 2e6, wood: 2e6, stone: 2e6, gold: 2e6, mana: 2e6 },
-  levels: { ...game.levels, castle: 12, barracks: 10, farm: 12, sawmill: 10, quarry: 10, academy: 10 },
+  levels: { ...game.levels, castle: 12, barracks: 10, farm: 12, sawmill: 10, quarry: 10, academy: 10, scoutRelay: 6 },
   troops: { ...game.troops, warrior: 3000, archer: 1500, rider: 600, mage: 200 },
 }))
 change('Morgane', (game) => ({
   ...game,
   resources: { food: 400_000, wood: 300_000, stone: 250_000, gold: 120_000, mana: 60_000 },
-  levels: { ...game.levels, castle: 11, walls: 8, hospital: 6, warehouse: 4, farm: 11, dragonRoost: 4 },
+  levels: { ...game.levels, castle: 11, walls: 8, hospital: 6, warehouse: 4, farm: 11, dragonRoost: 4, scoutRelay: 1 },
   troops: { ...game.troops, warrior: 700, archer: 500, mage: 120, druid: 60 },
   dragon: { stage: 'grown', hatchAt: null, xp: dragonXpForLevel(4), restUntil: null, nature: 'frost' },
 }))
@@ -110,6 +110,7 @@ console.log('Arthur et Morgane sont prêts (mot de passe : motdepasse-royal).')
 if (morgane) {
   const seconds = Math.round(marchDuration(arthur, arthur.city, morgane) / 1000)
   console.log(`La cité de Morgane est à ${seconds} s de marche de celle d’Arthur : connecte-toi en Arthur, et touche-la sur la grande carte.`)
+  console.log('Arthur peut d’abord y envoyer un éclaireur (« Espionner ») : Morgane apprendra qu’elle a été espionnée.')
   if (tower) console.log('La tour des Lys [LYS] se dresse entre vos deux cités, gardée par une armée de Morgane : Arthur peut l’attaquer.')
 } else {
   console.log('Arthur ne voit pas la cité de Morgane sur sa carte : elles sont trop loin l’une de l’autre.')

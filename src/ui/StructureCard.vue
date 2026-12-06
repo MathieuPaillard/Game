@@ -1,10 +1,10 @@
 <script setup lang="ts">
 // Un fort ou une tour d'une guilde, sur la carte : sa guilde, son chantier ou la terre qu'il tient, et sa garnison.
 // Pour les membres de sa guilde : y tenir garnison (une armée y marche, et le défend), y installer sa cité (une pierre
-// de passage), et pour ses Sénéchaux et son Suzerain, le démolir. Pour les autres : l'attaquer (le fort, une fois
-// toutes ses tours abattues). Le serveur joue la bataille à l'arrivée de l'armée.
+// de passage), et pour ses Sénéchaux et son Suzerain, le démolir. Pour les autres : l'espionner, et l'attaquer (le
+// fort, une fois toutes ses tours abattues). Le serveur joue la bataille à l'arrivée de l'armée.
 import { computed, ref } from 'vue'
-import type { ArmyRequest, GarrisonRequest, WarRequest } from '../game/actions'
+import type { ArmyRequest, GarrisonRequest, SpyRequest, WarRequest } from '../game/actions'
 import {
   FORT_HITS,
   FORT_HIT_GAP_SECONDS,
@@ -32,6 +32,7 @@ import {
 import { fortHits, fortSheltered, getStructure, inTerritory, standing } from '../game/territory'
 import { guildServer, type MapStructure } from './api'
 import ArmySender from './ArmySender.vue'
+import SpySection from './SpySection.vue'
 import { formatAmount, formatClock, formatDuration } from './format'
 import { useGuild } from './guild'
 
@@ -46,6 +47,7 @@ const emit = defineEmits<{
   flash: [text: string, good: boolean]
   attack: [request: WarRequest]
   garrison: [request: GarrisonRequest]
+  spy: [request: SpyRequest]
 }>()
 const guild = useGuild()
 
@@ -273,6 +275,13 @@ async function demolish() {
             : 'elle abat la tour, et la terre qu’elle tenait'
         }}. Ton armée reste ensuite devant. Les bandes laissent passer une armée qui marche sur un poste.
       </p>
+      <SpySection
+        :state="state"
+        :now="now"
+        :place="place"
+        :matches="(target) => target.type === 'post' && samePost(target.post, post)"
+        @spy="emit('spy', { post: { structure: structure.id } })"
+      />
       <p v-if="blocked" class="reason">{{ blocked }}</p>
       <ArmySender
         v-else

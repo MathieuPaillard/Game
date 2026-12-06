@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { GarrisonRequest, WarRequest } from '../game/actions'
+import type { GarrisonRequest, SpyRequest, WarRequest } from '../game/actions'
 import {
   DRAGON_EGG_ICON,
   RESOURCES,
@@ -71,6 +71,7 @@ import SidePanel from './SidePanel.vue'
 import SpellList from './SpellList.vue'
 import NeighbourCard from './NeighbourCard.vue'
 import PlaceCard from './PlaceCard.vue'
+import ScoutsCard from './ScoutsCard.vue'
 import StructureCard from './StructureCard.vue'
 import TargetCard from './TargetCard.vue'
 import TrainingList from './TrainingList.vue'
@@ -85,7 +86,8 @@ import { getPlace } from '../game/holy'
 import type { Point } from './maps'
 import type { CitySelection, Panel } from './screen'
 import { STATUS_ICONS, armyStatusText, chasers, incomingRaids, type Selection } from './world'
-import { foeName, playerName, reportTitle } from './battleLog'
+import { foeName, of, playerName, reportTitle } from './battleLog'
+import { foundText, scoutGoalText } from './scouting'
 
 // L'écran de jeu, pensé pour le mode paysage : la carte (la cité, ou ses alentours) remplit l'écran.
 // Par-dessus : les ressources en haut, des boutons aux coins, et ce qui est en cours sur les côtés.
@@ -124,6 +126,8 @@ const emit = defineEmits<{
   order: [army: number, target: Target]
   attack: [request: WarRequest]
   garrison: [request: GarrisonRequest]
+  scout: [x: number, y: number]
+  spy: [request: SpyRequest]
   dismiss: [troops: Army]
   heal: [troops: Army]
   trial: [on: boolean]
@@ -221,6 +225,7 @@ const BUILDING_TASKS: Partial<Record<BuildingId, string>> = {
   walls: 'Défense',
   hospital: 'Soins',
   dragonRoost: 'Dragon',
+  scoutRelay: 'Éclaireurs',
 }
 
 /** L'en-tête du panneau d'un bâtiment : son nom, et son niveau. */
@@ -238,7 +243,7 @@ function open(next: Panel | null) {
   if (!next) return
   if (next.kind === 'building' || next.kind === 'garrison') view.value = 'city'
   if (WORLD_PANELS.includes(next.kind)) view.value = 'world'
-  if (next.kind === 'reports') seenReportAt.value = props.state.reports[0]?.at ?? 0
+  if (next.kind === 'reports') seenReportAt.value = lastReportAt(props.state)
   if (next.kind === 'events') seenRewardAt.value = props.state.eventRewards[0]?.at ?? 0
 }
 
@@ -336,8 +341,9 @@ function selectInWorld(selection: Selection) {
 }
 
 /**
- * Le sol touché : l'armée choisie y va. Sinon, un panneau ouvert se ferme ; et, dans une guilde, le sol touché
- * ouvre « Cet endroit » (pour y bâtir, ou s'y installer), à l'endroit où bâtir le plus proche pour qui le peut.
+ * Le sol touché : l'armée choisie y va. Sinon, un panneau ouvert se ferme ; ou bien le sol touché ouvre « Cet endroit »
+ * (pour y envoyer un éclaireur ; dans une guilde, pour y bâtir ou s'y installer), à l'endroit où bâtir le plus proche
+ * pour qui le peut.
  */
 function tapWorld(point: Point) {
   const army = selectedArmy.value
@@ -345,12 +351,13 @@ function tapWorld(point: Point) {
     command(army.id, { type: 'point', x: Math.round(point.x), y: Math.round(point.y) })
     return
   }
-  const page = guildPage.value
-  if (panel.value || !page?.guild) {
+  if (panel.value) {
     open(null)
     return
   }
-  const spot = (can(page.me.rank, 'build') && nearestBuildable(point)) || { x: Math.round(point.x), y: Math.round(point.y) }
+  const page = guildPage.value
+  const builder = page?.guild ? can(page.me.rank, 'build') : false
+  const spot = (builder && nearestBuildable(point)) || { x: Math.round(point.x), y: Math.round(point.y) }
   open({ kind: 'place', ...spot })
 }
 
@@ -439,8 +446,8 @@ const warAlert = computed(() => {
   const name = playerName(first.attacker)
   const left = first.arriveAt - props.now
   return left > 0
-    ? { text: `${name} dans ${formatClock(left)}`, label: `L’armée de ${name} arrive à ta cité dans ${formatDuration(left)}` }
-    : { text: `${name} à tes portes`, label: `L’armée de ${name} attaque ta cité` }
+    ? { text: `${name} dans ${formatClock(left)}`, label: `L’armée ${of(name)} arrive à ta cité dans ${formatDuration(left)}` }
+    : { text: `${name} à tes portes`, label: `L’armée ${of(name)} attaque ta cité` }
 })
 
 // Le grand assaut de la semaine : son compte à rebours s'affiche le jour d'avant (s'il vise la cité).
@@ -566,6 +573,16 @@ const activities = computed(() => {
       building: 'mageTower',
     })
   }
+  // Les éclaireurs dehors, jusqu'à leur retour au Relais.
+  for (const scout of state.scouts) {
+    list.push({
+      key: `scout-${scout.id}`,
+      icon: scout.target.type === 'point' ? '🔭' : '🔍',
+      label: `Éclaireur : ${scoutGoalText(scout.target, scout.place)}`,
+      endsAt: scout.returnAt,
+      building: 'scoutRelay',
+    })
+  }
   return list
 })
 
@@ -589,6 +606,7 @@ const works = computed(() => {
   if (state.healing) parts.push({ icon: '🩹', count: '', words: 'des soins' })
   if (state.dragon?.stage === 'hatching') parts.push({ icon: DRAGON_EGG_ICON, count: '', words: 'une éclosion' })
   if (state.spells.length) parts.push({ icon: '🪄', count: `${state.spells.length}`, words: plural(state.spells.length, 'sort') })
+  if (state.scouts.length) parts.push({ icon: '🔭', count: `${state.scouts.length}`, words: plural(state.scouts.length, 'éclaireur') })
   const soonest = Math.min(...activities.value.map((activity) => activity.endsAt))
   return { parts, soonest, words: parts.map((part) => part.words).join(', ') }
 })
@@ -644,6 +662,14 @@ watch(
       const name = report.foe.type === 'player' ? playerName(report.foe) : foeName(report.foe)
       flash(`${report.post ? '🛡️' : '⚔️'} ${reportTitle(report)} : ${name.replace(/^⚔️ /, '')}`, report.outcome === 'victory')
     }
+    // Un rapport d'éclaireur : ce qu'il a vu, ou un espion repéré dans la cité.
+    const seen = before.scoutReports[0]?.at ?? -Infinity
+    const scouting = state.scoutReports.filter((r) => r.at > seen).slice(0, 2)
+    for (const report of scouting) {
+      if (report.kind === 'spied') flash(`🔍 Un éclaireur ${of(playerName(report.spy))} a espionné ta cité.`, false)
+      else if (report.target.type !== 'point') flash(`🔍 Rapport d’éclaireur : ${scoutGoalText(report.target, report.place)}`, true)
+      else flash(`🔭 La brume se lève : ${scoutGoalText(report.target, report.place)}${foundText(report) ? ` · ${foundText(report)}` : ''}`, true)
+    }
     // Une pierre de passage gagnée (un objectif, un palier, un camp vaincu) s'annonce aussi.
     const found = state.travelStones - before.travelStones
     if (found > 0) flash(`${TRAVEL_STONE.icon} ${found > 1 ? `${found} ${TRAVEL_STONE.plural.toLowerCase()}` : `Une ${TRAVEL_STONE.name.toLowerCase()}`} !`, true)
@@ -674,8 +700,23 @@ const armies = computed(() =>
 
 // Les points dorés des boutons : quelque chose attend le joueur.
 const heroesWaiting = computed(() => props.state.heroes.some((hero) => skillPoints(hero) > 0 || attributePoints(hero) > 0))
-const seenReportAt = ref(props.state.reports[0]?.at ?? 0)
-const newReport = computed(() => (props.state.reports[0]?.at ?? 0) > seenReportAt.value)
+/** L'heure du dernier rapport, de bataille ou d'éclaireur. */
+function lastReportAt(state: GameState): number {
+  return Math.max(state.reports[0]?.at ?? 0, state.scoutReports[0]?.at ?? 0)
+}
+const seenReportAt = ref(lastReportAt(props.state))
+const newReport = computed(() => lastReportAt(props.state) > seenReportAt.value)
+/** Les rapports s'ouvrent sur ceux des éclaireurs : depuis le Relais, ou quand le dernier rapport venu en est un. */
+const reportsOnScouts = ref(false)
+function openReports(scouts: boolean) {
+  reportsOnScouts.value = scouts
+  open({ kind: 'reports' })
+}
+/** Le bouton des rapports : ils s'ouvrent sur les éclaireurs quand le dernier rapport qu'on n'a pas lu en est un. */
+function toggleReports() {
+  reportsOnScouts.value = newReport.value && (props.state.scoutReports[0]?.at ?? 0) > (props.state.reports[0]?.at ?? 0)
+  toggle('reports')
+}
 const elsewhereBusy = computed(() =>
   view.value === 'city'
     ? props.state.armies.length > 0 || props.state.bands.some((band) => band.raid)
@@ -942,7 +983,7 @@ onBeforeUnmount(() => {
               class="hud-btn"
               :aria-label="newReport ? 'Rapports (nouveau rapport)' : 'Rapports'"
               :aria-pressed="panel?.kind === 'reports'"
-              @click="toggle('reports')"
+              @click="toggleReports"
             >
               <span class="icon" aria-hidden="true">📜</span>
               <span>Rapports</span>
@@ -1032,6 +1073,13 @@ onBeforeUnmount(() => {
             @hatch="emit('hatch')"
             @show-army="(id) => open({ kind: 'army', id })"
           />
+          <ScoutsCard
+            v-else-if="buildingId === 'scoutRelay'"
+            :state="state"
+            :now="now"
+            @show="(place) => open({ kind: 'place', x: place.x, y: place.y })"
+            @reports="openReports(true)"
+          />
         </BuildingPanel>
 
         <GarrisonCard
@@ -1067,6 +1115,7 @@ onBeforeUnmount(() => {
           @order="(army) => command(army, target!)"
           @attack="sendFar"
           @garrison="(request) => sendFar(request, true)"
+          @spy="(request) => emit('spy', request)"
         />
 
         <NeighbourCard
@@ -1076,6 +1125,7 @@ onBeforeUnmount(() => {
           :city="neighbour"
           :guild="guildInfo?.id ?? null"
           @attack="sendFar"
+          @spy="(request) => emit('spy', request)"
         />
 
         <StructureCard
@@ -1088,9 +1138,18 @@ onBeforeUnmount(() => {
           @flash="flash"
           @attack="sendFar"
           @garrison="(request) => sendFar(request, true)"
+          @spy="(request) => emit('spy', request)"
         />
 
-        <PlaceCard v-else-if="place" :state="state" :now="now" :place="place" :structures="structures" @flash="flash" />
+        <PlaceCard
+          v-else-if="place"
+          :state="state"
+          :now="now"
+          :place="place"
+          :structures="structures"
+          @flash="flash"
+          @scout="(at) => emit('scout', at.x, at.y)"
+        />
 
         <ArmyCard
           v-else-if="selectedArmy"
@@ -1106,7 +1165,7 @@ onBeforeUnmount(() => {
           <p v-if="!quest">Tous les objectifs sont atteints. Bravo, ton royaume est bien lancé !</p>
         </template>
 
-        <ReportsPanel v-else-if="panel.kind === 'reports'" :state="state" :now="now" />
+        <ReportsPanel v-else-if="panel.kind === 'reports'" :state="state" :now="now" :scouts="reportsOnScouts" />
         <EventsPanel v-else-if="panel.kind === 'events'" :state="state" :now="now" />
         <GuildPanel
           v-else-if="panel.kind === 'guild'"

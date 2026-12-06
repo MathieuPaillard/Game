@@ -138,7 +138,7 @@ export interface BattleStory {
 }
 
 /** « de Morgane », « d’Arthur » : le complément du nom d'un joueur, élidé devant une voyelle. */
-function of(name: string): string {
+export function of(name: string): string {
   return /^[aeiouyhàâéèêëîïôöûüAEIOUYHÀÂÉÈÊËÎÏÔÖÛÜ]/.test(name) ? `d’${name}` : `de ${name}`
 }
 

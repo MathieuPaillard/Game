@@ -50,6 +50,7 @@ Pour chaque image : le nom du fichier à utiliser, puis ce qu'il faut écrire ap
 | `batiment-hopital.png` | Bâtiment : une longue maison de pierre blanche au toit d'ardoise, une bannière à croix rouge au-dessus de la porte, des lits de paille sous un auvent et des herbes qui sèchent. |
 | `batiment-entrepot.png` | Bâtiment : un grand entrepôt de bois et de pierre au toit de tuiles, portes ouvertes sur des sacs de grain, des tonneaux, des rondins et des caisses. |
 | `batiment-maison-guilde.png` | Bâtiment : une grande halle de pierre et de bois à colombages, aux portes larges ouvertes, des bannières de couleurs différentes pendues à sa façade, une longue table visible à l'intérieur. |
+| `batiment-relais-eclaireurs.png` | Bâtiment : une haute tour de guet en bois sur une butte, une longue-vue de cuivre pointée à son sommet, une petite écurie à son pied avec un cheval sellé, et un poteau couvert de cartes épinglées. |
 
 ### Races
 
@@ -131,6 +132,8 @@ Et pour les grandes recherches qui ouvrent ces rangs :
 | `guilde-tour.png` | Élément de carte, vu de trois quarts : une tour de guet élancée en pierre et en bois, coiffée d'un toit pointu, une bannière vierge flottant au vent. |
 | `guilde-chantier.png` | Élément de carte, vu de trois quarts : des échafaudages de bois autour de premières pierres, une grue et des outils, pour un fort ou une tour en chantier. |
 | `pierre-passage.png` | Objet : une pierre ronde et lisse, bleu nuit, gravée d'une spirale de runes argentées qui luisent doucement. |
+| `eclaireur.png` | Élément de carte, vu de trois quarts : un éclaireur à cheval, cape grise au vent, une boussole à la main, au galop. |
+| `brume.png` | Texture de carte, sans bord visible (elle se répète) : une brume sombre, gris bleuté, en nuages doux et marbrés, qui couvre les terres inexplorées. |
 
 ### Créatures légendaires
 

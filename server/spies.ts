@@ -32,6 +32,11 @@ import { readJson, type Env } from './http.ts'
 import type { Spy } from './spyStore.ts'
 import { named, ours, type Wars } from './wars.ts'
 
+/** « de Morgane », « d’Arthur » : le complément du nom d'un joueur, élidé devant une voyelle. */
+function of(name: string): string {
+  return /^[aeiouyhàâéèêëîïôöûü]/i.test(name) ? `d’${name}` : `de ${name}`
+}
+
 /** Les espionnages : ce que voient les éclaireurs à leur arrivée, et l'oubli de ceux qui ne partiront plus. */
 export function spies(store: Store, garrisons: Garrisons, wars: Wars) {
   function stored(accountId: number): GameState | null {
@@ -68,7 +73,7 @@ export function spies(store: Store, garrisons: Garrisons, wars: Wars) {
     // La garnison telle qu'elle est à l'arrivée de l'éclaireur (comme pour une attaque), et ce qu'endure encore le fort.
     const { entries } = garrisons.gather(postKey(post), target.guild.id, at, wars.player)
     seen(spyPost(entries, structure?.kind === 'fort' ? fortHits(structure, at) : null))
-    store.guilds.addMessage(target.guild.id, null, `🔍 Un éclaireur de ${named(spotter)} a espionné ${ours(target)}.`, at)
+    store.guilds.addMessage(target.guild.id, null, `🔍 Un éclaireur ${of(named(spotter))} a espionné ${ours(target)}.`, at)
   }
 
   return {

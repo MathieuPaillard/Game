@@ -22,7 +22,7 @@ Le propriétaire a répondu aux six questions. Les décisions sont dans `concept
 3. La progression se compte en mois, voire en années, sans limite de puissance.
 4. Les réserves ont une limite, qui dépend des bâtiments et des recherches.
 5. Les sorts durent plusieurs dizaines de minutes, et des sorts de défense protègent la cité pendant les absences.
-6. Le jeu ne prédit pas les combats. À la place, des éclaireurs et un brouillard de guerre.
+6. Le jeu ne prédit pas les combats. À la place, des éclaireurs et un brouillard de guerre. *Fait* (le 6 décembre 2026).
 
 Il a aussi demandé un hôpital, des soigneurs pour chaque race, et un mode d'essai pour tester seul.
 
@@ -38,7 +38,7 @@ Il a écarté le départ des camps : un camp reste jusqu'à ce qu'on le détruis
 - la téléportation de la cité vers le territoire de sa guilde, avec un objet de voyage à gagner ;
 - des bâtiments d'alliance, sur la carte (tours et forts) et dans la cité (une Maison de la guilde).
 
-Ces décisions, et leur ordre, sont dans `conception.md` (§ 12). Sont aussi faits depuis la revue : le combat au premier rang, M1 (chaque troupe utile) et M5 (la deuxième série d'objectifs), D4 (le réglage des animations), I9 (l'étiquette des travaux), I7 et I1 (la fiche sans défiler), M2 (les traits des monstres), M6 (les contrats du jour), le grand assaut de M9, D1 et D2 (le zoom et le glisser des cartes), D6 (les étiquettes qui gardent leur taille), le monde partagé (une place pour chaque joueur en ligne, et les cités des autres sur la carte) le territoire des guildes (le fort et les tours, la Maison de la guilde, les pierres de passage et la téléportation), les lieux saints (pris et défendus ensemble par les membres d'une guilde), les nouveaux joueurs qui arrivent près des derniers venus, et les attaques entre joueurs contre les cités, avec la protection des débutants de M9 (le 5 décembre 2026), puis les garnisons et les attaques des tours, des forts et des lieux saints (le 6 décembre 2026).
+Ces décisions, et leur ordre, sont dans `conception.md` (§ 12). Sont aussi faits depuis la revue : le combat au premier rang, M1 (chaque troupe utile) et M5 (la deuxième série d'objectifs), D4 (le réglage des animations), I9 (l'étiquette des travaux), I7 et I1 (la fiche sans défiler), M2 (les traits des monstres), M6 (les contrats du jour), le grand assaut de M9, D1 et D2 (le zoom et le glisser des cartes), D6 (les étiquettes qui gardent leur taille), le monde partagé (une place pour chaque joueur en ligne, et les cités des autres sur la carte) le territoire des guildes (le fort et les tours, la Maison de la guilde, les pierres de passage et la téléportation), les lieux saints (pris et défendus ensemble par les membres d'une guilde), les nouveaux joueurs qui arrivent près des derniers venus, et les attaques entre joueurs contre les cités, avec la protection des débutants de M9 (le 5 décembre 2026), puis les garnisons et les attaques des tours, des forts et des lieux saints, et le brouillard de guerre et les éclaireurs (le 6 décembre 2026).
 
 ## Interface (I)
 

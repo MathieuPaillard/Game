@@ -178,7 +178,31 @@ describe('les éclaireurs qui espionnent', () => {
       hits: 0,
     })
     const messages = server.store.guilds.messagesAfter(guild, 0, 1000).map((message) => message.text)
-    expect(messages.at(-1)).toBe('🔍 Un éclaireur de Arthur a espionné notre fort.')
+    expect(messages.at(-1)).toBe('🔍 Un éclaireur d’Arthur a espionné notre fort.')
+  })
+
+  it('une guilde ne bâtit que sur une terre que son bâtisseur a explorée', async () => {
+    const server = testServer()
+    const tokens = await players(server, { Arthur: fogged(city(HOME)) })
+    const guild = { name: 'Les Compagnons', tag: 'ABC', emblem: '🦁', description: '', open: true }
+    expect((await server.call('POST', '/api/guilds', { token: tokens.Arthur, body: guild })).status).toBe(201)
+    const spot = (() => {
+      for (let radius = 2 * CITY_SIGHT; radius <= 4 * CITY_SIGHT; radius += 50) {
+        for (let i = 0; i < 32; i++) {
+          const angle = (i / 32) * 2 * Math.PI
+          const point = { x: Math.round(HOME.x + radius * Math.cos(angle)), y: Math.round(HOME.y + radius * Math.sin(angle)) }
+          if (buildable(point)) return point
+        }
+      }
+      throw new Error('Aucun endroit où bâtir')
+    })()
+    const build = () => server.call('POST', '/api/guild/structures', { token: tokens.Arthur, body: { kind: 'fort', ...spot } })
+    expect((await build()).data.error).toBe('Cet endroit est encore sous la brume : explore-le d’abord.')
+    // Explorée, la place n'arrête plus le chantier (le trésor, vide, l'arrête alors).
+    server.giveGame('Arthur', { ...fogged(city(HOME)), explored: reveal(reveal(emptyFog(), HOME, CITY_SIGHT), spot, 300) })
+    const built = await build()
+    expect(built.data.error).not.toMatch(/brume/)
+    expect(built.data.error).toBe('Le trésor n’a pas de quoi le bâtir.')
   })
 
   it('la carte du monde ne montre que ce que la cité a exploré', async () => {

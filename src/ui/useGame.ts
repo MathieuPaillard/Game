@@ -4,7 +4,7 @@
 // Dans les deux cas, l'écran fait avancer le temps chaque seconde, avec les règles du jeu.
 
 import { onMounted, onUnmounted, shallowRef } from 'vue'
-import { performAction, type Action, type GarrisonRequest, type WarRequest } from '../game/actions'
+import { performAction, type Action, type GarrisonRequest, type SpyRequest, type WarRequest } from '../game/actions'
 import type { Army, AttributeId, BuildingId, HeroId, RaceId, SlotId, SpellId, TechId, UnitId } from '../game/config'
 import { advance, newGame, type GameState, type Target } from '../game/rules'
 import {
@@ -101,16 +101,22 @@ export function useGame() {
 
   // Une bataille entre joueurs se joue sur le serveur, à l'arrivée de l'armée : une seconde après, on lui demande
   // l'issue, pour la montrer aussitôt (une fois par attaque) : celle de ses armées, de sa cité, des postes de sa guilde
-  // (où l'une de ses armées tient peut-être garnison). Un poste a pu tomber : on relit aussi la carte.
+  // (où l'une de ses armées tient peut-être garnison). Un poste a pu tomber : on relit aussi la carte. De même, un
+  // éclaireur arrivé là où il espionne : le serveur a écrit ce qu'il a vu.
   const warsAsked = new Set<number>()
+  const spiesAsked = new Set<number>()
   function syncAfterWars(game: GameState) {
     const due = [
       ...game.armies.flatMap((army) => (army.war && army.war.result === null ? [army.war] : [])),
       ...game.incoming.filter((attack) => attack.result === null),
       ...marches.value,
     ].filter((war) => now.value >= war.arriveAt + 1000 && !warsAsked.has(war.id))
-    if (due.length === 0) return
+    const spies = game.scouts.flatMap((scout) =>
+      scout.spy !== null && scout.result === null && now.value >= scout.arriveAt + 1000 && !spiesAsked.has(scout.spy) ? [scout.spy] : [],
+    )
+    if (due.length === 0 && spies.length === 0) return
     for (const war of due) warsAsked.add(war.id)
+    for (const spy of spies) spiesAsked.add(spy)
     void sync().then(() => refreshWorld())
   }
 
@@ -263,11 +269,14 @@ export function useGame() {
     marches.value = answer.marches ?? []
   }
 
-  /** Une armée part vers un endroit que seul le serveur connaît (une autre cité, un poste) : la partie change à sa réponse. */
+  /**
+   * Une armée (ou un éclaireur) part vers un endroit que seul le serveur connaît (une autre cité, un poste) : la partie
+   * change à sa réponse.
+   */
   async function sendArmy(request: (token: string) => Promise<{ game: GameState }>) {
     if (!session || !state.value) return
     if (offline.value) {
-      notice.value = 'Le serveur ne répond pas : ton armée n’est pas partie. Réessaie quand la connexion sera revenue.'
+      notice.value = 'Le serveur ne répond pas : rien n’est parti. Réessaie quand la connexion sera revenue.'
       return
     }
     await enqueue(async () => {
@@ -454,6 +463,10 @@ export function useGame() {
     attack: (request: WarRequest) => sendArmy((token) => server.war(token, request)),
     /** Tenir garnison à un poste de sa guilde : le serveur vérifie le poste, la partie change à sa réponse. */
     garrison: (request: GarrisonRequest) => sendArmy((token) => server.garrison(token, request)),
+    /** Un éclaireur part explorer un endroit de la grande carte (les règles suffisent). */
+    scout: (x: number, y: number) => perform({ type: 'scout', x, y }),
+    /** Un éclaireur part espionner la cité d'un autre joueur, ou le poste d'une autre guilde : le serveur seul les connaît. */
+    spy: (request: SpyRequest) => sendArmy((token) => server.spy(token, request)),
     dismiss: (troops: Army) => perform({ type: 'dismiss', troops }),
     heal: (troops: Army) => perform({ type: 'heal', troops }),
     /** Le mode d'essai, pour tester seul : seulement sans compte (le serveur refuse cet ordre). */

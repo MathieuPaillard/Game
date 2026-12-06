@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { NODE_KINDS, PATROL_RADIUS, WATCH_RADIUS, type CampId } from '../game/config'
+import { FOG_CELL, NODE_KINDS, PATROL_RADIUS, WATCH_RADIUS, type CampId } from '../game/config'
+import { isExplored } from '../game/fog'
 import { getInvasionTheme } from '../game/events'
 import { ENCAMPMENTS, GEOGRAPHY, MOUNTAINS } from '../game/geography'
 import { getPlace } from '../game/holy'
@@ -14,6 +15,7 @@ import {
   canChase,
   distance,
   encircled,
+  exploredAt,
   fighterOf,
   fighterPosition,
   getArmy,
@@ -27,6 +29,7 @@ import {
   raidArrival,
   routeBetween,
   sameTarget,
+  scoutPosition,
   siegeOf,
   sightRadius,
   targetPosition,
@@ -41,13 +44,14 @@ import {
   type Target,
   type WarMarch,
 } from '../game/rules'
-import { playerName } from './battleLog'
+import { of, playerName } from './battleLog'
 import { getStructure, standing } from '../game/territory'
 import type { HolyView, MapStructure, Neighbour, PostMarch } from './api'
 import HealthBar from './HealthBar.vue'
 import MapEmoji from './MapEmoji'
 import MapGround from './MapGround.vue'
 import MapViewport from './MapViewport.vue'
+import { FOG_SIZE, fogImage, fogRuns } from './fog'
 import { formatClock, formatDuration, formatShort } from './format'
 import {
   campDots,
@@ -182,6 +186,28 @@ const lod = computed<Lod>(() => {
   return width <= NEAR_WIDTH ? 'near' : width <= FAR_WIDTH ? 'mid' : 'far'
 })
 
+// --- La brume de guerre ---
+
+/**
+ * La brume à cet instant : les terres que la cité a explorées, et le chemin déjà parcouru par ses éclaireurs en route.
+ * Sous la brume, la carte ne montre ni lieux saints, ni camps, ni bandes, ni noms de régions (et le serveur n'envoie
+ * pas les cités, ni les territoires, qu'elle cache) ; ce qui est à toi (ta cité, tes armées, tes éclaireurs, ce qui
+ * marche sur toi) reste toujours en vue.
+ */
+const fog = computed(() => exploredAt(props.state, props.now))
+
+/** Ce point est-il sur une terre explorée ? */
+function explored(point: Point): boolean {
+  return isExplored(fog.value, point)
+}
+
+/** L'image de la brume ; sans elle (un navigateur qui ne sait pas la dessiner), des rectangles, sans bord adouci. */
+const fogHref = computed(() => fogImage(fog.value))
+const fogRects = computed(() => (fogHref.value === null ? fogRuns(fog.value) : []))
+
+/** Les noms des régions qu'on a explorées (là où se pose leur nom). */
+const regionNames = computed(() => REGION_SHAPES.filter((region) => explored(region.label)))
+
 // Le décor : chaque élément garde sa clef quand on n'en dessine qu'une partie. Les taches du sol vont par
 // carrés, et les sommets des montagnes par rangées : quelques chemins plutôt que des milliers d'éléments.
 const PATCH_TILES = WORLD_DECOR.patches
@@ -238,22 +264,26 @@ const decor = computed(() => {
 const places = computed(() =>
   GEOGRAPHY.places
     .filter((place) => shown(place.position.x, place.position.y))
-    .map((place) => {
-      const target: Target = { type: 'place', place: place.id }
+    .flatMap((place) => {
       const view = props.holy.find((entry) => entry.id === place.id)
       const holder = view?.holder ?? null
+      // Sous la brume, on ne le voit pas, sauf s'il est à ta guilde.
+      if (!explored(place.position) && (holder === null || holder.id !== props.guild)) return []
+      const target: Target = { type: 'place', place: place.id }
       const ours = holder !== null && holder.id === props.guild
-      return {
-        ...place,
-        target,
-        holder,
-        ours,
-        // Les armées de sa garnison, s'il y en a.
-        garrison: view?.garrison?.armies ?? 0,
-        colour: holder ? (ours ? OWN_LAND.edge : OTHER_LANDS[holder.id % OTHER_LANDS.length].edge) : null,
-        selected: isSelectedTarget(target) || isOrdered(target),
-        flames: placeFlames(place.id),
-      }
+      return [
+        {
+          ...place,
+          target,
+          holder,
+          ours,
+          // Les armées de sa garnison, s'il y en a.
+          garrison: view?.garrison?.armies ?? 0,
+          colour: holder ? (ours ? OWN_LAND.edge : OTHER_LANDS[holder.id % OTHER_LANDS.length].edge) : null,
+          selected: isSelectedTarget(target) || isOrdered(target),
+          flames: placeFlames(place.id),
+        },
+      ]
     }),
 )
 
@@ -502,7 +532,7 @@ const dangers = computed(() => {
 })
 
 const camps = computed(() =>
-  (lod.value === 'far' ? [] : props.state.camps.filter((camp) => shown(camp.position.x, camp.position.y))).map((camp) => {
+  (lod.value === 'far' ? [] : props.state.camps.filter((camp) => shown(camp.position.x, camp.position.y) && explored(camp.position))).map((camp) => {
     const target: Target = { type: 'camp', camp: camp.id }
     const kind = getCampKind(camp.kind)
     return {
@@ -520,7 +550,7 @@ const camps = computed(() =>
 )
 
 /** De très loin, les camps présents ne sont plus que des points, de la couleur de leur niveau. */
-const campDotPaths = computed(() => (lod.value === 'far' ? campDots(props.state.camps) : []))
+const campDotPaths = computed(() => (lod.value === 'far' ? campDots(props.state.camps.filter((camp) => explored(camp.position))) : []))
 
 // --- Le territoire des guildes ---
 
@@ -641,7 +671,7 @@ function campFlames(camp: CampId): number | null {
 
 const nodes = computed(() =>
   props.state.nodes
-    .filter((node) => lod.value !== 'far' && shown(node.position.x, node.position.y))
+    .filter((node) => lod.value !== 'far' && shown(node.position.x, node.position.y) && explored(node.position))
     .map((node) => {
       const target: Target = { type: 'node', node: node.id }
       return {
@@ -670,9 +700,12 @@ const bands = computed(() => {
     // toujours, avec son chemin jusqu'à la cité ; de très loin, seulement les bandes qui poursuivent une
     // armée ou se battent.
     const fighting = bandBattle(props.state, band.id)
+    // Sous la brume, seulement celles qui s'en prennent à tes armées.
+    const busy = band.chase !== null || fighting !== undefined
     const seen =
       band.raid ||
-      ((lod.value !== 'far' || band.chase !== null || fighting !== undefined) &&
+      ((lod.value !== 'far' || busy) &&
+        (busy || explored(position)) &&
         (shown(position.x, position.y, Math.max(SPOT_REACH, radius)) || (hasLoop && shown(band.home.x, band.home.y, PATROL_RADIUS))))
     if (!seen) return []
     const target: Target = { type: 'band', band: band.id }
@@ -772,6 +805,21 @@ const armies = computed(() =>
   }),
 )
 
+/** Tes éclaireurs dehors : où ils sont, et à l'aller, le chemin qui leur reste. */
+const scouts = computed(() =>
+  props.state.scouts.map((scout) => {
+    const going = props.now < scout.arriveAt
+    return {
+      key: scout.id,
+      ...scoutPosition(scout, props.now),
+      points: going ? marchLeft(scout) : '',
+      label: going
+        ? `Ton éclaireur, en route : il arrive dans ${formatDuration(scout.arriveAt - props.now)}`
+        : `Ton éclaireur, sur le retour : il rentre dans ${formatDuration(Math.max(0, scout.returnAt - props.now))}`,
+    }
+  }),
+)
+
 // Les marches de guerre : le reste du chemin de tes armées qui marchent sur une autre cité, et celui des armées d'autres
 // joueurs qui marchent sur la tienne (elles, avec leur nom et leur compte à rebours).
 const warPaths = computed(() =>
@@ -803,7 +851,7 @@ const enemies = computed(() => [
       points: left > 0 ? marchLeft(attack) : '',
       name,
       sublabel: left > 0 ? `arrive dans ${formatClock(left)}` : 'à tes portes',
-      label: left > 0 ? `L’armée de ${name} marche sur ta cité : elle arrive dans ${formatDuration(left)}` : `L’armée de ${name} est à tes portes`,
+      label: left > 0 ? `L’armée ${of(name)} marche sur ta cité : elle arrive dans ${formatDuration(left)}` : `L’armée ${of(name)} est à tes portes`,
     }
   }),
   // Les armées d'autres joueurs en marche sur les postes de ta guilde.
@@ -819,7 +867,7 @@ const enemies = computed(() => [
         points: marchLeft(march),
         name,
         sublabel: `arrive dans ${formatClock(left)}`,
-        label: `L’armée de ${name} marche sur ${post} : elle arrive dans ${formatDuration(left)}`,
+        label: `L’armée ${of(name)} marche sur ${post} : elle arrive dans ${formatDuration(left)}`,
       }
     }),
 ])
@@ -1004,21 +1052,8 @@ const battles = computed(() =>
     </template>
     <!-- Ce que voit la tour de guet de chaque grand campement : les armées qui y entrent mettent ses patrouilles en alerte -->
     <circle v-for="tower in towers" :key="`watch-${tower.key}`" :cx="tower.x" :cy="tower.y" :r="WATCH_RADIUS" class="watch-zone" />
-    <!-- Les rondes des bandes, et le chemin des raids jusqu'à la cité -->
+    <!-- Les rondes des bandes -->
     <polygon v-for="band in patrols" :key="`loop-${band.key}`" :points="band.loop" class="patrol" />
-    <line
-      v-for="raid in raids"
-      :key="`path-${raid.key}`"
-      :x1="raid.x"
-      :y1="raid.y"
-      :x2="city.x"
-      :y2="city.y"
-      class="raid-path"
-    />
-    <!-- Les marches de guerre : le chemin de tes armées vers une autre cité, et celui des armées qui viennent vers la tienne -->
-    <polyline v-for="path in warPaths" :key="`war-${path.key}`" :points="path.points" class="war-path" />
-    <polyline v-for="path in postPaths" :key="`post-${path.key}`" :points="path.points" class="post-path" />
-    <polyline v-for="enemy in enemies" v-show="enemy.points" :key="`enemy-path-${enemy.key}`" :points="enemy.points" class="raid-path enemy-path" />
 
     <!-- De très loin, les camps ne sont plus que des points, de la couleur de leur niveau (un chemin par niveau) -->
     <g v-if="lod === 'far'" class="steady" aria-hidden="true">
@@ -1101,10 +1136,42 @@ const battles = computed(() =>
       <ellipse :cx="grove.x - 8" :cy="grove.y" :rx="(grove.w + 26) * 0.7" :ry="(grove.w + 26) * 0.42" class="grove-light" />
     </g>
 
-    <!-- Les noms des régions (et de leur zone), vus d'assez loin : ils gardent leur taille à l'écran -->
+    <!-- La brume de guerre, sur les terres encore inexplorées : une image adoucie, ou à défaut des rectangles -->
+    <image
+      v-if="fogHref"
+      :href="fogHref"
+      x="0"
+      y="0"
+      :width="FOG_SIZE"
+      :height="FOG_SIZE"
+      preserveAspectRatio="none"
+      class="fog"
+      aria-hidden="true"
+    />
+    <g v-else class="fog" aria-hidden="true">
+      <rect v-for="run in fogRects" :key="`fog-${run.x}-${run.y}`" :x="run.x" :y="run.y" :width="run.width" :height="FOG_CELL" class="fog-run" />
+    </g>
+
+    <!-- Par-dessus la brume, ce qui vient vers toi ou part de chez toi : le chemin des raids jusqu'à la cité, celui de
+         tes armées vers une autre cité ou leur garnison, celui des armées qui marchent sur ta cité, et de tes éclaireurs -->
+    <line
+      v-for="raid in raids"
+      :key="`path-${raid.key}`"
+      :x1="raid.x"
+      :y1="raid.y"
+      :x2="city.x"
+      :y2="city.y"
+      class="raid-path"
+    />
+    <polyline v-for="path in warPaths" :key="`war-${path.key}`" :points="path.points" class="war-path" />
+    <polyline v-for="path in postPaths" :key="`post-${path.key}`" :points="path.points" class="post-path" />
+    <polyline v-for="enemy in enemies" v-show="enemy.points" :key="`enemy-path-${enemy.key}`" :points="enemy.points" class="raid-path enemy-path" />
+    <polyline v-for="scout in scouts" v-show="scout.points" :key="`scout-path-${scout.key}`" :points="scout.points" class="scout-path" />
+
+    <!-- Les noms des régions explorées (et de leur zone), vus d'assez loin : ils gardent leur taille à l'écran -->
     <template v-if="lod !== 'near'">
       <text
-        v-for="region in REGION_SHAPES"
+        v-for="region in regionNames"
         :key="`region-name-${region.key}`"
         :x="region.label.x"
         :y="region.label.y"
@@ -1438,6 +1505,23 @@ const battles = computed(() =>
         </g>
         <text class="map-label" y="-46">{{ enemy.name }}</text>
         <text class="map-sublabel" y="60">{{ enemy.sublabel }}</text>
+      </g>
+    </g>
+
+    <!-- Tes éclaireurs : les bandes les laissent passer -->
+    <g
+      v-for="scout in scouts"
+      :key="`scout-${scout.key}`"
+      class="mover scout"
+      :style="{ transform: `translate(${scout.x}px, ${scout.y}px)` }"
+      role="img"
+      :aria-label="scout.label"
+    >
+      <g class="far-scale steady">
+        <g class="walker walking">
+          <circle r="22" class="scout-dot" />
+          <MapEmoji class="emoji" icon="🧭" :size="28" />
+        </g>
       </g>
     </g>
 
@@ -1920,8 +2004,38 @@ const battles = computed(() =>
   opacity: 0.45;
 }
 
-/* Le chemin d'un raid jusqu'à la cité : une ligne rouge, qu'on voit de loin. */
-/* Le chemin d'une de tes armées vers la cité d'un autre joueur. */
+/* La brume de guerre : adoucie par l'agrandissement de son image ; rien ne s'y touche (le sol dessous reçoit le toucher). */
+.fog {
+  pointer-events: none;
+  image-rendering: auto;
+}
+
+.fog-run {
+  fill: rgb(52 60 76 / 0.94);
+}
+
+/* Le chemin d'un éclaireur, et l'éclaireur lui-même : clairs, discrets. */
+.scout-path {
+  fill: none;
+  stroke: var(--parchment);
+  stroke-width: 6;
+  stroke-dasharray: 1 14;
+  stroke-linecap: round;
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.scout {
+  pointer-events: none;
+}
+
+.scout-dot {
+  fill: var(--stone);
+  stroke: var(--parchment);
+  stroke-width: 3;
+}
+
+/* Le chemin d'une de tes armées vers sa garnison. */
 .post-path {
   fill: none;
   stroke: var(--heal);
@@ -1937,6 +2051,7 @@ const battles = computed(() =>
   stroke-width: 2.5;
 }
 
+/* Le chemin d'une de tes armées vers la cité d'un autre joueur, ou le poste d'une autre guilde. */
 .war-path {
   fill: none;
   stroke: var(--gilt);
@@ -1971,6 +2086,7 @@ const battles = computed(() =>
   opacity: 0.8;
 }
 
+/* Le chemin d'un raid jusqu'à la cité : une ligne rouge, qu'on voit de loin. */
 .raid-path {
   stroke: var(--ember);
   stroke-width: 5;

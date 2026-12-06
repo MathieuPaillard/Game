@@ -52,6 +52,7 @@ import {
   addResources,
   advance,
   checkCost,
+  checkExplored,
   checkGift,
   checkTeleport,
   emptyResources,
@@ -608,6 +609,10 @@ export function guildRoutes(
     const kind = field(body, 'kind')
     const place = pointField(body, MAP_SIZE)
     if (!isStructureKind(kind) || !place) return c.json({ error: 'Ce bâtiment n’est pas valable.' }, 400)
+    // On ne bâtit que sur une terre qu'on a explorée.
+    const game = restoreState(store.loadGame(member.accountId))
+    const seen = game ? checkExplored(game, place, now) : { ok: false as const, reason: 'Choisis d’abord ta race' }
+    if (!seen.ok) return c.json({ error: `${seen.reason}.` }, 409)
     const def = getStructure(kind)
     // Les bâtiments des autres guildes dont le territoire pourrait toucher celui-ci.
     const others = guilds.structuresNear(place, def.radius + MAX_STRUCTURE_RADIUS).filter((other) => other.guild !== guild.id)

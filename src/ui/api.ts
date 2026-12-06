@@ -1,6 +1,6 @@
 // Les échanges avec le serveur du jeu (voir server/app.ts pour la liste des adresses).
 
-import type { Action, GarrisonRequest, WarRequest } from '../game/actions'
+import type { Action, GarrisonRequest, SpyRequest, WarRequest } from '../game/actions'
 import type { GuildRankId, GuildTechId, Point, RaceId, Resources, StructureKind } from '../game/config'
 import type { GuildResearch } from '../game/guilds'
 import type { GameState, HelpWork, WarPlayer } from '../game/rules'
@@ -280,4 +280,6 @@ export const server = {
   /** Tenir garnison à un poste de sa guilde : une nouvelle armée, ou une armée déjà dehors. */
   garrison: (token: string, request: GarrisonRequest) =>
     call<{ game: GameState; now: number }>('POST', 'garrison', { token, body: request }),
+  /** Envoyer un éclaireur espionner la cité d'un autre joueur, ou le poste d'une autre guilde. */
+  spy: (token: string, request: SpyRequest) => call<{ game: GameState; now: number }>('POST', 'spy', { token, body: request }),
 }

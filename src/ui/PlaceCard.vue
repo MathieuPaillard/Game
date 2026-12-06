@@ -1,20 +1,34 @@
 <script setup lang="ts">
-// Un endroit de la grande carte, touché par un membre d'une guilde : sa région, les monstres qui y vivent, et la
-// guilde dont c'est le territoire. Les Sénéchaux et le Suzerain y bâtissent le fort, puis des tours ; sur le
-// territoire de sa guilde, chacun peut y installer sa cité avec une pierre de passage.
+// Un endroit de la grande carte, touché sur le sol : sa région et les monstres qui y vivent (une fois explorée), et la
+// guilde dont c'est le territoire. On y envoie un éclaireur, du Relais des éclaireurs. Dans une guilde, les
+// Sénéchaux et le Suzerain y bâtissent le fort, puis des tours ; sur le territoire de sa guilde, chacun peut y
+// installer sa cité avec une pierre de passage.
 import { computed } from 'vue'
 import { RESOURCES, RESOURCE_IDS, TRAVEL_STONE, ZONES, type Point } from '../game/config'
+import { isExplored } from '../game/fog'
 import { levelOf, regionAt } from '../game/geography'
 import { can } from '../game/guilds'
-import { checkTeleport, type GameState } from '../game/rules'
+import { routeLength } from '../game/terrain'
+import { checkScout, checkTeleport, exploredAt, routeBetween, scoutSpeed, type GameState } from '../game/rules'
 import { checkStructure, getStructure, holds, inTerritory } from '../game/territory'
 import { guildServer, type MapStructure } from './api'
 import { formatAmount, formatDuration } from './format'
 import { useGuild } from './guild'
 
 const props = defineProps<{ state: GameState; now: number; place: Point; structures: MapStructure[] }>()
-const emit = defineEmits<{ flash: [text: string, good: boolean] }>()
+const emit = defineEmits<{ flash: [text: string, good: boolean]; scout: [place: Point] }>()
 const guild = useGuild()
+
+/** L'endroit est-il exploré ? Sous la brume, on n'en sait rien. */
+const explored = computed(() => isExplored(exploredAt(props.state, props.now), props.place))
+
+// --- Envoyer un éclaireur ---
+const scouting = computed(() => checkScout(props.state, props.place))
+/** Le temps de son voyage jusque-là (il en met autant pour rentrer). */
+const travel = computed(() => {
+  const route = routeBetween(props.state, props.state.city, props.place)
+  return route ? (routeLength(route) / scoutSpeed(props.state)) * 1000 : null
+})
 
 const page = computed(() => {
   const current = guild?.page.value
@@ -39,6 +53,8 @@ const def = computed(() => getStructure(kind.value))
 const problem = computed(() => {
   const current = page.value
   if (!current) return null
+  // On ne bâtit que sur une terre qu'on a explorée.
+  if (!explored.value) return 'Cet endroit est encore sous la brume : explore-le d’abord'
   const others = props.structures.filter((structure) => structure.guild !== current.guild.id)
   return checkStructure(kind.value, props.place, own.value, others, current.guild.treasury, props.now)
 })
@@ -71,16 +87,29 @@ async function settle() {
 <template>
   <article class="plaque place">
     <header class="plaque-head">
-      <span class="plaque-icon" aria-hidden="true">📍</span>
+      <span class="plaque-icon" aria-hidden="true">{{ explored ? '📍' : '☁️' }}</span>
       <div>
-        <h2 class="plaque-name">{{ region.name }}</h2>
-        <p class="plaque-level">{{ region.zone }} · monstres de niveau {{ level }}</p>
+        <h2 class="plaque-name">{{ explored ? region.name : 'Terres inexplorées' }}</h2>
+        <p class="plaque-level">
+          <template v-if="explored">{{ region.zone }} · monstres de niveau {{ level }}</template>
+          <template v-else>Sous la brume : on ne sait pas ce qui s’y cache.</template>
+        </p>
       </div>
     </header>
-    <p v-if="holder" :class="{ allied: ours }">
-      Territoire de {{ holder.emblem }} [{{ holder.tag }}] {{ holder.guildName }}<template v-if="ours"> : ta guilde</template>.
+    <template v-if="explored">
+      <p v-if="holder" :class="{ allied: ours }">
+        Territoire de {{ holder.emblem }} [{{ holder.tag }}] {{ holder.guildName }}<template v-if="ours"> : ta guilde</template>.
+      </p>
+      <p v-else class="muted">Ces terres n’appartiennent à aucune guilde.</p>
+    </template>
+
+    <h3 class="sub-title">Envoyer un éclaireur</h3>
+    <p class="muted">
+      <template v-if="explored">La brume est déjà levée ici ; un éclaireur l’écarterait encore autour.</template>
+      <template v-else>Il dissipe la brume sur son chemin, et tout autour de l’endroit, puis il rentre.</template>
+      <template v-if="travel !== null"> Le voyage : {{ formatDuration(travel) }} pour y aller, autant pour rentrer.</template>
     </p>
-    <p v-else class="muted">Ces terres n’appartiennent à aucune guilde.</p>
+    <p v-if="!scouting.ok" class="muted">{{ scouting.reason }}.</p>
 
     <template v-if="canBuild">
       <h3 class="sub-title">{{ kind === 'fort' ? 'Bâtir le fort de la guilde' : 'Élever une tour de la guilde' }}</h3>
@@ -109,11 +138,12 @@ async function settle() {
       <p v-if="!teleport.ok" class="muted">{{ teleport.reason }}.</p>
     </template>
 
-    <p v-if="!canBuild && !settleable" class="muted">
+    <p v-if="page && !canBuild && !settleable" class="muted">
       Seuls les Sénéchaux et le Suzerain bâtissent le territoire ; sur celui de ta guilde, tu pourras y installer ta cité.
     </p>
 
-    <div v-if="canBuild || settleable" class="action-bar">
+    <div class="action-bar">
+      <button class="btn" type="button" :disabled="!scouting.ok" @click="emit('scout', place)">🔭 Envoyer un éclaireur</button>
       <button v-if="settleable" class="btn" type="button" :disabled="!teleport.ok" @click="settle">
         {{ TRAVEL_STONE.icon }} Installer ma cité ici
       </button>

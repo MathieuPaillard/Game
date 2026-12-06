@@ -1,13 +1,15 @@
 <script setup lang="ts">
 // Une cité voisine : celle d'un autre joueur, sur la grande carte. On voit qui y vit, son Château et sa guilde, et
-// combien de temps une armée mettrait à y aller. Dès le Château 10, on peut l'attaquer : une nouvelle armée part de la
-// cité, ou une armée déjà dehors y marche (ArmySender). Le serveur joue la bataille à l'arrivée de l'armée.
+// combien de temps une armée mettrait à y aller. Dès le Château 10, on peut l'espionner (un éclaireur du Relais), et
+// l'attaquer : une nouvelle armée part de la cité, ou une armée déjà dehors y marche (ArmySender). Le serveur joue la
+// bataille à l'arrivée de l'armée.
 import { computed } from 'vue'
-import type { ArmyRequest, WarRequest } from '../game/actions'
+import type { ArmyRequest, SpyRequest, WarRequest } from '../game/actions'
 import { WAR_CASTLE_LEVEL, WAR_PLUNDER_SHARE, WAR_RESPITE_SECONDS, type Army, type HeroId } from '../game/config'
 import { armySize, checkWarMarch, checkWarOrder, marchDuration, type Check, type GameState } from '../game/rules'
 import type { Neighbour } from './api'
 import ArmySender from './ArmySender.vue'
+import SpySection from './SpySection.vue'
 import { formatAmount, formatDuration } from './format'
 
 const props = defineProps<{
@@ -17,7 +19,7 @@ const props = defineProps<{
   /** La guilde du joueur (null : sans guilde, ou sans compte). */
   guild: number | null
 }>()
-const emit = defineEmits<{ attack: [request: WarRequest] }>()
+const emit = defineEmits<{ attack: [request: WarRequest]; spy: [request: SpyRequest] }>()
 
 /** Une cité de sa propre guilde. */
 const allied = computed(() => props.city.guild !== null && props.city.guild.id === props.guild)
@@ -89,9 +91,13 @@ const respite = formatDuration(WAR_RESPITE_SECONDS * 1000)
         de ce que son Entrepôt ne protège pas, autant qu’elle peut porter ; la cité est ensuite à l’abri des attaques
         pendant {{ respite }}. Les bandes laissent passer une armée qui marche sur une cité.
       </p>
-      <p class="hint">
-        Tu ne sais pas ce qui t’attend derrière ses murs : les éclaireurs viendront plus tard.
-      </p>
+      <SpySection
+        :state="state"
+        :now="now"
+        :place="place"
+        :matches="(target) => target.type === 'player' && target.account === city.id"
+        @spy="emit('spy', { target: city.id })"
+      />
       <ArmySender
         :state="state"
         :now="now"
@@ -127,8 +133,4 @@ const respite = formatDuration(WAR_RESPITE_SECONDS * 1000)
   color: var(--ember);
 }
 
-.hint {
-  font-size: 0.9rem;
-  color: var(--gilt);
-}
 </style>
