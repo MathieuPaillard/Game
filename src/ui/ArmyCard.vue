@@ -41,6 +41,7 @@ import {
   type Monsters,
   type Target,
 } from '../game/rules'
+import { plural } from '../game/words'
 import BattleScene from './BattleScene.vue'
 import ManaList from './ManaList.vue'
 import { foeName } from './battleLog'
@@ -267,7 +268,7 @@ const load = computed(() =>
       </p>
       <p v-if="fight.poison" class="warning" role="status">
         <span aria-hidden="true">☠️</span> Empoisonnée : elle perd {{ fight.poison.damage }} points de vie par manche,
-        encore {{ fight.poison.rounds }} manche{{ fight.poison.rounds > 1 ? 's' : '' }}.
+        encore {{ plural(fight.poison.rounds, 'manche') }}.
       </p>
       <p v-if="fight.target">
         Elle frappe {{ fight.target.name }}, {{ FLANK_TEXTS[fight.flank] }}<template v-if="fight.flank === 'side'">

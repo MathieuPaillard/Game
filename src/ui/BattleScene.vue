@@ -12,6 +12,7 @@ import {
   type Battle,
   type FoeFighter,
 } from '../game/rules'
+import { plural } from '../game/words'
 import { foeName } from './battleLog'
 import { formatShort } from './format'
 import { fightFx } from './world'
@@ -119,9 +120,9 @@ const events = computed(() => {
   const last = props.ally.rounds[props.ally.rounds.length - 1]
   const list: { key: string; text: string; kind: string }[] = []
   if (last?.skill && hero.value) list.push({ key: 'skill', text: `${hero.value.skill.icon} ${hero.value.skill.name} !`, kind: 'skill' })
-  if (last?.crits) list.push({ key: 'crits', text: `💥 ${last.crits} critique${last.crits > 1 ? 's' : ''}`, kind: 'crit' })
-  if (last?.evaded) list.push({ key: 'evaded', text: `💨 ${last.evaded} esquivé${last.evaded > 1 ? 's' : ''}`, kind: 'dodge' })
-  if (last?.breath) list.push({ key: 'breath', text: `🔥 Cône : ${last.breath.foes} touché${last.breath.foes > 1 ? 's' : ''}`, kind: 'crit' })
+  if (last?.crits) list.push({ key: 'crits', text: `💥 ${plural(last.crits, 'critique')}`, kind: 'crit' })
+  if (last?.evaded) list.push({ key: 'evaded', text: `💨 ${plural(last.evaded, 'esquivé')}`, kind: 'dodge' })
+  if (last?.breath) list.push({ key: 'breath', text: `🔥 Cône : ${plural(last.breath.foes, 'touché')}`, kind: 'crit' })
   if (last?.riposte) list.push({ key: 'riposte', text: `⚔️ Riposte contre ${last.riposte}`, kind: 'riposte' })
   if (last?.front) list.push({ key: 'front', text: `🛡️ Au front : ${formatShort(last.front.engaged)} / ${formatShort(last.front.melee)}`, kind: 'front' })
   if (last?.healed) list.push({ key: 'healed', text: `✚ +${formatShort(last.healed)} soignés`, kind: 'heal' })

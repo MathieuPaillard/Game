@@ -67,6 +67,7 @@ import {
 } from '../game/rules'
 import { getInvasionTheme } from '../game/events'
 import { getPlace, guardianCamp, placeKind } from '../game/holy'
+import { agree, ofResource, plural } from '../game/words'
 import type { HolyView } from './api'
 import ArmySender from './ArmySender.vue'
 import SpySection from './SpySection.vue'
@@ -99,12 +100,6 @@ const emit = defineEmits<{
   garrison: [request: GarrisonRequest]
   spy: [request: SpyRequest]
 }>()
-
-/** « de bois », « d’or » : le nom d'une ressource après « un gisement ». */
-function ofResource(id: keyof typeof RESOURCES): string {
-  const name = RESOURCES[id].name.toLowerCase()
-  return /^[aeiouh]/.test(name) ? `d’${name}` : `de ${name}`
-}
 
 /** Ce que sont les bandes du grand campement. */
 const ENCAMPMENT_TEXTS: Partial<Record<string, string>> = {
@@ -473,10 +468,10 @@ const fieldArmies = computed(() =>
           Tes victoires ne comptent que pour une guilde : rejoins-en une (en ligne) pour prendre ce lieu.
         </p>
         <p v-else-if="info.ours && info.reinforcement > 0" class="muted">
-          Renfort de ta guilde : {{ info.reinforcement }} compagnie{{ info.reinforcement > 1 ? 's' : '' }}.
+          Renfort de ta guilde : {{ plural(info.reinforcement, 'compagnie') }}.
         </p>
         <p v-if="info.mine > 0" class="muted">
-          Tu y as vaincu {{ info.mine }} compagnie{{ info.mine > 1 ? 's' : '' }} de gardiens.
+          Tu y as vaincu {{ plural(info.mine, 'compagnie') }} de gardiens.
         </p>
       </template>
       <template v-else-if="info.kind === 'camp'">
@@ -648,7 +643,7 @@ const fieldArmies = computed(() =>
 
     <!-- Le départ de la nouvelle armée, collé en bas du panneau : on le voit sans défiler -->
     <div v-if="!blocked" class="action-bar">
-      <p class="reason">{{ check.ok ? `${formatAmount(sentCount)} troupe${sentCount > 1 ? 's' : ''}` : check.reason }}</p>
+      <p class="reason">{{ check.ok ? `${formatAmount(sentCount)} ${agree(sentCount, 'troupe')}` : check.reason }}</p>
       <button class="btn" type="submit" :form="`send-${info.key}`" :disabled="!check.ok">
         {{ info.kind === 'node' ? 'Récolter' : info.kind === 'band' && info.raid ? 'Intercepter' : 'Attaquer' }}
       </button>
@@ -658,7 +653,7 @@ const fieldArmies = computed(() =>
     <!-- La garnison d'un lieu saint tenu -->
     <template v-else-if="info.kind === 'place' && info.holder">
       <p v-if="info.garrison.armies > 0" class="garrison">
-        🛡️ <strong>{{ info.garrison.armies }} armée{{ info.garrison.armies > 1 ? 's' : '' }}</strong> en garnison :
+        🛡️ <strong>{{ plural(info.garrison.armies, 'armée') }}</strong> en garnison :
         {{ formatAmount(info.garrison.troops) }} troupes.
       </p>
       <p v-else class="muted">🛡️ Personne ne le garde.</p>

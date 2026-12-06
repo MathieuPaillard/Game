@@ -1,6 +1,6 @@
 // Le résumé « Bon retour » : ce qui s'est passé pendant que le joueur n'était pas là.
 
-import { FORT_HITS, GUILD_TECHS, RESOURCES, RESOURCE_IDS, TRAVEL_STONE, type Resources } from '../game/config'
+import { FORT_HITS, GUILD_TECHS, RESOURCE_IDS, TRAVEL_STONE, type Resources } from '../game/config'
 import {
   armySize,
   currentQuest,
@@ -24,9 +24,10 @@ import {
   type GameState,
 } from '../game/rules'
 import { getPlace } from '../game/holy'
-import { OUTCOME_NAMES, bandLabel, foeName, foesName, of, playerName } from './battleLog'
-import { resourcesText, rewardTitle } from './events'
-import { formatAmount } from './format'
+import { OUTCOME_NAMES, bandLabel, foeName, foesName } from './battleLog'
+import { agree, of, playerName, plural } from '../game/words'
+import { rewardTitle } from './events'
+import { formatAmount, resourcesText } from './format'
 import { placeBonusText } from './holy'
 import { dragonOfNature } from './world'
 import { foundText, scoutGoalText } from './scouting'
@@ -129,7 +130,7 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   const found = after.reports.filter((report) => report.at > before.updatedAt).flatMap((report) => report.items ?? [])
   if (found.length > 0) {
     const names = found.map((item) => `${itemName(item)} (${getRarity(item.rarity).name.toLowerCase()})`)
-    events.push(`🎁 Trouvé${found.length > 1 ? 's' : ''}, au coffre : ${names.join(', ')}.`)
+    events.push(`🎁 ${agree(found.length, 'Trouvé')}, au coffre : ${names.join(', ')}.`)
   }
   // Les pierres de passage gagnées (sur un camp ou un chef vaincu, à un palier, avec un objectif).
   const stones = after.travelStones - before.travelStones
@@ -223,21 +224,17 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
 
 /** Une bataille contre un autre joueur, en une phrase : vue de ton armée qui attaquait, ou de ta cité attaquée. */
 function warText(report: BattleReport, name: string): string {
-  const taken = (loot: Partial<Resources>) =>
-    RESOURCE_IDS.filter((id) => loot[id])
-      .map((id) => `${RESOURCES[id].icon} ${formatAmount(loot[id] ?? 0)}`)
-      .join(' · ')
   if (report.war?.missed) return `⚔️ Ton armée n’a pas trouvé la cité de ${name} : elle rentre sans combattre.`
   if (report.siege) {
     if (report.outcome === 'victory') return `⚔️ ${name} a attaqué ta cité : attaque repoussée !`
     if (report.outcome === 'defeat') {
-      const plunder = taken(report.siege.plunder)
+      const plunder = resourcesText(report.siege.plunder)
       return `⚔️ ${name} a pillé ta cité${plunder ? ` : il a emporté ${plunder}` : ''}. Elle est à l’abri des attaques un moment.`
     }
     return `⚔️ ${name} a attaqué ta cité, sans vainqueur.`
   }
   if (report.outcome === 'victory') {
-    const plunder = taken(report.loot)
+    const plunder = resourcesText(report.loot)
     return `⚔️ Victoire contre la cité de ${name}${plunder ? ` : ton armée rapporte ${plunder}` : ''}.`
   }
   if (report.routed) return `⚔️ Déroute devant la cité de ${name} : à bout de moral, ton armée a fui.`
@@ -262,7 +259,7 @@ function postWarText(report: BattleReport): string {
     const fate = report.fate
     if (foe.post.type === 'place') return `⚔️ Ton armée a chassé la garnison de [${foe.guild.tag}] : ${post}.`
     if (fate?.fell) return `⚔️ Ton armée a abattu ${post}${foe.post.kind === 'fort' ? ', et tout le territoire de sa guilde avec lui' : ''} !`
-    return fate?.counted ? `⚔️ Ton armée a entamé ${post} : ${fate.hits} victoire${(fate.hits ?? 0) > 1 ? 's' : ''} sur ${FORT_HITS}.` : `⚔️ Victoire devant ${post}.`
+    return fate?.counted ? `⚔️ Ton armée a entamé ${post} : ${plural(fate.hits ?? 0, 'victoire')} sur ${FORT_HITS}.` : `⚔️ Victoire devant ${post}.`
   }
   if (report.routed) return `⚔️ Déroute devant ${post} : à bout de moral, ton armée a fui.`
   return `⚔️ ${OUTCOME_NAMES[report.outcome]} devant ${post}.`
@@ -274,7 +271,7 @@ function trapText(report: BattleReport): string {
   const what =
     lost >= armySize(report.sent)
       ? 'toute l’armée est tombée'
-      : `${formatAmount(lost)} troupe${lost > 1 ? 's' : ''} perdue${lost > 1 ? 's' : ''}`
+      : `${formatAmount(lost)} ${agree(lost, 'troupe')} ${agree(lost, 'perdue')}`
   return `Une de tes armées est tombée dans un piège du grand campement : ${what}.`
 }
 
@@ -285,10 +282,7 @@ function siegeText(report: BattleReport): string {
   const several = raids.length > 1
   if (report.outcome === 'victory') return `${several ? 'Raids repoussés' : 'Raid repoussé'} aux portes de la cité : ${name}.`
   if (report.outcome === 'defeat') {
-    const plunder = report.siege?.plunder ?? {}
-    const taken = RESOURCE_IDS.filter((id) => plunder[id])
-      .map((id) => `${RESOURCES[id].icon} ${formatAmount(plunder[id] ?? 0)}`)
-      .join(' · ')
+    const taken = resourcesText(report.siege?.plunder ?? {})
     const carried = taken ? ` ${several ? 'Ils ont' : 'Il a'} emporté ${taken}.` : ''
     return `${several ? 'Des raids ont' : 'Un raid a'} pillé ta cité : ${name}.${carried}`
   }

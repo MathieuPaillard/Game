@@ -1,11 +1,11 @@
 // Les éclaireurs, en mots : ce qu'ils vont voir, où ils en sont, et ce qu'ils ont vu (les rapports d'éclaireurs).
 
-import { DRAGON_NATURES, FORT_HITS, RESOURCES, RESOURCE_IDS, type Point, type Resources } from '../game/config'
+import { DRAGON_NATURES, FORT_HITS, type Point } from '../game/config'
 import { ENCAMPMENTS, regionAt } from '../game/geography'
 import { getPlace } from '../game/holy'
 import { getHeroDef, postText, type Scout, type ScoutReport, type ScoutTarget, type SpyResult } from '../game/rules'
-import { of, playerName } from './battleLog'
-import { formatAmount, formatArmy, formatDuration } from './format'
+import { of, playerName, plural } from '../game/words'
+import { formatAmount, formatArmy, formatDuration, resourcesText } from './format'
 
 /** Ce que va voir un éclaireur : une région (« Forêt des Murmures »), « la cité de Morgane [LYS] », « la tour de [LYS] ». */
 export function scoutGoalText(target: ScoutTarget, place: Point): string {
@@ -21,17 +21,6 @@ export function scoutStatus(scout: Scout, now: number): string {
   return `rentre dans ${formatDuration(Math.max(0, scout.returnAt - now))}`
 }
 
-function plunderText(loot: Partial<Resources>): string {
-  return RESOURCE_IDS.filter((id) => loot[id])
-    .map((id) => `${RESOURCES[id].icon} ${formatAmount(loot[id] ?? 0)}`)
-    .join(' · ')
-}
-
-/** « 1 armée », « 3 armées ». */
-function armies(count: number): string {
-  return `${count} armée${count > 1 ? 's' : ''}`
-}
-
 /** Ce qu'a vu un éclaireur en espionnant, ligne par ligne (`at` : l'heure où il l'a vu). */
 export function spyLines(result: SpyResult, at: number): string[] {
   if (result.type === 'missed') return ['Il n’a trouvé personne : la cité avait changé de place, ou le poste était tombé.']
@@ -40,7 +29,7 @@ export function spyLines(result: SpyResult, at: number): string[] {
       result.armies.length === 0
         ? ['Personne ne le garde.']
         : [
-            `Sa garnison : ${armies(result.armies.length)}.`,
+            `Sa garnison : ${plural(result.armies.length, 'armée')}.`,
             ...result.armies.map((army) => {
               const hero = army.hero ? ` + ${getHeroDef(army.hero).icon} ${getHeroDef(army.hero).name}` : ''
               return `${playerName(army.player)} : ${formatArmy(army.troops) || 'personne'}${hero}${army.dragon ? ' + 🐉 son dragon' : ''}`
@@ -49,7 +38,7 @@ export function spyLines(result: SpyResult, at: number): string[] {
     if (result.hits !== null) {
       lines.push(
         result.hits > 0
-          ? `Le fort a déjà cédé ${result.hits} victoire${result.hits > 1 ? 's' : ''} sur ${FORT_HITS}.`
+          ? `Le fort a déjà cédé ${plural(result.hits, 'victoire')} sur ${FORT_HITS}.`
           : `Le fort est intact : il tombe à la ${FORT_HITS}e victoire.`,
       )
     }
@@ -64,8 +53,8 @@ export function spyLines(result: SpyResult, at: number): string[] {
     result.dragon
       ? `🐉 Son dragon${nature ? ` (${nature.name})` : ''}, niveau ${result.dragon.level}, est dans son aire.`
       : 'Aucun dragon pour la défendre.',
-    result.armiesOut > 0 ? `${armies(result.armiesOut)} dehors.` : 'Toutes ses armées sont rentrées.',
-    `À piller (si une armée victorieuse pouvait tout porter) : ${plunderText(result.plunder) || 'rien'}.`,
+    result.armiesOut > 0 ? `${plural(result.armiesOut, 'armée')} dehors.` : 'Toutes ses armées sont rentrées.',
+    `À piller (si une armée victorieuse pouvait tout porter) : ${resourcesText(result.plunder) || 'rien'}.`,
     result.shieldUntil > at ? `Elle était à l’abri des attaques encore ${formatDuration(result.shieldUntil - at)}.` : '',
   ].filter(Boolean)
 }

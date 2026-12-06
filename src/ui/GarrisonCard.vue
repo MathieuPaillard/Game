@@ -14,6 +14,7 @@ import {
   upkeepPerHour,
   type GameState,
 } from '../game/rules'
+import { plural } from '../game/words'
 import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration, formatRate } from './format'
@@ -91,7 +92,7 @@ function confirmDismiss() {
       <ManaList :casters="resting" />
     </template>
     <p v-if="wounded">
-      <span aria-hidden="true">🩹</span> {{ wounded }} blessé{{ wounded > 1 ? 's' : '' }} à l’Hôpital.
+      <span aria-hidden="true">🩹</span> {{ plural(wounded, 'blessé') }} à l’Hôpital.
       <button class="btn-quiet" type="button" @click="emit('openHospital')">Les soigner</button>
     </p>
 

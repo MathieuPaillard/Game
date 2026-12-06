@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { RESOURCES, RESOURCE_IDS, type TechDef } from '../game/config'
 import { checkResearch, rankNumeral, researchCost, researchDuration, type GameState } from '../game/rules'
+import { plural } from '../game/words'
 import { formatAmount, formatDuration } from './format'
 
 const props = defineProps<{ tech: TechDef; state: GameState; now: number }>()
@@ -34,7 +35,7 @@ const effectNow = computed(() => {
   const effect = props.tech.effect
   if (effect.kind === 'rank') return `rang ${rankNumeral(effect.rank)} ouvert`
   const total = effect.perLevel * level.value
-  if (effect.kind === 'armies') return `+${total} armée${total > 1 ? 's' : ''} dehors`
+  if (effect.kind === 'armies') return `+${plural(total, 'armée')} dehors`
   const percent = Math.round(total * 100)
   const faster = effect.kind === 'marchSpeed' || effect.kind === 'constructionSpeed' || effect.kind === 'training'
   return faster ? `−${percent} %` : `+${percent} %`

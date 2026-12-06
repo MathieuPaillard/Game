@@ -1,16 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import {
-  FORT_HITS,
-  HERO_REST_SECONDS,
-  RESOURCES,
-  RESOURCE_IDS,
-  STARVATION_ATTACK_MALUS,
-  UNIT_IDS,
-  type Army,
-  type MonsterId,
-  type Resources,
-} from '../game/config'
+import { FORT_HITS, HERO_REST_SECONDS, STARVATION_ATTACK_MALUS, UNIT_IDS, type Army, type MonsterId } from '../game/config'
 import {
   armySize,
   foeLoot,
@@ -22,8 +12,9 @@ import {
   type GameState,
   type HeroGain,
 } from '../game/rules'
-import { describeBattle, foesName, playerName, postTitle, reportTitle } from './battleLog'
-import { formatAgo, formatAmount, formatArmy, formatDuration } from './format'
+import { describeBattle, foesName, postTitle, reportTitle } from './battleLog'
+import { agree, playerName, plural } from '../game/words'
+import { formatAgo, formatAmount, formatArmy, formatDuration, resourcesText } from './format'
 import { heroWords } from './stats'
 import ItemLine from './ItemLine.vue'
 import ScoutReports from './ScoutReports.vue'
@@ -120,7 +111,7 @@ function fateText(report: BattleReport): string {
       : 'La tour est tombée, avec la terre qu’elle tenait.'
   }
   return fate.counted
-    ? `Le fort est entamé : ${fate.hits} victoire${(fate.hits ?? 0) > 1 ? 's' : ''} sur ${FORT_HITS}.`
+    ? `Le fort est entamé : ${plural(fate.hits ?? 0, 'victoire')} sur ${FORT_HITS}.`
     : 'Le fort avait déjà cédé une victoire il y a peu : il n’est pas entamé davantage.'
 }
 
@@ -130,12 +121,6 @@ function opponentLosses(report: BattleReport): string {
   if (!war) return ''
   const guards = war.guardsLost ? `🧱 ${war.guardsLost} gardes des Remparts` : ''
   return [formatArmy(war.lost), guards].filter(Boolean).join(' + ') || 'aucune'
-}
-
-function lootText(loot: Partial<Resources>): string {
-  return RESOURCE_IDS.filter((id) => loot[id])
-    .map((id) => `${RESOURCES[id].icon} ${formatAmount(loot[id] ?? 0)}`)
-    .join(' · ')
 }
 </script>
 
@@ -190,16 +175,14 @@ function lootText(loot: Partial<Resources>): string {
               La cité visée n’était plus là : elle avait changé de place, ou n’existait plus. Ton armée rentre sans combattre.
             </p>
             <p v-else-if="report.post" class="muted">
-              🛡️ Ton armée gardait {{ postText(report.post) }} : {{ report.rounds.length }} manche{{ report.rounds.length > 1 ? 's' : '' }},
-              jouée{{ report.rounds.length > 1 ? 's' : '' }} d’un coup à l’arrivée de l’assaillant.
+              🛡️ Ton armée gardait {{ postText(report.post) }} : {{ plural(report.rounds.length, 'manche') }},
+              {{ agree(report.rounds.length, 'jouée') }} d’un coup à l’arrivée de l’assaillant.
             </p>
             <p v-else-if="report.foe.type === 'post'" class="muted">
               {{ postTitle(report.foe) }} :
               <template v-if="report.rounds.length === 0">personne ne le gardait.</template>
               <template v-else>
-                {{ report.rounds.length }} manche{{ report.rounds.length > 1 ? 's' : '' }} contre sa garnison, jouée{{
-                  report.rounds.length > 1 ? 's' : ''
-                }}
+                {{ plural(report.rounds.length, 'manche') }} contre sa garnison, {{ agree(report.rounds.length, 'jouée') }}
                 d’un coup à l’arrivée de ton armée.
               </template>
             </p>
@@ -208,12 +191,12 @@ function lootText(loot: Partial<Resources>): string {
             </p>
             <p v-else-if="report.foe.type === 'player'" class="muted">
               {{ report.siege ? 'Aux portes de la cité' : `Aux portes de la cité de ${playerName(report.foe)}` }} :
-              {{ report.rounds.length }} manche{{ report.rounds.length > 1 ? 's' : '' }}, jouée{{ report.rounds.length > 1 ? 's' : '' }}
+              {{ plural(report.rounds.length, 'manche') }}, {{ agree(report.rounds.length, 'jouée') }}
               d’un coup à l’arrivée de l’armée.
             </p>
             <p v-else class="muted">
               <template v-if="report.siege">Aux portes de la cité : </template>
-              {{ report.rounds.length }} manche{{ report.rounds.length > 1 ? 's' : '' }}, en
+              {{ plural(report.rounds.length, 'manche') }}, en
               {{ formatDuration(report.at - report.startedAt) }}.
             </p>
             <template v-if="report.siege">
@@ -251,18 +234,18 @@ function lootText(loot: Partial<Resources>): string {
               </template>
               <p v-if="fateText(report)" :class="report.fate?.fell || report.fate?.counted ? 'won' : 'muted'">{{ fateText(report) }}</p>
               <p v-if="!report.siege && !report.post && report.foe.type === 'player' && report.outcome === 'victory'" class="won">
-                Pillé : {{ lootText(report.loot) || 'rien' }}
+                Pillé : {{ resourcesText(report.loot) || 'rien' }}
                 <span class="muted">· ton armée le rapporte à la cité</span>
               </p>
             </template>
             <p v-else>Monstres vaincus : {{ monstersText(report.enemyLost) || 'aucun' }}</p>
             <p v-if="report.outcome === 'victory' && !report.war">
-              Butin : {{ lootText(report.loot) || 'rien' }}
+              Butin : {{ resourcesText(report.loot) || 'rien' }}
               <span v-if="report.siege" class="muted">· déjà dans tes réserves</span>
               <span v-else-if="lootLeft(report)" class="muted">· {{ lootLeft(report) }}</span>
             </p>
-            <p v-if="report.siege && lootText(report.siege.plunder)" class="lost">
-              Pillé : {{ lootText(report.siege.plunder) }}
+            <p v-if="report.siege && resourcesText(report.siege.plunder)" class="lost">
+              Pillé : {{ resourcesText(report.siege.plunder) }}
             </p>
             <div v-if="report.items?.length" class="found">
               <p class="won"><span aria-hidden="true">🎁</span> Trouvé, envoyé au coffre de la cité :</p>

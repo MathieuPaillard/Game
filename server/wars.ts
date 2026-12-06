@@ -43,20 +43,11 @@ import {
   type WarPlayer,
 } from '../src/game/rules.ts'
 import { fortSheltered, fortStrike } from '../src/game/territory.ts'
+import { playerName, plural } from '../src/game/words.ts'
 import type { Account, Store } from './db.ts'
 import type { Garrisons } from './garrisons.ts'
 import { readJson, type Env } from './http.ts'
 import type { War } from './warStore.ts'
-
-/** Un joueur en quelques mots : son nom, et le sigle de sa guilde. */
-export function named(player: WarPlayer): string {
-  return player.tag ? `${player.name} [${player.tag}]` : player.name
-}
-
-/** « 1 victoire », « 3 victoires ». */
-function victories(count: number): string {
-  return `${count} victoire${count > 1 ? 's' : ''}`
-}
 
 /** Le poste d'une guilde, vu de ses membres : « notre tour », « notre fort », « notre garnison de … ». */
 export function ours(target: GuildPost): string {
@@ -152,7 +143,7 @@ export function wars(store: Store, garrisons: Garrisons) {
     store.saveGame(war.attackerId, withWarResult(attacker, war.id, fate ? { ...attack, fate } : attack), now)
     if (attack.outcome !== 'victory' && entries.length > 0) {
       const text = ours(target)
-      store.guilds.addMessage(target.guild.id, null, `🛡️ ${text[0].toUpperCase()}${text.slice(1)} a repoussé ${named(assailant)}.`, at)
+      store.guilds.addMessage(target.guild.id, null, `🛡️ ${text[0].toUpperCase()}${text.slice(1)} a repoussé ${playerName(assailant)}.`, at)
     }
   }
 
@@ -172,7 +163,7 @@ export function wars(store: Store, garrisons: Garrisons) {
     }
     if (post.type === 'place') {
       if (!fought) return undefined
-      tell(`⚔️ ${named(assailant)} a vaincu ${ours(target)}.`)
+      tell(`⚔️ ${playerName(assailant)} a vaincu ${ours(target)}.`)
       boast(`⚔️ ${assailant.name} a vaincu ${theirs(target)}.`)
       return { fell: false }
     }
@@ -181,7 +172,7 @@ export function wars(store: Store, garrisons: Garrisons) {
     if (structure.kind === 'tower') {
       garrisons.releasePost(postKey(post), at)
       store.guilds.deleteStructure(structure.id)
-      tell(`⚔️ ${named(assailant)} a abattu une de nos tours, et sa terre avec elle.`)
+      tell(`⚔️ ${playerName(assailant)} a abattu une de nos tours, et sa terre avec elle.`)
       boast(`⚔️ ${assailant.name} a abattu la tour de [${target.guild.tag}] !`)
       return { fell: true }
     }
@@ -189,12 +180,12 @@ export function wars(store: Store, garrisons: Garrisons) {
     if (blow.fell) {
       garrisons.releaseStructures(guildId, at)
       store.guilds.deleteStructuresOf(guildId)
-      tell(`⚔️ ${named(assailant)} a abattu notre fort : tout le territoire est tombé avec lui.`)
+      tell(`⚔️ ${playerName(assailant)} a abattu notre fort : tout le territoire est tombé avec lui.`)
       boast(`⚔️ ${assailant.name} a abattu le fort de [${target.guild.tag}] !`)
     } else if (blow.counted) {
       store.guilds.hitStructure(structure.id, blow.hits, at)
-      tell(`⚔️ ${named(assailant)} a entamé notre fort : ${victories(blow.hits)} sur ${FORT_HITS}.`)
-      boast(`⚔️ ${assailant.name} a entamé le fort de [${target.guild.tag}] : ${victories(blow.hits)} sur ${FORT_HITS}.`)
+      tell(`⚔️ ${playerName(assailant)} a entamé notre fort : ${plural(blow.hits, 'victoire')} sur ${FORT_HITS}.`)
+      boast(`⚔️ ${assailant.name} a entamé le fort de [${target.guild.tag}] : ${plural(blow.hits, 'victoire')} sur ${FORT_HITS}.`)
     }
     return { fell: blow.fell, hits: blow.hits, counted: blow.counted }
   }
@@ -294,7 +285,7 @@ export function warRoutes(
       store.saveGame(account.id, next, now)
       // La guilde du poste voit venir l'armée : sa discussion l'annonce, et la carte de ses membres la montre.
       const minutes = Math.max(1, Math.ceil((march.arriveAt - now) / 60_000))
-      store.guilds.addMessage(known.guild.id, null, `⚔️ ${named(wars.player(account))} marche sur ${ours(target)} : arrivée dans ${minutes} min.`, now)
+      store.guilds.addMessage(known.guild.id, null, `⚔️ ${playerName(wars.player(account))} marche sur ${ours(target)} : arrivée dans ${minutes} min.`, now)
       garrisons.reconcile(account.id, next)
       return c.json({ game: next, now })
     }

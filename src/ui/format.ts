@@ -1,4 +1,4 @@
-import { UNIT_IDS, type Army } from '../game/config'
+import { RESOURCES, RESOURCE_IDS, TRAVEL_STONE, UNIT_IDS, type Army, type Resources } from '../game/config'
 import { getUnit } from '../game/rules'
 
 const exact = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 })
@@ -18,6 +18,15 @@ export function formatShort(value: number): string {
 export function formatRate(perHour: number): string {
   const rounded = Math.round(perHour)
   return `${rounded < 0 ? '−' : '+'}${formatShort(Math.abs(rounded))}/h`
+}
+
+/** Des ressources en quelques mots : « 🌾 1 200 · 🪵 900 » (vide s'il n'y en a pas). */
+export function resourcesText(resources: Partial<Resources>, stones = 0): string {
+  return [
+    ...RESOURCE_IDS.filter((id) => (resources[id] ?? 0) >= 1).map((id) => `${RESOURCES[id].icon} ${formatAmount(resources[id] ?? 0)}`),
+    // Des pierres de passage, avec la récompense : « 🌀 1 ».
+    ...(stones > 0 ? [`${TRAVEL_STONE.icon} ${stones}`] : []),
+  ].join(' · ')
 }
 
 /** Une armée en texte : « 🛡️ Guerriers 12 · 🏹 Archers 3 ». */

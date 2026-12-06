@@ -21,8 +21,9 @@ import {
   openContractDays,
 } from '../game/events'
 import { challengeProgress, productionReward, type GameState } from '../game/rules'
-import { formatAmount, formatDuration } from './format'
-import { CONTRACT_TEXTS, formatDate, resourcesText, rewardTitle } from './events'
+import { plural } from '../game/words'
+import { formatAmount, formatDuration, resourcesText } from './format'
+import { CONTRACT_TEXTS, formatDate, rewardTitle } from './events'
 
 // La page des événements : le défi en cours (et celui d'une fête), les contrats du jour, l'invasion,
 // le grand assaut de la semaine, et les dernières récompenses reçues.
@@ -115,9 +116,7 @@ const rewards = computed(() => props.state.eventRewards.slice(0, 8))
         <span v-for="(mark, i) in challenge.marks" :key="i" class="track-mark" :class="{ reached: i < challenge.reached }" :style="{ left: `${mark * 100}%` }"></span>
       </div>
       <p>
-        <strong>{{ formatAmount(challenge.points) }} points</strong> · {{ challenge.reached }} palier{{
-          challenge.reached > 1 ? 's' : ''
-        }}
+        <strong>{{ formatAmount(challenge.points) }} points</strong> · {{ plural(challenge.reached, 'palier') }}
         sur {{ challenge.tiers.length }}
       </p>
       <ol class="tiers">

@@ -2,6 +2,7 @@
 
 import { NODE_KINDS, UNIT_IDS, type Family, type MonsterId } from '../game/config'
 import { getPlace } from '../game/holy'
+import { of } from '../game/words'
 import {
   armyBattle,
   fighterHealth,
@@ -164,7 +165,7 @@ export function aim(from: { x: number; y: number }, to: { x: number; y: number }
 
 /** « dragon de Braise », « dragon d’Orage » : le dragon d'une nature. */
 export function dragonOfNature(nature: { name: string }): string {
-  return /^[aeiouyéèêh]/i.test(nature.name) ? `dragon d’${nature.name}` : `dragon de ${nature.name}`
+  return `dragon ${of(nature.name)}`
 }
 
 /** Le nom de l'adversaire qu'une de tes armées frappe en ce moment (null si elle attend une place). */

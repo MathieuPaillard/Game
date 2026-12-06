@@ -2,7 +2,7 @@
 // Les rapports d'éclaireurs, du plus récent au plus ancien : ce qu'ont vu tes éclaireurs en espionnant, ce que leurs
 // explorations ont fait sortir de la brume, et les espions d'autres joueurs venus voir ta cité.
 import type { GameState } from '../game/rules'
-import { of, playerName } from './battleLog'
+import { of, playerName } from '../game/words'
 import { formatAgo } from './format'
 import { foundText, scoutGoalText, spyLines } from './scouting'
 

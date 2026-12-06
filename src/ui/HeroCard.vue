@@ -35,6 +35,7 @@ import {
   type Hero,
   type Item,
 } from '../game/rules'
+import { plural } from '../game/words'
 import ItemLine from './ItemLine.vue'
 import { formatAmount, formatDuration } from './format'
 import { heroWords, statLines } from './stats'
@@ -202,7 +203,7 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
     <section class="block" aria-label="Attributs">
       <h4 class="block-title">Attributs</h4>
       <p v-if="attributesLeft > 0" class="points">
-        {{ attributesLeft }} point{{ attributesLeft > 1 ? 's' : '' }} d’attribut à placer.
+        {{ plural(attributesLeft, 'point') }} d’attribut à placer.
       </p>
       <ul class="skills">
         <li v-for="item in attributes" :key="item.attribute.id" class="skill">
@@ -262,7 +263,7 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
 
     <section class="block" aria-label="Compétences">
       <h4 class="block-title">Compétences</h4>
-      <p v-if="points > 0" class="points">{{ points }} point{{ points > 1 ? 's' : '' }} de compétence à placer.</p>
+      <p v-if="points > 0" class="points">{{ plural(points, 'point') }} de compétence à placer.</p>
       <ul class="skills">
         <li v-for="item in skills" :key="item.skill.id" class="skill">
           <span class="skill-icon" aria-hidden="true">{{ item.skill.icon }}</span>

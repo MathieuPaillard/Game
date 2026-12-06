@@ -19,6 +19,7 @@ import {
   type Check,
   type GameState,
 } from '../game/rules'
+import { agree } from '../game/words'
 import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration } from './format'
@@ -170,7 +171,7 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
 
   <!-- Le départ de la nouvelle armée, collé en bas du panneau : on le voit sans défiler -->
   <div v-if="available.length" class="action-bar">
-    <p class="reason">{{ check.ok ? `${formatAmount(sentCount)} troupe${sentCount > 1 ? 's' : ''}` : check.reason }}</p>
+    <p class="reason">{{ check.ok ? `${formatAmount(sentCount)} ${agree(sentCount, 'troupe')}` : check.reason }}</p>
     <button class="btn" type="submit" :form="formId" :disabled="!check.ok">{{ verb }}</button>
   </div>
 </template>

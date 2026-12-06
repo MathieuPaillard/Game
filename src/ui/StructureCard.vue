@@ -30,6 +30,7 @@ import {
   type PostOrder,
 } from '../game/rules'
 import { fortHits, fortSheltered, getStructure, inTerritory, standing } from '../game/territory'
+import { plural } from '../game/words'
 import { guildServer, type MapStructure } from './api'
 import ArmySender from './ArmySender.vue'
 import SpySection from './SpySection.vue'
@@ -186,7 +187,7 @@ async function demolish() {
     <!-- La garnison : pour tous, combien d'armées la tiennent ; pour sa guilde, qui -->
     <template v-if="!ours || tab === 'garrison'">
       <p v-if="garrison.armies > 0" class="garrison">
-        🛡️ <strong>{{ garrison.armies }} armée{{ garrison.armies > 1 ? 's' : '' }}</strong> en garnison :
+        🛡️ <strong>{{ plural(garrison.armies, 'armée') }}</strong> en garnison :
         {{ formatAmount(garrison.troops) }} troupes.
       </p>
       <p v-else class="muted">
@@ -194,7 +195,7 @@ async function demolish() {
         {{ fort ? 'chaque attaque l’entamerait sans combat.' : 'une armée ennemie l’abattrait sans combat.' }}
       </p>
       <p v-if="fort && hits > 0" class="warning">
-        Entamé : {{ hits }} victoire{{ hits > 1 ? 's' : '' }} sur {{ FORT_HITS }}. Laissé en paix, il en répare une toutes les
+        Entamé : {{ plural(hits, 'victoire') }} sur {{ FORT_HITS }}. Laissé en paix, il en répare une toutes les
         {{ repair }}.
       </p>
     </template>

@@ -76,9 +76,9 @@ import StructureCard from './StructureCard.vue'
 import TargetCard from './TargetCard.vue'
 import TrainingList from './TrainingList.vue'
 import WorldMap from './WorldMap.vue'
-import { formatAmount, formatClock, formatDuration } from './format'
+import { formatAmount, formatClock, formatDuration, resourcesText } from './format'
 import { MOTIONS, chooseMotion, motion } from './motion'
-import { resourcesText, rewardTitle } from './events'
+import { rewardTitle } from './events'
 import { festivalAt } from '../game/events'
 import { can } from '../game/guilds'
 import { getStructure, nearestBuildable } from '../game/territory'
@@ -86,7 +86,8 @@ import { getPlace } from '../game/holy'
 import type { Point } from './maps'
 import type { CitySelection, Panel } from './screen'
 import { STATUS_ICONS, armyStatusText, chasers, incomingRaids, type Selection } from './world'
-import { foeName, of, playerName, reportTitle } from './battleLog'
+import { foeName, reportTitle } from './battleLog'
+import { agree, of, playerName, plural } from '../game/words'
 import { foundText, scoutGoalText } from './scouting'
 
 // L'écran de jeu, pensé pour le mode paysage : la carte (la cité, ou ses alentours) remplit l'écran.
@@ -499,9 +500,7 @@ function onQuestChip() {
     toggle('quest')
     return
   }
-  const reward = RESOURCE_IDS.filter((id) => current.def.reward[id])
-    .map((id) => `${RESOURCES[id].icon} ${formatAmount(current.def.reward[id] ?? 0)}`)
-    .join('  ')
+  const reward = resourcesText(current.def.reward)
   const gift = current.def.gift === 'dragonEgg' ? `, et ${DRAGON_EGG_ICON} un œuf de dragon !` : ''
   emit('claim', current.def.id)
   flash(`Objectif atteint : ${current.def.name}. Récompense reçue : ${reward}${gift}`, true)
@@ -547,7 +546,7 @@ const activities = computed(() => {
     list.push({
       key: 'healing',
       icon: '🏥🩹',
-      label: `Soins : ${count} blessé${count > 1 ? 's' : ''}`,
+      label: `Soins : ${plural(count, 'blessé')}`,
       endsAt: state.healing.endsAt,
       building: 'hospital',
     })
@@ -596,7 +595,6 @@ const worksOpen = ref(false)
 const works = computed(() => {
   const state = props.state
   const parts: { icon: string; count: string; words: string }[] = []
-  const plural = (count: number, word: string) => `${count} ${word}${count > 1 ? 's' : ''}`
   const slots = maxConstructions(state)
   if (state.constructions.length) {
     parts.push({ icon: '🔨', count: `${state.constructions.length}/${slots}`, words: `${plural(state.constructions.length, 'chantier')} sur ${slots}` })
@@ -642,7 +640,7 @@ function worksOf(state: GameState): { key: string; endsAt: number; done: string 
   }
   if (state.healing) {
     const count = armySize(state.healing.troops)
-    list.push({ key: `heal-${state.healing.endsAt}`, endsAt: state.healing.endsAt, done: `🩹 ${count} blessé${count > 1 ? 's' : ''} guéri${count > 1 ? 's' : ''}` })
+    list.push({ key: `heal-${state.healing.endsAt}`, endsAt: state.healing.endsAt, done: `🩹 ${plural(count, 'blessé')} ${agree(count, 'guéri')}` })
   }
   return list
 }

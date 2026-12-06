@@ -23,6 +23,7 @@ import {
 import { clear, findRoute, insideAny, routeLength, walk, type Polygon } from './terrain.ts'
 import { getPlace, guardianCamp, placeEffects, placeKind, type PlaceId } from './holy.ts'
 import { emptyFog, isExplored, reveal, revealRoute } from './fog.ts'
+import { ofResource } from './words.ts'
 import {
   assaultAfter,
   challengesAt,
@@ -144,7 +145,6 @@ import {
   RAID_SPEED,
   RANK_NUMERALS,
   RANK_STEP,
-  RESOURCES,
   RESOURCE_IDS,
   SECOND_CONSTRUCTION_CASTLE_LEVEL,
   SIEGE_WAIT_SECONDS,
@@ -237,7 +237,6 @@ import {
   STRENGTH_ATTACK,
   VIGOR_DEFENSE,
   VIGOR_HEALTH,
-  type ActiveSkillDef,
   type AttributeId,
   type Attributes,
   CHEST_MAX,
@@ -1483,12 +1482,6 @@ export function getNode(state: GameState, id: number): ResourceNode | undefined 
 
 export function canAfford(resources: Resources, cost: Partial<Resources>): boolean {
   return RESOURCE_IDS.every((id) => resources[id] >= (cost[id] ?? 0))
-}
-
-/** « de pierre », « d’or » : le nom d'une ressource, après un nombre. */
-function ofResource(id: ResourceId): string {
-  const name = RESOURCES[id].name.toLowerCase()
-  return `${/^[aeiouh]/.test(name) ? 'd’' : 'de '}${name}`
 }
 
 /** Peut-on payer ? Sinon, ce qui manque : « Il manque 65 de mana et 120 de pierre ». */

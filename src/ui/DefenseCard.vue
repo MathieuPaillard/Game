@@ -23,7 +23,8 @@ import {
   type Monsters,
 } from '../game/rules'
 import BattleScene from './BattleScene.vue'
-import { foeName, playerName } from './battleLog'
+import { foeName } from './battleLog'
+import { playerName } from '../game/words'
 import { formatAmount, formatArmy, formatDuration } from './format'
 import { bandName, incomingRaids, monstersIcon } from './world'
 

@@ -44,7 +44,7 @@ import {
   type Target,
   type WarMarch,
 } from '../game/rules'
-import { of, playerName } from './battleLog'
+import { of, playerName, plural } from '../game/words'
 import { getStructure, standing } from '../game/territory'
 import type { HolyView, MapStructure, Neighbour, PostMarch } from './api'
 import HealthBar from './HealthBar.vue'
@@ -1098,7 +1098,7 @@ const battles = computed(() =>
       :class="{ selected: place.selected }"
       role="button"
       tabindex="0"
-      :aria-label="`${place.name} : un lieu saint${place.holder ? `, tenu par ${place.holder.name}` : ', tenu par ses gardiens'}${place.garrison ? `, gardé par ${place.garrison} armée${place.garrison > 1 ? 's' : ''}` : ''}`"
+      :aria-label="`${place.name} : un lieu saint${place.holder ? `, tenu par ${place.holder.name}` : ', tenu par ses gardiens'}${place.garrison ? `, gardé par ${plural(place.garrison, 'armée')}` : ''}`"
       :aria-pressed="place.selected"
       :data-target="JSON.stringify(place.target)"
       @click.stop="select({ kind: 'target', target: place.target })"
@@ -1389,7 +1389,7 @@ const battles = computed(() =>
       :transform="`translate(${spot.x} ${spot.y})`"
       role="button"
       tabindex="0"
-      :aria-label="`${spot.name}, de la guilde ${spot.guildName}${spot.building ? ', en chantier' : ''}${spot.garrison ? `, gardé par ${spot.garrison} armée${spot.garrison > 1 ? 's' : ''}` : ''}`"
+      :aria-label="`${spot.name}, de la guilde ${spot.guildName}${spot.building ? ', en chantier' : ''}${spot.garrison ? `, gardé par ${plural(spot.garrison, 'armée')}` : ''}`"
       :aria-pressed="spot.selected"
       @click.stop="select({ kind: 'structure', id: spot.key })"
       @keydown.enter.prevent="select({ kind: 'structure', id: spot.key })"

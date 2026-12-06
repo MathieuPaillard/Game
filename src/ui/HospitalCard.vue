@@ -20,6 +20,7 @@ import {
   hospitalBeds,
   type GameState,
 } from '../game/rules'
+import { plural } from '../game/words'
 import CountPicker from './CountPicker.vue'
 import { formatAmount, formatArmy, formatDuration } from './format'
 
@@ -104,7 +105,7 @@ function heal() {
       <div v-for="id in woundedIds" :key="id" class="pick">
         <label :for="`heal-${id}`">
           {{ getUnit(id).icon }} {{ getUnit(id).name }}
-          <span class="muted">({{ state.wounded[id] }} blessé{{ state.wounded[id] > 1 ? 's' : '' }})</span>
+          <span class="muted">({{ plural(state.wounded[id], 'blessé') }})</span>
         </label>
         <CountPicker
           :id="`heal-${id}`"
@@ -129,7 +130,7 @@ function heal() {
         <p v-if="!check.ok" class="reason">{{ check.reason }}</p>
       </div>
       <button class="btn" type="submit" form="heal-form" :disabled="!check.ok">
-        Soigner{{ count > 0 ? ` ${count} blessé${count > 1 ? 's' : ''}` : '' }}
+        Soigner{{ count > 0 ? ` ${plural(count, 'blessé')}` : '' }}
       </button>
     </div>
   </section>

@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { GUILD_CASTLE_LEVEL, GUILD_COST, GUILD_DESCRIPTION_MAX, GUILD_EMBLEMS, GUILD_MAX_MEMBERS, GUILD_NAME_MAX } from '../game/config'
 import { checkCost, type GameState } from '../game/rules'
 import { guildServer, type GuildSummary } from './api'
-import { resourcesText } from './events'
+import { resourcesText } from './format'
 import { useGuild } from './guild'
 
 // Sans guilde : les demandes d'entrée qui attendent, chercher une guilde, ou fonder la sienne.

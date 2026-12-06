@@ -32,6 +32,7 @@ import {
 } from '../game/rules'
 import { getInvasionTheme } from '../game/events'
 import { getPlace } from '../game/holy'
+import { agree, of, playerName, plural } from '../game/words'
 import { formatAmount, formatDuration } from './format'
 
 /** L'issue d'une bataille, pour le titre d'un rapport. */
@@ -93,11 +94,6 @@ export function postTitle(target: GuildPost): string {
   return text[0].toUpperCase() + text.slice(1)
 }
 
-/** Un autre joueur : son nom, et le sigle de sa guilde (« Morgane [LYS] »). */
-export function playerName(player: { name: string; tag: string | null }): string {
-  return player.tag ? `${player.name} [${player.tag}]` : player.name
-}
-
 /** « 3 coups critiques », « 1 coup esquivé » : un nombre et son nom, accordé. */
 function counted(count: number, one: string, many: string): string {
   return `${formatAmount(count)} ${count > 1 ? many : one}`
@@ -135,11 +131,6 @@ export interface BattleStory {
   advantages: string
   rounds: { title: string; text: string }[]
   ending: string
-}
-
-/** « de Morgane », « d’Arthur » : le complément du nom d'un joueur, élidé devant une voyelle. */
-export function of(name: string): string {
-  return /^[aeiouyhàâéèêëîïôöûüAEIOUYHÀÂÉÈÊËÎÏÔÖÛÜ]/.test(name) ? `d’${name}` : `de ${name}`
 }
 
 /** La fin d'une bataille contre un autre joueur, vue de ton armée qui l'attaquait ou de ta cité qu'il attaquait. */
@@ -203,7 +194,7 @@ function postEnding(report: BattleReport, name: string, count: number, length: s
     const struck = fate?.fell
       ? fallen
       : fate?.counted
-        ? `Le fort est entamé : ${fate.hits} victoire${(fate.hits ?? 0) > 1 ? 's' : ''} sur ${FORT_HITS}.`
+        ? `Le fort est entamé : ${plural(fate.hits ?? 0, 'victoire')} sur ${FORT_HITS}.`
         : `Le fort a déjà cédé une victoire il y a moins de ${formatDuration(FORT_HIT_GAP_SECONDS * 1000)} : il n’est pas entamé davantage.`
     won = count === 0 ? `Personne ne gardait ${post}. ${struck}` : `Victoire en ${length} : sa garnison est vaincue. ${struck}`
   }
@@ -409,7 +400,7 @@ export function describeBattle(report: BattleReport): BattleStory {
       : ''
     const routed = round.routed ? ' 🏳️ À bout de moral, ton armée fuit vers la cité.' : ''
     const breath = round.breath
-      ? ` 🔥 Le dragon crache un cône de flammes : ${round.breath.foes} adversaire${round.breath.foes > 1 ? 's' : ''} touché${round.breath.foes > 1 ? 's' : ''}, ${formatAmount(round.breath.damage)} dégâts.`
+      ? ` 🔥 Le dragon crache un cône de flammes : ${plural(round.breath.foes, 'adversaire')} ${agree(round.breath.foes, 'touché')}, ${formatAmount(round.breath.damage)} dégâts.`
       : ''
     const skill = round.skill && leader ? `${skillText(leader, round.skill)} ` : ''
     const heroFell = round.heroFell && leader ? ` 🤕 ${leader.name} tombe : son armée perd courage.` : ''
@@ -423,7 +414,7 @@ export function describeBattle(report: BattleReport): BattleStory {
   })
 
   const count = report.rounds.length
-  const length = `${count} manche${count > 1 ? 's' : ''}`
+  const length = plural(count, 'manche')
   if (garrison || (opponent && report.post)) return { advantages, rounds, ending: postEnding(report, opponent?.name ?? '', count, length) }
   if (opponent) return { advantages, rounds, ending: warEnding(report, opponent.name, count, length) }
   const endings: Record<Outcome, string> = siege
