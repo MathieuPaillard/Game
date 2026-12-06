@@ -177,18 +177,19 @@ const load = computed(() =>
     </header>
 
     <p v-if="hero">
-      Menée par <span aria-hidden="true">{{ hero.def.icon }}</span> <strong>{{ hero.def.name }}</strong>
-      (niveau {{ hero.level }})
+      Menée par <span aria-hidden="true">{{ hero.def.icon }}</span> <strong>{{ hero.def.name }}</strong> (niveau {{ hero.level }})
     </p>
     <p v-if="hero?.rest != null && !fight" class="muted">
-      <span aria-hidden="true">🤕</span> Blessé{{ hero.words.e }}, {{ hero.def.name }} commande sans se battre en
-      personne : {{ hero.words.il }} se remet encore {{ formatDuration(hero.rest) }}.
+      <span aria-hidden="true">🤕</span> Blessé{{ hero.words.e }}, {{ hero.def.name }} commande sans se battre en personne :
+      {{ hero.words.il }} se remet encore {{ formatDuration(hero.rest) }}.
     </p>
     <p v-if="army.dragon"><span aria-hidden="true">🐉</span> Le dragon l’accompagne (niveau {{ dragonLevel(state) }}).</p>
     <p v-for="key in keys" :key="key.id" class="hint">
-      <span aria-hidden="true">🗝️</span> Ton armée porte la clef de « {{ key.name }} » : mène-la au seuil de sa porte
-      (<span aria-hidden="true">🔒</span> sur la carte) pour l’ouvrir. Si elle tombe ou rentre à la cité, la clef retourne à son
-      gardien.
+      <span aria-hidden="true">🗝️</span> Ton armée porte la clef de « {{ key.name }} » : mène-la au seuil de sa porte (<span
+        aria-hidden="true"
+        >🔒</span
+      >
+      sur la carte) pour l’ouvrir. Si elle tombe ou rentre à la cité, la clef retourne à son gardien.
     </p>
     <p v-if="hunters.length" class="warning" role="status">
       Poursuivie par : {{ hunters.join(', ') }}.
@@ -201,51 +202,51 @@ const load = computed(() =>
     <p v-if="eta !== null">Arrivée dans {{ formatDuration(eta) }}.</p>
     <template v-if="war">
       <p v-if="war.left !== null" class="warning" role="status">
-        ⚔️ Elle marche sur <strong>{{ war.goal }}</strong> : arrivée dans <strong>{{ formatDuration(war.left) }}</strong>.
-        Les bandes la laissent passer.
+        ⚔️ Elle marche sur <strong>{{ war.goal }}</strong> : arrivée dans <strong>{{ formatDuration(war.left) }}</strong>. Les bandes la
+        laissent passer.
       </p>
       <p v-else class="warning" role="status">
         ⚔️ Elle est arrivée : <strong>{{ war.goal }}</strong>. La bataille se joue sur le serveur, son rapport arrive.
       </p>
       <p v-if="war.post" class="muted">
-        À son arrivée, la bataille se joue d’un coup, contre toute la garnison du poste. Victorieuse, elle reste devant.
-        D’ici là, tu peux la rappeler : elle renonce à son attaque.
+        À son arrivée, la bataille se joue d’un coup, contre toute la garnison du poste. Victorieuse, elle reste devant. D’ici là, tu peux
+        la rappeler : elle renonce à son attaque.
       </p>
       <p v-else class="muted">
-        À son arrivée, la bataille se joue d’un coup, contre les troupes de la cité, les gardes de ses Remparts et son
-        dragon. Victorieuse, elle pille la cité, puis rentre avec son butin. D’ici là, tu peux la rappeler : elle renonce
-        à son attaque.
+        À son arrivée, la bataille se joue d’un coup, contre les troupes de la cité, les gardes de ses Remparts et son dragon. Victorieuse,
+        elle pille la cité, puis rentre avec son butin. D’ici là, tu peux la rappeler : elle renonce à son attaque.
       </p>
     </template>
     <template v-if="posting">
       <p v-if="posting.left !== null" class="hint" role="status">
-        🛡️ Elle rejoint la garnison : <strong>{{ posting.name }}</strong>, arrivée dans
-        <strong>{{ formatDuration(posting.left) }}</strong>. Les bandes la laissent passer.
+        🛡️ Elle rejoint la garnison : <strong>{{ posting.name }}</strong>, arrivée dans <strong>{{ formatDuration(posting.left) }}</strong>.
+        Les bandes la laissent passer.
       </p>
-      <p v-else class="hint" role="status">🛡️ Elle tient garnison : <strong>{{ posting.name }}</strong>.</p>
+      <p v-else class="hint" role="status">
+        🛡️ Elle tient garnison : <strong>{{ posting.name }}</strong>.
+      </p>
       <p class="muted">
-        Quand un autre joueur attaque ce poste, elle le défend avec toute la garnison. Elle y reste jusqu’à ce que tu la
-        rappelles ; elle rentre aussi si le poste tombe, ou si tu quittes ta guilde.
+        Quand un autre joueur attaque ce poste, elle le défend avec toute la garnison. Elle y reste jusqu’à ce que tu la rappelles ; elle
+        rentre aussi si le poste tombe, ou si tu quittes ta guilde.
       </p>
     </template>
     <BattleScene v-if="fighting" :battle="fighting.battle" :ally="fighting.ally" />
     <div v-if="fight" class="fight">
       <p>
-        <strong>Manche {{ fight.round + 1 }}</strong> : une manche toutes les quelques secondes, jusqu’à ce qu’un camp
-        tombe.
+        <strong>Manche {{ fight.round + 1 }}</strong> : une manche toutes les quelques secondes, jusqu’à ce qu’un camp tombe.
       </p>
       <p>Tes troupes : {{ fight.troops || 'aucune' }}</p>
       <p :class="{ warning: fight.shaken }">
-        Moral : <strong>{{ fight.morale }}</strong> / {{ MORALE_MAX }} ({{ moraleWord(fight.morale) }})<template
-          v-if="fight.shaken"
-          > : elle perd {{ shakenPercent }} % de son attaque, et fuira s’il tombe à zéro</template
+        Moral : <strong>{{ fight.morale }}</strong> / {{ MORALE_MAX }} ({{ moraleWord(fight.morale) }})<template v-if="fight.shaken">
+          : elle perd {{ shakenPercent }} % de son attaque, et fuira s’il tombe à zéro</template
         >.
       </p>
       <p v-if="fight.hero">
         <span aria-hidden="true">{{ hero?.def.icon }}</span> {{ hero?.def.name }} se bat en personne :
         <template v-if="fight.hero.health > 0">
-          {{ formatAmount(fight.hero.health) }} / {{ formatAmount(fight.hero.start) }} de vie, rage
-          <strong>{{ fight.hero.rage }}</strong> / {{ RAGE_MAX }}<template v-if="fight.hero.rage >= RAGE_MAX">
+          {{ formatAmount(fight.hero.health) }} / {{ formatAmount(fight.hero.start) }} de vie, rage <strong>{{ fight.hero.rage }}</strong> /
+          {{ RAGE_MAX
+          }}<template v-if="fight.hero.rage >= RAGE_MAX">
             : {{ fight.hero.skill.icon }} {{ fight.hero.skill.name }} au début de la prochaine manche</template
           >.
         </template>
@@ -256,12 +257,12 @@ const load = computed(() =>
         <span aria-hidden="true">{{ hero?.def.active.icon }}</span> Inspirée : elle frappe {{ fight.inspired }} % plus fort.
       </p>
       <p v-if="fight.poison" class="warning" role="status">
-        <span aria-hidden="true">☠️</span> Empoisonnée : elle perd {{ fight.poison.damage }} points de vie par manche,
-        encore {{ plural(fight.poison.rounds, 'manche') }}.
+        <span aria-hidden="true">☠️</span> Empoisonnée : elle perd {{ fight.poison.damage }} points de vie par manche, encore
+        {{ plural(fight.poison.rounds, 'manche') }}.
       </p>
       <p v-if="fight.target">
-        Elle frappe {{ fight.target.name }}, {{ FLANK_TEXTS[fight.flank] }}<template v-if="fight.flank === 'side'">
-          (+{{ sidePercent }} % d’attaque)</template
+        Elle frappe {{ fight.target.name }}, {{ FLANK_TEXTS[fight.flank]
+        }}<template v-if="fight.flank === 'side'"> (+{{ sidePercent }} % d’attaque)</template
         ><template v-else-if="fight.flank === 'rear'"> (+{{ rearPercent }} % d’attaque)</template> :
         {{ fight.target.monsters || 'plus personne' }} (moral : {{ fight.target.morale }})
       </p>
@@ -271,36 +272,33 @@ const load = computed(() =>
         <template v-for="(attacker, i) in fight.attackers" :key="attacker.key"
           >{{ i > 0 ? ', ' : '' }}{{ attacker.name }} ({{ attacker.from }})</template
         >.<template v-if="fight.riposte">
-          Elle riposte contre chacun : chaque pan au contact frappe l’ennemi qui lui fait face, et ses archers et ses
-          mages partagent leurs coups entre tous, selon leur nombre.</template
+          Elle riposte contre chacun : chaque pan au contact frappe l’ennemi qui lui fait face, et ses archers et ses mages partagent leurs
+          coups entre tous, selon leur nombre.</template
         >
       </p>
       <p v-if="fight.front.melee > 0">
         <span aria-hidden="true">🛡️</span> Premier rang :
         <template v-if="fight.front.engaged < fight.front.melee">
-          {{ formatAmount(fight.front.engaged) }} de ses {{ formatAmount(fight.front.melee) }} soldats au corps à corps se
-          battent ({{ formatAmount(fight.front.width) }} au plus par pan au contact) ; les autres attendent leur tour, et
-          remplacent ceux qui tombent.</template
+          {{ formatAmount(fight.front.engaged) }} de ses {{ formatAmount(fight.front.melee) }} soldats au corps à corps se battent ({{
+            formatAmount(fight.front.width)
+          }}
+          au plus par pan au contact) ; les autres attendent leur tour, et remplacent ceux qui tombent.</template
         ><template v-else>
-          tous ses soldats au corps à corps se battent ({{ formatAmount(fight.front.width) }} au plus par pan au
-          contact).</template
+          tous ses soldats au corps à corps se battent ({{ formatAmount(fight.front.width) }} au plus par pan au contact).</template
         >
-        Les archers, les mages et le héros frappent tous ; tant que le premier rang tient, le corps à corps ennemi épargne
-        ceux qui sont derrière lui.
+        Les archers, les mages et le héros frappent tous ; tant que le premier rang tient, le corps à corps ennemi épargne ceux qui sont
+        derrière lui.
       </p>
       <p v-if="fight.encircled" class="warning" role="status">
         Encerclée : frappée d’au moins trois côtés, elle perd {{ malusPercent }} % de son attaque.
       </p>
-      <p v-if="fight.others" class="hint">
-        Touche un autre adversaire de la mêlée : ton armée se tourne vers lui, sans quitter le combat.
-      </p>
+      <p v-if="fight.others" class="hint">Touche un autre adversaire de la mêlée : ton armée se tourne vers lui, sans quitter le combat.</p>
     </div>
     <p v-else>Troupes : {{ formatArmy(army.troops) }}</p>
     <template v-if="mana.length">
       <p v-if="fighting" class="muted">Le mana de ses lanceurs de sorts (+ un peu à chaque manche) :</p>
       <p v-else-if="tiredCasters.length" class="muted">
-        Ses lanceurs de sorts reprennent leur souffle : leur mana remonte hors combat. Une bataille tout de suite les
-        trouverait épuisés.
+        Ses lanceurs de sorts reprennent leur souffle : leur mana remonte hors combat. Une bataille tout de suite les trouverait épuisés.
       </p>
       <ManaList v-if="fighting || tiredCasters.length" :casters="fighting ? mana : tiredCasters" />
     </template>
@@ -316,29 +314,18 @@ const load = computed(() =>
     </p>
 
     <p v-if="army.status === 'fighting'" class="muted">
-      Pendant la bataille, ton armée ne reçoit qu’un ordre : battre en retraite. Elle quitte alors le combat, sans
-      butin.
+      Pendant la bataille, ton armée ne reçoit qu’un ordre : battre en retraite. Elle quitte alors le combat, sans butin.
     </p>
     <p v-else-if="!war && !posting" class="hint">
-      Touche la carte : ton armée y va aussitôt. Touche un camp, une bande ou un gisement pour l’attaquer ou y
-      récolter. Tu peux aussi la faire glisser du doigt jusqu’à sa destination.
+      Touche la carte : ton armée y va aussitôt. Touche un camp, une bande ou un gisement pour l’attaquer ou y récolter. Tu peux aussi la
+      faire glisser du doigt jusqu’à sa destination.
     </p>
 
     <div class="plaque-foot actions">
-      <button
-        v-if="army.status === 'fighting'"
-        class="btn btn-danger"
-        type="button"
-        @click="emit('order', CITY)"
-      >
+      <button v-if="army.status === 'fighting'" class="btn btn-danger" type="button" @click="emit('order', CITY)">
         Battre en retraite
       </button>
-      <button
-        v-else-if="army.order?.type !== 'city' && (!war || war.left !== null)"
-        class="btn"
-        type="button"
-        @click="emit('order', CITY)"
-      >
+      <button v-else-if="army.order?.type !== 'city' && (!war || war.left !== null)" class="btn" type="button" @click="emit('order', CITY)">
         {{ war ? 'Renoncer et rentrer' : posting ? 'Quitter la garnison' : 'Rentrer à la cité' }}
       </button>
     </div>

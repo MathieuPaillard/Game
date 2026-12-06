@@ -258,8 +258,7 @@ export const server = {
   login: (name: string, password: string) => call<Session>('POST', 'sessions', { body: { name, password } }),
   logout: (token: string) => call<void>('DELETE', 'sessions/current', { token }),
   /** La partie telle qu'elle était à la dernière visite (null si la race n'est pas encore choisie). */
-  game: (token: string) =>
-    call<{ player: { name: string }; game: GameState | null; now: number }>('GET', 'game', { token }),
+  game: (token: string) => call<{ player: { name: string }; game: GameState | null; now: number }>('GET', 'game', { token }),
   start: (token: string, race: RaceId) => call<{ game: GameState; now: number }>('POST', 'game', { token, body: { race } }),
   act: (token: string, action: Action) =>
     call<{ ok: boolean; reason?: string; game: GameState; now: number }>('POST', 'game/actions', { token, body: action }),

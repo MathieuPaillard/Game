@@ -34,14 +34,13 @@ const next = computed(() => circles.value.find((c) => !c.open) ?? null)
     <h2 id="research-title" class="section-title">Recherches</h2>
 
     <p v-if="state.levels.academy === 0" class="notice">
-      Pour faire des recherches, construis d’abord l’Académie dans la cité. Elle se débloque au Château
-      niveau 3.
+      Pour faire des recherches, construis d’abord l’Académie dans la cité. Elle se débloque au Château niveau 3.
     </p>
 
     <template v-else>
       <p class="muted">
-        Académie niveau {{ state.levels.academy }} : une recherche à la fois. Au premier cercle, aucune recherche ne
-        dépasse le niveau de l’Académie ; dans les suivants, chaque niveau en demande deux de plus.
+        Académie niveau {{ state.levels.academy }} : une recherche à la fois. Au premier cercle, aucune recherche ne dépasse le niveau de
+        l’Académie ; dans les suivants, chaque niveau en demande deux de plus.
       </p>
 
       <details v-for="c in opened" :key="c.circle" class="circle" :open="!c.done">
@@ -50,14 +49,7 @@ const next = computed(() => circles.value.find((c) => !c.open) ?? null)
           <span class="muted">{{ c.circle === 1 ? 'Académie 1' : `Académie ${c.opensAt}` }}{{ c.done ? ' · terminé' : '' }}</span>
         </summary>
         <div class="grid">
-          <TechCard
-            v-for="tech in c.techs"
-            :key="tech.id"
-            :tech="tech"
-            :state="state"
-            :now="now"
-            @research="emit('research', tech.id)"
-          />
+          <TechCard v-for="tech in c.techs" :key="tech.id" :tech="tech" :state="state" :now="now" @research="emit('research', tech.id)" />
         </div>
       </details>
 

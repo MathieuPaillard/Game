@@ -71,12 +71,12 @@ function confirmDismiss() {
     </header>
 
     <p v-if="siegeOf(state)" class="besieged" role="status">
-      <strong>La cité est assiégée :</strong> tes troupes défendent les remparts. Elles ne peuvent ni sortir ni être
-      renvoyées avant la fin du siège.
+      <strong>La cité est assiégée :</strong> tes troupes défendent les remparts. Elles ne peuvent ni sortir ni être renvoyées avant la fin
+      du siège.
     </p>
     <p class="muted">
-      Les troupes au repos dans la cité. Elles la défendent contre les raids, avec les gardes des Remparts. Pour les
-      envoyer en campagne, touche une cible aux alentours.
+      Les troupes au repos dans la cité. Elles la défendent contre les raids, avec les gardes des Remparts. Pour les envoyer en campagne,
+      touche une cible aux alentours.
     </p>
 
     <ul v-if="home.length" class="troops" aria-label="Troupes dans la cité">
@@ -97,37 +97,30 @@ function confirmDismiss() {
     </p>
 
     <p>
-      Entretien : <strong><span aria-hidden="true">🌾</span> {{ formatAmount(upkeep) }}</strong> de nourriture par
-      heure, troupes dehors comprises.
+      Entretien : <strong><span aria-hidden="true">🌾</span> {{ formatAmount(upkeep) }}</strong> de nourriture par heure, troupes dehors
+      comprises.
     </p>
     <p v-if="famineIn !== null" class="hungry" role="status">
       <template v-if="state.resources.food >= 1">
-        <strong>Famine en vue.</strong> Ton armée mange plus que tes fermes ne produisent ({{ formatRate(foodRate) }}).
-        Dans {{ formatDuration(famineIn) }}, tes réserves seront vides : tes troupes auront faim et perdront
-        {{ malusPercent }} % de leur attaque.
+        <strong>Famine en vue.</strong> Ton armée mange plus que tes fermes ne produisent ({{ formatRate(foodRate) }}). Dans
+        {{ formatDuration(famineIn) }}, tes réserves seront vides : tes troupes auront faim et perdront {{ malusPercent }} % de leur
+        attaque.
       </template>
       <template v-else>
-        <strong>Famine.</strong> Tes réserves de nourriture sont vides ({{ formatRate(foodRate) }}) : tes troupes ont
-        faim et perdent {{ malusPercent }} % de leur attaque.
+        <strong>Famine.</strong> Tes réserves de nourriture sont vides ({{ formatRate(foodRate) }}) : tes troupes ont faim et perdent
+        {{ malusPercent }} % de leur attaque.
       </template>
       Améliore ta Ferme, ou renvoie des troupes.
     </p>
 
     <div class="plaque-foot">
       <form v-if="dismissing" class="dismiss-form" @submit.prevent="confirmDismiss">
-        <p class="muted">
-          Les troupes renvoyées rentrent chez elles : elles ne mangent plus, mais elles quittent ton armée pour de bon.
-        </p>
+        <p class="muted">Les troupes renvoyées rentrent chez elles : elles ne mangent plus, mais elles quittent ton armée pour de bon.</p>
         <div v-for="id in home" :key="id" class="pick">
           <label :for="`dismiss-${id}`">
             {{ getUnit(id).icon }} {{ getUnit(id).name }} <span class="muted">(max {{ state.troops[id] }})</span>
           </label>
-          <CountPicker
-            :id="`dismiss-${id}`"
-            v-model="toDismiss[id]"
-            :max="state.troops[id]"
-            :label="`${getUnit(id).name} à renvoyer`"
-          />
+          <CountPicker :id="`dismiss-${id}`" v-model="toDismiss[id]" :max="state.troops[id]" :label="`${getUnit(id).name} à renvoyer`" />
         </div>
         <p v-if="!dismissCheck.ok" class="reason">{{ dismissCheck.reason }}</p>
         <div class="actions">

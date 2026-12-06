@@ -50,7 +50,7 @@ export function fogCell(point: Point): number | null {
 
 /** Cette case est-elle explorée ? */
 export function cellExplored(fog: string, cell: number): boolean {
-  return ((VALUES[fog.charCodeAt((cell / BITS) | 0)] >> cell % BITS) & 1) === 1
+  return ((VALUES[fog.charCodeAt((cell / BITS) | 0)] >> (cell % BITS)) & 1) === 1
 }
 
 /** Ce point est-il sur une terre explorée ? (Hors de la carte, jamais.) */
@@ -86,7 +86,7 @@ export function revealCells(fog: string, cells: Iterable<number>): string {
   for (const cell of cells) {
     if (!(cell >= 0 && cell < FOG_CELLS)) continue
     const at = (cell / BITS) | 0
-    const bit = 1 << cell % BITS
+    const bit = 1 << (cell % BITS)
     const value = values ? values[at] : VALUES[fog.charCodeAt(at)]
     if (value & bit) continue
     values ??= Array.from(fog, (sign) => VALUES[sign.charCodeAt(0)])

@@ -44,13 +44,7 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
   <p v-else-if="state.heroes.length" class="muted">Tes héros mènent déjà d’autres armées.</p>
 
   <div v-if="army.dragon" class="dragon-pick">
-    <button
-      type="button"
-      class="chip"
-      :aria-pressed="army.takeDragon"
-      :disabled="!army.dragon.ok"
-      @click="army.toggleDragon()"
-    >
+    <button type="button" class="chip" :aria-pressed="army.takeDragon" :disabled="!army.dragon.ok" @click="army.toggleDragon()">
       <span aria-hidden="true">🐉</span>
       Emmener le dragon
       <span class="chip-tag">niv. {{ army.dragon.level }}</span>
@@ -75,13 +69,11 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
   <slot />
 
   <p v-if="hungryOnArrival" class="warning">
-    Tes réserves de nourriture seront vides à l’arrivée : tes troupes affamées perdront {{ malusPercent }} % de leur
-    attaque.
+    Tes réserves de nourriture seront vides à l’arrivée : tes troupes affamées perdront {{ malusPercent }} % de leur attaque.
   </p>
   <template v-if="!army.gathering && army.sentMana.length">
     <p class="warning">
-      Tes lanceurs de sorts n’ont pas retrouvé tout leur mana : ils lanceront moins de sorts. Leur mana remonte pendant la
-      marche.
+      Tes lanceurs de sorts n’ont pas retrouvé tout leur mana : ils lanceront moins de sorts. Leur mana remonte pendant la marche.
     </p>
     <ManaList :casters="army.sentMana" />
   </template>

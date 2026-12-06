@@ -49,7 +49,9 @@ describe('fonder une guilde', () => {
     expect(page.messages.map((m: { text: string }) => m.text)).toEqual(['Arthur fonde la guilde Les Compagnons [ABC].'])
 
     // Un second fondateur ne reprend ni le nom (même écrit autrement) ni le sigle.
-    expect(await server.call('POST', '/api/guilds', { token: tokens.Merlin, body: { ...ABC, name: 'les  COMPAGNONS', tag: 'XYZ' } })).toMatchObject({
+    expect(
+      await server.call('POST', '/api/guilds', { token: tokens.Merlin, body: { ...ABC, name: 'les  COMPAGNONS', tag: 'XYZ' } }),
+    ).toMatchObject({
       status: 409,
       data: { error: 'Ce nom de guilde est déjà pris.' },
     })
@@ -58,7 +60,9 @@ describe('fonder une guilde', () => {
       data: { error: 'Ce sigle est déjà pris.' },
     })
     // Et l'on n'est que dans une guilde à la fois.
-    expect((await server.call('POST', '/api/guilds', { token: tokens.Arthur, body: { ...ABC, name: 'Autre', tag: 'XYZ' } })).status).toBe(409)
+    expect((await server.call('POST', '/api/guilds', { token: tokens.Arthur, body: { ...ABC, name: 'Autre', tag: 'XYZ' } })).status).toBe(
+      409,
+    )
   })
 
   it('vérifie le nom, le sigle, le blason et la description', async () => {
@@ -96,7 +100,9 @@ describe('rejoindre une guilde', () => {
     const requests = (await server.call('GET', '/api/guild', { token: tokens.Arthur })).data.requests
     expect(requests).toMatchObject([{ name: 'Merlin' }])
     server.wait(1000)
-    expect((await server.call('POST', `/api/guild/requests/${requests[0].id}`, { token: tokens.Arthur, body: { accept: true } })).status).toBe(200)
+    expect(
+      (await server.call('POST', `/api/guild/requests/${requests[0].id}`, { token: tokens.Arthur, body: { accept: true } })).status,
+    ).toBe(200)
     const merlin = (await server.call('GET', '/api/guild', { token: tokens.Merlin })).data
     expect(merlin.me.rank).toBe('recruit')
     expect(merlin.messages.at(-1).text).toBe('Arthur accueille Merlin dans la guilde.')
@@ -105,7 +111,9 @@ describe('rejoindre une guilde', () => {
     // Une demande refusée disparaît.
     await server.call('POST', `/api/guilds/${id}/join`, { token: tokens.Morgane, body: {} })
     const morgane = server.accountId('Morgane')
-    expect((await server.call('POST', `/api/guild/requests/${morgane}`, { token: tokens.Arthur, body: { accept: false } })).status).toBe(200)
+    expect((await server.call('POST', `/api/guild/requests/${morgane}`, { token: tokens.Arthur, body: { accept: false } })).status).toBe(
+      200,
+    )
     expect((await server.call('GET', '/api/guild', { token: tokens.Morgane })).data.requests).toEqual([])
 
     // Une Recrue ne répond pas aux demandes.
@@ -132,10 +140,16 @@ describe('les rangs', () => {
     expect((await promote('Merlin', 'Viviane', 'squire')).status).toBe(403)
     expect((await promote('Arthur', 'Merlin', 'seneschal')).status).toBe(200)
     expect((await promote('Arthur', 'Viviane', 'seneschal')).status).toBe(200)
-    expect(await promote('Arthur', 'Lancelot', 'seneschal')).toMatchObject({ status: 403, data: { error: 'La guilde a déjà 2 Sénéchaux.' } })
+    expect(await promote('Arthur', 'Lancelot', 'seneschal')).toMatchObject({
+      status: 403,
+      data: { error: 'La guilde a déjà 2 Sénéchaux.' },
+    })
     // Un Sénéchal change les rangs en dessous du sien, mais ne nomme pas de Sénéchal.
     expect((await promote('Merlin', 'Lancelot', 'knight')).status).toBe(200)
-    expect(await promote('Merlin', 'Gauvain', 'seneschal')).toMatchObject({ status: 403, data: { error: 'Seul le Suzerain nomme les Sénéchaux.' } })
+    expect(await promote('Merlin', 'Gauvain', 'seneschal')).toMatchObject({
+      status: 403,
+      data: { error: 'Seul le Suzerain nomme les Sénéchaux.' },
+    })
     expect((await promote('Merlin', 'Viviane', 'recruit')).status).toBe(403)
     expect((await promote('Merlin', 'Arthur', 'recruit')).status).toBe(403)
 
@@ -189,7 +203,9 @@ describe('la discussion', () => {
 
     const sent = await server.call('POST', '/api/guild/messages', { token: tokens.Merlin, body: { text: '  Bonjour\n‮tout le   monde ' } })
     expect(sent).toMatchObject({ status: 201, data: { message: { author: 'Merlin', text: 'Bonjour tout le monde' } } })
-    expect(await server.call('POST', '/api/guild/messages', { token: tokens.Merlin, body: { text: 'Encore' } })).toMatchObject({ status: 429 })
+    expect(await server.call('POST', '/api/guild/messages', { token: tokens.Merlin, body: { text: 'Encore' } })).toMatchObject({
+      status: 429,
+    })
     server.wait(1000)
     expect((await server.call('POST', '/api/guild/messages', { token: tokens.Merlin, body: { text: 'a'.repeat(301) } })).status).toBe(400)
     expect((await server.call('POST', '/api/guild/messages', { token: tokens.Merlin, body: { text: '   ' } })).status).toBe(400)
@@ -240,7 +256,9 @@ describe('l’entraide', () => {
       await server.call('POST', `/api/guild/helps/${help.id}`, { token: tokens[`Chevalier${i}`], body: {} })
     }
     expect((await server.call('GET', '/api/guild', { token: tokens.Arthur })).data.helps).toEqual([])
-    expect(server.savedGame('Arthur').constructions[0].endsAt).toBe(works.endsAt - HELPS_PER_REQUEST * helpCut(works.endsAt - works.startedAt))
+    expect(server.savedGame('Arthur').constructions[0].endsAt).toBe(
+      works.endsAt - HELPS_PER_REQUEST * helpCut(works.endsAt - works.startedAt),
+    )
   })
 
   it('la Maison de la guilde de celui qui demande lui vaut des aides de plus', async () => {
@@ -282,7 +300,9 @@ describe('le trésor et les recherches de guilde', () => {
     expect(given.status).toBe(200)
     expect(given.data.game.resources.food).toBeCloseTo(advance(richGame({ castle: 10, farm: 9 }), T0).resources.food - 1000, 3)
     expect((await server.call('POST', '/api/guild/treasury', { token: tokens.Merlin, body: { resources: { food: -5 } } })).status).toBe(400)
-    expect((await server.call('POST', '/api/guild/treasury', { token: tokens.Merlin, body: { resources: { gold: 2e9 } } })).status).toBe(409)
+    expect((await server.call('POST', '/api/guild/treasury', { token: tokens.Merlin, body: { resources: { gold: 2e9 } } })).status).toBe(
+      409,
+    )
     let page = (await server.call('GET', '/api/guild', { token: tokens.Arthur })).data
     expect(page.guild.treasury.food).toBe(1000)
     expect(page.members.find((m: { name: string }) => m.name === 'Merlin').contribution).toBe(10)
@@ -363,13 +383,18 @@ describe('le territoire de la guilde', () => {
     const fortSpot = spotNear(server.savedGame('Arthur').city, 300, 1500)
     // Une recrue ne bâtit pas ; une tour ne vient qu'après le fort ; un endroit hors de la carte n'est pas valable.
     expect((await build(server, tokens.Merlin, 'fort', fortSpot)).status).toBe(403)
-    expect(await build(server, tokens.Arthur, 'tower', fortSpot)).toMatchObject({ status: 409, data: { error: 'Bâtis d’abord le fort de la guilde.' } })
+    expect(await build(server, tokens.Arthur, 'tower', fortSpot)).toMatchObject({
+      status: 409,
+      data: { error: 'Bâtis d’abord le fort de la guilde.' },
+    })
     expect((await build(server, tokens.Arthur, 'fort', { x: -5, y: 3 })).status).toBe(400)
     expect((await build(server, tokens.Arthur, 'donjon', fortSpot)).status).toBe(400)
 
     expect((await build(server, tokens.Arthur, 'fort', fortSpot)).status).toBe(201)
     let page = (await server.call('GET', '/api/guild', { token: tokens.Arthur })).data
-    expect(page.structures).toMatchObject([{ kind: 'fort', x: fortSpot.x, y: fortSpot.y, startedAt: T0, endsAt: T0 + FORT.buildSeconds * 1000 }])
+    expect(page.structures).toMatchObject([
+      { kind: 'fort', x: fortSpot.x, y: fortSpot.y, startedAt: T0, endsAt: T0 + FORT.buildSeconds * 1000 },
+    ])
     expect(page.guild.treasury.stone).toBe(PLENTY.stone - (FORT.cost.stone ?? 0))
     expect(page.messages.at(-1).text).toBe('Arthur met en chantier : Fort de la guilde.')
     expect(await build(server, tokens.Arthur, 'fort', spotNear(fortSpot, 3000, 6000))).toMatchObject({
@@ -451,7 +476,10 @@ describe('le territoire de la guilde', () => {
     // Sans pierre, non ; avant que le fort soit fini, non plus.
     expect(await teleport(tokens.Merlin)).toMatchObject({ status: 409, data: { error: 'Il te faut une pierre de passage.' } })
     for (const name of ['Merlin', 'Viviane']) server.giveGame(name, { ...richGame({ castle: 10 }), travelStones: 1 })
-    expect(await teleport(tokens.Merlin)).toMatchObject({ status: 409, data: { error: 'Le territoire de la guilde n’est pas encore bâti.' } })
+    expect(await teleport(tokens.Merlin)).toMatchObject({
+      status: 409,
+      data: { error: 'Le territoire de la guilde n’est pas encore bâti.' },
+    })
     server.wait(FORT.buildSeconds * 1000)
 
     // Une armée dehors doit d'abord rentrer (aucune bande ne vient la déranger pendant qu'elle attend).

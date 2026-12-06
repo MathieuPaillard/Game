@@ -103,12 +103,16 @@ function guardians(): Foe[] {
 
 const STAGES: { stage: Stage; foes: Foe[] }[] = [
   {
-    stage: { name: 'Château 2, premiers combats', castle: 2, walls: 0, rank: 1, armies: { modest: mix(20), active: mix(50) }, hero: 1, dragon: null },
-    foes: [
-      { type: 'band', kind: 'wolves', level: 1 },
-      { type: 'band', kind: 'goblins', level: 1 },
-      ...camp('wolfDen'),
-    ],
+    stage: {
+      name: 'Château 2, premiers combats',
+      castle: 2,
+      walls: 0,
+      rank: 1,
+      armies: { modest: mix(20), active: mix(50) },
+      hero: 1,
+      dragon: null,
+    },
+    foes: [{ type: 'band', kind: 'wolves', level: 1 }, { type: 'band', kind: 'goblins', level: 1 }, ...camp('wolfDen')],
   },
   {
     stage: { name: 'Château 3', castle: 3, walls: 1, rank: 1, armies: { modest: mix(80), active: mix(200) }, hero: 3, dragon: null },
@@ -154,7 +158,15 @@ const STAGES: { stage: Stage; foes: Foe[] }[] = [
   },
   {
     // Le palier II : les troupes du rang II, deux fois plus fortes, mangent une fois et demie plus.
-    stage: { name: 'Château 15', castle: 15, walls: 10, rank: 2, armies: { modest: mix(1800, 2), active: mix(4000, 2) }, hero: 18, dragon: 8 },
+    stage: {
+      name: 'Château 15',
+      castle: 15,
+      walls: 10,
+      rank: 2,
+      armies: { modest: mix(1800, 2), active: mix(4000, 2) },
+      hero: 18,
+      dragon: 8,
+    },
     foes: [
       { type: 'band', kind: 'bears', level: 1 },
       { type: 'band', kind: 'spiders', level: 2 },
@@ -200,7 +212,9 @@ function setup(stage: Stage, troops: Partial<Army>, seed: number): GameState {
             },
           ],
     dragon:
-      stage.dragon === null ? null : { stage: 'grown', hatchAt: null, xp: dragonXpForLevel(stage.dragon), restUntil: null, nature: 'scale' },
+      stage.dragon === null
+        ? null
+        : { stage: 'grown', hatchAt: null, xp: dragonXpForLevel(stage.dragon), restUntil: null, nature: 'scale' },
     bands: [],
     nodes: [],
     camps: [],
@@ -343,7 +357,8 @@ function playCamp(
 }
 
 function foeLabel(foe: Foe): string {
-  if (foe.type === 'camp') return `${foe.guardians ? 'gardiens sanctuaire' : `camp ${foe.kind}`}${foe.armies > 1 ? ` (${foe.armies} armées)` : ''}`
+  if (foe.type === 'camp')
+    return `${foe.guardians ? 'gardiens sanctuaire' : `camp ${foe.kind}`}${foe.armies > 1 ? ` (${foe.armies} armées)` : ''}`
   return `${foe.type === 'raid' ? 'raid' : 'bande'} ${foe.kind} niv. ${foe.level}`
 }
 
@@ -366,11 +381,15 @@ function bench() {
     const modest = armySize(armyOf(stage.armies.modest))
     const active = armySize(armyOf(stage.armies.active))
     const extra = `${stage.hero === null ? '' : `, Ysolde niv. ${stage.hero}`}${stage.dragon === null ? '' : `, dragon niv. ${stage.dragon}`}`
-    console.log(`\n${stage.name}${extra}${stage.walls ? `, Remparts ${stage.walls}` : ''} : troupes tombées, avec ${modest} | ${active} troupes`)
+    console.log(
+      `\n${stage.name}${extra}${stage.walls ? `, Remparts ${stage.walls}` : ''} : troupes tombées, avec ${modest} | ${active} troupes`,
+    )
     for (const foe of foes) {
       const game = setup(stage, {}, 1)
       const size = count(
-        foe.type === 'camp' ? campDefenders(placeCamp(game, foe.kind, foe.guardians)) : band(game, foe.kind, foe.level, foe.type === 'raid').monsters,
+        foe.type === 'camp'
+          ? campDefenders(placeCamp(game, foe.kind, foe.guardians))
+          : band(game, foe.kind, foe.level, foe.type === 'raid').monsters,
       )
       console.log(
         `  ${foeLabel(foe).padEnd(26)} ${String(size).padStart(5)} monstres · ${summary(stage, stage.armies.modest, foe).padEnd(30)} | ${summary(stage, stage.armies.active, foe)}`,
@@ -419,7 +438,15 @@ const RECIPES: Recipe[] = [
   { name: '2 rangs+arc', front: 'warrior', ranks: 2, ranged: [['archer', 1]] },
   { name: '1 rang+mag', front: 'warrior', ranks: 1, ranged: [['mage', 1]] },
   { name: 'cav+arc', front: 'rider', ranks: 1, ranged: [['archer', 1]] },
-  { name: 'mixte', front: 'warrior', ranks: 1, ranged: [['archer', 2], ['mage', 1]] },
+  {
+    name: 'mixte',
+    front: 'warrior',
+    ranks: 1,
+    ranged: [
+      ['archer', 2],
+      ['mage', 1],
+    ],
+  },
   // Les troupes des races, au premier rang ou derrière.
   { name: 'paladins+arc', front: 'paladin', ranks: 1, ranged: [['archer', 1]] },
   { name: 'loups+arc', front: 'wolfRider', ranks: 1, ranged: [['archer', 1]] },
@@ -455,7 +482,11 @@ function cost(stage: Stage, troops: Partial<Army>, foe: Foe): { lost: number; te
   if (done.length === 0) return { lost: Infinity, text: '   ?    ', won: false }
   const lost = done.reduce((sum, r) => sum + armyValue(r.report.lost) / Math.max(1, armyValue(r.report.sent)), 0) / done.length
   const outcomes = [...new Set(done.map((r) => (r.report.routed ? 'F' : (SHORT[r.report.outcome] ?? '?'))))].join('')
-  return { lost, text: `${String(Math.round(lost * 100)).padStart(3)} % ${outcomes.padEnd(2)}`, won: done.every((r) => r.report.outcome === 'victory') }
+  return {
+    lost,
+    text: `${String(Math.round(lost * 100)).padStart(3)} % ${outcomes.padEnd(2)}`,
+    won: done.every((r) => r.report.outcome === 'victory'),
+  }
 }
 
 function compositions() {

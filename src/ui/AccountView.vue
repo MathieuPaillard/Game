@@ -35,12 +35,8 @@ function submit() {
 
     <form class="plaque account-form" @submit.prevent="submit">
       <div class="modes" role="group" aria-label="Connexion ou nouveau compte">
-        <button type="button" class="mode" :aria-pressed="mode === 'login'" @click="switchTo('login')">
-          J’ai un compte
-        </button>
-        <button type="button" class="mode" :aria-pressed="mode === 'register'" @click="switchTo('register')">
-          Créer un compte
-        </button>
+        <button type="button" class="mode" :aria-pressed="mode === 'login'" @click="switchTo('login')">J’ai un compte</button>
+        <button type="button" class="mode" :aria-pressed="mode === 'register'" @click="switchTo('register')">Créer un compte</button>
       </div>
 
       <label class="input">

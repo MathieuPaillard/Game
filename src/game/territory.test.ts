@@ -81,7 +81,10 @@ describe('le territoire des guildes', () => {
     // Là où un gisement ou un camp peut naître, non ; on bâtit à l'écart, tout près.
     const nodeSpot = nodeSpotsNear(FORT_SPOT, 1500)[0]
     const campSpot = campSpotsNear(FORT_SPOT, 3000)[0]
-    for (const [spot, clear] of [[nodeSpot, STRUCTURE_NODE_CLEAR], [campSpot, STRUCTURE_CAMP_CLEAR]] as const) {
+    for (const [spot, clear] of [
+      [nodeSpot, STRUCTURE_NODE_CLEAR],
+      [campSpot, STRUCTURE_CAMP_CLEAR],
+    ] as const) {
       expect(buildable(spot)).toBe(false)
       expect(checkStructure('fort', spot, [], [], RICH, T0)).toMatch(/camps et les gisements/)
       const aside = nearestBuildable(spot)

@@ -108,8 +108,7 @@ const lair = computed(() => {
   if (!dragon) return null
   if (dragon.stage !== 'grown') {
     const at = dragon.stage === 'hatching' ? dragon.hatchAt : null
-    const progress =
-      at === null ? null : Math.min(1, Math.max(0, 1 - (at - props.now) / (DRAGON_HATCH_SECONDS * 1000)))
+    const progress = at === null ? null : Math.min(1, Math.max(0, 1 - (at - props.now) / (DRAGON_HATCH_SECONDS * 1000)))
     return { icon: DRAGON_EGG_ICON, egg: true, resting: false, progress }
   }
   // Parti avec une armée, il n'est pas dans son aire.
@@ -266,12 +265,7 @@ function lairText(id: string): string {
     </g>
 
     <!-- Une fête : ses décorations entre les bâtiments -->
-    <g
-      v-for="(deco, i) in festive"
-      :key="`festive-${i}`"
-      :transform="`translate(${deco.x} ${deco.y})`"
-      aria-hidden="true"
-    >
+    <g v-for="(deco, i) in festive" :key="`festive-${i}`" :transform="`translate(${deco.x} ${deco.y})`" aria-hidden="true">
       <MapEmoji class="emoji festive" :icon="deco.icon" :size="30" :style="{ animationDelay: deco.delay }" />
     </g>
 
@@ -323,9 +317,7 @@ function lairText(id: string): string {
         <rect width="100" height="9" rx="4.5" class="bar" />
         <rect :width="100 * lair.progress" height="9" rx="4.5" class="bar-fill hatch" />
       </g>
-      <text v-else-if="plot.locked" class="map-sublabel" y="96">
-        Château niv. {{ plot.building.unlockedAtCastleLevel }}
-      </text>
+      <text v-else-if="plot.locked" class="map-sublabel" y="96"> Château niv. {{ plot.building.unlockedAtCastleLevel }} </text>
     </g>
 
     <!-- La garnison : les troupes au repos dans la cité -->

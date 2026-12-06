@@ -1,23 +1,8 @@
 // Les cartes du jeu : où se trouvent les bâtiments de la cité,
 // et le décor (forêts, montagnes, rivière…). Ce sont des choix d'affichage, pas des règles.
 
-import {
-  BARRIERS,
-  CAMP_KINDS,
-  CIRQUE_WALL,
-  WORLD,
-  ZONES,
-  type BuildingId,
-  type Point,
-  type TerrainId,
-} from '../game/config'
-import {
-  ENCAMPMENTS,
-  GEOGRAPHY,
-  MAP_CENTER,
-  MOUNTAINS,
-  regionAt,
-} from '../game/geography'
+import { BARRIERS, CAMP_KINDS, CIRQUE_WALL, WORLD, ZONES, type BuildingId, type Point, type TerrainId } from '../game/config'
+import { ENCAMPMENTS, GEOGRAPHY, MAP_CENTER, MOUNTAINS, regionAt } from '../game/geography'
 import { insideAny } from '../game/terrain'
 
 export type { Point }
@@ -124,8 +109,14 @@ function patchTiles(all: Patch[], tile: number): PatchTile[] {
     top: Math.min(...list.map((p) => p.cy - p.ry)),
     right: Math.max(...list.map((p) => p.cx + p.rx)),
     bottom: Math.max(...list.map((p) => p.cy + p.ry)),
-    light: list.filter((p) => p.light).map((p) => ellipsePath(p.cx, p.cy, p.rx, p.ry)).join(''),
-    dark: list.filter((p) => !p.light).map((p) => ellipsePath(p.cx, p.cy, p.rx, p.ry)).join(''),
+    light: list
+      .filter((p) => p.light)
+      .map((p) => ellipsePath(p.cx, p.cy, p.rx, p.ry))
+      .join(''),
+    dark: list
+      .filter((p) => !p.light)
+      .map((p) => ellipsePath(p.cx, p.cy, p.rx, p.ry))
+      .join(''),
   }))
 }
 
@@ -219,11 +210,7 @@ export const CITY_DECOR = {
     { x: 1330, y: 480, w: 180, h: 170 },
     { x: 1290, y: 740, w: 200, h: 140 },
   ] as Mountain[],
-  trees: [
-    ...scatter(7, 70, 10, 40, 440, 900),
-    ...scatter(13, 30, 450, 20, 640, 130),
-    ...scatter(11, 18, 760, 880, 520, 110),
-  ]
+  trees: [...scatter(7, 70, 10, 40, 440, 900), ...scatter(13, 30, 450, 20, 640, 130), ...scatter(11, 18, 760, 880, 520, 110)]
     .filter(outsideWall)
     .filter(
       farFrom(
@@ -488,7 +475,13 @@ function gap(a: Point, b: Point): number {
  */
 function clearFor(point: Point, reach: number): boolean {
   if (point.x < reach || point.y < reach || point.x > WORLD.width - reach || point.y > WORLD.height - reach) return false
-  const edges = [point, { x: point.x - reach, y: point.y }, { x: point.x + reach, y: point.y }, { x: point.x, y: point.y - reach }, { x: point.x, y: point.y + reach }]
+  const edges = [
+    point,
+    { x: point.x - reach, y: point.y },
+    { x: point.x + reach, y: point.y },
+    { x: point.x, y: point.y - reach },
+    { x: point.x, y: point.y + reach },
+  ]
   if (edges.some((edge) => insideAny(edge, MOUNTAINS))) return false
   if (ENCAMPMENTS.some((def) => gap(point, def.center) < def.radius + CIRQUE_WALL + reach)) return false
   return !GEOGRAPHY.places.some((place) => gap(point, place.position) < PLACE_DECOR_CLEAR + reach)
@@ -576,7 +569,8 @@ function buildDecorCell(i: number, j: number): DecorItem[] {
     const size = 0.8 + rand() * 0.4
     const pine = rand() < 0.4
     const terrain = present('tree', at, roll)
-    if (terrain && clearFor(at, 14)) add({ kind: 'tree', x: at.x, y: at.y, w: size, h: size, icon: pine || terrain === 'forest' ? '🌲' : '🌳' })
+    if (terrain && clearFor(at, 14))
+      add({ kind: 'tree', x: at.x, y: at.y, w: size, h: size, icon: pine || terrain === 'forest' ? '🌲' : '🌳' })
   }
   return items
 }

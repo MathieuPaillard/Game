@@ -375,11 +375,7 @@ const area = computed<Area | null>((previous) => {
   }
   // La même zone qu'avant : on garde l'ancienne, pour ne rien redessiner.
   const same =
-    previous &&
-    previous.left === next.left &&
-    previous.top === next.top &&
-    previous.right === next.right &&
-    previous.bottom === next.bottom
+    previous && previous.left === next.left && previous.top === next.top && previous.right === next.right && previous.bottom === next.bottom
   return same ? previous : next
 })
 watch(area, (shown) => shown && emit('area', shown))

@@ -202,9 +202,7 @@ function onSharedMap(state: GameState): GameState {
  * c'en est toujours une). (Une armée qui marchait vers un camp disparu, elle, s'arrête simplement là où elle est.)
  */
 function onLostCamp(state: GameState): boolean {
-  return state.battles.some((battle) =>
-    battle.foes.some((foe) => foe.camp !== null && !state.camps.some((camp) => camp.id === foe.camp)),
-  )
+  return state.battles.some((battle) => battle.foes.some((foe) => foe.camp !== null && !state.camps.some((camp) => camp.id === foe.camp)))
 }
 
 /**
@@ -349,9 +347,7 @@ export function restoreState(saved: unknown): GameState | null {
       // Avant les éclaireurs, personne n'en avait envoyé ; un éclaireur, un rapport ou un espion abîmé est oublié.
       scouts: Array.isArray(state.scouts) ? state.scouts.filter(isScout).map(restoreScout) : [],
       scoutReports: Array.isArray(state.scoutReports) ? state.scoutReports.filter(isScoutReport).map(restoreScoutReport) : [],
-      spotted: Array.isArray(state.spotted)
-        ? state.spotted.filter(isSpyNotice).sort((a, b) => a.at - b.at || a.id - b.id)
-        : [],
+      spotted: Array.isArray(state.spotted) ? state.spotted.filter(isSpyNotice).sort((a, b) => a.at - b.at || a.id - b.id) : [],
       // Avant les attaques entre joueurs, personne ne marchait sur la cité, et elle n'avait jamais été pillée.
       incoming: Array.isArray(state.incoming) ? state.incoming.filter(isIncoming) : [],
       shieldUntil: finite(state.shieldUntil) ? (state.shieldUntil as number) : 0,
@@ -465,16 +461,15 @@ function isSound(state: GameState): boolean {
     isObject(state.encampments) &&
     Object.values(state.encampments).every(
       (camp) =>
-        isObject(camp) && finite(camp.resetAt) && typeof camp.gateOpen === 'boolean' && Array.isArray(camp.sprung) && camp.sprung.every(finite),
+        isObject(camp) &&
+        finite(camp.resetAt) &&
+        typeof camp.gateOpen === 'boolean' &&
+        Array.isArray(camp.sprung) &&
+        camp.sprung.every(finite),
     ) &&
     works.every((work) => isObject(work) && finite(work.endsAt)) &&
     state.heroes.every(
-      (hero) =>
-        isObject(hero) &&
-        finite(hero.level) &&
-        finite(hero.xp) &&
-        isCounts(hero.attributes) &&
-        finiteOrNull(hero.restUntil),
+      (hero) => isObject(hero) && finite(hero.level) && finite(hero.xp) && isCounts(hero.attributes) && finiteOrNull(hero.restUntil),
     ) &&
     state.armies.every(
       (army) =>
@@ -586,8 +581,7 @@ function isWar(value: unknown): value is Omit<WarMarch, 'post'> & { post?: Guild
 function isGuildPost(value: unknown): value is GuildPost {
   if (!isObject(value) || !isObject(value.post) || !isObject(value.guild)) return false
   const { post, guild } = value
-  const known =
-    post.type === 'structure' ? finite(post.id) && isStructureKind(post.kind) : post.type === 'place' && isPlaceId(post.place)
+  const known = post.type === 'structure' ? finite(post.id) && isStructureKind(post.kind) : post.type === 'place' && isPlaceId(post.place)
   return known && finite(guild.id) && typeof guild.name === 'string' && typeof guild.tag === 'string'
 }
 
@@ -642,7 +636,9 @@ function isSpyResult(value: unknown): value is SpyResult {
       isCounts(value.troops) &&
       isCounts(value.plunder) &&
       (dragon === null ||
-        (isObject(dragon) && finite(dragon.level) && (dragon.nature === null || DRAGON_NATURES.some((nature) => nature.id === dragon.nature))))
+        (isObject(dragon) &&
+          finite(dragon.level) &&
+          (dragon.nature === null || DRAGON_NATURES.some((nature) => nature.id === dragon.nature))))
     )
   }
   return (
@@ -973,10 +969,7 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
     joinedAt: battle.startedAt,
     target: allyRef,
     slot: 0,
-    start: (Object.entries(battle.enemies) as [MonsterId, number][]).reduce(
-      (sum, [id, count]) => sum + count * getMonster(id).health,
-      0,
-    ),
+    start: (Object.entries(battle.enemies) as [MonsterId, number][]).reduce((sum, [id, count]) => sum + count * getMonster(id).health, 0),
     taken: last?.dealt ?? 0,
     band: battle.band,
     camp,
@@ -1017,13 +1010,16 @@ function isCampKind(id: unknown): boolean {
 
 /** Chaque adversaire de ce rapport peut être nommé : un camp, par sa sorte ; des gardiens, par leur lieu saint. */
 function namesFoes(report: BattleReport): boolean {
-  return [report.foe, ...report.foes].every(
-    (foe) =>
-      (foe.type !== 'camp' || isCampKind(foe.kind)) &&
-      (foe.type !== 'place' || isPlaceId(foe.place)) &&
-      (foe.type !== 'player' || isWarPlayer(foe)) &&
-      (foe.type !== 'post' || isGuildPost(foe)),
-  ) && (report.post === undefined || isGuildPost(report.post))
+  return (
+    [report.foe, ...report.foes].every(
+      (foe) =>
+        (foe.type !== 'camp' || isCampKind(foe.kind)) &&
+        (foe.type !== 'place' || isPlaceId(foe.place)) &&
+        (foe.type !== 'player' || isWarPlayer(foe)) &&
+        (foe.type !== 'post' || isGuildPost(foe)),
+    ) &&
+    (report.post === undefined || isGuildPost(report.post))
+  )
 }
 
 function upgradeReport(report: SavedReport): BattleReport {

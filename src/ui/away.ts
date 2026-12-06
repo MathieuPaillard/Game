@@ -188,10 +188,14 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
     if (report.kind === 'spied') {
       events.push(`🔍 Un éclaireur ${of(playerName(report.spy))} a espionné ta cité.`)
     } else if (report.target.type !== 'point') {
-      events.push(`🔍 Ton éclaireur a espionné ${scoutGoalText(report.target, report.place)} : son rapport t’attend (Rapports, Éclaireurs).`)
+      events.push(
+        `🔍 Ton éclaireur a espionné ${scoutGoalText(report.target, report.place)} : son rapport t’attend (Rapports, Éclaireurs).`,
+      )
     } else {
       const found = foundText(report)
-      events.push(`🔭 Ton éclaireur a exploré un coin de la région ${scoutGoalText(report.target, report.place)}${found ? `, et découvert : ${found}` : ''}.`)
+      events.push(
+        `🔭 Ton éclaireur a exploré un coin de la région ${scoutGoalText(report.target, report.place)}${found ? `, et découvert : ${found}` : ''}.`,
+      )
     }
   }
   // Un objectif atteint pendant l'absence : sa récompense attend en haut de l'écran.
@@ -217,7 +221,9 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   const newCamps = after.camps.filter((camp) => !before.camps.some((c) => c.id === camp.id))
   if (newCamps.length > 0) {
     const names = newCamps.map((camp) => getCampKind(camp.kind).name).join(', ')
-    events.push(newCamps.length === 1 ? `Un camp de monstres s’est installé : ${names}.` : `Des camps de monstres se sont installés : ${names}.`)
+    events.push(
+      newCamps.length === 1 ? `Un camp de monstres s’est installé : ${names}.` : `Des camps de monstres se sont installés : ${names}.`,
+    )
   }
   return { duration, gains, events }
 }
@@ -258,8 +264,11 @@ function postWarText(report: BattleReport): string {
   if (report.outcome === 'victory') {
     const fate = report.fate
     if (foe.post.type === 'place') return `⚔️ Ton armée a chassé la garnison de [${foe.guild.tag}] : ${post}.`
-    if (fate?.fell) return `⚔️ Ton armée a abattu ${post}${foe.post.kind === 'fort' ? ', et tout le territoire de sa guilde avec lui' : ''} !`
-    return fate?.counted ? `⚔️ Ton armée a entamé ${post} : ${plural(fate.hits ?? 0, 'victoire')} sur ${FORT_HITS}.` : `⚔️ Victoire devant ${post}.`
+    if (fate?.fell)
+      return `⚔️ Ton armée a abattu ${post}${foe.post.kind === 'fort' ? ', et tout le territoire de sa guilde avec lui' : ''} !`
+    return fate?.counted
+      ? `⚔️ Ton armée a entamé ${post} : ${plural(fate.hits ?? 0, 'victoire')} sur ${FORT_HITS}.`
+      : `⚔️ Victoire devant ${post}.`
   }
   if (report.routed) return `⚔️ Déroute devant ${post} : à bout de moral, ton armée a fui.`
   return `⚔️ ${OUTCOME_NAMES[report.outcome]} devant ${post}.`
@@ -269,9 +278,7 @@ function postWarText(report: BattleReport): string {
 function trapText(report: BattleReport): string {
   const lost = armySize(report.lost)
   const what =
-    lost >= armySize(report.sent)
-      ? 'toute l’armée est tombée'
-      : `${formatAmount(lost)} ${agree(lost, 'troupe')} ${agree(lost, 'perdue')}`
+    lost >= armySize(report.sent) ? 'toute l’armée est tombée' : `${formatAmount(lost)} ${agree(lost, 'troupe')} ${agree(lost, 'perdue')}`
   return `Une de tes armées est tombée dans un piège du grand campement : ${what}.`
 }
 

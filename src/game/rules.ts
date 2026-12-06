@@ -24,14 +24,7 @@ import { clear, findRoute, insideAny, routeLength, walk, type Polygon } from './
 import { getPlace, guardianCamp, placeEffects, placeKind, type PlaceId } from './holy.ts'
 import { emptyFog, isExplored, reveal, revealRoute } from './fog.ts'
 import { ofResource } from './words.ts'
-import {
-  assaultAfter,
-  challengesAt,
-  contractsOf,
-  invasionAt,
-  openContractDays,
-  type ChallengeInstance,
-} from './events.ts'
+import { assaultAfter, challengesAt, contractsOf, invasionAt, openContractDays, type ChallengeInstance } from './events.ts'
 import {
   ASSAULT_LEVEL_BONUS,
   ASSAULT_RAIDS,
@@ -664,9 +657,7 @@ export interface ContractProgress {
 
 /** Une récompense d'événement reçue : un palier d'un défi, un contrat rempli, ou un raid du grand assaut repoussé. */
 export type EventReward = { at: number; resources: Partial<Resources>; /** Des pierres de passage en plus. */ stones?: number } & (
-  | { kind: 'tier'; challenge: string; tier: number }
-  | { kind: 'contract'; day: number; contract: ActivityId }
-  | { kind: 'assault' }
+  { kind: 'tier'; challenge: string; tier: number } | { kind: 'contract'; day: number; contract: ActivityId } | { kind: 'assault' }
 )
 
 /** Une bande lancée à la poursuite d'une armée, ou qui regagne sa ronde après l'avoir perdue de vue. */
@@ -1843,10 +1834,7 @@ export function startTraining(state: GameState, unitId: UnitId, count: number, n
   return {
     ...current,
     resources: addResources(current.resources, trainingCost(unit, count), -1),
-    trainings: [
-      ...current.trainings,
-      { unit: unitId, count, startedAt: now, endsAt: now + trainingDuration(current, unit, count) },
-    ],
+    trainings: [...current.trainings, { unit: unitId, count, startedAt: now, endsAt: now + trainingDuration(current, unit, count) }],
   }
 }
 
@@ -1882,7 +1870,11 @@ function woundFallen(state: GameState, fallen: Army): { state: GameState; wounde
   const free = freeBeds(state)
   const wounded = emptyArmy()
   if (armySize(hurt) <= free) Object.assign(wounded, hurt)
-  else apportion(free, UNIT_IDS.map((id) => hurt[id])).forEach((count, i) => (wounded[UNIT_IDS[i]] = count))
+  else
+    apportion(
+      free,
+      UNIT_IDS.map((id) => hurt[id]),
+    ).forEach((count, i) => (wounded[UNIT_IDS[i]] = count))
   if (armySize(wounded) === 0) return { state, wounded }
   return { state: { ...state, wounded: addArmies(state.wounded, wounded) }, wounded }
 }
@@ -2320,11 +2312,7 @@ export function workInProgress(
   startedAt?: number,
 ): { startedAt: number; endsAt: number } | null {
   const found =
-    work.kind === 'construction'
-      ? constructionOf(state, work.building)
-      : work.kind === 'research'
-        ? state.research
-        : state.healing
+    work.kind === 'construction' ? constructionOf(state, work.building) : work.kind === 'research' ? state.research : state.healing
   if (!found || found.endsAt <= at) return null
   if (startedAt !== undefined && found.startedAt !== startedAt) return null
   return { startedAt: found.startedAt, endsAt: found.endsAt }
@@ -2541,12 +2529,7 @@ export function gainXp(hero: Hero, xp: number): Hero {
  * Ce que les compétences d'un héros apportent à son armée, pour un type d'effet : 0.12 veut dire
  * +12 %. `family` dit quelles troupes sont concernées par un effet 'familyAttack'.
  */
-export function heroBonus(
-  state: GameState,
-  heroId: HeroId | null,
-  kind: SkillEffect['kind'],
-  family?: Family,
-): number {
+export function heroBonus(state: GameState, heroId: HeroId | null, kind: SkillEffect['kind'], family?: Family): number {
   const hero = heroId === null ? undefined : getHero(state, heroId)
   if (!hero) return 0
   return getHeroDef(hero.id).skills.reduce((sum, skill) => {
@@ -2754,10 +2737,10 @@ function stoneDrop(state: GameState, battleId: number, foe: FoeFighter): boolean
       : kind.type === 'place'
         ? STONE_DROPS.guardians
         : kind.type === 'band' && kind.kind === 'warlord'
-        ? STONE_DROPS.warlord
-        : kind.type === 'band' && CHIEF_KINDS.includes(kind.kind)
-          ? STONE_DROPS.chief
-          : 0
+          ? STONE_DROPS.warlord
+          : kind.type === 'band' && CHIEF_KINDS.includes(kind.kind)
+            ? STONE_DROPS.chief
+            : 0
   return odds > 0 && chance(state.seed, battleId, foe.ref, 'pierre') < odds
 }
 
@@ -2849,10 +2832,7 @@ export function recruitHero(state: GameState, heroId: HeroId, now: number): Game
   return {
     ...current,
     resources: addResources(current.resources, getHeroDef(heroId).cost, -1),
-    heroes: [
-      ...current.heroes,
-      { id: heroId, level: 1, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {} },
-    ],
+    heroes: [...current.heroes, { id: heroId, level: 1, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {} }],
   }
 }
 
@@ -2960,7 +2940,13 @@ function activityAreas(state: GameState): ActivityArea[] {
   const far = fieldArmies(state).filter((army) => distance(army.position, state.city) > CITY_ACTIVITY_RADIUS)
   return [
     city,
-    ...far.map((army) => ({ center: army.position, radius: ARMY_ACTIVITY_RADIUS, bands: ARMY_BANDS, nodes: ARMY_NODES, camps: ARMY_CAMPS })),
+    ...far.map((army) => ({
+      center: army.position,
+      radius: ARMY_ACTIVITY_RADIUS,
+      bands: ARMY_BANDS,
+      nodes: ARMY_NODES,
+      camps: ARMY_CAMPS,
+    })),
   ]
 }
 
@@ -3232,13 +3218,7 @@ function checkHero(state: GameState, hero: HeroId | null): Check {
   return { ok: true }
 }
 
-export function checkMarch(
-  state: GameState,
-  target: Target,
-  troops: Army,
-  hero: HeroId | null = null,
-  dragon = false,
-): Check {
+export function checkMarch(state: GameState, target: Target, troops: Army, hero: HeroId | null = null, dragon = false): Check {
   const slot = checkMarchSlot(state, target)
   if (!slot.ok) return slot
   const selection = checkSelection(state, troops)
@@ -4016,14 +3996,7 @@ function cityFighter(state: GameState, at: number): AllyFighter {
 }
 
 /** Des monstres qui entrent dans la mêlée, avec le mana de leurs lanceurs de sorts (au plein, pour un camp). */
-function monsterFighter(
-  ref: string,
-  foe: Foe,
-  monsters: Monsters,
-  at: number,
-  mana = fullMana<MonsterId>(at),
-  growth = 1,
-): FoeFighter {
+function monsterFighter(ref: string, foe: Foe, monsters: Monsters, at: number, mana = fullMana<MonsterId>(at), growth = 1): FoeFighter {
   const enemies = standing(monsters)
   const health = monsterHealth(enemies)
   return {
@@ -4138,7 +4111,9 @@ function engage(state: GameState, attacker: string, target: string, at: number, 
   const defender = fighterOf(battle, target)
   if (defender && defender.target === null) battle = replaceFighter(battle, { ...defender, target: attacker, slot: (slot + 4) % 8 })
   let next = holdFighter(holdFighter(state, attacker, at), target, at)
-  next = existing ? updateBattle(next, noteMeetings(battle)) : { ...next, battles: [...next.battles, noteMeetings(battle)], nextId: next.nextId + 1 }
+  next = existing
+    ? updateBattle(next, noteMeetings(battle))
+    : { ...next, battles: [...next.battles, noteMeetings(battle)], nextId: next.nextId + 1 }
   return next
 }
 
@@ -4153,10 +4128,7 @@ export function bandFoe(band: Band): Foe {
 
 /** L'expérience que rapportent des monstres vaincus, au héros comme au dragon. */
 function battleXp(enemyLost: Monsters): number {
-  return (Object.entries(enemyLost) as [MonsterId, number][]).reduce(
-    (sum, [id, count]) => sum + count * getMonster(id).xp,
-    0,
-  )
+  return (Object.entries(enemyLost) as [MonsterId, number][]).reduce((sum, [id, count]) => sum + count * getMonster(id).xp, 0)
 }
 
 /**
@@ -4272,23 +4244,14 @@ function fightingStats(def: { family: Family; stats?: Partial<CombatStats>; spel
  * Ceux qui étaient tombés peuvent se relever. Change `health` (la vie de chaque groupe après les
  * coups), et renvoie la vie rendue, et les soigneurs qui ont lancé leur sort.
  */
-function healTroops(
-  ally: AllyFighter,
-  standing: number[],
-  health: number[],
-  boost: number,
-): { healed: number; casters: UnitId[] } {
+function healTroops(ally: AllyFighter, standing: number[], health: number[], boost: number): { healed: number; casters: UnitId[] } {
   // UNITS est rangée comme UNIT_IDS : UNITS[i] est la troupe UNIT_IDS[i].
   const missing = UNIT_IDS.map((id, i) => Math.max(0, ally.sent[id] * UNITS[i].health * ally.healthFactor - health[i]))
   const wanted = total(missing)
-  const casters = UNIT_IDS.filter(
-    (id, i) => standing[i] > 0 && UNITS[i].heal !== undefined && canCast(UNITS[i].spellCost, ally.mana[id]),
-  )
+  const casters = UNIT_IDS.filter((id, i) => standing[i] > 0 && UNITS[i].heal !== undefined && canCast(UNITS[i].spellCost, ally.mana[id]))
   if (wanted <= 0 || casters.length === 0) return { healed: 0, casters: [] }
   const power =
-    UNIT_IDS.reduce((sum, id, i) => (casters.includes(id) ? sum + standing[i] * (UNITS[i].heal ?? 0) : sum), 0) *
-    ally.healthFactor *
-    boost
+    UNIT_IDS.reduce((sum, id, i) => (casters.includes(id) ? sum + standing[i] * (UNITS[i].heal ?? 0) : sum), 0) * ally.healthFactor * boost
   const share = Math.min(1, power / wanted)
   UNIT_IDS.forEach((_, i) => (health[i] += missing[i] * share))
   return { healed: Math.min(power, wanted), casters }
@@ -4631,7 +4594,10 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     for (const { from, to, result, extra } of blows) {
       const health = current.get(to)!
       result.damage.forEach((damage, i) => (health[i] = Math.max(0, health[i] - damage)))
-      hits.set(to, (hits.get(to) ?? result.damage.map(() => 0)).map((sum, i) => sum + result.damage[i]))
+      hits.set(
+        to,
+        (hits.get(to) ?? result.damage.map(() => 0)).map((sum, i) => sum + result.damage[i]),
+      )
       strikes.push({ from, to, damage: total(result.damage), extra })
       add(crits, from, result.crits)
       add(evaded, to, result.dodged)
@@ -4659,7 +4625,14 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
       const blow = skillBlow(groups.get(ally.ref)!.stacks[index], skill.strike, power)
       const blows = touched.map((foe) => {
         const luck = [state.seed, battle.id, round, ally.ref, 'compétence', foe.ref]
-        const result = strike([blow], [current.get(ally.ref)![index]], groups.get(foe.ref)!.stacks, current.get(foe.ref)!, roundCap(foe.start), luck)
+        const result = strike(
+          [blow],
+          [current.get(ally.ref)![index]],
+          groups.get(foe.ref)!.stacks,
+          current.get(foe.ref)!,
+          roundCap(foe.start),
+          luck,
+        )
         return { from: ally.ref, to: foe.ref, result, extra: true }
       })
       land(blows)
@@ -4736,7 +4709,14 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
       let dealt = 0
       for (const foe of burned) {
         const luck = [state.seed, battle.id, round, ally.ref, 'souffle', foe.ref]
-        const result = strike([flames], [current.get(ally.ref)![last]], groups.get(foe.ref)!.stacks, current.get(foe.ref)!, roundCap(foe.start), luck)
+        const result = strike(
+          [flames],
+          [current.get(ally.ref)![last]],
+          groups.get(foe.ref)!.stacks,
+          current.get(foe.ref)!,
+          roundCap(foe.start),
+          luck,
+        )
         blows.push({ from: ally.ref, to: foe.ref, result, extra: true })
         dealt += total(result.damage)
       }
@@ -4764,7 +4744,10 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     const struck = counts(group.stacks, after)
     const strikers = strikes.filter((s) => s.to === spent.ref)
     ids.forEach((id, i) => {
-      apportion(before[i] - struck[i], strikers.map((s) => s.damage)).forEach((count, k) => {
+      apportion(
+        before[i] - struck[i],
+        strikers.map((s) => s.damage),
+      ).forEach((count, k) => {
         if (count === 0) return
         const tally = { ...(kills.get(strikers[k].from) ?? {}) }
         tally[id] = (tally[id] ?? 0) + count
@@ -4884,8 +4867,7 @@ function playRound(state: GameState, battleId: number, at: number): GameState {
     // Le poison des coups de cette manche agira aux suivantes ; celui d'avant s'épuise.
     const fresh = poisoned.get(ally.ref) ?? 0
     const lasting = ally.poison && ally.poison.rounds > 1 ? { damage: ally.poison.damage, rounds: ally.poison.rounds - 1 } : null
-    const poison =
-      fresh > 1e-9 ? { damage: Math.max(fresh, lasting?.damage ?? 0), rounds: POISON_ROUNDS } : lasting
+    const poison = fresh > 1e-9 ? { damage: Math.max(fresh, lasting?.damage ?? 0), rounds: POISON_ROUNDS } : lasting
     // L'élan de la compétence de son héros dure quelques manches.
     const boost = inspired.get(ally.ref) ?? (ally.inspired && ally.inspired.until > round ? ally.inspired : null)
     const next: AllyFighter = {
@@ -4958,11 +4940,9 @@ function foeFalls(state: GameState, battleId: number, ref: string, at: number): 
   const weights = battle.allies.map((ally) => foe.damageBy[ally.ref] ?? 0)
   const shares = battle.allies.map(() => ({}) as Partial<Resources>)
   for (const id of RESOURCE_IDS) {
-    apportion(loot[id] ?? 0, weights.some((w) => w > 0) ? weights : weights.map((_, i) => (i === 0 ? 1 : 0))).forEach(
-      (amount, i) => {
-        if (amount > 0) shares[i][id] = amount
-      },
-    )
+    apportion(loot[id] ?? 0, weights.some((w) => w > 0) ? weights : weights.map((_, i) => (i === 0 ? 1 : 0))).forEach((amount, i) => {
+      if (amount > 0) shares[i][id] = amount
+    })
   }
   // Un objet, peut-être : il revient à celui des tiens qui l'a le plus frappé.
   const drop = itemDrop(state, battleId, foe)
@@ -5440,7 +5420,12 @@ function spotArmies(state: GameState, at: number): GameState {
   // Les armées que voit la tour de guet de chaque campement.
   const watched = new Map<EncampmentId | null, number[]>()
   for (const tower of watchtowers(state)) {
-    watched.set(tower.encampment, fieldArmies(state).filter((army) => towerSees(state, tower, army.position)).map((army) => army.id))
+    watched.set(
+      tower.encampment,
+      fieldArmies(state)
+        .filter((army) => towerSees(state, tower, army.position))
+        .map((army) => army.id),
+    )
   }
   let next = state
   for (const { id } of state.bands) {
@@ -5577,7 +5562,11 @@ function spawnBand(state: GameState, at: number): GameState {
       return fieldArmies(current).every((army) => patrolDistance(spot, army.position) > radius)
     })
   const free =
-    byRoom(areas, (area) => patrolsIn(current, area), (area) => area.bands)
+    byRoom(
+      areas,
+      (area) => patrolsIn(current, area),
+      (area) => area.bands,
+    )
       .map(freeIn)
       .find((spots) => spots.length > 0) ?? []
   if (free.length > 0) {
@@ -5738,8 +5727,7 @@ const BESIEGED = 'La cité est assiégée : tes troupes défendent les remparts'
 export function raidLevel(state: GameState): number {
   const castle = state.levels.castle
   const tier = castleTier(state)
-  const level =
-    tier === 1 ? castle - RAID_CASTLE_LEVEL + 1 : 1 + Math.floor((castle - RANK_STEP * (tier - 1) - 1) / RAID_LEVEL_EVERY)
+  const level = tier === 1 ? castle - RAID_CASTLE_LEVEL + 1 : 1 + Math.floor((castle - RANK_STEP * (tier - 1) - 1) / RAID_LEVEL_EVERY)
   return Math.min(MAX_BAND_LEVEL, Math.max(1, level))
 }
 
@@ -5960,8 +5948,7 @@ function leaveCity(state: GameState, battle: Battle, ally: AllyFighter, at: numb
     resources: addResources(addResources(state.resources, ally.loot), plunder, -1),
     reports: [report, ...state.reports].slice(0, MAX_REPORTS),
     // Après un pillage, les monstres sont repus : le prochain raid attendra.
-    nextRaidAt:
-      outcome === 'defeat' ? Math.max(state.nextRaidAt ?? 0, at + RAID_RESPITE_SECONDS * SECOND) : state.nextRaidAt,
+    nextRaidAt: outcome === 'defeat' ? Math.max(state.nextRaidAt ?? 0, at + RAID_RESPITE_SECONDS * SECOND) : state.nextRaidAt,
   }
   next = stash(next, items)
   next = updateBattle(next, { ...battle, allies: battle.allies.filter((a) => a.ref !== CITY_REF) })
@@ -6491,7 +6478,8 @@ function playWarRound(
           blows.push({ from: s, to: k, result, extra: true })
           flamed += total(result.damage)
           const chill = nature?.chill ?? 0
-          if (chill > 0) chilled[k] = { round: round + 1, chill: chilled[k].round === round + 1 ? Math.max(chill, chilled[k].chill) : chill }
+          if (chill > 0)
+            chilled[k] = { round: round + 1, chill: chilled[k].round === round + 1 ? Math.max(chill, chilled[k].chill) : chill }
         }
         breaths.set(s, { foes: burned.length, damage: flamed })
       }
@@ -6952,7 +6940,10 @@ function defendPost(state: GameState, armyId: number, attackId: number, at: numb
   }
   if (result.outcome !== 'retreat') return updateArmy(next, kept)
   // En fuite, elle quitte son poste et rentre.
-  return wakeSpawns(updateArmy(next, { ...kept, post: null, position: { ...posting.place }, order: { type: 'city' }, status: 'marching' }), at)
+  return wakeSpawns(
+    updateArmy(next, { ...kept, post: null, position: { ...posting.place }, order: { type: 'city' }, status: 'marching' }),
+    at,
+  )
 }
 
 /** Le poste est perdu pour cette armée (tombé, démoli, repris, ou sa guilde quittée) : elle rentre, d'où elle est. */
@@ -7300,7 +7291,11 @@ function spawnNode(state: GameState, at: number): GameState {
       (spot) => !current.nodes.some((node) => distance(node.position, spot) < 1) && !nearCampOf(current, spot),
     )
   const free =
-    byRoom(areas, (area) => nodesIn(current, area), (area) => area.nodes)
+    byRoom(
+      areas,
+      (area) => nodesIn(current, area),
+      (area) => area.nodes,
+    )
       .map(freeIn)
       .find((spots) => spots.length > 0) ?? []
   if (free.length > 0) {
@@ -7370,7 +7365,11 @@ function spawnCamp(state: GameState, at: number): GameState {
         fieldArmies(current).every((army) => distance(army.position, spot) >= CAMP_SPOT_CLEAR),
     )
   const free =
-    byRoom(areas, (area) => campsIn(current, area), (area) => area.camps)
+    byRoom(
+      areas,
+      (area) => campsIn(current, area),
+      (area) => area.camps,
+    )
       .map(freeIn)
       .find((spots) => spots.length > 0) ?? []
   if (free.length > 0) {
@@ -7576,9 +7575,7 @@ function finishConstruction(state: GameState, construction: Construction): GameS
     construction.endsAt,
   )
   const attracts = construction.building === 'castle' && construction.targetLevel >= RAID_CASTLE_LEVEL
-  return attracts && next.nextRaidAt === null
-    ? { ...next, nextRaidAt: construction.endsAt + RAID_FIRST_SECONDS * SECOND }
-    : next
+  return attracts && next.nextRaidAt === null ? { ...next, nextRaidAt: construction.endsAt + RAID_FIRST_SECONDS * SECOND } : next
 }
 
 /** Le prochain pas du monde (toujours à une seconde ronde), ou null si rien ne peut s'y passer. */

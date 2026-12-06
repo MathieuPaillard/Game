@@ -137,12 +137,7 @@ async function saveSettings() {
               <option value="">Changer de rang…</option>
               <option v-for="rank in actions(member).ranks" :key="rank" :value="rank">{{ rankOption(member, rank) }}</option>
             </select>
-            <button
-              v-if="confirming === `titre-${member.id}`"
-              class="btn btn-danger"
-              type="button"
-              @click="applyRank(member)"
-            >
+            <button v-if="confirming === `titre-${member.id}`" class="btn btn-danger" type="button" @click="applyRank(member)">
               Confirmer : {{ member.name }} devient Suzerain
             </button>
           </template>
@@ -195,7 +190,13 @@ async function saveSettings() {
       <template v-if="me.rank === 'suzerain'">
         <p v-if="!alone" class="muted">Pour quitter la guilde, transmets d’abord ton titre de Suzerain à un autre membre.</p>
         <button class="btn btn-danger" type="button" @click="dissolve">
-          {{ confirming === 'dissoudre' ? 'Confirmer : dissoudre la guilde' : alone ? 'Quitter et dissoudre la guilde' : 'Dissoudre la guilde' }}
+          {{
+            confirming === 'dissoudre'
+              ? 'Confirmer : dissoudre la guilde'
+              : alone
+                ? 'Quitter et dissoudre la guilde'
+                : 'Dissoudre la guilde'
+          }}
         </button>
       </template>
       <button v-else class="btn btn-danger" type="button" @click="leave">

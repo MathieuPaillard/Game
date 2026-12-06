@@ -13,7 +13,18 @@ import {
   invasionAt,
   openContractDays,
 } from './events.ts'
-import { ENCAMPMENTS, GEOGRAPHY, MOUNTAINS, bandSpotsNear, campKindAt, campSpotsNear, levelOf, levelRange, nodeSpotsNear, raidGatesAround } from './geography.ts'
+import {
+  ENCAMPMENTS,
+  GEOGRAPHY,
+  MOUNTAINS,
+  bandSpotsNear,
+  campKindAt,
+  campSpotsNear,
+  levelOf,
+  levelRange,
+  nodeSpotsNear,
+  raidGatesAround,
+} from './geography.ts'
 import { getPlace, guardianCamp, placeEffects, placeKind, placeResource } from './holy.ts'
 import { emptyFog, isExplored, reveal } from './fog.ts'
 import {
@@ -647,12 +658,7 @@ function withHero(game: GameState, id: HeroId, skills: Record<string, number> = 
 }
 
 /** Installe un gisement. */
-function withNode(
-  game: GameState,
-  position: Point,
-  resource: ResourceId,
-  remaining: number,
-): { game: GameState; id: number } {
+function withNode(game: GameState, position: Point, resource: ResourceId, remaining: number): { game: GameState; id: number } {
   const node: ResourceNode = { id: game.nextId, resource, level: 1, position, remaining }
   return { game: { ...game, nodes: [...game.nodes, node], nextId: game.nextId + 1 }, id: node.id }
 }
@@ -836,9 +842,7 @@ describe('constructions', () => {
 
   it('les Humains construisent plus vite', () => {
     const farm = getBuilding('farm')
-    expect(upgradeDuration(newGame('humans', T0), farm, 3)).toBeLessThan(
-      upgradeDuration(newGame('elves', T0), farm, 3),
-    )
+    expect(upgradeDuration(newGame('humans', T0), farm, 3)).toBeLessThan(upgradeDuration(newGame('elves', T0), farm, 3))
   })
 
   it('termine le chantier à l’heure prévue, puis produit au nouveau niveau', () => {
@@ -849,8 +853,7 @@ describe('constructions', () => {
     const after = advance(start, endsAt + HOUR)
     expect(after.levels.farm).toBe(2)
     expect(after.constructions).toEqual([])
-    const expected =
-      productionPerHour(start).food * ((endsAt - T0) / HOUR) + productionPerHour(after).food
+    const expected = productionPerHour(start).food * ((endsAt - T0) / HOUR) + productionPerHour(after).food
     expect(after.resources.food - start.resources.food).toBeCloseTo(expected)
   })
 })
@@ -1040,11 +1043,7 @@ describe('conditions de construction', () => {
   })
 
   it('deux chantiers avancent en même temps, et chacun se termine à son heure', () => {
-    const start = startUpgrade(
-      startUpgrade(richGame({ castle: SECOND_CONSTRUCTION_CASTLE_LEVEL }), 'farm', T0),
-      'academy',
-      T0,
-    )
+    const start = startUpgrade(startUpgrade(richGame({ castle: SECOND_CONSTRUCTION_CASTLE_LEVEL }), 'farm', T0), 'academy', T0)
     const [farm, academy] = start.constructions
     const first = Math.min(farm.endsAt, academy.endsAt)
     const halfway = advance(start, first)
@@ -1188,9 +1187,7 @@ describe('entretien des troupes', () => {
     const game = { ...newGame('humans', T0), troops: armyOf({ warrior: 100 }) }
     expect(upkeepPerHour(game)).toBe(100 * getUnit('warrior').upkeepPerHour)
     const later = advance(game, T0 + HOUR)
-    expect(later.resources.food).toBeCloseTo(
-      START_RESOURCES.food + productionPerHour(game).food - upkeepPerHour(game),
-    )
+    expect(later.resources.food).toBeCloseTo(START_RESOURCES.food + productionPerHour(game).food - upkeepPerHour(game))
   })
 
   it('les troupes dehors mangent aussi', () => {
@@ -1961,7 +1958,8 @@ describe('les camps de monstres', () => {
         // Il prend la force des monstres de la cité au moment où il s'installe (ici, au Château 1).
         expect(camp.growth).toBeCloseTo(CAMP_BASE_GROWTH)
         // Les camps se tiennent à l'écart les uns des autres, et des bandes et des gisements.
-        for (const other of game.camps) if (other !== camp) expect(distance(other.position, camp.position)).toBeGreaterThanOrEqual(CAMP_SPOT_CLEAR)
+        for (const other of game.camps)
+          if (other !== camp) expect(distance(other.position, camp.position)).toBeGreaterThanOrEqual(CAMP_SPOT_CLEAR)
         for (const band of game.bands) expect(distance(band.home, camp.position)).toBeGreaterThanOrEqual(CAMP_SPOT_CLEAR)
         for (const node of game.nodes) expect(distance(node.position, camp.position)).toBeGreaterThanOrEqual(CAMP_SPOT_CLEAR)
         seen.add(`${camp.position.x},${camp.position.y}`)
@@ -2084,7 +2082,11 @@ describe('les raids et la défense de la cité', () => {
     expect(waiting.tickedAt).toBe(game.tickedAt)
     // À son arrivée, le siège commence : les troupes de la cité se battent.
     const besieged = advance(game, arrival)
-    expect(siegeOf(besieged)).toMatchObject({ round: 0, allies: [{ army: null, sent: armyOf({ warrior: 500 }), rounds: [] }], foes: [{ band: id }] })
+    expect(siegeOf(besieged)).toMatchObject({
+      round: 0,
+      allies: [{ army: null, sent: armyOf({ warrior: 500 }), rounds: [] }],
+      foes: [{ band: id }],
+    })
     expect(raidArrival(besieged.bands[0])).toBeNull()
   })
 
@@ -2175,7 +2177,12 @@ describe('les raids et la défense de la cité', () => {
   it('sans hôpital, les défenseurs tombés pendant un siège meurent', () => {
     const { game } = withRaid(richGame({}, { warrior: 9 }), { troll: 500 }, RAID_SPEED, 4, 'trolls')
     const lost = runUntil(game, (s) => s.reports.length > 0)
-    expect(lost.reports[0]).toMatchObject({ outcome: 'defeat', sent: armyOf({ warrior: 9 }), lost: armyOf({ warrior: 9 }), wounded: armyOf({}) })
+    expect(lost.reports[0]).toMatchObject({
+      outcome: 'defeat',
+      sent: armyOf({ warrior: 9 }),
+      lost: armyOf({ warrior: 9 }),
+      wounded: armyOf({}),
+    })
     expect(lost.troops).toEqual(armyOf({}))
     expect(lost.wounded).toEqual(armyOf({}))
   })
@@ -2533,13 +2540,8 @@ describe('les héros', () => {
   it('le héros gagne de l’expérience pour chaque monstre vaincu', () => {
     const game = recruitHero(richGame({ castle: 5 }, { warrior: 1000 }), 'ysolde', T0)
     const den = getCampKind('wolfDen')
-    const won = runUntil(startMarch(game, toCamp(campOf('wolfDen')), armyOf({ warrior: 1000 }), T0, 'ysolde'), (s) =>
-      s.reports.length > 0,
-    )
-    const xp = (Object.entries(den.defenders) as [MonsterId, number][]).reduce(
-      (sum, [id, count]) => sum + count * getMonster(id).xp,
-      0,
-    )
+    const won = runUntil(startMarch(game, toCamp(campOf('wolfDen')), armyOf({ warrior: 1000 }), T0, 'ysolde'), (s) => s.reports.length > 0)
+    const xp = (Object.entries(den.defenders) as [MonsterId, number][]).reduce((sum, [id, count]) => sum + count * getMonster(id).xp, 0)
     const after = gainXp(newHero('ysolde'), xp)
     expect(won.reports[0].hero).toEqual({
       hero: 'ysolde',
@@ -2552,8 +2554,9 @@ describe('les héros', () => {
 
   it('une armée anéantie rend son héros à la cité, avec l’expérience gagnée', () => {
     const game = withHero(richGame({}, { archer: 3 }), 'ysolde')
-    const fighting = runUntil(startMarch(game, toCamp(campOf('trollLair')), armyOf({ archer: 3 }), T0, 'ysolde'), (s) =>
-      s.battles.length > 0,
+    const fighting = runUntil(
+      startMarch(game, toCamp(campOf('trollLair')), armyOf({ archer: 3 }), T0, 'ysolde'),
+      (s) => s.battles.length > 0,
     )
     const lost = withoutLuck(() => runUntil(allyBreath(fighting), (s) => s.reports.length > 0))
     expect(lost.reports[0].outcome).toBe('defeat')
@@ -2582,9 +2585,7 @@ describe('les héros', () => {
   it('un héros peut faire marcher plus vite, récolter plus vite et porter davantage', () => {
     const game = withHero(withHero(richGame(), 'faelan', { trails: 5 }), 'durgan', { pickaxes: 5, baskets: 5 })
     expect(marchSpeed(game, 'faelan')).toBeCloseTo(marchSpeed(game) / (1 - 0.3))
-    expect(marchDuration(game, CITY, nearCity(300), 'faelan')).toBeLessThan(
-      marchDuration(game, CITY, nearCity(300)),
-    )
+    expect(marchDuration(game, CITY, nearCity(300), 'faelan')).toBeLessThan(marchDuration(game, CITY, nearCity(300)))
     const troops = armyOf({ warrior: 10 })
     expect(carryCapacity(game, troops, 'durgan')).toBeCloseTo(carryCapacity(game, troops) * 1.5)
     expect(gatherRate(game, troops, 'stone', 'durgan')).toBeCloseTo(gatherRate(game, troops, 'stone') * 1.5)
@@ -2717,8 +2718,9 @@ describe('les quêtes', () => {
     const won = runUntil(startMarch(game, toBand(id), armyOf({ warrior: 500 }), T0), (s) => s.reports.length > 0)
     expect(won.stats).toMatchObject({ victories: 1, bandsDefeated: 1 })
     const home = runUntil(orderArmy(won, won.armies[0].id, CITY_TARGET, won.updatedAt), (s) => s.armies.length === 0)
-    const camp = runUntil(startMarch(home, toCamp(campOf('wolfDen')), armyOf({ warrior: 500 }), home.updatedAt), (s) =>
-      s.reports.length > 1,
+    const camp = runUntil(
+      startMarch(home, toCamp(campOf('wolfDen')), armyOf({ warrior: 500 }), home.updatedAt),
+      (s) => s.reports.length > 1,
     )
     expect(camp.stats).toMatchObject({ victories: 2, bandsDefeated: 1, campsDefeated: { wolfDen: 1 } })
 
@@ -2873,17 +2875,13 @@ describe('recherches', () => {
     const game = richGame()
     const effect = getTech('agriculture').effect
     const perLevel = effect.kind === 'production' ? effect.perLevel : 0
-    expect(productionPerHour(withTechs(game, { agriculture: 2 })).food).toBeCloseTo(
-      productionPerHour(game).food * (1 + 2 * perLevel),
-    )
+    expect(productionPerHour(withTechs(game, { agriculture: 2 })).food).toBeCloseTo(productionPerHour(game).food * (1 + 2 * perLevel))
     expect(productionPerHour(withTechs(game, { agriculture: 2 })).wood).toBe(productionPerHour(game).wood)
   })
 
   it('la Maçonnerie accélère les constructions', () => {
     const farm = getBuilding('farm')
-    expect(upgradeDuration(withTechs(richGame(), { masonry: 3 }), farm, 4)).toBeLessThan(
-      upgradeDuration(richGame(), farm, 4),
-    )
+    expect(upgradeDuration(withTechs(richGame(), { masonry: 3 }), farm, 4)).toBeLessThan(upgradeDuration(richGame(), farm, 4))
   })
 
   it('la Forge et les Armures rendent l’armée plus forte', () => {
@@ -3053,12 +3051,18 @@ describe('les paliers des monstres', () => {
 
   it('chaque palier a ses monstres et ses bandes, dès le niveau 1', () => {
     for (let tier = 1; tier <= MAX_RANK; tier++) {
-      expect(kindsOf(tier).some((kind) => kind.minLevel === 1), `palier ${tier}`).toBe(true)
+      expect(
+        kindsOf(tier).some((kind) => kind.minLevel === 1),
+        `palier ${tier}`,
+      ).toBe(true)
       if (tier > 1) {
         // Ses bandes comptent des monstres de son palier.
         for (const kind of kindsOf(tier)) {
           const ids = Object.keys(kind.monsters) as MonsterId[]
-          expect(ids.some((id) => getMonster(id).tier === tier), kind.id).toBe(true)
+          expect(
+            ids.some((id) => getMonster(id).tier === tier),
+            kind.id,
+          ).toBe(true)
         }
       }
     }
@@ -3243,7 +3247,10 @@ describe('les soigneurs', () => {
 
   it('ils relèvent des troupes tombées', () => {
     const { game, id } = withBand(richGame({}, { warrior: 20, priest: 10 }), nearCity(300), { wolf: 3 })
-    const fighting = runUntil(startMarch(game, toBand(id), armyOf({ warrior: 20, priest: 10 }), T0), (s) => (allyIn(s)?.rounds.length ?? 0) > 0)
+    const fighting = runUntil(
+      startMarch(game, toBand(id), armyOf({ warrior: 20, priest: 10 }), T0),
+      (s) => (allyIn(s)?.rounds.length ?? 0) > 0,
+    )
     // Les guerriers ont beaucoup souffert : il n'en reste qu'un quart debout.
     const battle = fighting.battles[0]
     const ally = battle.allies[0]
@@ -3491,8 +3498,7 @@ describe('le cône de flammes et les natures du dragon', () => {
   })
 
   it('Braise brûle plus fort ; Écaille a plus de vie, et plus encore pour défendre la cité', () => {
-    const flames = (nature: DragonNature) =>
-      allyIn(after(withFlames(1, nature), DRAGON_BREATH_EVERY))!.rounds[breathRound].breath!.damage
+    const flames = (nature: DragonNature) => allyIn(after(withFlames(1, nature), DRAGON_BREATH_EVERY))!.rounds[breathRound].breath!.damage
     expect(flames('ember') / flames('scale')).toBeCloseTo(natureOf('ember').breath / natureOf('scale').breath, 1)
     const start = (nature: DragonNature) => allyIn(after(withFlames(1, nature), 1))!.dragon!.start
     expect(start('scale') / start('ember')).toBeCloseTo(natureOf('scale').health / natureOf('ember').health, 5)
@@ -3506,7 +3512,11 @@ describe('le cône de flammes et les natures du dragon', () => {
 
   it('à l’éclosion, sa nature est tirée au sort : chacune peut sortir, et la même graine donne la même', () => {
     const born = (seed: number) => {
-      const egg = { ...richGame({ dragonRoost: 1 }), seed, dragon: { stage: 'hatching' as const, hatchAt: T0 + 1000, xp: 0, restUntil: null, nature: null } }
+      const egg = {
+        ...richGame({ dragonRoost: 1 }),
+        seed,
+        dragon: { stage: 'hatching' as const, hatchAt: T0 + 1000, xp: 0, restUntil: null, nature: null },
+      }
       return advance(egg, T0 + 1000).dragon!.nature
     }
     const seen = new Set(Array.from({ length: 60 }, (_, seed) => born(seed)))
@@ -3908,7 +3918,12 @@ describe('le grand campement', () => {
     const crossed = runUntil(orderArmy(placed, id, toPoint(after), placed.updatedAt), (s) => s.armies[0].status === 'idle')
     const lost = Math.floor(TRAP_DAMAGE / getUnit('warrior').health)
     expect(crossed.reports).toHaveLength(1)
-    expect(crossed.reports[0]).toMatchObject({ foe: { type: 'trap' }, army: id, sent: armyOf({ warrior: 300 }), lost: armyOf({ warrior: lost }) })
+    expect(crossed.reports[0]).toMatchObject({
+      foe: { type: 'trap' },
+      army: id,
+      sent: armyOf({ warrior: 300 }),
+      lost: armyOf({ warrior: lost }),
+    })
     expect(crossed.armies[0].troops.warrior).toBe(300 - lost)
     expect(crossed.encampments[CROCS.id]?.sprung).toEqual([0])
     // Désarmé : l'armée repasse sans encombre.
@@ -3924,7 +3939,10 @@ describe('le grand campement', () => {
     const start = startMarch(game, toPoint(AWAY), armyOf({ warrior: 5 }), game.updatedAt)
     const placed = placeArmy({ ...start, armies: [{ ...start.armies[0], keys: [CROCS.id] }] }, { x: trap.x - 40, y: trap.y + 30 })
     const id = placed.armies[0].id
-    const wiped = runUntil(orderArmy(placed, id, toPoint({ x: trap.x + 40, y: trap.y - 30 }), placed.updatedAt), (s) => s.armies.length === 0)
+    const wiped = runUntil(
+      orderArmy(placed, id, toPoint({ x: trap.x + 40, y: trap.y - 30 }), placed.updatedAt),
+      (s) => s.armies.length === 0,
+    )
     expect(wiped.reports[0]).toMatchObject({ foe: { type: 'trap' }, lost: armyOf({ warrior: 5 }) })
     expect(wiped.bands.some((band) => band.kind === 'keeper')).toBe(true)
   })
@@ -4218,7 +4236,10 @@ describe('la guilde', () => {
   it('donner au trésor retire les ressources de la cité', () => {
     const game = richGame()
     expect(checkGift(game, {})).toMatchObject({ ok: false })
-    expect(checkGift({ ...game, resources: { ...game.resources, gold: 10 } }, { gold: 20 })).toEqual({ ok: false, reason: 'Il manque 10 d’or' })
+    expect(checkGift({ ...game, resources: { ...game.resources, gold: 10 } }, { gold: 20 })).toEqual({
+      ok: false,
+      reason: 'Il manque 10 d’or',
+    })
     const given = giveResources(game, { food: 1000 }, T0 + HOUR)
     expect(given.updatedAt).toBe(T0 + HOUR)
     expect(given.resources.food).toBeCloseTo(advance(game, T0 + HOUR).resources.food - 1000, 6)
@@ -4352,7 +4373,10 @@ describe('les héros au combat', () => {
     raised = raiseAttribute(raised, 'ysolde', 'vigor', T0)
     const sturdy = heroFighting(getHero(raised, 'ysolde')!)
     expect(sturdy.stats.defense).toBe(heroFighting(hero).stats.defense + VIGOR_DEFENSE)
-    expect(sturdy.health / heroFighting(hero).health).toBeCloseTo((1 + VIGOR_HEALTH * (born.vigor + 1)) / (1 + VIGOR_HEALTH * born.vigor), 9)
+    expect(sturdy.health / heroFighting(hero).health).toBeCloseTo(
+      (1 + VIGOR_HEALTH * (born.vigor + 1)) / (1 + VIGOR_HEALTH * born.vigor),
+      9,
+    )
     // L'Adresse : ses coups critiques (et sa précision, son esquive).
     raised = raiseAttribute(raised, 'ysolde', 'agility', T0)
     expect(heroFighting(getHero(raised, 'ysolde')!).stats.critical).toBeCloseTo(heroFighting(hero).stats.critical + AGILITY_CRITICAL, 9)
@@ -4362,7 +4386,10 @@ describe('les héros au combat', () => {
     expect(skillPower(wise)).toBeCloseTo(skillPower(hero) + 3 * 0.05, 9)
     expect(heroSteadiness(wise)).toBeCloseTo(heroSteadiness(hero) + 3 * SPIRIT_MORALE, 9)
     // Plus de points à placer ; et un héros qu'on n'a pas recruté n'en a aucun.
-    expect(checkAttribute(raised, 'ysolde', 'spirit')).toEqual({ ok: false, reason: 'Aucun point d’attribut : le héros doit gagner un niveau' })
+    expect(checkAttribute(raised, 'ysolde', 'spirit')).toEqual({
+      ok: false,
+      reason: 'Aucun point d’attribut : le héros doit gagner un niveau',
+    })
     expect(checkAttribute(raised, 'thalia', 'spirit')).toMatchObject({ ok: false })
   })
 
@@ -4446,10 +4473,7 @@ describe('les héros au combat', () => {
         return MORALE_MAX - allyIn(after(heroBattle('thalia', { warrior: 60 }, { goblin: 80 }, 1, hero), 1))!.morale
       })
     const born = getHeroDef('thalia').attributes.spirit
-    expect(lost({ spirit: 10 }) / lost({ strength: 10 })).toBeCloseTo(
-      (1 - SPIRIT_MORALE * (born + 10)) / (1 - SPIRIT_MORALE * born),
-      2,
-    )
+    expect(lost({ spirit: 10 }) / lost({ strength: 10 })).toBeCloseTo((1 - SPIRIT_MORALE * (born + 10)) / (1 - SPIRIT_MORALE * born), 2)
   })
 
   it('quand le héros tombe, son armée perd du moral ; il se repose ensuite, sans se battre en personne', () => {
@@ -4492,8 +4516,7 @@ describe('l’équipement des héros', () => {
   const sword: Item = { id: 901, kind: 'sword', rarity: 'common', level: 1 }
   const axe: Item = { id: 902, kind: 'axe', rarity: 'rare', level: 1 }
   const ring: Item = { id: 903, kind: 'ring', rarity: 'epic', level: 3 }
-  const points = (rarity: Item['rarity'], level = 1) =>
-    RARITIES.find((r) => r.id === rarity)!.points * (1 + ITEM_LEVEL_STEP * (level - 1))
+  const points = (rarity: Item['rarity'], level = 1) => RARITIES.find((r) => r.id === rarity)!.points * (1 + ITEM_LEVEL_STEP * (level - 1))
   /** La partie quand une armée de guerriers a vaincu une petite bande de cette sorte, posée près de la cité. */
   function beat(kind: BandKindId, game = richGame({}, { warrior: 200 })): GameState {
     const { game: placed, id } = withBand(game, nearCity(300), { goblin: 5 }, 1, kind)
@@ -4773,9 +4796,7 @@ describe('les lieux saints', () => {
 
 describe('les attaques entre joueurs', () => {
   /** La place de départ la plus proche de la cité des tests : celle d'un autre joueur. */
-  const ENEMY = GEOGRAPHY.starts
-    .filter((start) => distance(start, CITY) > 1)
-    .sort((a, b) => distance(a, CITY) - distance(b, CITY))[0]
+  const ENEMY = GEOGRAPHY.starts.filter((start) => distance(start, CITY) > 1).sort((a, b) => distance(a, CITY) - distance(b, CITY))[0]
   const ARTHUR = { account: 1, name: 'Arthur', tag: null }
   const MORGANE = { account: 2, name: 'Morgane', tag: 'LYS' }
   const ORDER: WarOrder = { id: 7, target: MORGANE, post: null, place: ENEMY }
@@ -4887,7 +4908,12 @@ describe('les attaques entre joueurs', () => {
     expect(city.incoming).toEqual([])
     expect(city.troops).toEqual(emptyArmy())
     expect(armySize(city.wounded)).toBeGreaterThan(0)
-    expect(city.reports[0]).toMatchObject({ army: null, foe: { type: 'player', ...ARTHUR }, outcome: 'defeat', siege: { plunder: won.plunder } })
+    expect(city.reports[0]).toMatchObject({
+      army: null,
+      foe: { type: 'player', ...ARTHUR },
+      outcome: 'defeat',
+      siege: { plunder: won.plunder },
+    })
     for (const id of RESOURCE_IDS) {
       expect(city.resources[id]).toBeCloseTo(advance(target, at + 1000).resources[id] - (won.plunder[id] ?? 0), 0)
     }
@@ -4951,9 +4977,7 @@ describe('les attaques entre joueurs', () => {
 
 describe('les garnisons', () => {
   /** La place de départ la plus proche de la cité des tests : celle de l'assaillant. */
-  const ENEMY = GEOGRAPHY.starts
-    .filter((start) => distance(start, CITY) > 1)
-    .sort((a, b) => distance(a, CITY) - distance(b, CITY))[0]
+  const ENEMY = GEOGRAPHY.starts.filter((start) => distance(start, CITY) > 1).sort((a, b) => distance(a, CITY) - distance(b, CITY))[0]
   const ARTHUR = { account: 1, name: 'Arthur', tag: null }
   const GAUVAIN = { account: 3, name: 'Gauvain', tag: 'LYS' }
   const LYS = { id: 4, name: 'Les Lys', tag: 'LYS' }
@@ -5107,9 +5131,7 @@ describe('le brouillard de guerre et les éclaireurs', () => {
     throw new Error('Aucun endroit lointain accessible')
   })()
   /** La place de départ la plus proche de la cité des tests : la cité de Morgane. */
-  const ENEMY = GEOGRAPHY.starts
-    .filter((start) => distance(start, CITY) > 1)
-    .sort((a, b) => distance(a, CITY) - distance(b, CITY))[0]
+  const ENEMY = GEOGRAPHY.starts.filter((start) => distance(start, CITY) > 1).sort((a, b) => distance(a, CITY) - distance(b, CITY))[0]
   const ARTHUR = { account: 1, name: 'Arthur', tag: null }
   const MORGANE = { account: 2, name: 'Morgane', tag: 'LYS' }
   const ORDER: SpyOrder = { id: 31, target: { type: 'player', ...MORGANE }, place: ENEMY }
@@ -5219,8 +5241,14 @@ describe('le brouillard de guerre et les éclaireurs', () => {
   })
 
   it('espionner une cité : il faut le Château des attaques, et ce qu’a vu l’éclaireur arrive avec lui', () => {
-    expect(checkSpy(richGame(RELAY), ENEMY)).toEqual({ ok: false, reason: `Il faut le Château niveau ${SPY_CASTLE_LEVEL} pour espionner un autre joueur` })
-    expect(checkSpy(richGame({ castle: SPY_CASTLE_LEVEL }), ENEMY)).toEqual({ ok: false, reason: 'Construis d’abord le Relais des éclaireurs' })
+    expect(checkSpy(richGame(RELAY), ENEMY)).toEqual({
+      ok: false,
+      reason: `Il faut le Château niveau ${SPY_CASTLE_LEVEL} pour espionner un autre joueur`,
+    })
+    expect(checkSpy(richGame({ castle: SPY_CASTLE_LEVEL }), ENEMY)).toEqual({
+      ok: false,
+      reason: 'Construis d’abord le Relais des éclaireurs',
+    })
     const game = richGame(SPY_READY)
     expect(checkSpy(game, ENEMY).ok).toBe(true)
     expect(checkSpy(game, CITY)).toEqual({ ok: false, reason: 'C’est ta propre cité' })
@@ -5234,7 +5262,10 @@ describe('le brouillard de guerre et les éclaireurs', () => {
     expect(waiting.scoutReports).toEqual([])
     expect(waiting.stats.scouted).toBe(0)
     // Le serveur regarde la cité à son arrivée, et l'écrit dans la partie telle qu'elle était enregistrée.
-    const target = { ...withDragon(richGame({ castle: SPY_CASTLE_LEVEL, walls: 4, dragonRoost: 3 }, { warrior: 120, archer: 30 }), 3), city: { ...ENEMY } }
+    const target = {
+      ...withDragon(richGame({ castle: SPY_CASTLE_LEVEL, walls: 4, dragonRoost: 3 }, { warrior: 120, archer: 30 }), 3),
+      city: { ...ENEMY },
+    }
     const there = advance(target, scout.arriveAt)
     const seen = spyCity(there, scout.arriveAt)
     expect(seen).toEqual({
@@ -5259,7 +5290,11 @@ describe('le brouillard de guerre et les éclaireurs', () => {
   it('espionner un poste : sa garnison, et ce qu’endure encore un fort', () => {
     const posted = placeArmy(startMarch(richGame({}, { warrior: 40 }), toPoint(nearCity(300)), armyOf({ warrior: 40 }), T0), nearCity(300))
     const seen = spyPost([{ state: posted, army: posted.armies[0].id, player: MORGANE }], 4)
-    expect(seen).toEqual({ type: 'post', armies: [{ player: MORGANE, troops: armyOf({ warrior: 40 }), hero: null, dragon: false }], hits: 4 })
+    expect(seen).toEqual({
+      type: 'post',
+      armies: [{ player: MORGANE, troops: armyOf({ warrior: 40 }), hero: null, dragon: false }],
+      hits: 4,
+    })
     expect(spyPost([], null)).toEqual({ type: 'post', armies: [], hits: null })
   })
 

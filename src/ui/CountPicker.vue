@@ -16,16 +16,7 @@ withDefaults(defineProps<{ id: string; max: number; min?: number; label: string 
       step="1"
       :aria-label="`${label} (réglette)`"
     />
-    <input
-      :id="id"
-      v-model.number="model"
-      class="number"
-      type="number"
-      :min="min"
-      :max="max"
-      inputmode="numeric"
-      :aria-label="label"
-    />
+    <input :id="id" v-model.number="model" class="number" type="number" :min="min" :max="max" inputmode="numeric" :aria-label="label" />
   </div>
 </template>
 

@@ -119,7 +119,9 @@ async function settle() {
       <h3 class="sub-title">Installer ta cité ici</h3>
       <p>
         {{ TRAVEL_STONE.icon }}
-        <template v-if="stones > 0">{{ stones }} {{ stones > 1 ? TRAVEL_STONE.plural.toLowerCase() : TRAVEL_STONE.name.toLowerCase() }}</template>
+        <template v-if="stones > 0"
+          >{{ stones }} {{ stones > 1 ? TRAVEL_STONE.plural.toLowerCase() : TRAVEL_STONE.name.toLowerCase() }}</template
+        >
         <template v-else>Aucune {{ TRAVEL_STONE.name.toLowerCase() }} pour l’instant.</template>
       </p>
       <p class="muted">Ta cité prend la place libre du territoire la plus proche d’ici. Tes armées doivent être rentrées.</p>
@@ -136,9 +138,7 @@ async function settle() {
       <button v-if="settleable" class="btn" type="button" :disabled="!teleport.ok" @click="settle">
         {{ TRAVEL_STONE.icon }} Installer ma cité ici
       </button>
-      <button v-if="canBuild" class="btn" type="button" :disabled="problem !== null" @click="build">
-        {{ def.icon }} Bâtir ici
-      </button>
+      <button v-if="canBuild" class="btn" type="button" :disabled="problem !== null" @click="build">{{ def.icon }} Bâtir ici</button>
     </div>
   </article>
 </template>

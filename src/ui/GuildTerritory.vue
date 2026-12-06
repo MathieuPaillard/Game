@@ -54,9 +54,9 @@ const list = computed(() =>
   <section class="territory" aria-labelledby="territory-title">
     <h3 id="territory-title" class="sub-title">Le territoire</h3>
     <p class="muted">
-      Le fort d’abord, puis des tours, bâties sur la terre que tient déjà la guilde : chacune l’agrandit. Les Sénéchaux et le
-      Suzerain les bâtissent avec le trésor, en touchant un endroit de la carte des alentours. Sur ce territoire, chaque membre
-      peut installer sa cité avec une {{ TRAVEL_STONE.name.toLowerCase() }}.
+      Le fort d’abord, puis des tours, bâties sur la terre que tient déjà la guilde : chacune l’agrandit. Les Sénéchaux et le Suzerain les
+      bâtissent avec le trésor, en touchant un endroit de la carte des alentours. Sur ce territoire, chaque membre peut installer sa cité
+      avec une {{ TRAVEL_STONE.name.toLowerCase() }}.
     </p>
     <p>
       {{ TRAVEL_STONE.icon }} Tes {{ TRAVEL_STONE.plural.toLowerCase() }} : <strong>{{ state.travelStones }}</strong>
@@ -70,15 +70,17 @@ const list = computed(() =>
       </li>
     </ul>
     <p v-else class="muted">
-      La guilde n’a pas encore de territoire.<template v-if="builder"> Touche un endroit de la carte des alentours pour y bâtir son fort.</template>
+      La guilde n’a pas encore de territoire.<template v-if="builder">
+        Touche un endroit de la carte des alentours pour y bâtir son fort.</template
+      >
     </p>
     <p v-if="list.length" class="muted">Tours : {{ towers }} / {{ GUILD_MAX_TOWERS }}</p>
 
     <h3 class="sub-title">Les lieux saints</h3>
     <p class="muted">
-      Des compagnies de gardiens les tiennent. Chaque compagnie qu’un membre y vainc compte pour la guilde : la première
-      qui les a toutes vaincues prend le lieu, et chacune de ses cités en profite. Touche un lieu saint sur la carte des
-      alentours pour attaquer ses gardiens.
+      Des compagnies de gardiens les tiennent. Chaque compagnie qu’un membre y vainc compte pour la guilde : la première qui les a toutes
+      vaincues prend le lieu, et chacune de ses cités en profite. Touche un lieu saint sur la carte des alentours pour attaquer ses
+      gardiens.
     </p>
     <ul v-if="held.length" class="structures">
       <li v-for="item in held" :key="item.id">

@@ -11,8 +11,8 @@ defineProps<{ state: GameState; now: number }>()
 
 <template>
   <p v-if="state.scoutReports.length === 0" class="muted">
-    Aucun rapport d’éclaireur pour l’instant. Le Relais des éclaireurs envoie les tiens explorer la brume, ou espionner
-    la cité d’un autre joueur.
+    Aucun rapport d’éclaireur pour l’instant. Le Relais des éclaireurs envoie les tiens explorer la brume, ou espionner la cité d’un autre
+    joueur.
   </p>
   <ol v-else class="scout-reports">
     <li v-for="report in state.scoutReports" :key="`${report.kind}-${report.id}`" class="scout-report" :class="report.kind">

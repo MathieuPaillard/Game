@@ -11,10 +11,4 @@ export type CitySelection = { kind: 'building'; id: BuildingId } | { kind: 'garr
  * ou l'une des pages du jeu (l'objectif, les rapports de bataille, le menu).
  */
 export type Panel =
-  | CitySelection
-  | Selection
-  | { kind: 'quest' }
-  | { kind: 'reports' }
-  | { kind: 'events' }
-  | { kind: 'guild' }
-  | { kind: 'menu' }
+  CitySelection | Selection | { kind: 'quest' } | { kind: 'reports' } | { kind: 'events' } | { kind: 'guild' } | { kind: 'menu' }

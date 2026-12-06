@@ -83,7 +83,10 @@ function start(tech: GuildTechId) {
       <p class="muted">Chaque centaine de ressources données rapporte un point de contribution.</p>
       <form class="give" @submit.prevent="give">
         <label v-for="id in RESOURCE_IDS" :key="id" class="field">
-          <span><span aria-hidden="true">{{ RESOURCES[id].icon }}</span> {{ RESOURCES[id].name }} <span class="muted">(tu as {{ formatAmount(owned(id)) }})</span></span>
+          <span
+            ><span aria-hidden="true">{{ RESOURCES[id].icon }}</span> {{ RESOURCES[id].name }}
+            <span class="muted">(tu as {{ formatAmount(owned(id)) }})</span></span
+          >
           <input v-model.number="gift[id]" type="number" min="0" :max="owned(id)" step="1" inputmode="numeric" />
         </label>
         <button class="btn" type="submit" :disabled="giftTotal <= 0">
@@ -95,8 +98,8 @@ function start(tech: GuildTechId) {
     <section aria-labelledby="guild-research-title">
       <h3 id="guild-research-title" class="sub-title">Les recherches de guilde</h3>
       <p class="muted">
-        Une à la fois, payées par le trésor<template v-if="!canResearch">, lancées par les Sénéchaux et le Suzerain</template>.
-        Chaque niveau compte dans la cité de chaque membre, dès sa fin, même pendant son absence.
+        Une à la fois, payées par le trésor<template v-if="!canResearch">, lancées par les Sénéchaux et le Suzerain</template>. Chaque
+        niveau compte dans la cité de chaque membre, dès sa fin, même pendant son absence.
       </p>
       <article v-if="research" class="plaque working">
         <header class="plaque-head">

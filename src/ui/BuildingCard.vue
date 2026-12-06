@@ -1,13 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import {
-  GUILD_HALL_BOOST,
-  MAX_RANK,
-  RANK_STEP,
-  RESOURCES,
-  SECOND_CONSTRUCTION_CASTLE_LEVEL,
-  type BuildingDef,
-} from '../game/config'
+import { GUILD_HALL_BOOST, MAX_RANK, RANK_STEP, RESOURCES, SECOND_CONSTRUCTION_CASTLE_LEVEL, type BuildingDef } from '../game/config'
 import { guildHallHelps } from '../game/guilds'
 import {
   buildingOutput,
@@ -89,9 +82,9 @@ const palier = computed(() => {
       <span v-if="!maxed" class="muted">→ {{ formatAmount(outputNext) }}/h au niveau {{ target }}</span>
     </p>
     <p v-if="palier" class="palier">
-      <span aria-hidden="true">🎖️</span> Palier : pour dépasser le niveau {{ palier.level }}, le Château attend la grande
-      recherche « {{ palier.tech.name }} », à l’Académie niveau {{ palier.level }} avec la Caserne au même niveau. Elle
-      ouvre le rang {{ rankNumeral(palier.rank) }} de tes troupes.
+      <span aria-hidden="true">🎖️</span> Palier : pour dépasser le niveau {{ palier.level }}, le Château attend la grande recherche «
+      {{ palier.tech.name }} », à l’Académie niveau {{ palier.level }} avec la Caserne au même niveau. Elle ouvre le rang
+      {{ rankNumeral(palier.rank) }} de tes troupes.
     </p>
     <template v-if="building.id === 'guildHall'">
       <p class="plaque-output">

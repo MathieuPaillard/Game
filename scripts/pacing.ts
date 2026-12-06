@@ -110,13 +110,20 @@ for (let day = 0; day < years * 365 && game.levels.castle < MAX_LEVEL; day++) {
   }
 }
 
-const when = (days: number) => (days < 60 ? `${days} j` : days < 730 ? `${(days / 30.4).toFixed(1)} mois` : `${(days / 365).toFixed(1)} ans`)
+const when = (days: number) =>
+  days < 60 ? `${days} j` : days < 730 ? `${(days / 30.4).toFixed(1)} mois` : `${(days / 365).toFixed(1)} ans`
 for (let level = 2; level <= MAX_LEVEL; level++) {
   if (reached[level] === undefined) break
-  if (level <= 10 || level % 5 === 0) console.log(`Château ${String(level).padStart(2)} : jour ${String(reached[level]).padStart(4)} (${when(reached[level])})`)
+  if (level <= 10 || level % 5 === 0)
+    console.log(`Château ${String(level).padStart(2)} : jour ${String(reached[level]).padStart(4)} (${when(reached[level])})`)
 }
 for (const level of [10, 25, 50]) {
   const levels = snapshots.get(level)
-  if (levels) console.log(`\nAu Château ${level} : ${Object.entries(levels).map(([id, l]) => `${id} ${l}`).join(', ')}`)
+  if (levels)
+    console.log(
+      `\nAu Château ${level} : ${Object.entries(levels)
+        .map(([id, l]) => `${id} ${l}`)
+        .join(', ')}`,
+    )
 }
 console.log(`\nFin : Château ${game.levels.castle} après ${when(Math.round((game.updatedAt - T0) / DAY))}.`)

@@ -48,7 +48,10 @@ if (!health || health.status !== 200) {
 }
 
 const tokens: Record<string, string> = {}
-for (const [name, race] of [['Arthur', 'humans'], ['Morgane', 'elves']]) {
+for (const [name, race] of [
+  ['Arthur', 'humans'],
+  ['Morgane', 'elves'],
+]) {
   tokens[name] = await enter(name)
   // Une partie neuve, si le compte n'en a pas : le serveur lui donne une place, près du dernier arrivé.
   await call('POST', '/api/game', tokens[name], { race })
@@ -80,7 +83,13 @@ await call('POST', '/api/game/actions', tokens.Arthur, { type: 'recruit', hero: 
 
 // Les Lys : Morgane les fonde (si elle n'a pas encore de guilde). Leur fort et leur tour, finis, se dressent entre les
 // deux cités ; une armée de Morgane garde la tour.
-await call('POST', '/api/guilds', tokens.Morgane, { name: 'Les Lys', tag: 'LYS', emblem: '🌹', description: 'Pour l’essai des garnisons.', open: true })
+await call('POST', '/api/guilds', tokens.Morgane, {
+  name: 'Les Lys',
+  tag: 'LYS',
+  emblem: '🌹',
+  description: 'Pour l’essai des garnisons.',
+  open: true,
+})
 const page = await call('GET', '/api/guild', tokens.Morgane)
 const guild = page.data?.guild?.id as number | undefined
 if (guild && (page.data.structures ?? []).length === 0) {
@@ -102,7 +111,9 @@ if (guild && (page.data.structures ?? []).length === 0) {
   }
   territory.close()
 }
-const tower = guild ? ((await call('GET', '/api/guild', tokens.Morgane)).data?.structures ?? []).find((s: { kind: string }) => s.kind === 'tower') : null
+const tower = guild
+  ? ((await call('GET', '/api/guild', tokens.Morgane)).data?.structures ?? []).find((s: { kind: string }) => s.kind === 'tower')
+  : null
 if (tower) await call('POST', '/api/garrison', tokens.Morgane, { post: { structure: tower.id }, troops: { warrior: 200, archer: 150 } })
 
 const world = await call('GET', '/api/world', tokens.Arthur)
@@ -110,7 +121,9 @@ const morgane = (world.data?.cities ?? []).find((city: { name: string }) => city
 console.log('Arthur et Morgane sont prêts (mot de passe : motdepasse-royal).')
 if (morgane) {
   const seconds = Math.round(marchDuration(arthur, arthur.city, morgane) / 1000)
-  console.log(`La cité de Morgane est à ${seconds} s de marche de celle d’Arthur : connecte-toi en Arthur, et touche-la sur la grande carte.`)
+  console.log(
+    `La cité de Morgane est à ${seconds} s de marche de celle d’Arthur : connecte-toi en Arthur, et touche-la sur la grande carte.`,
+  )
   console.log('Arthur peut d’abord y envoyer un éclaireur (« Espionner ») : Morgane apprendra qu’elle a été espionnée.')
   if (tower) console.log('La tour des Lys [LYS] se dresse entre vos deux cités, gardée par une armée de Morgane : Arthur peut l’attaquer.')
 } else {

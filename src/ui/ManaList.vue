@@ -10,7 +10,9 @@ defineProps<{ casters: CasterMana[]; label?: string }>()
 <template>
   <ul class="mana-list" :aria-label="label ?? 'Mana des lanceurs de sorts'">
     <li v-for="caster in casters" :key="caster.key" class="mana-row">
-      <span class="mana-name"><span aria-hidden="true">{{ caster.icon }}</span> {{ caster.name }}</span>
+      <span class="mana-name"
+        ><span aria-hidden="true">{{ caster.icon }}</span> {{ caster.name }}</span
+      >
       <span
         class="mana-bar"
         role="meter"

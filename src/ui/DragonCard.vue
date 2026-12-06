@@ -76,22 +76,33 @@ const rest = computed(() => {
 
     <template v-if="!dragon">
       <p>
-        <span aria-hidden="true">{{ DRAGON_EGG_ICON }}</span> Aucun œuf pour l’instant. Les anciens parlent d’un œuf de
-        dragon, gardé par les vouivres au Nid de la vouivre, de l’autre côté de la rivière.
+        <span aria-hidden="true">{{ DRAGON_EGG_ICON }}</span> Aucun œuf pour l’instant. Les anciens parlent d’un œuf de dragon, gardé par
+        les vouivres au Nid de la vouivre, de l’autre côté de la rivière.
       </p>
       <p class="muted">Un objectif te mènera jusqu’à lui.</p>
     </template>
 
     <template v-else-if="dragon.stage === 'egg'">
-      <p><span aria-hidden="true">{{ DRAGON_EGG_ICON }}</span> Un œuf de dragon attend d’être couvé.</p>
+      <p>
+        <span aria-hidden="true">{{ DRAGON_EGG_ICON }}</span> Un œuf de dragon attend d’être couvé.
+      </p>
       <CostList :cost="DRAGON_HATCH_COST" :reserves="state.resources" :duration="DRAGON_HATCH_SECONDS * 1000" />
       <p v-if="!hatch.ok" class="reason">{{ hatch.reason }}</p>
       <button class="btn" type="button" :disabled="!hatch.ok" @click="emit('hatch')">Couver l’œuf</button>
     </template>
 
     <template v-else-if="hatching">
-      <p><span aria-hidden="true">{{ DRAGON_EGG_ICON }}</span> L’œuf se fendille : il éclora dans {{ formatDuration(hatching.left) }}.</p>
-      <div class="progress" role="progressbar" :aria-valuenow="Math.round(hatching.progress * 100)" aria-valuemin="0" aria-valuemax="100" aria-label="Éclosion">
+      <p>
+        <span aria-hidden="true">{{ DRAGON_EGG_ICON }}</span> L’œuf se fendille : il éclora dans {{ formatDuration(hatching.left) }}.
+      </p>
+      <div
+        class="progress"
+        role="progressbar"
+        :aria-valuenow="Math.round(hatching.progress * 100)"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-label="Éclosion"
+      >
         <span class="progress-fill" :style="{ width: `${hatching.progress * 100}%` }"></span>
       </div>
     </template>
@@ -109,18 +120,27 @@ const rest = computed(() => {
         {{ nature.description }}
       </p>
       <div v-if="growth?.kind === 'xp'" class="xp">
-        <div class="progress" role="progressbar" :aria-valuenow="Math.round(growth.ratio * 100)" aria-valuemin="0" aria-valuemax="100" aria-label="Expérience">
+        <div
+          class="progress"
+          role="progressbar"
+          :aria-valuenow="Math.round(growth.ratio * 100)"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-label="Expérience"
+        >
           <span class="progress-fill" :style="{ width: `${growth.ratio * 100}%` }"></span>
         </div>
-        <p class="muted">Expérience : {{ formatAmount(growth.current) }} / {{ formatAmount(growth.needed) }}, pour le niveau {{ level + 1 }}.</p>
+        <p class="muted">
+          Expérience : {{ formatAmount(growth.current) }} / {{ formatAmount(growth.needed) }}, pour le niveau {{ level + 1 }}.
+        </p>
       </div>
       <p v-else-if="growth?.kind === 'held'" class="hint">
         Il a l’expérience du niveau suivant, mais son aire le retient au niveau {{ roost }} : agrandis l’Aire du dragon.
       </p>
       <p v-else class="muted">Il a atteint le niveau maximum.</p>
       <p class="muted">
-        Toutes les {{ DRAGON_BREATH_EVERY }} manches, il crache un cône de flammes sur la cible de son armée et les
-        adversaires les plus proches ({{ coneFoes }} au plus).
+        Toutes les {{ DRAGON_BREATH_EVERY }} manches, il crache un cône de flammes sur la cible de son armée et les adversaires les plus
+        proches ({{ coneFoes }} au plus).
       </p>
       <p class="muted">
         Il se bat comme un mage : les archers le dominent. Il mange
@@ -132,10 +152,7 @@ const rest = computed(() => {
         <p>Il accompagne une de tes armées.</p>
         <button class="btn-quiet" type="button" @click="emit('showArmy', army.id)">Voir l’armée</button>
       </div>
-      <p v-else>
-        Dans son aire, il défendra la cité si un raid l’assiège. Pour l’emmener au combat, touche une cible aux
-        alentours.
-      </p>
+      <p v-else>Dans son aire, il défendra la cité si un raid l’assiège. Pour l’emmener au combat, touche une cible aux alentours.</p>
     </template>
   </section>
 </template>

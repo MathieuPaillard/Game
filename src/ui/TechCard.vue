@@ -53,14 +53,14 @@ const effectNow = computed(() => {
     </header>
 
     <p class="muted">{{ tech.description }}.</p>
-    <p v-if="level > 0 && !great">Effet actuel : <strong>{{ effectNow }}</strong></p>
+    <p v-if="level > 0 && !great">
+      Effet actuel : <strong>{{ effectNow }}</strong>
+    </p>
 
     <div class="plaque-foot">
       <div v-if="running" class="works" role="status">
         <div class="progress"><span class="progress-fill" :style="{ width: `${progress * 100}%` }"></span></div>
-        <p class="works-label">
-          Niveau {{ running.targetLevel }} en recherche · {{ formatDuration(running.endsAt - now) }}
-        </p>
+        <p class="works-label">Niveau {{ running.targetLevel }} en recherche · {{ formatDuration(running.endsAt - now) }}</p>
       </div>
 
       <p v-else-if="maxed" class="muted">{{ great ? `✓ ${effectNow}` : 'Niveau maximum atteint' }}</p>

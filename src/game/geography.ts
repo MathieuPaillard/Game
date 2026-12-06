@@ -198,7 +198,12 @@ function buildPass(barrier: number, index: number): { pass: Pass; walls: Polygon
   // La porte ferme le côté du centre, en mordant un peu sur les murs.
   const a = inward - HALF_SIDE - 0.008
   const b = inward + HALF_SIDE + 0.008
-  const gate = [around(center, radius, a), around(center, radius, b), around(center, radius + GATE_DEPTH, b), around(center, radius + GATE_DEPTH, a)]
+  const gate = [
+    around(center, radius, a),
+    around(center, radius, b),
+    around(center, radius + GATE_DEPTH, b),
+    around(center, radius + GATE_DEPTH, a),
+  ]
   const pass: Pass = {
     id: `pass-${barrier + 1}-${index}`,
     barrier,
@@ -360,7 +365,8 @@ function buildRidge(z: number, k: number): { ridge: Ridge; mountains: Polygon[] 
     const tipHi = p + 2 < bounds.length ? tip : 0
     const [from, to] = [lo + tipLo, hi - tipHi]
     const crest = [crestAt(ridge, from), ...line.filter((_, i) => radii[i] > from && radii[i] < to), crestAt(ridge, to)]
-    const width = (point: Point) => halves[Math.min(halves.length - 1, Math.max(0, Math.round((radiusOf(point) - start) / ((end - start) / steps))))]
+    const width = (point: Point) =>
+      halves[Math.min(halves.length - 1, Math.max(0, Math.round((radiusOf(point) - start) / ((end - start) / steps))))]
     const left: Point[] = []
     const right: Point[] = []
     crest.forEach((point, i) => {

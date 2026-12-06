@@ -22,7 +22,9 @@ const report = computed(() => lastSpyReport(props.state.scoutReports, props.matc
 const lines = computed(() => (report.value?.result ? spyLines(report.value.result, report.value.at) : []))
 /** Tes éclaireurs en route vers lui. */
 const coming = computed(() =>
-  props.state.scouts.filter((scout) => props.matches(scout.target) && scout.arriveAt > props.now).map((scout) => scout.arriveAt - props.now),
+  props.state.scouts
+    .filter((scout) => props.matches(scout.target) && scout.arriveAt > props.now)
+    .map((scout) => scout.arriveAt - props.now),
 )
 </script>
 

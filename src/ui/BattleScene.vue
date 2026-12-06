@@ -124,7 +124,8 @@ const events = computed(() => {
   if (last?.evaded) list.push({ key: 'evaded', text: `💨 ${plural(last.evaded, 'esquivé')}`, kind: 'dodge' })
   if (last?.breath) list.push({ key: 'breath', text: `🔥 Cône : ${plural(last.breath.foes, 'touché')}`, kind: 'crit' })
   if (last?.riposte) list.push({ key: 'riposte', text: `⚔️ Riposte contre ${last.riposte}`, kind: 'riposte' })
-  if (last?.front) list.push({ key: 'front', text: `🛡️ Au front : ${formatShort(last.front.engaged)} / ${formatShort(last.front.melee)}`, kind: 'front' })
+  if (last?.front)
+    list.push({ key: 'front', text: `🛡️ Au front : ${formatShort(last.front.engaged)} / ${formatShort(last.front.melee)}`, kind: 'front' })
   if (last?.healed) list.push({ key: 'healed', text: `✚ +${formatShort(last.healed)} soignés`, kind: 'heal' })
   if (last?.poisoned) list.push({ key: 'poison', text: `☠️ −${formatShort(last.poisoned)} poison`, kind: 'poison' })
   if (theirFx.value?.stunned) list.push({ key: 'stun', text: '💫 Étourdis', kind: 'skill' })
@@ -147,7 +148,9 @@ const percent = (ratio: number) => `${Math.max(0, Math.min(1, ratio)) * 100}%`
           <li v-if="hero" class="unit-row hero-row">
             <span class="row-icon" aria-hidden="true">{{ hero.icon }}</span>
             <div class="row-body">
-              <p class="row-head"><span class="row-name">{{ hero.name }}</span></p>
+              <p class="row-head">
+                <span class="row-name">{{ hero.name }}</span>
+              </p>
               <span class="bar" role="img" :aria-label="`Vie : ${Math.round(hero.ratio * 100)} %`">
                 <span class="fill" :style="{ width: percent(hero.ratio) }"></span>
               </span>

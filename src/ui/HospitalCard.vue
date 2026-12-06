@@ -1,12 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from 'vue'
-import {
-  HEAL_COST_SHARE,
-  HEAL_TIME_SHARE,
-  UNIT_IDS,
-  WOUNDED_SHARE,
-  type Army,
-} from '../game/config'
+import { HEAL_COST_SHARE, HEAL_TIME_SHARE, UNIT_IDS, WOUNDED_SHARE, type Army } from '../game/config'
 import {
   armySize,
   checkHealing,
@@ -74,9 +68,8 @@ function heal() {
   <section class="plaque" aria-labelledby="hospital-title">
     <h3 id="hospital-title" class="plaque-name">Blessés et soins</h3>
     <p class="muted">
-      {{ woundedPercent }} % des troupes qui tombent au combat ne sont que blessées : elles attendent ici qu’on les
-      soigne, s’il reste un lit. Les autres meurent. Les soigner coûte {{ costPercent }} % de leur entraînement et
-      prend {{ timePercent }} % de son temps.
+      {{ woundedPercent }} % des troupes qui tombent au combat ne sont que blessées : elles attendent ici qu’on les soigne, s’il reste un
+      lit. Les autres meurent. Les soigner coûte {{ costPercent }} % de leur entraînement et prend {{ timePercent }} % de son temps.
     </p>
 
     <div class="beds">
@@ -103,12 +96,7 @@ function heal() {
           {{ getUnit(id).icon }} {{ getUnit(id).name }}
           <span class="muted">({{ plural(state.wounded[id], 'blessé') }})</span>
         </label>
-        <CountPicker
-          :id="`heal-${id}`"
-          v-model="chosen[id]"
-          :max="state.wounded[id]"
-          :label="`${getUnit(id).name} à soigner`"
-        />
+        <CountPicker :id="`heal-${id}`" v-model="chosen[id]" :max="state.wounded[id]" :label="`${getUnit(id).name} à soigner`" />
       </div>
     </form>
     <p v-else-if="!healing" class="muted">Aucun blessé pour l’instant.</p>

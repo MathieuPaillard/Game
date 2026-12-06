@@ -32,7 +32,11 @@ describe('les éclaireurs qui espionnent', () => {
     const sent = await spy(server, tokens.Arthur, { target: morgane })
     expect(sent.status, JSON.stringify(sent.data)).toBe(200)
     const scout = (sent.data.game as GameState).scouts[0]
-    expect(scout).toMatchObject({ target: { type: 'player', account: morgane, name: 'Morgane', tag: null }, place: NEXT_DOOR, result: null })
+    expect(scout).toMatchObject({
+      target: { type: 'player', account: morgane, name: 'Morgane', tag: null },
+      place: NEXT_DOOR,
+      result: null,
+    })
     // Un seul éclaireur au Relais : il est déjà parti.
     expect((await spy(server, tokens.Arthur, { target: morgane })).data.error).toBe('Ton éclaireur est déjà dehors.')
     // Avant son arrivée, Morgane ne sait rien.
@@ -78,7 +82,9 @@ describe('les éclaireurs qui espionnent', () => {
     expect((await spy(server, tokens.Arthur, { target: server.accountId('Arthur') })).data.error).toBe('C’est ta propre cité.')
     expect((await spy(server, tokens.Arthur, { target: 9999 })).status).toBe(404)
     // Gauvain est loin, sous la brume : il faut d'abord explorer ses terres.
-    expect((await spy(server, tokens.Arthur, { target: gauvain })).data.error).toBe('Cet endroit est encore sous la brume : explore-le d’abord.')
+    expect((await spy(server, tokens.Arthur, { target: gauvain })).data.error).toBe(
+      'Cet endroit est encore sous la brume : explore-le d’abord.',
+    )
     // Une attaque non plus ne vise pas une cité sous la brume.
     const war = await server.call('POST', '/api/war', { token: tokens.Arthur, body: { target: gauvain, army: 1 } })
     expect(war.data.error).toBe('Cet endroit est encore sous la brume : explore-le d’abord.')
@@ -113,7 +119,10 @@ describe('les éclaireurs qui espionnent', () => {
     const spot = spotNear(NEXT_DOOR, 300, 1500)
     const fort = server.store.guilds.addStructure(guild, 'fort', spot, T0 - 6 * HOUR, T0 - 2 * HOUR)
     // Gauvain y poste une armée ; elle arrive avant l'éclaireur d'Arthur.
-    const posted = await server.call('POST', '/api/garrison', { token: tokens.Gauvain, body: { post: { structure: fort }, troops: { warrior: 300 } } })
+    const posted = await server.call('POST', '/api/garrison', {
+      token: tokens.Gauvain,
+      body: { post: { structure: fort }, troops: { warrior: 300 } },
+    })
     expect(posted.status).toBe(200)
     server.wait((posted.data.game as GameState).armies[0].post!.arriveAt - T0 + 1000)
     // Son propre poste, on ne l'espionne pas.
@@ -127,7 +136,14 @@ describe('les éclaireurs qui espionnent', () => {
     const report = advance(back.data.game as GameState, back.data.now).scoutReports[0]
     expect(report.kind === 'scout' && report.result).toEqual({
       type: 'post',
-      armies: [{ player: { account: server.accountId('Gauvain'), name: 'Gauvain', tag: 'LYS' }, troops: armyOf({ warrior: 300 }), hero: null, dragon: false }],
+      armies: [
+        {
+          player: { account: server.accountId('Gauvain'), name: 'Gauvain', tag: 'LYS' },
+          troops: armyOf({ warrior: 300 }),
+          hero: null,
+          dragon: false,
+        },
+      ],
       hits: 0,
     })
     expect(server.chat(guild).at(-1)).toBe('🔍 Un éclaireur d’Arthur a espionné notre fort.')

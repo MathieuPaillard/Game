@@ -39,11 +39,10 @@ function salvage(item: number, precious: boolean) {
   <section class="heroes" aria-labelledby="heroes-title">
     <h2 id="heroes-title" class="section-title">Héros</h2>
     <p class="muted">
-      Un héros mène une armée : tu le choisis au moment d’envoyer tes troupes, en touchant une cible aux alentours. Il
-      se bat en personne, au milieu de ses troupes, et lance sa compétence active quand sa rage est pleine. Il gagne
-      de l’expérience pour chaque monstre vaincu, et chaque niveau lui donne un point de compétence et trois points
-      d’attributs à placer. Il ne meurt jamais : s’il tombe, ou si son armée tombe, il se repose un moment à la
-      cité.
+      Un héros mène une armée : tu le choisis au moment d’envoyer tes troupes, en touchant une cible aux alentours. Il se bat en personne,
+      au milieu de ses troupes, et lance sa compétence active quand sa rage est pleine. Il gagne de l’expérience pour chaque monstre vaincu,
+      et chaque niveau lui donne un point de compétence et trois points d’attributs à placer. Il ne meurt jamais : s’il tombe, ou si son
+      armée tombe, il se repose un moment à la cité.
     </p>
     <div class="grid">
       <HeroCard
@@ -63,9 +62,9 @@ function salvage(item: number, precious: boolean) {
     <section class="chest" aria-labelledby="chest-title">
       <h2 id="chest-title" class="section-title">Le coffre · {{ state.items.length }} / {{ CHEST_MAX }}</h2>
       <p class="muted">
-        Les monstres vaincus laissent parfois une arme, une armure ou un bijou : il attend ici qu’un héros le prenne,
-        depuis sa fiche. Les camps, les chefs des grands campements et les raids du grand assaut laissent les plus
-        beaux. Plein, le coffre fond aussitôt les nouveaux objets en or.
+        Les monstres vaincus laissent parfois une arme, une armure ou un bijou : il attend ici qu’un héros le prenne, depuis sa fiche. Les
+        camps, les chefs des grands campements et les raids du grand assaut laissent les plus beaux. Plein, le coffre fond aussitôt les
+        nouveaux objets en or.
       </p>
       <ul v-if="chest.length" class="chest-items">
         <li v-for="entry in chest" :key="entry.item.id">

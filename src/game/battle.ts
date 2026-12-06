@@ -228,11 +228,7 @@ export function fight(attackers: Stack[], defenders: Stack[], maxRounds = MAX_BA
   const caps = { attackers: roundCap(total(attackerHealth)), defenders: roundCap(total(defenderHealth)) }
   const log: RoundLog[] = []
 
-  while (
-    log.length < maxRounds &&
-    total(counts(attackers, attackerHealth)) > 0 &&
-    total(counts(defenders, defenderHealth)) > 0
-  ) {
+  while (log.length < maxRounds && total(counts(attackers, attackerHealth)) > 0 && total(counts(defenders, defenderHealth)) > 0) {
     const round = fightRound(attackers, defenders, attackerHealth, defenderHealth, caps)
     attackerHealth = round.attackerHealth
     defenderHealth = round.defenderHealth

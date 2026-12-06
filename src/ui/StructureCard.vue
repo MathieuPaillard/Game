@@ -115,7 +115,8 @@ const aimsHere = (war: WarMarch) => war.post !== null && samePost(war.post.post,
 const blocked = computed(() =>
   sheltered.value ? `Le fort est à l’abri tant qu’une tour de [${props.structure.tag}] tient : abats-les d’abord.` : null,
 )
-const checkAttack = (troops: Army, hero: HeroId | null, dragon: boolean): Check => checkWarMarch(props.state, place.value, troops, hero, dragon)
+const checkAttack = (troops: Army, hero: HeroId | null, dragon: boolean): Check =>
+  checkWarMarch(props.state, place.value, troops, hero, dragon)
 const checkCharge = (army: number): Check => checkWarOrder(props.state, army, place.value)
 
 function attack(request: ArmyRequest) {
@@ -157,7 +158,9 @@ async function demolish() {
 
     <div v-if="ours" class="tabs card-tabs" role="tablist">
       <button type="button" class="tab" role="tab" :aria-selected="tab === 'garrison'" @click="tab = 'garrison'">🛡️ Garnison</button>
-      <button type="button" class="tab" role="tab" :aria-selected="tab === 'building'" @click="tab = 'building'">{{ def.icon }} Le bâtiment</button>
+      <button type="button" class="tab" role="tab" :aria-selected="tab === 'building'" @click="tab = 'building'">
+        {{ def.icon }} Le bâtiment
+      </button>
     </div>
 
     <template v-if="!ours || tab === 'building'">
@@ -174,24 +177,24 @@ async function demolish() {
     <!-- La garnison : pour tous, combien d'armées la tiennent ; pour sa guilde, qui -->
     <template v-if="!ours || tab === 'garrison'">
       <p v-if="garrison.armies > 0" class="garrison">
-        🛡️ <strong>{{ plural(garrison.armies, 'armée') }}</strong> en garnison :
-        {{ formatAmount(garrison.troops) }} troupes.
+        🛡️ <strong>{{ plural(garrison.armies, 'armée') }}</strong> en garnison : {{ formatAmount(garrison.troops) }} troupes.
       </p>
       <p v-else class="muted">
         🛡️ Personne ne le garde :
         {{ fort ? 'chaque attaque l’entamerait sans combat.' : 'une armée ennemie l’abattrait sans combat.' }}
       </p>
       <p v-if="fort && hits > 0" class="warning">
-        Entamé : {{ plural(hits, 'victoire') }} sur {{ FORT_HITS }}. Laissé en paix, il en répare une toutes les
-        {{ repair }}.
+        Entamé : {{ plural(hits, 'victoire') }} sur {{ FORT_HITS }}. Laissé en paix, il en répare une toutes les {{ repair }}.
       </p>
     </template>
 
     <template v-if="ours && tab === 'garrison'">
       <PostedArmies :state="state" :now="now" :post="post" :defenders="defenders" />
       <p class="muted">
-        Les armées des membres postées ici le défendent ensemble quand un autre joueur l’attaque, chacune avec les bonus
-        de sa cité ({{ GARRISON_MAX_ARMIES }} au plus). Vaincue{{ fort ? '' : ' (ou absente)' }}, la garnison laisse
+        Les armées des membres postées ici le défendent ensemble quand un autre joueur l’attaque, chacune avec les bonus de sa cité ({{
+          GARRISON_MAX_ARMIES
+        }}
+        au plus). Vaincue{{ fort ? '' : ' (ou absente)' }}, la garnison laisse
         {{
           fort
             ? `le fort entamé : il ne tombe qu’à la ${FORT_HITS}e victoire, une par ${gap} au plus, et emporte alors tout le territoire`
@@ -214,18 +217,27 @@ async function demolish() {
       <h3 class="sub-title">Installer ta cité ici</h3>
       <p>
         {{ TRAVEL_STONE.icon }}
-        <template v-if="stones > 0">{{ stones }} {{ stones > 1 ? TRAVEL_STONE.plural.toLowerCase() : TRAVEL_STONE.name.toLowerCase() }}</template>
-        <template v-else>Aucune {{ TRAVEL_STONE.name.toLowerCase() }} : on en gagne avec certains objectifs, au dernier palier des défis, et parfois sur un camp ou un chef vaincu.</template>
+        <template v-if="stones > 0"
+          >{{ stones }} {{ stones > 1 ? TRAVEL_STONE.plural.toLowerCase() : TRAVEL_STONE.name.toLowerCase() }}</template
+        >
+        <template v-else
+          >Aucune {{ TRAVEL_STONE.name.toLowerCase() }} : on en gagne avec certains objectifs, au dernier palier des défis, et parfois sur
+          un camp ou un chef vaincu.</template
+        >
       </p>
       <p class="muted">
-        Une pierre téléporte ta cité, une seule fois, à la place libre de ce territoire la plus proche de ce bâtiment. Tes
-        armées doivent être rentrées.
+        Une pierre téléporte ta cité, une seule fois, à la place libre de ce territoire la plus proche de ce bâtiment. Tes armées doivent
+        être rentrées.
       </p>
       <p v-if="settled" class="muted">Ta cité est déjà sur ce territoire : une pierre la déplacerait vers une autre place libre.</p>
       <p v-if="!built" class="muted">Attends que le chantier soit fini.</p>
       <p v-else-if="!teleport.ok" class="muted">{{ teleport.reason }}.</p>
       <p v-if="confirming" class="warning" role="alert">
-        {{ structure.kind === 'fort' ? 'Sans son fort, tout le territoire de la guilde tombe, tours comprises.' : 'La tour et sa terre disparaîtront.' }}
+        {{
+          structure.kind === 'fort'
+            ? 'Sans son fort, tout le territoire de la guilde tombe, tours comprises.'
+            : 'La tour et sa terre disparaîtront.'
+        }}
         Ses garnisons rentreront. Touche encore pour confirmer.
       </p>
       <div class="action-bar">
@@ -242,8 +254,8 @@ async function demolish() {
     <template v-if="!ours">
       <MarchingArmies :state="state" :now="now" :aims="aimsHere" />
       <p class="muted">
-        La bataille se joue d’un coup, à l’arrivée de ton armée, contre toute sa garnison : les armées que les membres de
-        sa guilde y ont postées l’entourent. Victorieuse (ou si personne ne le garde),
+        La bataille se joue d’un coup, à l’arrivée de ton armée, contre toute sa garnison : les armées que les membres de sa guilde y ont
+        postées l’entourent. Victorieuse (ou si personne ne le garde),
         {{
           fort
             ? `elle entame le fort : il ne tombe qu’à la ${FORT_HITS}e victoire, une par ${gap} au plus, et emporte alors tout le territoire de sa guilde`

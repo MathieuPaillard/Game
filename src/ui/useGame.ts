@@ -39,8 +39,7 @@ const WORLD_INTERVAL_MS = 60 * 1000
 const DAMAGED_SAVE =
   'Ta partie enregistrée sur cet appareil n’a pas pu être reprise : elle est abîmée, ou vient d’une version trop ' +
   'ancienne du jeu. Une copie en est gardée ; tu peux commencer une nouvelle partie.'
-const STORAGE_REFUSED =
-  'Ce navigateur refuse de garder ta partie (stockage plein ou interdit) : elle sera perdue si tu fermes la page.'
+const STORAGE_REFUSED = 'Ce navigateur refuse de garder ta partie (stockage plein ou interdit) : elle sera perdue si tu fermes la page.'
 
 /**
  * La partie sans compte, avancée jusqu'à `at`, avec le résumé de ce qui s'est passé depuis la dernière
@@ -64,9 +63,7 @@ export function useGame() {
   let session: Session | null = loadSession()
   const local = session ? null : openLocalGame(Date.now())
 
-  const screen = shallowRef<Screen>(
-    session ? 'connecting' : local?.state || local?.damaged || !ONLINE_AVAILABLE ? 'game' : 'account',
-  )
+  const screen = shallowRef<Screen>(session ? 'connecting' : local?.state || local?.damaged || !ONLINE_AVAILABLE ? 'game' : 'account')
   /** Le nom du joueur connecté, ou null pour une partie sans compte. */
   const player = shallowRef(session?.player.name ?? null)
   const now = shallowRef(Date.now())

@@ -289,7 +289,14 @@ describe('les éclaireurs', () => {
     expect(parseSpy({ target: 4 })).toEqual({ target: 4 })
     expect(parseSpy({ post: { structure: 12 } })).toEqual({ post: { structure: 12 } })
     expect(parseSpy({ post: { place: 'altar' } })).toEqual({ post: { place: 'altar' } })
-    for (const bad of [{}, { target: 0 }, { target: 4, post: { structure: 12 } }, { target: 4, army: 2 }, { post: { place: 'nulle-part' } }, 'cité']) {
+    for (const bad of [
+      {},
+      { target: 0 },
+      { target: 4, post: { structure: 12 } },
+      { target: 4, army: 2 },
+      { post: { place: 'nulle-part' } },
+      'cité',
+    ]) {
       expect(parseSpy(bad)).toBeNull()
     }
   })

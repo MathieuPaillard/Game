@@ -112,7 +112,8 @@ export function bandLabel(kind: BandKindId, level: number): string {
 export function foeName(foe: Foe): string {
   if (foe.type === 'trap') return 'Piège du grand campement'
   if (foe.type === 'player') return `⚔️ ${playerName(foe)}`
-  if (foe.type === 'post') return foe.post.type === 'place' ? `⚔️ Garnison de [${foe.guild.tag}] : ${postText(foe)}` : `⚔️ ${postTitle(foe)}`
+  if (foe.type === 'post')
+    return foe.post.type === 'place' ? `⚔️ Garnison de [${foe.guild.tag}] : ${postText(foe)}` : `⚔️ ${postTitle(foe)}`
   if (foe.type === 'camp') return getCampKind(foe.kind).name
   if (foe.type === 'place') return `Gardiens : ${getPlace(foe.place)?.name ?? 'un lieu saint'}`
   if (foe.assault) return `Grand assaut : ${bandLabel(foe.kind, foe.level)}`
@@ -201,9 +202,14 @@ function postEnding(report: BattleReport, name: string, count: number, length: s
   if (report.war?.missed) return `${postTitle(foe)} n’était plus là (tombé, démoli ou repris) : ton armée attend sur place.`
   const fate = report.fate
   let won: string
-  if (foe.post.type === 'place') won = count === 0 ? `Personne ne gardait ${post} : ton armée attend devant.` : `Victoire en ${length} : la garnison de [${foe.guild.tag}] est chassée de ${post}.`
+  if (foe.post.type === 'place')
+    won =
+      count === 0
+        ? `Personne ne gardait ${post} : ton armée attend devant.`
+        : `Victoire en ${length} : la garnison de [${foe.guild.tag}] est chassée de ${post}.`
   else {
-    const fallen = foe.post.kind === 'fort' ? 'Le fort est tombé, et tout le territoire de sa guilde avec lui.' : 'La tour est tombée, avec sa terre.'
+    const fallen =
+      foe.post.kind === 'fort' ? 'Le fort est tombé, et tout le territoire de sa guilde avec lui.' : 'La tour est tombée, avec sa terre.'
     const struck = fate?.fell
       ? fallen
       : fate?.counted
@@ -386,9 +392,7 @@ export function describeBattle(report: BattleReport): BattleStory {
           ? `L’armée ${of(opponent.name)} inflige`
           : `La cité ${of(opponent.name)} inflige`
         : `${round.attackers ? `Les ${round.attackers} troupes de monstres qui la frappent` : 'Les monstres'} infligent`
-    const encircled = round.encircled
-      ? ` Encerclée, ton armée frappe moins fort (−${Math.round(ENCIRCLED_ATTACK_MALUS * 100)} %).`
-      : ''
+    const encircled = round.encircled ? ` Encerclée, ton armée frappe moins fort (−${Math.round(ENCIRCLED_ATTACK_MALUS * 100)} %).` : ''
     const dragonFell = round.dragonFell ? ' Blessé, le dragon quitte le combat.' : ''
     // Le hasard des coups, le poison, le moral, et ceux qui fuient.
     const luck = [
@@ -404,10 +408,10 @@ export function describeBattle(report: BattleReport): BattleStory {
           ? ` 🏳️ À bout de moral, ${round.fled} armées de la garnison s’enfuient !`
           : ' 🏳️ À bout de moral, une armée de la garnison s’enfuit !'
         : opponent
-        ? ` 🏳️ À bout de moral, l’armée ${of(opponent.name)} s’enfuit !`
-        : round.fled > 1
-        ? ` 🏳️ Démoralisés, ${round.fled} groupes de monstres s’enfuient !`
-        : ' 🏳️ Démoralisés, les monstres s’enfuient !'
+          ? ` 🏳️ À bout de moral, l’armée ${of(opponent.name)} s’enfuit !`
+          : round.fled > 1
+            ? ` 🏳️ Démoralisés, ${round.fled} groupes de monstres s’enfuient !`
+            : ' 🏳️ Démoralisés, les monstres s’enfuient !'
       : ''
     const routed = round.routed ? ' 🏳️ À bout de moral, ton armée fuit vers la cité.' : ''
     const breath = round.breath

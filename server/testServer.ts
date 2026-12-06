@@ -108,7 +108,10 @@ export function testServer(staticDir?: string) {
 export type TestServer = ReturnType<typeof testServer>
 
 /** Toute la carte explorée : la brume ne cache rien. */
-export const ALL_EXPLORED = revealCells(emptyFog(), Array.from({ length: FOG_CELLS }, (_, cell) => cell))
+export const ALL_EXPLORED = revealCells(
+  emptyFog(),
+  Array.from({ length: FOG_CELLS }, (_, cell) => cell),
+)
 
 /** Une partie aux ressources illimitées, qui a exploré toute la carte (les tests de la brume en posent une autre). */
 export function richGame(levels: Partial<Record<BuildingId, number>> = {}): GameState {

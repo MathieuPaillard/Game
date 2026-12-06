@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  FORT_HITS,
-  FORT_HIT_GAP_SECONDS,
-  GARRISON_MAX_ARMIES,
-  WAR_CASTLE_LEVEL,
-  type Army,
-  type Point,
-} from '../src/game/config.ts'
+import { FORT_HITS, FORT_HIT_GAP_SECONDS, GARRISON_MAX_ARMIES, WAR_CASTLE_LEVEL, type Army, type Point } from '../src/game/config.ts'
 import { GEOGRAPHY } from '../src/game/geography.ts'
 import { getPlace } from '../src/game/holy.ts'
 import { advance, armySize, type GameState } from '../src/game/rules.ts'
@@ -73,7 +66,10 @@ describe('les garnisons', () => {
     expect(army.post).toMatchObject({ post: { type: 'structure', id: tower, kind: 'tower' }, guild: { name: LYS.name, tag: LYS.tag } })
     // En chemin : ses membres la voient arriver ; personne ne garde encore la tour.
     let seen = (await worldOf(server, tokens.Morgane)).structures.find((structure: { id: number }) => structure.id === tower)
-    expect(seen).toMatchObject({ garrison: { armies: 0, troops: 0 }, defenders: [{ name: 'Gauvain', troops: 150, arriving: true, mine: false }] })
+    expect(seen).toMatchObject({
+      garrison: { armies: 0, troops: 0 },
+      defenders: [{ name: 'Gauvain', troops: 150, arriving: true, mine: false }],
+    })
     server.wait(army.post!.arriveAt - T0 + 1000)
     seen = (await worldOf(server, tokens.Gauvain)).structures.find((structure: { id: number }) => structure.id === tower)
     expect(seen).toMatchObject({ garrison: { armies: 1, troops: 150 }, defenders: [{ name: 'Gauvain', arriving: false, mine: true }] })
@@ -96,7 +92,14 @@ describe('les garnisons', () => {
     const { tokens, guild, tower } = await setting(server)
     // Huit armées la tiennent déjà (on les note dans l'index : une cité ne sort pas autant d'armées).
     for (let i = 0; i < GARRISON_MAX_ARMIES; i++) {
-      server.store.garrisons.put({ accountId: server.accountId('Gauvain'), armyId: 1000 + i, guildId: guild, post: `structure:${tower}`, arriveAt: T0, troops: 10 })
+      server.store.garrisons.put({
+        accountId: server.accountId('Gauvain'),
+        armyId: 1000 + i,
+        guildId: guild,
+        post: `structure:${tower}`,
+        arriveAt: T0,
+        troops: 10,
+      })
     }
     expect((await station(server, tokens.Morgane, { structure: tower }, { warrior: 10 })).data.error).toBe(
       `La garnison est au complet : ${GARRISON_MAX_ARMIES} armées au plus.`,
@@ -180,7 +183,9 @@ describe('les garnisons', () => {
   it('le fort est à l’abri tant qu’une tour tient ; il ne tombe qu’à la dernière victoire, une par intervalle', async () => {
     const server = testServer()
     const { tokens, guild, fort, tower } = await setting(server)
-    expect((await server.call('POST', '/api/war', { token: tokens.Arthur, body: { post: { structure: fort }, troops: { warrior: 100 } } })).data).toEqual({
+    expect(
+      (await server.call('POST', '/api/war', { token: tokens.Arthur, body: { post: { structure: fort }, troops: { warrior: 100 } } })).data,
+    ).toEqual({
       error: 'Le fort est à l’abri tant qu’une tour de sa guilde tient : abats-les d’abord.',
     })
     // La tour abattue, le fort est à portée : l'armée, restée devant, l'attaque d'où elle est.
@@ -256,11 +261,15 @@ describe('les garnisons', () => {
     server.wait(war.arriveAt - war.departAt + 2000)
     await server.call('GET', '/api/game', { token: tokens.Arthur })
     expect(server.store.garrisons.atPost(`place:${shrine}`)).toEqual([])
-    expect(server.chat(guild).some((text) => text.startsWith(`⚔️ Arthur [TBL] a vaincu notre garnison de ${getPlace(shrine)!.name}`))).toBe(true)
+    expect(server.chat(guild).some((text) => text.startsWith(`⚔️ Arthur [TBL] a vaincu notre garnison de ${getPlace(shrine)!.name}`))).toBe(
+      true,
+    )
     await wins(2)
     expect(progress()).toBe(2)
     // Un lieu que personne ne tient n'a pas de garnison à attaquer.
     const other = GEOGRAPHY.places.find((place) => place.kind === 'shrine' && place.id !== shrine)!.id
-    expect((await server.call('POST', '/api/war', { token: tokens.Arthur, body: { post: { place: other }, troops: { warrior: 10 } } })).status).toBe(409)
+    expect(
+      (await server.call('POST', '/api/war', { token: tokens.Arthur, body: { post: { place: other }, troops: { warrior: 10 } } })).status,
+    ).toBe(409)
   })
 })

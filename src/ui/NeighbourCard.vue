@@ -79,10 +79,10 @@ const respite = formatDuration(WAR_RESPITE_SECONDS * 1000)
     <p v-if="sheltered" class="reason">{{ sheltered }}</p>
     <template v-else>
       <p class="muted">
-        La bataille se joue d’un coup, à l’arrivée de ton armée : contre les troupes présentes dans la cité, les gardes
-        de ses Remparts et son dragon, avec les mêmes règles qu’un siège. Victorieuse, ton armée pille {{ plunderPercent }} %
-        de ce que son Entrepôt ne protège pas, autant qu’elle peut porter ; la cité est ensuite à l’abri des attaques
-        pendant {{ respite }}. Les bandes laissent passer une armée qui marche sur une cité.
+        La bataille se joue d’un coup, à l’arrivée de ton armée : contre les troupes présentes dans la cité, les gardes de ses Remparts et
+        son dragon, avec les mêmes règles qu’un siège. Victorieuse, ton armée pille {{ plunderPercent }} % de ce que son Entrepôt ne protège
+        pas, autant qu’elle peut porter ; la cité est ensuite à l’abri des attaques pendant {{ respite }}. Les bandes laissent passer une
+        armée qui marche sur une cité.
       </p>
       <SpySection
         :state="state"
@@ -125,5 +125,4 @@ const respite = formatDuration(WAR_RESPITE_SECONDS * 1000)
   font-size: 0.9rem;
   color: var(--ember);
 }
-
 </style>

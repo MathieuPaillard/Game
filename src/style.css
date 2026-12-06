@@ -1150,7 +1150,21 @@ svg.map text {
    renseigne s'anime encore : les combats (dégâts, coups, flammes, soins) et les alertes (siège, raid, armée
    encerclée). Les nuages, les fumées et les étincelles, qui ne sont que du décor, disparaissent. */
 :root[data-motion='light']
-  :is(.river-light, .campfire, .walker.walking, .swing, .hammer, .mana-glow, .busy, .festive, .breathe, .wobble, .zzz, .spot-ring, .chase-line) {
+  :is(
+    .river-light,
+    .campfire,
+    .walker.walking,
+    .swing,
+    .hammer,
+    .mana-glow,
+    .busy,
+    .festive,
+    .breathe,
+    .wobble,
+    .zzz,
+    .spot-ring,
+    .chase-line
+  ) {
   animation: none !important;
 }
 

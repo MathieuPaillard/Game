@@ -64,14 +64,7 @@ import {
   type GameState,
 } from '../src/game/rules.ts'
 import { guildLink, linkGuild } from './holy.ts'
-import {
-  MAX_STRUCTURE_RADIUS,
-  checkStructure,
-  getStructure,
-  isStructureKind,
-  standing,
-  territoryPlace,
-} from '../src/game/territory.ts'
+import { MAX_STRUCTURE_RADIUS, checkStructure, getStructure, isStructureKind, standing, territoryPlace } from '../src/game/territory.ts'
 import type { Store } from './db.ts'
 import type { Garrisons } from './garrisons.ts'
 import type { Guild, HelpRequest, Member } from './guildStore.ts'
@@ -159,7 +152,12 @@ export function guildRoutes(
     if (!research || research.endsAt > now) return guild
     const settled: Guild = { ...guild, techs: { ...guild.techs, [research.tech]: research.level }, research: null }
     guilds.saveGuild(settled, guildNameKey(settled.name))
-    guilds.addMessage(guild.id, null, `Recherche terminée : ${getGuildTech(research.tech).name}, niveau ${research.level}.`, research.endsAt)
+    guilds.addMessage(
+      guild.id,
+      null,
+      `Recherche terminée : ${getGuildTech(research.tech).name}, niveau ${research.level}.`,
+      research.endsAt,
+    )
     return settled
   }
 
@@ -329,7 +327,8 @@ export function guildRoutes(
     const mine = myGuild(c, now)
     if (mine instanceof Response) return mine
     const { member, guild } = mine
-    if (!can(member.rank, 'accept')) return c.json({ error: 'Seuls les Chevaliers, les Sénéchaux et le Suzerain répondent aux demandes.' }, 403)
+    if (!can(member.rank, 'accept'))
+      return c.json({ error: 'Seuls les Chevaliers, les Sénéchaux et le Suzerain répondent aux demandes.' }, 403)
     forgetOldRequests(now)
     const applicant = idParam(c.req.param('account'))
     const request = guilds.requestsFor(guild.id).find((r) => r.accountId === applicant)
@@ -583,10 +582,7 @@ export function guildRoutes(
     if (problem) return c.json({ error: problem }, 409)
     const level = (guild.techs[tech] ?? 0) + 1
     const research = { tech, level, startedAt: now, endsAt: now + guildTechDuration(level) }
-    guilds.saveGuild(
-      { ...guild, treasury: addResources(guild.treasury, guildTechCost(level), -1), research },
-      guildNameKey(guild.name),
-    )
+    guilds.saveGuild({ ...guild, treasury: addResources(guild.treasury, guildTechCost(level), -1), research }, guildNameKey(guild.name))
     // Chaque cité de la guilde saura, dès maintenant, à quelle heure ce niveau comptera pour elle.
     const link = guildLink({ ...guild.techs, [tech]: level }, store.holy.placesOf(guild.id))
     for (const other of guilds.members(guild.id)) {

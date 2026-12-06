@@ -371,7 +371,8 @@ function armyPosition(army: FieldArmy): Point {
   const fighting = placed.value.get(`army:${army.id}`)
   if (fighting) return fighting
   // Arrivée à sa garnison, elle se tient à côté de son poste, sans le cacher.
-  if (army.post && inGarrison(army, props.now)) return { x: army.post.place.x + GARRISON_OFFSET.x, y: army.post.place.y + GARRISON_OFFSET.y }
+  if (army.post && inGarrison(army, props.now))
+    return { x: army.post.place.x + GARRISON_OFFSET.x, y: army.post.place.y + GARRISON_OFFSET.y }
   const journey = army.war ?? army.post
   return journey ? warPosition(journey, props.now) : army.position
 }
@@ -420,11 +421,8 @@ watch(
 )
 onMounted(() => focus(props.selection))
 
-const selectedArmy = computed(() =>
-  props.selection?.kind === 'army' ? getArmy(props.state, props.selection.id) : undefined,
-)
-const isSelectedTarget = (target: Target) =>
-  props.selection?.kind === 'target' && sameTarget(props.selection.target, target)
+const selectedArmy = computed(() => (props.selection?.kind === 'army' ? getArmy(props.state, props.selection.id) : undefined))
+const isSelectedTarget = (target: Target) => props.selection?.kind === 'target' && sameTarget(props.selection.target, target)
 /** La cible que vise l'armée choisie : elle ressort sur la carte. */
 function isOrdered(target: Target): boolean {
   const order = selectedArmy.value?.order
@@ -531,21 +529,23 @@ const dangers = computed(() => {
 })
 
 const camps = computed(() =>
-  (lod.value === 'far' ? [] : props.state.camps.filter((camp) => shown(camp.position.x, camp.position.y) && explored(camp.position))).map((camp) => {
-    const target: Target = { type: 'camp', camp: camp.id }
-    const kind = getCampKind(camp.kind)
-    return {
-      key: camp.id,
-      target,
-      ...camp.position,
-      name: kind.name,
-      level: kind.level,
-      icon: monstersIcon(kind.defenders),
-      selected: isSelectedTarget(target) || isOrdered(target),
-      // Le cône du dragon vient de toucher ses défenseurs : la manche où il les a touchés, sinon null.
-      flames: campFlames(camp.id),
-    }
-  }),
+  (lod.value === 'far' ? [] : props.state.camps.filter((camp) => shown(camp.position.x, camp.position.y) && explored(camp.position))).map(
+    (camp) => {
+      const target: Target = { type: 'camp', camp: camp.id }
+      const kind = getCampKind(camp.kind)
+      return {
+        key: camp.id,
+        target,
+        ...camp.position,
+        name: kind.name,
+        level: kind.level,
+        icon: monstersIcon(kind.defenders),
+        selected: isSelectedTarget(target) || isOrdered(target),
+        // Le cône du dragon vient de toucher ses défenseurs : la manche où il les a touchés, sinon null.
+        flames: campFlames(camp.id),
+      }
+    },
+  ),
 )
 
 /** De très loin, les camps présents ne sont plus que des points, de la couleur de leur niveau. */
@@ -578,7 +578,12 @@ const territories = computed(() => {
   }
   return [...byGuild.entries()].map(([guild, list]) => {
     const colours = guild === props.guild ? OWN_LAND : OTHER_LANDS[guild % OTHER_LANDS.length]
-    const circle = (structure: MapStructure) => ({ key: structure.id, x: structure.x, y: structure.y, r: getStructure(structure.kind).radius })
+    const circle = (structure: MapStructure) => ({
+      key: structure.id,
+      x: structure.x,
+      y: structure.y,
+      r: getStructure(structure.kind).radius,
+    })
     const lands = list.filter((structure) => standing(structure, props.now)).map(circle)
     // Le rectangle qui contient toute sa terre : là où se dessine son bord, à travers son masque.
     const box = lands.length
@@ -717,11 +722,7 @@ const bands = computed(() => {
     const left = arrival === null ? null : Math.max(0, arrival - props.now)
     // Un raid : son état en quelques mots, sous son nom.
     const raidState =
-      siege && besieging
-        ? `Siège · manche ${siege.round + 1}`
-        : left === null
-          ? 'au combat'
-          : `arrive dans ${formatClock(left)}`
+      siege && besieging ? `Siège · manche ${siege.round + 1}` : left === null ? 'au combat' : `arrive dans ${formatClock(left)}`
     // Une bande qui a quitté sa ronde : elle poursuit une de tes armées, ou elle y retourne.
     const hunting = !battle && band.chase !== null && band.chase.army !== null
     const returning = !battle && band.chase !== null && band.chase.army === null
@@ -822,9 +823,7 @@ const scouts = computed(() =>
 // Les marches de guerre : le reste du chemin de tes armées qui marchent sur une autre cité, et celui des armées d'autres
 // joueurs qui marchent sur la tienne (elles, avec leur nom et leur compte à rebours).
 const warPaths = computed(() =>
-  props.state.armies.flatMap((army) =>
-    army.war && army.war.arriveAt > props.now ? [{ key: army.id, points: marchLeft(army.war) }] : [],
-  ),
+  props.state.armies.flatMap((army) => (army.war && army.war.arriveAt > props.now ? [{ key: army.id, points: marchLeft(army.war) }] : [])),
 )
 // Le reste du chemin de tes armées qui rejoignent leur garnison.
 const postPaths = computed(() =>
@@ -850,7 +849,10 @@ const enemies = computed(() => [
       points: left > 0 ? marchLeft(attack) : '',
       name,
       sublabel: left > 0 ? `arrive dans ${formatClock(left)}` : 'à tes portes',
-      label: left > 0 ? `L’armée ${of(name)} marche sur ta cité : elle arrive dans ${formatDuration(left)}` : `L’armée ${of(name)} est à tes portes`,
+      label:
+        left > 0
+          ? `L’armée ${of(name)} marche sur ta cité : elle arrive dans ${formatDuration(left)}`
+          : `L’armée ${of(name)} est à tes portes`,
     }
   }),
   // Les armées d'autres joueurs en marche sur les postes de ta guilde.
@@ -918,7 +920,14 @@ const shots = computed(() =>
   clashes.value
     .filter((clash) => clash.round > 0)
     .flatMap((clash) => {
-      const first = { key: `${clash.key}-aller`, round: clash.round, from: clash.from, to: clash.to, side: clash.side, family: clash.family }
+      const first = {
+        key: `${clash.key}-aller`,
+        round: clash.round,
+        from: clash.from,
+        to: clash.to,
+        side: clash.side,
+        family: clash.family,
+      }
       const side = clash.side === 'ally' ? ('foe' as const) : ('ally' as const)
       return [first, { key: `${clash.key}-retour`, round: clash.round, from: clash.to, to: clash.from, side, family: clash.back }]
     })
@@ -952,713 +961,703 @@ const battles = computed(() =>
     @area="area = $event"
   >
     <g :class="`lod-${lod}`">
-    <defs>
-      <!-- Les sillons des champs -->
-      <pattern id="world-crop" width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(-12)">
-        <rect width="18" height="18" class="crop-ground" />
-        <line x1="0" y1="9" x2="18" y2="9" class="crop-line" />
-      </pattern>
-      <!-- Les régions des Marches vont au-delà du bord : la carte les coupe -->
-      <clipPath id="world-map-clip">
-        <rect :width="WORLD_MAP.width" :height="WORLD_MAP.height" />
-      </clipPath>
-    </defs>
-    <!-- Le décor (seulement ce que montre la carte), et le sol de chaque région, de la couleur de son terrain -->
-    <MapGround id="world" :width="WORLD_MAP.width" :height="WORLD_MAP.height" :patches="decor.patches">
-      <template #terrain>
-        <g clip-path="url(#world-map-clip)">
-          <polygon
-            v-for="region in REGION_SHAPES"
-            :key="`region-${region.key}`"
-            :points="region.points"
-            class="region"
-            :class="region.terrain"
-          />
-        </g>
-      </template>
-    </MapGround>
-    <ellipse :cx="city.x" :cy="city.y" rx="260" ry="190" class="meadow" />
-    <!-- Les champs des plaines, les mares des marais, les buttes des collines, les pierres levées des terres anciennes -->
-    <rect
-      v-for="crop in decor.crops"
-      :key="`crop-${crop.key}`"
-      :x="crop.x - crop.w / 2"
-      :y="crop.y - crop.h / 2"
-      :width="crop.w"
-      :height="crop.h"
-      rx="6"
-      fill="url(#world-crop)"
-      class="crop"
-    />
-    <g v-for="pool in decor.pools" :key="`pool-${pool.key}`" aria-hidden="true">
-      <ellipse :cx="pool.x" :cy="pool.y" :rx="pool.w" :ry="pool.h" class="pool" />
-      <ellipse :cx="pool.x - pool.w * 0.2" :cy="pool.y - pool.h * 0.25" :rx="pool.w * 0.45" :ry="pool.h * 0.3" class="pool-shine" />
-      <path
-        v-if="lod === 'near'"
-        :d="`M ${pool.x + pool.w * 0.7} ${pool.y + 4} l -4 -22 M ${pool.x + pool.w * 0.78} ${pool.y + 2} l 2 -26 M ${pool.x + pool.w * 0.86} ${pool.y - 2} l 6 -20 M ${pool.x - pool.w * 0.8} ${pool.y + 2} l -3 -18 M ${pool.x - pool.w * 0.72} ${pool.y + 4} l 3 -22`"
-        class="reeds"
+      <defs>
+        <!-- Les sillons des champs -->
+        <pattern id="world-crop" width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(-12)">
+          <rect width="18" height="18" class="crop-ground" />
+          <line x1="0" y1="9" x2="18" y2="9" class="crop-line" />
+        </pattern>
+        <!-- Les régions des Marches vont au-delà du bord : la carte les coupe -->
+        <clipPath id="world-map-clip">
+          <rect :width="WORLD_MAP.width" :height="WORLD_MAP.height" />
+        </clipPath>
+      </defs>
+      <!-- Le décor (seulement ce que montre la carte), et le sol de chaque région, de la couleur de son terrain -->
+      <MapGround id="world" :width="WORLD_MAP.width" :height="WORLD_MAP.height" :patches="decor.patches">
+        <template #terrain>
+          <g clip-path="url(#world-map-clip)">
+            <polygon
+              v-for="region in REGION_SHAPES"
+              :key="`region-${region.key}`"
+              :points="region.points"
+              class="region"
+              :class="region.terrain"
+            />
+          </g>
+        </template>
+      </MapGround>
+      <ellipse :cx="city.x" :cy="city.y" rx="260" ry="190" class="meadow" />
+      <!-- Les champs des plaines, les mares des marais, les buttes des collines, les pierres levées des terres anciennes -->
+      <rect
+        v-for="crop in decor.crops"
+        :key="`crop-${crop.key}`"
+        :x="crop.x - crop.w / 2"
+        :y="crop.y - crop.h / 2"
+        :width="crop.w"
+        :height="crop.h"
+        rx="6"
+        fill="url(#world-crop)"
+        class="crop"
       />
-    </g>
-    <g v-for="mound in decor.mounds" :key="`mound-${mound.key}`" aria-hidden="true">
-      <polygon :points="mountainPoints(mound)" class="mound" />
-      <polygon :points="mountainLight(mound)" class="mound-light" />
-    </g>
-    <g v-for="stones in decor.stones" :key="`stones-${stones.key}`" :transform="`translate(${stones.x} ${stones.y})`" aria-hidden="true">
-      <ellipse :rx="stones.w * 0.6" :ry="stones.h * 0.22" cy="2" class="shade" />
-      <rect :x="-stones.w / 2" :y="-stones.h" width="12" :height="stones.h" rx="5" class="standing-stone" />
-      <rect x="-6" :y="-stones.h * 1.25" width="13" :height="stones.h * 1.25" rx="5" class="standing-stone" />
-      <rect :x="stones.w / 2 - 12" :y="-stones.h * 0.8" width="12" :height="stones.h * 0.8" rx="5" class="standing-stone" />
-    </g>
-    <!-- Les barrières de montagnes, que rien ne traverse, et les grands campements dans leurs cirques -->
-    <circle
-      v-for="camp in encampments"
-      :key="`cirque-${camp.key}`"
-      :cx="camp.center.x"
-      :cy="camp.center.y"
-      :r="camp.radius"
-      class="cirque"
-    />
-    <!-- Les massifs se chevauchent : leur contour d'abord, puis leur roche, pour qu'ils ne fassent qu'un.
+      <g v-for="pool in decor.pools" :key="`pool-${pool.key}`" aria-hidden="true">
+        <ellipse :cx="pool.x" :cy="pool.y" :rx="pool.w" :ry="pool.h" class="pool" />
+        <ellipse :cx="pool.x - pool.w * 0.2" :cy="pool.y - pool.h * 0.25" :rx="pool.w * 0.45" :ry="pool.h * 0.3" class="pool-shine" />
+        <path
+          v-if="lod === 'near'"
+          :d="`M ${pool.x + pool.w * 0.7} ${pool.y + 4} l -4 -22 M ${pool.x + pool.w * 0.78} ${pool.y + 2} l 2 -26 M ${pool.x + pool.w * 0.86} ${pool.y - 2} l 6 -20 M ${pool.x - pool.w * 0.8} ${pool.y + 2} l -3 -18 M ${pool.x - pool.w * 0.72} ${pool.y + 4} l 3 -22`"
+          class="reeds"
+        />
+      </g>
+      <g v-for="mound in decor.mounds" :key="`mound-${mound.key}`" aria-hidden="true">
+        <polygon :points="mountainPoints(mound)" class="mound" />
+        <polygon :points="mountainLight(mound)" class="mound-light" />
+      </g>
+      <g v-for="stones in decor.stones" :key="`stones-${stones.key}`" :transform="`translate(${stones.x} ${stones.y})`" aria-hidden="true">
+        <ellipse :rx="stones.w * 0.6" :ry="stones.h * 0.22" cy="2" class="shade" />
+        <rect :x="-stones.w / 2" :y="-stones.h" width="12" :height="stones.h" rx="5" class="standing-stone" />
+        <rect x="-6" :y="-stones.h * 1.25" width="13" :height="stones.h * 1.25" rx="5" class="standing-stone" />
+        <rect :x="stones.w / 2 - 12" :y="-stones.h * 0.8" width="12" :height="stones.h * 0.8" rx="5" class="standing-stone" />
+      </g>
+      <!-- Les barrières de montagnes, que rien ne traverse, et les grands campements dans leurs cirques -->
+      <circle
+        v-for="camp in encampments"
+        :key="`cirque-${camp.key}`"
+        :cx="camp.center.x"
+        :cy="camp.center.y"
+        :r="camp.radius"
+        class="cirque"
+      />
+      <!-- Les massifs se chevauchent : leur contour d'abord, puis leur roche, pour qu'ils ne fassent qu'un.
          Les crêtes des Marches dépassent du bord de la carte, qui les coupe. -->
-    <g clip-path="url(#world-map-clip)">
-      <polygon v-for="massif in decor.massifs" :key="`massif-edge-${massif.key}`" :points="massif.points" class="massif-edge" />
-      <polygon v-for="massif in decor.massifs" :key="`massif-${massif.key}`" :points="massif.points" class="massif" />
-      <!-- Les sommets, rangée par rangée (de la plus haute à la plus basse) : la roche, le versant éclairé, la neige -->
-      <g v-for="row in decor.peaks" :key="`peaks-${row.key}`" aria-hidden="true">
-        <path :d="row.rock" class="rock" />
-        <path :d="row.light" class="rock-light" />
-        <path :d="row.snow" class="snow" />
+      <g clip-path="url(#world-map-clip)">
+        <polygon v-for="massif in decor.massifs" :key="`massif-edge-${massif.key}`" :points="massif.points" class="massif-edge" />
+        <polygon v-for="massif in decor.massifs" :key="`massif-${massif.key}`" :points="massif.points" class="massif" />
+        <!-- Les sommets, rangée par rangée (de la plus haute à la plus basse) : la roche, le versant éclairé, la neige -->
+        <g v-for="row in decor.peaks" :key="`peaks-${row.key}`" aria-hidden="true">
+          <path :d="row.rock" class="rock" />
+          <path :d="row.light" class="rock-light" />
+          <path :d="row.snow" class="snow" />
+        </g>
       </g>
-    </g>
-    <template v-for="camp in encampments" :key="`gate-${camp.key}`">
-      <g
-        class="gate"
-        role="img"
-        :aria-label="camp.open ? `${camp.name} : porte ouverte` : `${camp.name} : porte fermée, il faut sa clef`"
-      >
-        <polygon v-if="!camp.open" :points="camp.gate" class="gate-door" />
-        <MapEmoji v-if="lod !== 'far'" class="emoji" :icon="camp.open ? '🔓' : '🔒'" :size="30" :x="camp.middle.x" :y="camp.middle.y" />
-      </g>
-      <!-- Son nom, sur la crête au-dessus du cirque, où rien ne le cache (pas de très loin) -->
-      <template v-if="lod !== 'far'">
-        <text class="map-label encampment-name" :x="camp.center.x" :y="camp.center.y - camp.radius - 34">
-          {{ camp.name }}
-        </text>
-        <text v-if="camp.back !== null" class="map-sublabel" :x="camp.center.x" :y="camp.center.y - camp.radius - 8">
-          Se repeuple dans {{ formatClock(camp.back) }}
-        </text>
+      <template v-for="camp in encampments" :key="`gate-${camp.key}`">
+        <g
+          class="gate"
+          role="img"
+          :aria-label="camp.open ? `${camp.name} : porte ouverte` : `${camp.name} : porte fermée, il faut sa clef`"
+        >
+          <polygon v-if="!camp.open" :points="camp.gate" class="gate-door" />
+          <MapEmoji v-if="lod !== 'far'" class="emoji" :icon="camp.open ? '🔓' : '🔒'" :size="30" :x="camp.middle.x" :y="camp.middle.y" />
+        </g>
+        <!-- Son nom, sur la crête au-dessus du cirque, où rien ne le cache (pas de très loin) -->
+        <template v-if="lod !== 'far'">
+          <text class="map-label encampment-name" :x="camp.center.x" :y="camp.center.y - camp.radius - 34">
+            {{ camp.name }}
+          </text>
+          <text v-if="camp.back !== null" class="map-sublabel" :x="camp.center.x" :y="camp.center.y - camp.radius - 8">
+            Se repeuple dans {{ formatClock(camp.back) }}
+          </text>
+        </template>
       </template>
-    </template>
-    <!-- Ce que voit la tour de guet de chaque grand campement : les armées qui y entrent mettent ses patrouilles en alerte -->
-    <circle v-for="tower in towers" :key="`watch-${tower.key}`" :cx="tower.x" :cy="tower.y" :r="WATCH_RADIUS" class="watch-zone" />
-    <!-- Les rondes des bandes -->
-    <polygon v-for="band in patrols" :key="`loop-${band.key}`" :points="band.loop" class="patrol" />
+      <!-- Ce que voit la tour de guet de chaque grand campement : les armées qui y entrent mettent ses patrouilles en alerte -->
+      <circle v-for="tower in towers" :key="`watch-${tower.key}`" :cx="tower.x" :cy="tower.y" :r="WATCH_RADIUS" class="watch-zone" />
+      <!-- Les rondes des bandes -->
+      <polygon v-for="band in patrols" :key="`loop-${band.key}`" :points="band.loop" class="patrol" />
 
-    <!-- De très loin, les camps ne sont plus que des points, de la couleur de leur niveau (un chemin par niveau) -->
-    <g v-if="lod === 'far'" class="steady" aria-hidden="true">
-      <path v-for="dots in campDotPaths" :key="`camp-halo-${dots.level}`" :d="dots.d" class="camp-dot-halo" />
-      <path v-for="dots in campDotPaths" :key="`camp-dot-${dots.level}`" :d="dots.d" class="camp-dot" :class="`level-${dots.level}`" />
-    </g>
+      <!-- De très loin, les camps ne sont plus que des points, de la couleur de leur niveau (un chemin par niveau) -->
+      <g v-if="lod === 'far'" class="steady" aria-hidden="true">
+        <path v-for="dots in campDotPaths" :key="`camp-halo-${dots.level}`" :d="dots.d" class="camp-dot-halo" />
+        <path v-for="dots in campDotPaths" :key="`camp-dot-${dots.level}`" :d="dots.d" class="camp-dot" :class="`level-${dots.level}`" />
+      </g>
 
-    <!-- Le territoire des guildes : la terre de leurs bâtiments finis (le bord d'abord, puis l'intérieur, pour que
+      <!-- Le territoire des guildes : la terre de leurs bâtiments finis (le bord d'abord, puis l'intérieur, pour que
          les cercles d'une même guilde ne fassent qu'un), et en pointillés celle des chantiers -->
-    <g v-for="land in territories" :key="`territory-${land.key}`" class="territory" :style="land.style" aria-hidden="true">
-      <template v-if="land.box">
-        <mask :id="`land-edge-${land.key}`" maskUnits="userSpaceOnUse" v-bind="land.box">
-          <circle v-for="c in land.lands" :key="`out-${c.key}`" :cx="c.x" :cy="c.y" :r="c.r" fill="white" />
-          <circle v-for="c in land.lands" :key="`in-${c.key}`" :cx="c.x" :cy="c.y" :r="c.r - 12" fill="black" />
-        </mask>
-        <g class="territory-area">
-          <circle v-for="c in land.lands" :key="`fill-${c.key}`" :cx="c.x" :cy="c.y" :r="c.r" class="territory-fill" />
-        </g>
-        <rect v-bind="land.box" :mask="`url(#land-edge-${land.key})`" class="territory-edge" />
-      </template>
-      <circle v-for="c in land.plans" :key="`plan-${c.key}`" :cx="c.x" :cy="c.y" :r="c.r" class="territory-plan" />
-    </g>
-    <!-- La terre qu'aurait ce qu'on veut bâtir à l'endroit choisi -->
-    <g v-if="preview" :transform="`translate(${preview.x} ${preview.y})`" class="preview" aria-hidden="true">
-      <circle :r="preview.radius" class="preview-land" />
-      <MapEmoji class="emoji preview-icon" :icon="preview.icon" :size="56" />
-    </g>
-
-    <!-- De très loin, les cités des autres joueurs ne sont plus que des points ; celles de ta guilde, en vert -->
-    <g v-if="neighbourDots" class="steady" aria-hidden="true">
-      <path :d="neighbourDots.others + neighbourDots.allies" class="neighbour-dot-halo" />
-      <path :d="neighbourDots.others" class="neighbour-dot" />
-      <path :d="neighbourDots.allies" class="neighbour-dot allied" />
-    </g>
-
-    <!-- Les lieux saints : toucher l'un d'eux ouvre sa fiche, d'où l'on attaque ses gardiens -->
-    <g
-      v-for="place in places"
-      :key="`place-${place.id}`"
-      :transform="`translate(${place.position.x} ${place.position.y})`"
-      class="spot place"
-      :class="{ selected: place.selected }"
-      role="button"
-      tabindex="0"
-      :aria-label="`${place.name} : un lieu saint${place.holder ? `, tenu par ${place.holder.name}` : ', tenu par ses gardiens'}${place.garrison ? `, gardé par ${plural(place.garrison, 'armée')}` : ''}`"
-      :aria-pressed="place.selected"
-      :data-target="JSON.stringify(place.target)"
-      @click.stop="select({ kind: 'target', target: place.target })"
-      @keydown.enter.prevent="select({ kind: 'target', target: place.target })"
-      @keydown.space.prevent="select({ kind: 'target', target: place.target })"
-    >
-      <g class="far-scale steady">
-        <ellipse class="place-base" rx="70" ry="26" cy="30" />
-        <ellipse v-if="place.colour" class="place-holder" rx="78" ry="30" cy="30" :style="{ stroke: place.colour }" />
-        <ellipse class="spot-ring" rx="88" ry="36" cy="30" />
-        <MapEmoji class="emoji" :icon="place.icon" :size="place.kind === 'shrine' ? 64 : 84" />
-        <MapEmoji v-if="place.holder" class="emoji" :icon="place.holder.emblem" :size="32" :x="54" :y="-34" />
-        <MapEmoji v-if="place.flames !== null" :key="`place-burned-${place.flames}`" class="emoji flame-burst" icon="🔥" :size="56" />
-        <!-- Sa garnison : le nombre de ses armées -->
-        <g v-if="place.garrison > 0" transform="translate(-56 -34)">
-          <circle r="17" class="badge garrison-badge" />
-          <text class="badge-text">{{ place.garrison }}</text>
-        </g>
-        <template v-if="lod === 'near'">
-          <text class="map-label" y="74">{{ place.name }}</text>
-          <text v-if="place.holder" class="map-sublabel place-holder-name" :class="{ allied: place.ours }" y="98">
-            [{{ place.holder.tag }}] {{ place.holder.name }}
-          </text>
+      <g v-for="land in territories" :key="`territory-${land.key}`" class="territory" :style="land.style" aria-hidden="true">
+        <template v-if="land.box">
+          <mask :id="`land-edge-${land.key}`" maskUnits="userSpaceOnUse" v-bind="land.box">
+            <circle v-for="c in land.lands" :key="`out-${c.key}`" :cx="c.x" :cy="c.y" :r="c.r" fill="white" />
+            <circle v-for="c in land.lands" :key="`in-${c.key}`" :cx="c.x" :cy="c.y" :r="c.r - 12" fill="black" />
+          </mask>
+          <g class="territory-area">
+            <circle v-for="c in land.lands" :key="`fill-${c.key}`" :cx="c.x" :cy="c.y" :r="c.r" class="territory-fill" />
+          </g>
+          <rect v-bind="land.box" :mask="`url(#land-edge-${land.key})`" class="territory-edge" />
         </template>
+        <circle v-for="c in land.plans" :key="`plan-${c.key}`" :cx="c.x" :cy="c.y" :r="c.r" class="territory-plan" />
       </g>
-    </g>
+      <!-- La terre qu'aurait ce qu'on veut bâtir à l'endroit choisi -->
+      <g v-if="preview" :transform="`translate(${preview.x} ${preview.y})`" class="preview" aria-hidden="true">
+        <circle :r="preview.radius" class="preview-land" />
+        <MapEmoji class="emoji preview-icon" :icon="preview.icon" :size="56" />
+      </g>
 
-    <!-- Les arbres, de près ; les bosquets d'une pièce, d'assez loin -->
-    <g v-for="tree in decor.trees" :key="`tree-${tree.key}`" aria-hidden="true">
-      <ellipse :cx="tree.x + 5" :cy="tree.y + 20 * tree.w" :rx="16 * tree.w" :ry="6 * tree.w" class="shade" />
-      <MapEmoji class="emoji" :icon="tree.icon" :size="44 * tree.w" :x="tree.x" :y="tree.y" />
-    </g>
-    <g v-for="grove in decor.groves" :key="`grove-${grove.key}`" aria-hidden="true">
-      <ellipse :cx="grove.x" :cy="grove.y + 6" :rx="grove.w + 26" :ry="(grove.w + 26) * 0.62" class="grove" />
-      <ellipse :cx="grove.x - 8" :cy="grove.y" :rx="(grove.w + 26) * 0.7" :ry="(grove.w + 26) * 0.42" class="grove-light" />
-    </g>
+      <!-- De très loin, les cités des autres joueurs ne sont plus que des points ; celles de ta guilde, en vert -->
+      <g v-if="neighbourDots" class="steady" aria-hidden="true">
+        <path :d="neighbourDots.others + neighbourDots.allies" class="neighbour-dot-halo" />
+        <path :d="neighbourDots.others" class="neighbour-dot" />
+        <path :d="neighbourDots.allies" class="neighbour-dot allied" />
+      </g>
 
-    <!-- La brume de guerre, sur les terres encore inexplorées : une image adoucie, ou à défaut des rectangles -->
-    <image
-      v-if="fogHref"
-      :href="fogHref"
-      x="0"
-      y="0"
-      :width="FOG_SIZE"
-      :height="FOG_SIZE"
-      preserveAspectRatio="none"
-      class="fog"
-      aria-hidden="true"
-    />
-    <g v-else class="fog" aria-hidden="true">
-      <rect v-for="run in fogRects" :key="`fog-${run.x}-${run.y}`" :x="run.x" :y="run.y" :width="run.width" :height="FOG_CELL" class="fog-run" />
-    </g>
-
-    <!-- Par-dessus la brume, ce qui vient vers toi ou part de chez toi : le chemin des raids jusqu'à la cité, celui de
-         tes armées vers une autre cité ou leur garnison, celui des armées qui marchent sur ta cité, et de tes éclaireurs -->
-    <line
-      v-for="raid in raids"
-      :key="`path-${raid.key}`"
-      :x1="raid.x"
-      :y1="raid.y"
-      :x2="city.x"
-      :y2="city.y"
-      class="raid-path"
-    />
-    <polyline v-for="path in warPaths" :key="`war-${path.key}`" :points="path.points" class="war-path" />
-    <polyline v-for="path in postPaths" :key="`post-${path.key}`" :points="path.points" class="post-path" />
-    <polyline v-for="enemy in enemies" v-show="enemy.points" :key="`enemy-path-${enemy.key}`" :points="enemy.points" class="raid-path enemy-path" />
-    <polyline v-for="scout in scouts" v-show="scout.points" :key="`scout-path-${scout.key}`" :points="scout.points" class="scout-path" />
-
-    <!-- Les noms des régions explorées (et de leur zone), vus d'assez loin : ils gardent leur taille à l'écran -->
-    <template v-if="lod !== 'near'">
-      <text
-        v-for="region in regionNames"
-        :key="`region-name-${region.key}`"
-        :x="region.label.x"
-        :y="region.label.y"
-        class="region-name steady"
+      <!-- Les lieux saints : toucher l'un d'eux ouvre sa fiche, d'où l'on attaque ses gardiens -->
+      <g
+        v-for="place in places"
+        :key="`place-${place.id}`"
+        :transform="`translate(${place.position.x} ${place.position.y})`"
+        class="spot place"
+        :class="{ selected: place.selected }"
+        role="button"
+        tabindex="0"
+        :aria-label="`${place.name} : un lieu saint${place.holder ? `, tenu par ${place.holder.name}` : ', tenu par ses gardiens'}${place.garrison ? `, gardé par ${plural(place.garrison, 'armée')}` : ''}`"
+        :aria-pressed="place.selected"
+        :data-target="JSON.stringify(place.target)"
+        @click.stop="select({ kind: 'target', target: place.target })"
+        @keydown.enter.prevent="select({ kind: 'target', target: place.target })"
+        @keydown.space.prevent="select({ kind: 'target', target: place.target })"
       >
-        {{ region.name }}
-        <tspan v-if="region.zone !== region.name" :x="region.label.x" dy="1.25em" class="zone-name">{{ region.zone }}</tspan>
-      </text>
-    </template>
-
-    <!-- Le chemin : de l'armée vers son but, ou de la cité vers la cible choisie -->
-    <polyline v-if="routeLine" :points="routeLine.points" class="route" :class="{ aiming: aim, blocked: routeLine.blocked }" />
-    <g v-if="goal" :transform="`translate(${goal.x} ${goal.y})`" class="goal" aria-hidden="true">
-      <circle r="14" class="plan-mark" />
-      <circle r="4" class="plan-dot" />
-    </g>
-
-    <!-- La cité : la toucher y fait entrer, ou y fait rentrer l'armée choisie -->
-    <g
-      class="spot city"
-      :class="{ selected: isOrdered(CITY_TARGET) }"
-      :transform="`translate(${city.x} ${city.y})`"
-      role="button"
-      tabindex="0"
-      :aria-label="selectedArmy ? `${cityName} : y faire rentrer ton armée` : `${cityName} : entrer dans la cité`"
-      :data-target="JSON.stringify(CITY_TARGET)"
-      @click.stop="select({ kind: 'target', target: CITY_TARGET })"
-      @keydown.enter.prevent="select({ kind: 'target', target: CITY_TARGET })"
-      @keydown.space.prevent="select({ kind: 'target', target: CITY_TARGET })"
-    >
-      <g class="far-scale steady">
-        <ellipse class="spot-base" rx="84" ry="32" cy="46" />
-        <ellipse class="spot-ring" rx="96" ry="40" cy="46" />
-        <g :key="`city-${cityFight?.round ?? 0}`" :class="{ hit: (cityFight?.round ?? 0) > 0 }">
-          <MapEmoji class="emoji" icon="🏰" :size="104" />
+        <g class="far-scale steady">
+          <ellipse class="place-base" rx="70" ry="26" cy="30" />
+          <ellipse v-if="place.colour" class="place-holder" rx="78" ry="30" cy="30" :style="{ stroke: place.colour }" />
+          <ellipse class="spot-ring" rx="88" ry="36" cy="30" />
+          <MapEmoji class="emoji" :icon="place.icon" :size="place.kind === 'shrine' ? 64 : 84" />
+          <MapEmoji v-if="place.holder" class="emoji" :icon="place.holder.emblem" :size="32" :x="54" :y="-34" />
+          <MapEmoji v-if="place.flames !== null" :key="`place-burned-${place.flames}`" class="emoji flame-burst" icon="🔥" :size="56" />
+          <!-- Sa garnison : le nombre de ses armées -->
+          <g v-if="place.garrison > 0" transform="translate(-56 -34)">
+            <circle r="17" class="badge garrison-badge" />
+            <text class="badge-text">{{ place.garrison }}</text>
+          </g>
+          <template v-if="lod === 'near'">
+            <text class="map-label" y="74">{{ place.name }}</text>
+            <text v-if="place.holder" class="map-sublabel place-holder-name" :class="{ allied: place.ours }" y="98">
+              [{{ place.holder.tag }}] {{ place.holder.name }}
+            </text>
+          </template>
         </g>
-        <text class="map-label" y="100">{{ cityName }}</text>
-        <template v-if="cityFight">
-          <HealthBar :ratio="cityFight.ratio" :y="-78" :width="96" />
-          <text v-if="cityFight.taken > 0" :key="`city-taken-${cityFight.round}`" class="float-damage ally" y="-96">
-            −{{ formatShort(cityFight.taken) }}
-          </text>
-          <text v-if="cityFight.healed > 0" :key="`city-healed-${cityFight.round}`" class="float-damage heal" y="-120">
-            +{{ formatShort(cityFight.healed) }}
-          </text>
-          <MapEmoji
-            v-if="cityFight.spells"
-            :key="`city-spells-${cityFight.round}`"
-            class="emoji spell-burst"
-            icon="✨"
-            :size="32"
-            :x="-70"
-            :y="-40"
-          />
-        </template>
       </g>
-    </g>
 
-    <!-- Les cités des autres joueurs : on les touche pour voir qui y vit (sans pouvoir encore les attaquer) -->
-    <g
-      v-for="other in neighbourCities"
-      :key="`neighbour-${other.key}`"
-      class="spot neighbour"
-      :class="{ selected: other.selected, allied: other.allied }"
-      :transform="`translate(${other.x} ${other.y})`"
-      role="button"
-      tabindex="0"
-      :aria-label="`Cité de ${other.name}${other.guild ? `, guilde ${other.guild.name}` : ''}, Château niveau ${other.castle}`"
-      :aria-pressed="other.selected"
-      @click.stop="select({ kind: 'neighbour', id: other.key })"
-      @keydown.enter.prevent="select({ kind: 'neighbour', id: other.key })"
-      @keydown.space.prevent="select({ kind: 'neighbour', id: other.key })"
-    >
-      <ellipse class="spot-base neighbour-base" rx="60" ry="23" cy="34" />
-      <ellipse class="spot-ring" rx="72" ry="30" cy="34" />
-      <MapEmoji class="emoji" icon="🏰" :size="76" />
-      <g transform="translate(40 -30)">
-        <circle r="15" class="badge neighbour-badge" />
-        <text class="badge-text">{{ other.castle }}</text>
+      <!-- Les arbres, de près ; les bosquets d'une pièce, d'assez loin -->
+      <g v-for="tree in decor.trees" :key="`tree-${tree.key}`" aria-hidden="true">
+        <ellipse :cx="tree.x + 5" :cy="tree.y + 20 * tree.w" :rx="16 * tree.w" :ry="6 * tree.w" class="shade" />
+        <MapEmoji class="emoji" :icon="tree.icon" :size="44 * tree.w" :x="tree.x" :y="tree.y" />
       </g>
-      <MapEmoji v-if="other.guild" class="emoji" :icon="other.guild.emblem" :size="26" :x="-40" :y="-30" />
-      <text v-if="lod === 'near'" class="map-label neighbour-name" y="74">
-        <tspan v-if="other.guild" class="neighbour-tag">[{{ other.guild.tag }}] </tspan>{{ other.name }}
-      </text>
-    </g>
-
-    <!-- L'endroit choisi, pour y bâtir ou s'y installer -->
-    <g v-if="placeMark" :transform="`translate(${placeMark.x} ${placeMark.y})`" class="goal" aria-hidden="true">
-      <circle r="14" class="plan-mark" />
-      <circle r="4" class="plan-dot" />
-    </g>
-
-    <!-- Les gisements -->
-    <g
-      v-for="node in nodes"
-      :key="node.key"
-      class="spot node"
-      :class="{ selected: node.selected }"
-      :transform="`translate(${node.x} ${node.y})`"
-      role="button"
-      tabindex="0"
-      :aria-label="`${node.name}, niveau ${node.level}, ${node.remaining} à récolter`"
-      :aria-pressed="node.selected"
-      :data-target="JSON.stringify(node.target)"
-      @click.stop="select({ kind: 'target', target: node.target })"
-      @keydown.enter.prevent="select({ kind: 'target', target: node.target })"
-      @keydown.space.prevent="select({ kind: 'target', target: node.target })"
-    >
-      <ellipse class="spot-base node-base" rx="38" ry="15" cy="22" />
-      <ellipse class="spot-ring" rx="48" ry="21" cy="22" />
-      <MapEmoji class="emoji" :icon="node.icon" :size="44" />
-      <g transform="translate(28 -24)">
-        <circle r="14" class="badge" />
-        <text class="badge-text">{{ node.level }}</text>
+      <g v-for="grove in decor.groves" :key="`grove-${grove.key}`" aria-hidden="true">
+        <ellipse :cx="grove.x" :cy="grove.y + 6" :rx="grove.w + 26" :ry="(grove.w + 26) * 0.62" class="grove" />
+        <ellipse :cx="grove.x - 8" :cy="grove.y" :rx="(grove.w + 26) * 0.7" :ry="(grove.w + 26) * 0.42" class="grove-light" />
       </g>
-      <MapEmoji v-if="node.busy" class="emoji" icon="⛏️" :size="24" :x="-30" :y="-24" />
-      <!-- D'assez loin, plus de noms sous les camps, les gisements et les bandes : on ne les lirait plus -->
-      <template v-if="lod !== 'mid'">
-        <text class="map-label" y="52">{{ node.name }}</text>
-        <text class="map-sublabel" y="74">{{ node.remaining }}</text>
-      </template>
-    </g>
 
-    <!-- Les camps -->
-    <g
-      v-for="camp in camps"
-      :key="camp.key"
-      class="spot camp"
-      :class="{ selected: camp.selected }"
-      :transform="`translate(${camp.x} ${camp.y})`"
-      role="button"
-      tabindex="0"
-      :aria-label="`${camp.name}, camp de niveau ${camp.level}`"
-      :aria-pressed="camp.selected"
-      :data-target="JSON.stringify(camp.target)"
-      @click.stop="select({ kind: 'target', target: camp.target })"
-      @keydown.enter.prevent="select({ kind: 'target', target: camp.target })"
-      @keydown.space.prevent="select({ kind: 'target', target: camp.target })"
-    >
-      <ellipse class="spot-base camp-base" rx="66" ry="26" cy="32" />
-      <ellipse class="spot-ring" rx="78" ry="33" cy="32" />
-      <!-- Son feu de camp vacille de près ; d'assez loin, il reste immobile (on ne verrait pas la flamme bouger,
-           et animer des dizaines de feux occuperait le téléphone sans cesse) -->
-      <MapEmoji
-        class="emoji"
-        :class="{ campfire: lod === 'near' }"
-        icon="🔥"
-        :size="26"
-        :x="-58"
-        :y="22"
+      <!-- La brume de guerre, sur les terres encore inexplorées : une image adoucie, ou à défaut des rectangles -->
+      <image
+        v-if="fogHref"
+        :href="fogHref"
+        x="0"
+        y="0"
+        :width="FOG_SIZE"
+        :height="FOG_SIZE"
+        preserveAspectRatio="none"
+        class="fog"
         aria-hidden="true"
       />
-      <MapEmoji class="emoji camp-icon" :icon="camp.icon" :size="70" />
-      <MapEmoji v-if="camp.flames !== null" :key="`camp-burned-${camp.flames}`" class="emoji flame-burst" icon="🔥" :size="56" />
-      <template v-if="lod !== 'mid'">
-        <text class="map-label" y="74">{{ camp.name }}</text>
-        <text class="map-sublabel" y="98">Niveau {{ camp.level }}</text>
-      </template>
-    </g>
-
-    <!-- Les pièges déclenchés du grand campement -->
-    <g
-      v-for="trap in sprungTraps"
-      :key="`trap-${trap.key}`"
-      :transform="`translate(${trap.x} ${trap.y})`"
-      class="trap"
-      role="img"
-      aria-label="Piège déclenché : désarmé jusqu’au repeuplement du campement"
-    >
-      <circle r="22" class="trap-base" />
-      <MapEmoji class="emoji" icon="🪤" :size="28" />
-    </g>
-
-    <!-- Ce que voit chaque bande en patrouille, et la zone d'aggro des chefs et des raids : sous les
-         poursuites, pour qu'elles restent nettes -->
-    <g
-      v-for="band in bands"
-      :key="`zone-${band.key}`"
-      class="mover zone"
-      :class="{ raid: band.raid }"
-      :style="{ transform: `translate(${band.x}px, ${band.y}px)` }"
-      aria-hidden="true"
-    >
-      <circle
-        :r="band.radius"
-        class="aggro"
-        :class="{ danger: band.danger, faint: band.faint && !band.danger && !band.selected }"
-      />
-    </g>
-
-    <!-- Les poursuites : la bande court vers l'armée qu'elle a repérée (le trait file vers l'armée) -->
-    <g v-for="chase in chases" :key="`chase-${chase.key}`" aria-hidden="true">
-      <line :x1="chase.from.x" :y1="chase.from.y" :x2="chase.to.x" :y2="chase.to.y" class="chase-halo" />
-      <line :x1="chase.from.x" :y1="chase.from.y" :x2="chase.to.x" :y2="chase.to.y" class="chase-line" />
-    </g>
-
-    <!-- Qui frappe qui, dans chaque mêlée -->
-    <line
-      v-for="clash in clashes"
-      :key="`clash-${clash.key}`"
-      :x1="clash.from.x"
-      :y1="clash.from.y"
-      :x2="clash.to.x"
-      :y2="clash.to.y"
-      class="clash"
-      aria-hidden="true"
-    />
-
-    <!-- Les forts et les tours des guildes : les toucher ouvre leur fiche -->
-    <g
-      v-for="spot in structureSpots"
-      :key="`structure-${spot.key}`"
-      class="spot structure"
-      :class="{ selected: spot.selected, allied: spot.allied, building: spot.building }"
-      :transform="`translate(${spot.x} ${spot.y})`"
-      role="button"
-      tabindex="0"
-      :aria-label="`${spot.name}, de la guilde ${spot.guildName}${spot.building ? ', en chantier' : ''}${spot.garrison ? `, gardé par ${plural(spot.garrison, 'armée')}` : ''}`"
-      :aria-pressed="spot.selected"
-      @click.stop="select({ kind: 'structure', id: spot.key })"
-      @keydown.enter.prevent="select({ kind: 'structure', id: spot.key })"
-      @keydown.space.prevent="select({ kind: 'structure', id: spot.key })"
-    >
-      <ellipse class="spot-base structure-base" :rx="spot.fort ? 56 : 40" :ry="spot.fort ? 21 : 15" :cy="spot.fort ? 30 : 22" />
-      <ellipse class="spot-ring" :rx="spot.fort ? 68 : 50" :ry="spot.fort ? 28 : 21" :cy="spot.fort ? 30 : 22" />
-      <MapEmoji class="emoji structure-icon" :icon="spot.icon" :size="spot.fort ? 72 : 54" />
-      <MapEmoji class="emoji" :icon="spot.emblem" :size="24" :x="spot.fort ? 38 : 28" :y="spot.fort ? -30 : -24" />
-      <MapEmoji v-if="spot.building" class="emoji" icon="🔨" :size="24" :x="spot.fort ? -38 : -28" :y="spot.fort ? -30 : -24" />
-      <!-- Sa garnison : le nombre de ses armées -->
-      <g v-else-if="spot.garrison > 0" :transform="`translate(${spot.fort ? -40 : -30} ${spot.fort ? -30 : -24})`">
-        <circle r="17" class="badge garrison-badge" />
-        <text class="badge-text">{{ spot.garrison }}</text>
-      </g>
-      <template v-if="lod === 'near'">
-        <text class="map-label structure-name" :y="spot.fort ? 66 : 52">
-          <tspan class="structure-tag">[{{ spot.tag }}] </tspan>{{ spot.fort ? 'Fort' : 'Tour' }}
-        </text>
-        <text v-if="spot.building" class="map-sublabel" :y="spot.fort ? 88 : 74">🔨 {{ formatClock(spot.left) }}</text>
-      </template>
-    </g>
-
-    <!-- Les bandes, en patrouille, et les raids -->
-    <g
-      v-for="band in bands"
-      :key="band.key"
-      class="mover spot band"
-      :class="{ selected: band.selected, raid: band.raid }"
-      :style="{ transform: `translate(${band.x}px, ${band.y}px)` }"
-      role="button"
-      tabindex="0"
-      :aria-label="band.label"
-      :aria-pressed="band.selected"
-      :data-target="JSON.stringify(band.target)"
-      @click.stop="select({ kind: 'target', target: band.target })"
-      @keydown.enter.prevent="select({ kind: 'target', target: band.target })"
-      @keydown.space.prevent="select({ kind: 'target', target: band.target })"
-    >
-      <!-- De loin, un raid (et tout ce qu'on voit encore de très loin) garde sa taille à l'écran -->
-      <g :class="{ 'far-scale steady': band.raid || lod === 'far' }">
-      <ellipse class="spot-base band-base" rx="34" ry="13" cy="20" />
-      <ellipse class="spot-ring" rx="44" ry="19" cy="20" />
-      <g class="walker" :class="{ walking: band.walking, hurry: band.hurry }">
-        <g :key="`band-hit-${band.fight?.round ?? 0}`" :class="{ hit: (band.fight?.round ?? 0) > 0 }">
-          <MapEmoji class="emoji" :icon="band.icon" :size="44" />
-        </g>
-      </g>
-      <g transform="translate(26 -22)">
-        <circle r="14" class="badge level" />
-        <text class="badge-text">{{ band.level }}</text>
-      </g>
-      <g v-if="band.chief" transform="translate(-28 -22)">
-        <circle r="15" class="badge key-badge" />
-        <MapEmoji class="emoji" :icon="band.chief" :size="18" />
-      </g>
-      <!-- Un envahisseur : l'insigne de son invasion -->
-      <g v-if="band.invader" transform="translate(28 20)">
-        <circle r="15" class="badge invader-badge" />
-        <MapEmoji class="emoji" :icon="band.invader" :size="18" />
-      </g>
-      <!-- Elle a repéré une de tes armées -->
-      <g v-if="band.hunting" transform="translate(-28 -22)" class="alert-badge">
-        <circle r="14" class="badge hunt-badge" />
-        <text class="badge-text">!</text>
-      </g>
-      <template v-if="lod !== 'mid'">
-        <text class="map-label" y="50">{{ band.name }}</text>
-        <text v-if="band.sublabel" class="map-sublabel raid-state" y="72">{{ band.sublabel }}</text>
-      </template>
-      <template v-if="band.fight">
-        <HealthBar :ratio="band.fight.ratio" :y="-54" foe />
-        <text
-          v-if="band.fight.taken > 0"
-          :key="`band-dealt-${band.fight.round}`"
-          class="float-damage foe"
-          :class="{ crit: band.fight.crits > 0 }"
-          y="-70"
-        >
-          {{ band.fight.crits > 0 ? '💥 ' : '' }}−{{ formatShort(band.fight.taken) }}
-        </text>
-        <text v-if="band.fight.dodged > 0" :key="`band-dodged-${band.fight.round}`" class="float-tag dodge" x="46" y="-40">
-          💨 ×{{ band.fight.dodged }}
-        </text>
-        <text v-if="band.fight.regen > 0" :key="`band-regen-${band.fight.round}`" class="float-damage regen" y="-94">
-          ♻️ +{{ formatShort(band.fight.regen) }}
-        </text>
-        <!-- Étourdie par la compétence d'un héros : elle ne frappe pas de la manche -->
-        <g v-if="band.fight.stunned" :key="`band-stun-${band.fight.round}`" class="stun" transform="translate(0 -34)">
-          <MapEmoji class="emoji" icon="💫" :size="24" />
-        </g>
-        <!-- Le cône de flammes du dragon l'a touchée ; un dragon de Givre l'affaiblit pour la manche suivante -->
-        <MapEmoji v-if="band.fight.burned" :key="`band-burned-${band.fight.round}`" class="emoji flame-burst" icon="🔥" :size="46" />
-        <MapEmoji v-if="band.fight.chilled" class="emoji" icon="❄️" :size="20" :x="30" :y="-34" />
-      </template>
-      </g>
-    </g>
-
-    <!-- Les armées d'autres joueurs qui marchent sur ta cité : leur nom, et quand elles arrivent -->
-    <g
-      v-for="enemy in enemies"
-      :key="`enemy-${enemy.key}`"
-      class="mover enemy-army"
-      :style="{ transform: `translate(${enemy.x}px, ${enemy.y}px)` }"
-      role="img"
-      :aria-label="enemy.label"
-    >
-      <g class="far-scale steady">
-        <circle r="34" class="spot-ring enemy-ring" />
-        <g class="walker walking">
-          <circle r="26" class="enemy-dot" />
-          <MapEmoji class="emoji" icon="⚔️" :size="28" />
-        </g>
-        <text class="map-label" y="-46">{{ enemy.name }}</text>
-        <text class="map-sublabel" y="60">{{ enemy.sublabel }}</text>
-      </g>
-    </g>
-
-    <!-- Tes éclaireurs : les bandes les laissent passer -->
-    <g
-      v-for="scout in scouts"
-      :key="`scout-${scout.key}`"
-      class="mover scout"
-      :style="{ transform: `translate(${scout.x}px, ${scout.y}px)` }"
-      role="img"
-      :aria-label="scout.label"
-    >
-      <g class="far-scale steady">
-        <g class="walker walking">
-          <circle r="22" class="scout-dot" />
-          <MapEmoji class="emoji" icon="🧭" :size="28" />
-        </g>
-      </g>
-    </g>
-
-    <!-- Tes armées : on les touche pour les choisir, ou on les tire jusqu'à leur destination -->
-    <g
-      v-for="army in armies"
-      :key="army.key"
-      class="mover spot army"
-      :class="{ selected: army.selected, dragged: army.dragged, surrounded: army.surrounded }"
-      :style="{ transform: `translate(${army.x}px, ${army.y}px)` }"
-      role="button"
-      tabindex="0"
-      :aria-label="`Ton armée de ${army.size} troupes${army.hero ? `, menée par ${army.hero.name}` : ''}${army.dragon ? ', avec le dragon' : ''}${army.surrounded ? ', encerclée' : ''}`"
-      :aria-pressed="army.selected"
-      :data-army="army.key"
-      @pointerdown="onArmyPointerDown(army.key, $event)"
-      @click.stop="select({ kind: 'army', id: army.key })"
-      @keydown.enter.prevent="select({ kind: 'army', id: army.key })"
-      @keydown.space.prevent="select({ kind: 'army', id: army.key })"
-    >
-      <g class="far-scale steady">
-      <circle r="34" class="spot-ring army-ring" />
-      <g class="walker" :class="{ walking: army.status === 'marching' }">
-        <g :key="`army-hit-${army.fight?.round ?? 0}`" :class="{ hit: (army.fight?.round ?? 0) > 0 }">
-          <circle r="26" class="army-dot" />
-          <MapEmoji class="emoji" :class="{ swing: army.status === 'gathering' }" :icon="army.icon" :size="28" />
-        </g>
-      </g>
-      <g v-if="army.hero" transform="translate(28 -24)">
-        <circle r="17" class="badge" />
-        <MapEmoji class="emoji" :icon="army.hero.icon" :size="20" />
-      </g>
-      <g v-if="army.dragon" transform="translate(-28 -24)">
-        <circle r="17" class="badge dragon-badge" />
-        <MapEmoji class="emoji" icon="🐉" :size="20" />
-      </g>
-      <g v-if="army.hasKey" transform="translate(30 20)">
-        <circle r="15" class="badge key-badge" />
-        <MapEmoji class="emoji" icon="🗝️" :size="18" />
-      </g>
-      <text class="map-label" y="-44">{{ army.size }}</text>
-      <template v-if="army.fight">
-        <HealthBar :ratio="army.fight.ratio" :y="-74" />
-        <text
-          v-if="army.fight.taken > 0"
-          :key="`army-taken-${army.fight.round}`"
-          class="float-damage ally"
-          :class="{ crit: army.fight.crits > 0 }"
-          y="-90"
-        >
-          {{ army.fight.crits > 0 ? '💥 ' : '' }}−{{ formatShort(army.fight.taken) }}
-        </text>
-        <text v-if="army.fight.healed > 0" :key="`army-healed-${army.fight.round}`" class="float-damage heal" y="-114">
-          +{{ formatShort(army.fight.healed) }}
-        </text>
-        <g v-if="army.fight.healed > 0" :key="`army-crosses-${army.fight.round}`" class="heal-rise">
-          <text class="cross" x="-20" y="-6">✚</text>
-          <text class="cross" x="14" y="-14">✚</text>
-          <text class="cross" x="2" y="8">✚</text>
-        </g>
-        <text v-if="army.fight.dodged > 0" :key="`army-dodged-${army.fight.round}`" class="float-tag dodge" x="-54" y="-58">
-          💨 ×{{ army.fight.dodged }}
-        </text>
-        <text v-if="army.fight.poisoned > 0" :key="`army-poison-${army.fight.round}`" class="float-tag poison" x="54" y="-58">
-          ☠️ −{{ formatShort(army.fight.poisoned) }}
-        </text>
-        <text v-if="army.fight.heroFell" :key="`army-hero-fell-${army.fight.round}`" class="float-tag hurt" x="30" y="-50">
-          🤕
-        </text>
-        <!-- La compétence de son héros : une bannière qui se déploie -->
-        <g v-if="army.fight.skill" transform="translate(0 -142)">
-          <g :key="`army-skill-${army.fight.round}`" class="skill-banner">
-            <rect x="-110" y="-17" width="220" height="34" rx="17" class="skill-ribbon" />
-            <text class="skill-text">{{ army.fight.skill.icon }} {{ army.fight.skill.name }} !</text>
-          </g>
-        </g>
-        <text v-if="army.fight.fled" :key="`army-fled-${army.fight.round}`" class="float-tag fled" y="-170">
-          🏳️ Ils fuient !
-        </text>
-        <!-- Ses lanceurs de sorts viennent de lancer leurs sorts -->
-        <MapEmoji
-          v-if="army.fight.spells"
-          :key="`army-spells-${army.fight.round}`"
-          class="emoji spell-burst"
-          icon="✨"
-          :size="24"
-          :x="-36"
-          :y="-30"
+      <g v-else class="fog" aria-hidden="true">
+        <rect
+          v-for="run in fogRects"
+          :key="`fog-${run.x}-${run.y}`"
+          :x="run.x"
+          :y="run.y"
+          :width="run.width"
+          :height="FOG_CELL"
+          class="fog-run"
         />
-      </template>
       </g>
-    </g>
 
-    <!-- Les mêlées en cours : les coups qui volent (selon qui frappe), et les épées croisées avec le numéro de la manche -->
-    <g v-for="one in shots" :key="`shot-${one.key}`" class="battle" aria-hidden="true">
-      <g :key="`shot-${one.round}`" :transform="`translate(${one.from.x} ${one.from.y})`" :class="one.side">
-        <!-- Des flèches -->
-        <template v-if="one.family === 'archer'">
-          <g v-for="i in 3" :key="i" class="shot-flight" :style="{ ...shot(one.from, one.to), animationDelay: `${(i - 1) * 0.12}s` }">
-            <g :transform="`rotate(${one.angle}) translate(0 ${(i - 2) * 7})`">
-              <path class="arrow" d="M-13 0 H9 M9 0 L3 -4 M9 0 L3 4" />
+      <!-- Par-dessus la brume, ce qui vient vers toi ou part de chez toi : le chemin des raids jusqu'à la cité, celui de
+         tes armées vers une autre cité ou leur garnison, celui des armées qui marchent sur ta cité, et de tes éclaireurs -->
+      <line v-for="raid in raids" :key="`path-${raid.key}`" :x1="raid.x" :y1="raid.y" :x2="city.x" :y2="city.y" class="raid-path" />
+      <polyline v-for="path in warPaths" :key="`war-${path.key}`" :points="path.points" class="war-path" />
+      <polyline v-for="path in postPaths" :key="`post-${path.key}`" :points="path.points" class="post-path" />
+      <polyline
+        v-for="enemy in enemies"
+        v-show="enemy.points"
+        :key="`enemy-path-${enemy.key}`"
+        :points="enemy.points"
+        class="raid-path enemy-path"
+      />
+      <polyline v-for="scout in scouts" v-show="scout.points" :key="`scout-path-${scout.key}`" :points="scout.points" class="scout-path" />
+
+      <!-- Les noms des régions explorées (et de leur zone), vus d'assez loin : ils gardent leur taille à l'écran -->
+      <template v-if="lod !== 'near'">
+        <text
+          v-for="region in regionNames"
+          :key="`region-name-${region.key}`"
+          :x="region.label.x"
+          :y="region.label.y"
+          class="region-name steady"
+        >
+          {{ region.name }}
+          <tspan v-if="region.zone !== region.name" :x="region.label.x" dy="1.25em" class="zone-name">{{ region.zone }}</tspan>
+        </text>
+      </template>
+
+      <!-- Le chemin : de l'armée vers son but, ou de la cité vers la cible choisie -->
+      <polyline v-if="routeLine" :points="routeLine.points" class="route" :class="{ aiming: aim, blocked: routeLine.blocked }" />
+      <g v-if="goal" :transform="`translate(${goal.x} ${goal.y})`" class="goal" aria-hidden="true">
+        <circle r="14" class="plan-mark" />
+        <circle r="4" class="plan-dot" />
+      </g>
+
+      <!-- La cité : la toucher y fait entrer, ou y fait rentrer l'armée choisie -->
+      <g
+        class="spot city"
+        :class="{ selected: isOrdered(CITY_TARGET) }"
+        :transform="`translate(${city.x} ${city.y})`"
+        role="button"
+        tabindex="0"
+        :aria-label="selectedArmy ? `${cityName} : y faire rentrer ton armée` : `${cityName} : entrer dans la cité`"
+        :data-target="JSON.stringify(CITY_TARGET)"
+        @click.stop="select({ kind: 'target', target: CITY_TARGET })"
+        @keydown.enter.prevent="select({ kind: 'target', target: CITY_TARGET })"
+        @keydown.space.prevent="select({ kind: 'target', target: CITY_TARGET })"
+      >
+        <g class="far-scale steady">
+          <ellipse class="spot-base" rx="84" ry="32" cy="46" />
+          <ellipse class="spot-ring" rx="96" ry="40" cy="46" />
+          <g :key="`city-${cityFight?.round ?? 0}`" :class="{ hit: (cityFight?.round ?? 0) > 0 }">
+            <MapEmoji class="emoji" icon="🏰" :size="104" />
+          </g>
+          <text class="map-label" y="100">{{ cityName }}</text>
+          <template v-if="cityFight">
+            <HealthBar :ratio="cityFight.ratio" :y="-78" :width="96" />
+            <text v-if="cityFight.taken > 0" :key="`city-taken-${cityFight.round}`" class="float-damage ally" y="-96">
+              −{{ formatShort(cityFight.taken) }}
+            </text>
+            <text v-if="cityFight.healed > 0" :key="`city-healed-${cityFight.round}`" class="float-damage heal" y="-120">
+              +{{ formatShort(cityFight.healed) }}
+            </text>
+            <MapEmoji
+              v-if="cityFight.spells"
+              :key="`city-spells-${cityFight.round}`"
+              class="emoji spell-burst"
+              icon="✨"
+              :size="32"
+              :x="-70"
+              :y="-40"
+            />
+          </template>
+        </g>
+      </g>
+
+      <!-- Les cités des autres joueurs : on les touche pour voir qui y vit (sans pouvoir encore les attaquer) -->
+      <g
+        v-for="other in neighbourCities"
+        :key="`neighbour-${other.key}`"
+        class="spot neighbour"
+        :class="{ selected: other.selected, allied: other.allied }"
+        :transform="`translate(${other.x} ${other.y})`"
+        role="button"
+        tabindex="0"
+        :aria-label="`Cité de ${other.name}${other.guild ? `, guilde ${other.guild.name}` : ''}, Château niveau ${other.castle}`"
+        :aria-pressed="other.selected"
+        @click.stop="select({ kind: 'neighbour', id: other.key })"
+        @keydown.enter.prevent="select({ kind: 'neighbour', id: other.key })"
+        @keydown.space.prevent="select({ kind: 'neighbour', id: other.key })"
+      >
+        <ellipse class="spot-base neighbour-base" rx="60" ry="23" cy="34" />
+        <ellipse class="spot-ring" rx="72" ry="30" cy="34" />
+        <MapEmoji class="emoji" icon="🏰" :size="76" />
+        <g transform="translate(40 -30)">
+          <circle r="15" class="badge neighbour-badge" />
+          <text class="badge-text">{{ other.castle }}</text>
+        </g>
+        <MapEmoji v-if="other.guild" class="emoji" :icon="other.guild.emblem" :size="26" :x="-40" :y="-30" />
+        <text v-if="lod === 'near'" class="map-label neighbour-name" y="74">
+          <tspan v-if="other.guild" class="neighbour-tag">[{{ other.guild.tag }}] </tspan>{{ other.name }}
+        </text>
+      </g>
+
+      <!-- L'endroit choisi, pour y bâtir ou s'y installer -->
+      <g v-if="placeMark" :transform="`translate(${placeMark.x} ${placeMark.y})`" class="goal" aria-hidden="true">
+        <circle r="14" class="plan-mark" />
+        <circle r="4" class="plan-dot" />
+      </g>
+
+      <!-- Les gisements -->
+      <g
+        v-for="node in nodes"
+        :key="node.key"
+        class="spot node"
+        :class="{ selected: node.selected }"
+        :transform="`translate(${node.x} ${node.y})`"
+        role="button"
+        tabindex="0"
+        :aria-label="`${node.name}, niveau ${node.level}, ${node.remaining} à récolter`"
+        :aria-pressed="node.selected"
+        :data-target="JSON.stringify(node.target)"
+        @click.stop="select({ kind: 'target', target: node.target })"
+        @keydown.enter.prevent="select({ kind: 'target', target: node.target })"
+        @keydown.space.prevent="select({ kind: 'target', target: node.target })"
+      >
+        <ellipse class="spot-base node-base" rx="38" ry="15" cy="22" />
+        <ellipse class="spot-ring" rx="48" ry="21" cy="22" />
+        <MapEmoji class="emoji" :icon="node.icon" :size="44" />
+        <g transform="translate(28 -24)">
+          <circle r="14" class="badge" />
+          <text class="badge-text">{{ node.level }}</text>
+        </g>
+        <MapEmoji v-if="node.busy" class="emoji" icon="⛏️" :size="24" :x="-30" :y="-24" />
+        <!-- D'assez loin, plus de noms sous les camps, les gisements et les bandes : on ne les lirait plus -->
+        <template v-if="lod !== 'mid'">
+          <text class="map-label" y="52">{{ node.name }}</text>
+          <text class="map-sublabel" y="74">{{ node.remaining }}</text>
+        </template>
+      </g>
+
+      <!-- Les camps -->
+      <g
+        v-for="camp in camps"
+        :key="camp.key"
+        class="spot camp"
+        :class="{ selected: camp.selected }"
+        :transform="`translate(${camp.x} ${camp.y})`"
+        role="button"
+        tabindex="0"
+        :aria-label="`${camp.name}, camp de niveau ${camp.level}`"
+        :aria-pressed="camp.selected"
+        :data-target="JSON.stringify(camp.target)"
+        @click.stop="select({ kind: 'target', target: camp.target })"
+        @keydown.enter.prevent="select({ kind: 'target', target: camp.target })"
+        @keydown.space.prevent="select({ kind: 'target', target: camp.target })"
+      >
+        <ellipse class="spot-base camp-base" rx="66" ry="26" cy="32" />
+        <ellipse class="spot-ring" rx="78" ry="33" cy="32" />
+        <!-- Son feu de camp vacille de près ; d'assez loin, il reste immobile (on ne verrait pas la flamme bouger,
+           et animer des dizaines de feux occuperait le téléphone sans cesse) -->
+        <MapEmoji class="emoji" :class="{ campfire: lod === 'near' }" icon="🔥" :size="26" :x="-58" :y="22" aria-hidden="true" />
+        <MapEmoji class="emoji camp-icon" :icon="camp.icon" :size="70" />
+        <MapEmoji v-if="camp.flames !== null" :key="`camp-burned-${camp.flames}`" class="emoji flame-burst" icon="🔥" :size="56" />
+        <template v-if="lod !== 'mid'">
+          <text class="map-label" y="74">{{ camp.name }}</text>
+          <text class="map-sublabel" y="98">Niveau {{ camp.level }}</text>
+        </template>
+      </g>
+
+      <!-- Les pièges déclenchés du grand campement -->
+      <g
+        v-for="trap in sprungTraps"
+        :key="`trap-${trap.key}`"
+        :transform="`translate(${trap.x} ${trap.y})`"
+        class="trap"
+        role="img"
+        aria-label="Piège déclenché : désarmé jusqu’au repeuplement du campement"
+      >
+        <circle r="22" class="trap-base" />
+        <MapEmoji class="emoji" icon="🪤" :size="28" />
+      </g>
+
+      <!-- Ce que voit chaque bande en patrouille, et la zone d'aggro des chefs et des raids : sous les
+         poursuites, pour qu'elles restent nettes -->
+      <g
+        v-for="band in bands"
+        :key="`zone-${band.key}`"
+        class="mover zone"
+        :class="{ raid: band.raid }"
+        :style="{ transform: `translate(${band.x}px, ${band.y}px)` }"
+        aria-hidden="true"
+      >
+        <circle :r="band.radius" class="aggro" :class="{ danger: band.danger, faint: band.faint && !band.danger && !band.selected }" />
+      </g>
+
+      <!-- Les poursuites : la bande court vers l'armée qu'elle a repérée (le trait file vers l'armée) -->
+      <g v-for="chase in chases" :key="`chase-${chase.key}`" aria-hidden="true">
+        <line :x1="chase.from.x" :y1="chase.from.y" :x2="chase.to.x" :y2="chase.to.y" class="chase-halo" />
+        <line :x1="chase.from.x" :y1="chase.from.y" :x2="chase.to.x" :y2="chase.to.y" class="chase-line" />
+      </g>
+
+      <!-- Qui frappe qui, dans chaque mêlée -->
+      <line
+        v-for="clash in clashes"
+        :key="`clash-${clash.key}`"
+        :x1="clash.from.x"
+        :y1="clash.from.y"
+        :x2="clash.to.x"
+        :y2="clash.to.y"
+        class="clash"
+        aria-hidden="true"
+      />
+
+      <!-- Les forts et les tours des guildes : les toucher ouvre leur fiche -->
+      <g
+        v-for="spot in structureSpots"
+        :key="`structure-${spot.key}`"
+        class="spot structure"
+        :class="{ selected: spot.selected, allied: spot.allied, building: spot.building }"
+        :transform="`translate(${spot.x} ${spot.y})`"
+        role="button"
+        tabindex="0"
+        :aria-label="`${spot.name}, de la guilde ${spot.guildName}${spot.building ? ', en chantier' : ''}${spot.garrison ? `, gardé par ${plural(spot.garrison, 'armée')}` : ''}`"
+        :aria-pressed="spot.selected"
+        @click.stop="select({ kind: 'structure', id: spot.key })"
+        @keydown.enter.prevent="select({ kind: 'structure', id: spot.key })"
+        @keydown.space.prevent="select({ kind: 'structure', id: spot.key })"
+      >
+        <ellipse class="spot-base structure-base" :rx="spot.fort ? 56 : 40" :ry="spot.fort ? 21 : 15" :cy="spot.fort ? 30 : 22" />
+        <ellipse class="spot-ring" :rx="spot.fort ? 68 : 50" :ry="spot.fort ? 28 : 21" :cy="spot.fort ? 30 : 22" />
+        <MapEmoji class="emoji structure-icon" :icon="spot.icon" :size="spot.fort ? 72 : 54" />
+        <MapEmoji class="emoji" :icon="spot.emblem" :size="24" :x="spot.fort ? 38 : 28" :y="spot.fort ? -30 : -24" />
+        <MapEmoji v-if="spot.building" class="emoji" icon="🔨" :size="24" :x="spot.fort ? -38 : -28" :y="spot.fort ? -30 : -24" />
+        <!-- Sa garnison : le nombre de ses armées -->
+        <g v-else-if="spot.garrison > 0" :transform="`translate(${spot.fort ? -40 : -30} ${spot.fort ? -30 : -24})`">
+          <circle r="17" class="badge garrison-badge" />
+          <text class="badge-text">{{ spot.garrison }}</text>
+        </g>
+        <template v-if="lod === 'near'">
+          <text class="map-label structure-name" :y="spot.fort ? 66 : 52">
+            <tspan class="structure-tag">[{{ spot.tag }}] </tspan>{{ spot.fort ? 'Fort' : 'Tour' }}
+          </text>
+          <text v-if="spot.building" class="map-sublabel" :y="spot.fort ? 88 : 74">🔨 {{ formatClock(spot.left) }}</text>
+        </template>
+      </g>
+
+      <!-- Les bandes, en patrouille, et les raids -->
+      <g
+        v-for="band in bands"
+        :key="band.key"
+        class="mover spot band"
+        :class="{ selected: band.selected, raid: band.raid }"
+        :style="{ transform: `translate(${band.x}px, ${band.y}px)` }"
+        role="button"
+        tabindex="0"
+        :aria-label="band.label"
+        :aria-pressed="band.selected"
+        :data-target="JSON.stringify(band.target)"
+        @click.stop="select({ kind: 'target', target: band.target })"
+        @keydown.enter.prevent="select({ kind: 'target', target: band.target })"
+        @keydown.space.prevent="select({ kind: 'target', target: band.target })"
+      >
+        <!-- De loin, un raid (et tout ce qu'on voit encore de très loin) garde sa taille à l'écran -->
+        <g :class="{ 'far-scale steady': band.raid || lod === 'far' }">
+          <ellipse class="spot-base band-base" rx="34" ry="13" cy="20" />
+          <ellipse class="spot-ring" rx="44" ry="19" cy="20" />
+          <g class="walker" :class="{ walking: band.walking, hurry: band.hurry }">
+            <g :key="`band-hit-${band.fight?.round ?? 0}`" :class="{ hit: (band.fight?.round ?? 0) > 0 }">
+              <MapEmoji class="emoji" :icon="band.icon" :size="44" />
             </g>
           </g>
-        </template>
-        <!-- Une charge : des traînées qui filent vers la cible -->
-        <g v-else-if="one.family === 'rider'" class="shot-flight charge" :style="shot(one.from, one.to)">
-          <g :transform="`rotate(${one.angle})`">
-            <line class="streak" x1="-30" y1="-6" x2="0" y2="-6" />
-            <line class="streak" x1="-38" y1="5" x2="-6" y2="5" />
+          <g transform="translate(26 -22)">
+            <circle r="14" class="badge level" />
+            <text class="badge-text">{{ band.level }}</text>
+          </g>
+          <g v-if="band.chief" transform="translate(-28 -22)">
+            <circle r="15" class="badge key-badge" />
+            <MapEmoji class="emoji" :icon="band.chief" :size="18" />
+          </g>
+          <!-- Un envahisseur : l'insigne de son invasion -->
+          <g v-if="band.invader" transform="translate(28 20)">
+            <circle r="15" class="badge invader-badge" />
+            <MapEmoji class="emoji" :icon="band.invader" :size="18" />
+          </g>
+          <!-- Elle a repéré une de tes armées -->
+          <g v-if="band.hunting" transform="translate(-28 -22)" class="alert-badge">
+            <circle r="14" class="badge hunt-badge" />
+            <text class="badge-text">!</text>
+          </g>
+          <template v-if="lod !== 'mid'">
+            <text class="map-label" y="50">{{ band.name }}</text>
+            <text v-if="band.sublabel" class="map-sublabel raid-state" y="72">{{ band.sublabel }}</text>
+          </template>
+          <template v-if="band.fight">
+            <HealthBar :ratio="band.fight.ratio" :y="-54" foe />
+            <text
+              v-if="band.fight.taken > 0"
+              :key="`band-dealt-${band.fight.round}`"
+              class="float-damage foe"
+              :class="{ crit: band.fight.crits > 0 }"
+              y="-70"
+            >
+              {{ band.fight.crits > 0 ? '💥 ' : '' }}−{{ formatShort(band.fight.taken) }}
+            </text>
+            <text v-if="band.fight.dodged > 0" :key="`band-dodged-${band.fight.round}`" class="float-tag dodge" x="46" y="-40">
+              💨 ×{{ band.fight.dodged }}
+            </text>
+            <text v-if="band.fight.regen > 0" :key="`band-regen-${band.fight.round}`" class="float-damage regen" y="-94">
+              ♻️ +{{ formatShort(band.fight.regen) }}
+            </text>
+            <!-- Étourdie par la compétence d'un héros : elle ne frappe pas de la manche -->
+            <g v-if="band.fight.stunned" :key="`band-stun-${band.fight.round}`" class="stun" transform="translate(0 -34)">
+              <MapEmoji class="emoji" icon="💫" :size="24" />
+            </g>
+            <!-- Le cône de flammes du dragon l'a touchée ; un dragon de Givre l'affaiblit pour la manche suivante -->
+            <MapEmoji v-if="band.fight.burned" :key="`band-burned-${band.fight.round}`" class="emoji flame-burst" icon="🔥" :size="46" />
+            <MapEmoji v-if="band.fight.chilled" class="emoji" icon="❄️" :size="20" :x="30" :y="-34" />
+          </template>
+        </g>
+      </g>
+
+      <!-- Les armées d'autres joueurs qui marchent sur ta cité : leur nom, et quand elles arrivent -->
+      <g
+        v-for="enemy in enemies"
+        :key="`enemy-${enemy.key}`"
+        class="mover enemy-army"
+        :style="{ transform: `translate(${enemy.x}px, ${enemy.y}px)` }"
+        role="img"
+        :aria-label="enemy.label"
+      >
+        <g class="far-scale steady">
+          <circle r="34" class="spot-ring enemy-ring" />
+          <g class="walker walking">
+            <circle r="26" class="enemy-dot" />
+            <MapEmoji class="emoji" icon="⚔️" :size="28" />
+          </g>
+          <text class="map-label" y="-46">{{ enemy.name }}</text>
+          <text class="map-sublabel" y="60">{{ enemy.sublabel }}</text>
+        </g>
+      </g>
+
+      <!-- Tes éclaireurs : les bandes les laissent passer -->
+      <g
+        v-for="scout in scouts"
+        :key="`scout-${scout.key}`"
+        class="mover scout"
+        :style="{ transform: `translate(${scout.x}px, ${scout.y}px)` }"
+        role="img"
+        :aria-label="scout.label"
+      >
+        <g class="far-scale steady">
+          <g class="walker walking">
+            <circle r="22" class="scout-dot" />
+            <MapEmoji class="emoji" icon="🧭" :size="28" />
           </g>
         </g>
-        <!-- Un éclair de magie -->
-        <g v-else-if="one.family === 'mage'" class="shot-flight" :style="shot(one.from, one.to)">
-          <circle r="11" class="bolt-halo" />
-          <circle r="5" class="bolt-core" />
-        </g>
-        <!-- Des étincelles -->
-        <template v-else>
-          <circle r="6" class="spark" :style="shot(one.from, one.to)" />
-          <circle r="4" class="spark" :style="{ ...shot(one.from, one.to), animationDelay: '0.15s' }" />
-        </template>
       </g>
-    </g>
-    <g v-for="battle in battles" :key="`battle-${battle.key}`" class="battle" aria-hidden="true">
-      <g :transform="`translate(${battle.x} ${battle.y})`">
+
+      <!-- Tes armées : on les touche pour les choisir, ou on les tire jusqu'à leur destination -->
+      <g
+        v-for="army in armies"
+        :key="army.key"
+        class="mover spot army"
+        :class="{ selected: army.selected, dragged: army.dragged, surrounded: army.surrounded }"
+        :style="{ transform: `translate(${army.x}px, ${army.y}px)` }"
+        role="button"
+        tabindex="0"
+        :aria-label="`Ton armée de ${army.size} troupes${army.hero ? `, menée par ${army.hero.name}` : ''}${army.dragon ? ', avec le dragon' : ''}${army.surrounded ? ', encerclée' : ''}`"
+        :aria-pressed="army.selected"
+        :data-army="army.key"
+        @pointerdown="onArmyPointerDown(army.key, $event)"
+        @click.stop="select({ kind: 'army', id: army.key })"
+        @keydown.enter.prevent="select({ kind: 'army', id: army.key })"
+        @keydown.space.prevent="select({ kind: 'army', id: army.key })"
+      >
         <g class="far-scale steady">
-        <g :key="`bump-${battle.round}`" class="bump">
-          <circle r="19" class="clash-mark" />
-          <MapEmoji class="emoji" icon="⚔️" :size="21" />
-        </g>
-        <!-- La manche en cours, en petit, sur les épées croisées -->
-        <g transform="translate(16 -15)">
-          <circle :r="battle.round + 1 > 9 ? 13 : 11" class="badge level" />
-          <text class="badge-text round-number">{{ battle.round + 1 }}</text>
-        </g>
+          <circle r="34" class="spot-ring army-ring" />
+          <g class="walker" :class="{ walking: army.status === 'marching' }">
+            <g :key="`army-hit-${army.fight?.round ?? 0}`" :class="{ hit: (army.fight?.round ?? 0) > 0 }">
+              <circle r="26" class="army-dot" />
+              <MapEmoji class="emoji" :class="{ swing: army.status === 'gathering' }" :icon="army.icon" :size="28" />
+            </g>
+          </g>
+          <g v-if="army.hero" transform="translate(28 -24)">
+            <circle r="17" class="badge" />
+            <MapEmoji class="emoji" :icon="army.hero.icon" :size="20" />
+          </g>
+          <g v-if="army.dragon" transform="translate(-28 -24)">
+            <circle r="17" class="badge dragon-badge" />
+            <MapEmoji class="emoji" icon="🐉" :size="20" />
+          </g>
+          <g v-if="army.hasKey" transform="translate(30 20)">
+            <circle r="15" class="badge key-badge" />
+            <MapEmoji class="emoji" icon="🗝️" :size="18" />
+          </g>
+          <text class="map-label" y="-44">{{ army.size }}</text>
+          <template v-if="army.fight">
+            <HealthBar :ratio="army.fight.ratio" :y="-74" />
+            <text
+              v-if="army.fight.taken > 0"
+              :key="`army-taken-${army.fight.round}`"
+              class="float-damage ally"
+              :class="{ crit: army.fight.crits > 0 }"
+              y="-90"
+            >
+              {{ army.fight.crits > 0 ? '💥 ' : '' }}−{{ formatShort(army.fight.taken) }}
+            </text>
+            <text v-if="army.fight.healed > 0" :key="`army-healed-${army.fight.round}`" class="float-damage heal" y="-114">
+              +{{ formatShort(army.fight.healed) }}
+            </text>
+            <g v-if="army.fight.healed > 0" :key="`army-crosses-${army.fight.round}`" class="heal-rise">
+              <text class="cross" x="-20" y="-6">✚</text>
+              <text class="cross" x="14" y="-14">✚</text>
+              <text class="cross" x="2" y="8">✚</text>
+            </g>
+            <text v-if="army.fight.dodged > 0" :key="`army-dodged-${army.fight.round}`" class="float-tag dodge" x="-54" y="-58">
+              💨 ×{{ army.fight.dodged }}
+            </text>
+            <text v-if="army.fight.poisoned > 0" :key="`army-poison-${army.fight.round}`" class="float-tag poison" x="54" y="-58">
+              ☠️ −{{ formatShort(army.fight.poisoned) }}
+            </text>
+            <text v-if="army.fight.heroFell" :key="`army-hero-fell-${army.fight.round}`" class="float-tag hurt" x="30" y="-50"> 🤕 </text>
+            <!-- La compétence de son héros : une bannière qui se déploie -->
+            <g v-if="army.fight.skill" transform="translate(0 -142)">
+              <g :key="`army-skill-${army.fight.round}`" class="skill-banner">
+                <rect x="-110" y="-17" width="220" height="34" rx="17" class="skill-ribbon" />
+                <text class="skill-text">{{ army.fight.skill.icon }} {{ army.fight.skill.name }} !</text>
+              </g>
+            </g>
+            <text v-if="army.fight.fled" :key="`army-fled-${army.fight.round}`" class="float-tag fled" y="-170"> 🏳️ Ils fuient ! </text>
+            <!-- Ses lanceurs de sorts viennent de lancer leurs sorts -->
+            <MapEmoji
+              v-if="army.fight.spells"
+              :key="`army-spells-${army.fight.round}`"
+              class="emoji spell-burst"
+              icon="✨"
+              :size="24"
+              :x="-36"
+              :y="-30"
+            />
+          </template>
         </g>
       </g>
-    </g>
+
+      <!-- Les mêlées en cours : les coups qui volent (selon qui frappe), et les épées croisées avec le numéro de la manche -->
+      <g v-for="one in shots" :key="`shot-${one.key}`" class="battle" aria-hidden="true">
+        <g :key="`shot-${one.round}`" :transform="`translate(${one.from.x} ${one.from.y})`" :class="one.side">
+          <!-- Des flèches -->
+          <template v-if="one.family === 'archer'">
+            <g v-for="i in 3" :key="i" class="shot-flight" :style="{ ...shot(one.from, one.to), animationDelay: `${(i - 1) * 0.12}s` }">
+              <g :transform="`rotate(${one.angle}) translate(0 ${(i - 2) * 7})`">
+                <path class="arrow" d="M-13 0 H9 M9 0 L3 -4 M9 0 L3 4" />
+              </g>
+            </g>
+          </template>
+          <!-- Une charge : des traînées qui filent vers la cible -->
+          <g v-else-if="one.family === 'rider'" class="shot-flight charge" :style="shot(one.from, one.to)">
+            <g :transform="`rotate(${one.angle})`">
+              <line class="streak" x1="-30" y1="-6" x2="0" y2="-6" />
+              <line class="streak" x1="-38" y1="5" x2="-6" y2="5" />
+            </g>
+          </g>
+          <!-- Un éclair de magie -->
+          <g v-else-if="one.family === 'mage'" class="shot-flight" :style="shot(one.from, one.to)">
+            <circle r="11" class="bolt-halo" />
+            <circle r="5" class="bolt-core" />
+          </g>
+          <!-- Des étincelles -->
+          <template v-else>
+            <circle r="6" class="spark" :style="shot(one.from, one.to)" />
+            <circle r="4" class="spark" :style="{ ...shot(one.from, one.to), animationDelay: '0.15s' }" />
+          </template>
+        </g>
+      </g>
+      <g v-for="battle in battles" :key="`battle-${battle.key}`" class="battle" aria-hidden="true">
+        <g :transform="`translate(${battle.x} ${battle.y})`">
+          <g class="far-scale steady">
+            <g :key="`bump-${battle.round}`" class="bump">
+              <circle r="19" class="clash-mark" />
+              <MapEmoji class="emoji" icon="⚔️" :size="21" />
+            </g>
+            <!-- La manche en cours, en petit, sur les épées croisées -->
+            <g transform="translate(16 -15)">
+              <circle :r="battle.round + 1 > 9 ? 13 : 11" class="badge level" />
+              <text class="badge-text round-number">{{ battle.round + 1 }}</text>
+            </g>
+          </g>
+        </g>
+      </g>
     </g>
   </MapViewport>
 </template>

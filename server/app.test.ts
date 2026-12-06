@@ -140,9 +140,7 @@ describe('les comptes', () => {
     expect((await server.call('GET', '/api/game')).status).toBe(401)
     expect((await server.call('GET', '/api/game', { token: 'jeton-invente' })).status).toBe(401)
     expect((await server.call('POST', '/api/game', { body: { race: 'elves' } })).status).toBe(401)
-    expect((await server.call('POST', '/api/game/actions', { body: { type: 'upgrade', building: 'farm' } })).status).toBe(
-      401,
-    )
+    expect((await server.call('POST', '/api/game/actions', { body: { type: 'upgrade', building: 'farm' } })).status).toBe(401)
   })
 
   it('se déconnecter rend le jeton inutilisable', async () => {

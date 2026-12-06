@@ -165,9 +165,7 @@ const panel = computed<Panel | null>(() => {
 
 const citySelection = computed<CitySelection | null>(() => {
   const current = panel.value
-  return current && (current.kind === 'building' || current.kind === 'garrison' || current.kind === 'heroes')
-    ? current
-    : null
+  return current && (current.kind === 'building' || current.kind === 'garrison' || current.kind === 'heroes') ? current : null
 })
 const worldSelection = computed<Selection | null>(() => {
   const current = panel.value
@@ -595,9 +593,14 @@ const works = computed(() => {
   const parts: { icon: string; count: string; words: string }[] = []
   const slots = maxConstructions(state)
   if (state.constructions.length) {
-    parts.push({ icon: '🔨', count: `${state.constructions.length}/${slots}`, words: `${plural(state.constructions.length, 'chantier')} sur ${slots}` })
+    parts.push({
+      icon: '🔨',
+      count: `${state.constructions.length}/${slots}`,
+      words: `${plural(state.constructions.length, 'chantier')} sur ${slots}`,
+    })
   }
-  if (state.trainings.length) parts.push({ icon: '⚔️', count: `${state.trainings.length}`, words: plural(state.trainings.length, 'entraînement') })
+  if (state.trainings.length)
+    parts.push({ icon: '⚔️', count: `${state.trainings.length}`, words: plural(state.trainings.length, 'entraînement') })
   if (state.research) parts.push({ icon: '📜', count: '', words: 'une recherche' })
   if (state.healing) parts.push({ icon: '🩹', count: '', words: 'des soins' })
   if (state.dragon?.stage === 'hatching') parts.push({ icon: DRAGON_EGG_ICON, count: '', words: 'une éclosion' })
@@ -622,7 +625,11 @@ function worksOf(state: GameState): { key: string; endsAt: number; done: string 
   const list: { key: string; endsAt: number; done: string }[] = []
   for (const works of state.constructions) {
     const building = getBuilding(works.building)
-    list.push({ key: `build-${building.id}-${works.targetLevel}`, endsAt: works.endsAt, done: `🔨 ${building.name} : niveau ${works.targetLevel} terminé` })
+    list.push({
+      key: `build-${building.id}-${works.targetLevel}`,
+      endsAt: works.endsAt,
+      done: `🔨 ${building.name} : niveau ${works.targetLevel} terminé`,
+    })
   }
   if (state.research) {
     const tech = getTech(state.research.tech)
@@ -634,11 +641,19 @@ function worksOf(state: GameState): { key: string; endsAt: number; done: string 
   }
   for (const training of state.trainings) {
     const unit = getUnit(training.unit)
-    list.push({ key: `train-${unit.id}-${training.endsAt}`, endsAt: training.endsAt, done: `⚔️ ${unit.name} : +${formatAmount(training.count)}` })
+    list.push({
+      key: `train-${unit.id}-${training.endsAt}`,
+      endsAt: training.endsAt,
+      done: `⚔️ ${unit.name} : +${formatAmount(training.count)}`,
+    })
   }
   if (state.healing) {
     const count = armySize(state.healing.troops)
-    list.push({ key: `heal-${state.healing.endsAt}`, endsAt: state.healing.endsAt, done: `🩹 ${plural(count, 'blessé')} ${agree(count, 'guéri')}` })
+    list.push({
+      key: `heal-${state.healing.endsAt}`,
+      endsAt: state.healing.endsAt,
+      done: `🩹 ${plural(count, 'blessé')} ${agree(count, 'guéri')}`,
+    })
   }
   return list
 }
@@ -664,11 +679,19 @@ watch(
     for (const report of scouting) {
       if (report.kind === 'spied') flash(`🔍 Un éclaireur ${of(playerName(report.spy))} a espionné ta cité.`, false)
       else if (report.target.type !== 'point') flash(`🔍 Rapport d’éclaireur : ${scoutGoalText(report.target, report.place)}`, true)
-      else flash(`🔭 La brume se lève : ${scoutGoalText(report.target, report.place)}${foundText(report) ? ` · ${foundText(report)}` : ''}`, true)
+      else
+        flash(
+          `🔭 La brume se lève : ${scoutGoalText(report.target, report.place)}${foundText(report) ? ` · ${foundText(report)}` : ''}`,
+          true,
+        )
     }
     // Une pierre de passage gagnée (un objectif, un palier, un camp vaincu) s'annonce aussi.
     const found = state.travelStones - before.travelStones
-    if (found > 0) flash(`${TRAVEL_STONE.icon} ${found > 1 ? `${found} ${TRAVEL_STONE.plural.toLowerCase()}` : `Une ${TRAVEL_STONE.name.toLowerCase()}`} !`, true)
+    if (found > 0)
+      flash(
+        `${TRAVEL_STONE.icon} ${found > 1 ? `${found} ${TRAVEL_STONE.plural.toLowerCase()}` : `Une ${TRAVEL_STONE.name.toLowerCase()}`} !`,
+        true,
+      )
     // Un lieu saint pris ou perdu par la guilde (le même membre, toujours dans la même guilde).
     if (before.guild && state.guild) {
       const had = before.guild.places ?? []
@@ -800,14 +823,7 @@ onBeforeUnmount(() => {
       <main class="stage">
         <!-- Chaque carte garde sa vue (où l'on regardait, et le zoom) quand on passe à l'autre. -->
         <KeepAlive>
-          <CityMap
-            v-if="view === 'city'"
-            :state="state"
-            :now="now"
-            :selection="citySelection"
-            @select="open"
-            @tap="open(null)"
-          />
+          <CityMap v-if="view === 'city'" :state="state" :now="now" :selection="citySelection" @select="open" @tap="open(null)" />
           <WorldMap
             v-else
             :state="state"
@@ -841,13 +857,7 @@ onBeforeUnmount(() => {
               <span class="text">{{ quest.done ? 'Recevoir la récompense' : quest.def.name }}</span>
               <span v-if="!quest.done" class="tag">{{ formatAmount(quest.current) }}/{{ formatAmount(quest.goal) }}</span>
             </button>
-            <button
-              v-if="raidAlert"
-              type="button"
-              class="hud-chip alert raid-alert"
-              :aria-label="raidAlert.label"
-              @click="onRaidAlert"
-            >
+            <button v-if="raidAlert" type="button" class="hud-chip alert raid-alert" :aria-label="raidAlert.label" @click="onRaidAlert">
               <span aria-hidden="true">{{ raidAlert.siege ? '⚔️' : '🔥' }}</span>
               <span class="text">{{ raidAlert.text }}</span>
             </button>
@@ -951,7 +961,6 @@ onBeforeUnmount(() => {
             <p v-if="toast" class="toast" :class="{ good: toast.good }" role="status">{{ toast.text }}</p>
           </div>
 
-
           <!-- En bas à gauche : passer de la cité aux alentours -->
           <div class="hud-bl">
             <button type="button" class="hud-btn big" @click="switchView">
@@ -1008,13 +1017,7 @@ onBeforeUnmount(() => {
               <span>Guilde</span>
               <span v-if="guildCount" class="dot"></span>
             </button>
-            <button
-              type="button"
-              class="hud-btn"
-              aria-label="Menu"
-              :aria-pressed="panel?.kind === 'menu'"
-              @click="toggle('menu')"
-            >
+            <button type="button" class="hud-btn" aria-label="Menu" :aria-pressed="panel?.kind === 'menu'" @click="toggle('menu')">
               <span class="icon" aria-hidden="true">☰</span>
               <span>Menu</span>
             </button>
@@ -1042,26 +1045,11 @@ onBeforeUnmount(() => {
           :task-at-zero="buildingId === 'walls' || buildingId === 'dragonRoost'"
           @upgrade="emit('upgrade', buildingId)"
         >
-          <TrainingList
-            v-if="buildingId === 'barracks'"
-            :state="state"
-            :now="now"
-            @train="(unit, count) => emit('train', unit, count)"
-          />
-          <ResearchPanel
-            v-else-if="buildingId === 'academy'"
-            :state="state"
-            :now="now"
-            @research="(tech) => emit('research', tech)"
-          />
+          <TrainingList v-if="buildingId === 'barracks'" :state="state" :now="now" @train="(unit, count) => emit('train', unit, count)" />
+          <ResearchPanel v-else-if="buildingId === 'academy'" :state="state" :now="now" @research="(tech) => emit('research', tech)" />
           <SpellList v-else-if="buildingId === 'mageTower'" :state="state" :now="now" @cast="(spell) => emit('cast', spell)" />
           <DefenseCard v-else-if="buildingId === 'walls'" :state="state" :now="now" @show-raid="showRaid" />
-          <HospitalCard
-            v-else-if="buildingId === 'hospital'"
-            :state="state"
-            :now="now"
-            @heal="(troops) => emit('heal', troops)"
-          />
+          <HospitalCard v-else-if="buildingId === 'hospital'" :state="state" :now="now" @heal="(troops) => emit('heal', troops)" />
           <DragonCard
             v-else-if="buildingId === 'dragonRoost'"
             :state="state"
@@ -1181,8 +1169,8 @@ onBeforeUnmount(() => {
           </p>
           <AccountLine :player="player" @logout="emit('logout')" @go-online="emit('goOnline')" />
           <p class="muted">
-            Le jeu est pensé pour le mode paysage : sur téléphone, tourne l’écran. Touche un bâtiment, une troupe
-            ou un lieu sur la carte pour agir.
+            Le jeu est pensé pour le mode paysage : sur téléphone, tourne l’écran. Touche un bâtiment, une troupe ou un lieu sur la carte
+            pour agir.
           </p>
           <button v-if="canFullscreen" class="btn" type="button" @click="toggleFullscreen">
             {{ fullscreen ? 'Quitter le plein écran' : 'Plein écran' }}
@@ -1205,8 +1193,8 @@ onBeforeUnmount(() => {
           </div>
           <div v-if="player === null" class="trial">
             <p class="muted">
-              Mode d’essai : tes troupes et ton dragon frappent et encaissent {{ TRIAL_BOOST }} fois plus, pour tester
-              seul ce qui demandera plusieurs joueurs. Il n’existe que dans les parties sans compte.
+              Mode d’essai : tes troupes et ton dragon frappent et encaissent {{ TRIAL_BOOST }} fois plus, pour tester seul ce qui demandera
+              plusieurs joueurs. Il n’existe que dans les parties sans compte.
             </p>
             <button class="btn-quiet" type="button" :aria-pressed="state.trial" @click="emit('trial', !state.trial)">
               {{ state.trial ? 'Couper le mode d’essai' : 'Activer le mode d’essai' }}

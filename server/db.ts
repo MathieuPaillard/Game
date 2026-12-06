@@ -109,9 +109,7 @@ export function openStore(file: string) {
     ),
     takenPlaces: db.prepare('SELECT city_x, city_y FROM games WHERE city_x IS NOT NULL'),
     latestPlace: db.prepare('SELECT city_x, city_y FROM games WHERE city_x IS NOT NULL ORDER BY account_id DESC LIMIT 1'),
-    placeHolder: db.prepare(
-      'SELECT account_id FROM games WHERE city_x = ? AND city_y = ? AND account_id < ? ORDER BY account_id LIMIT 1',
-    ),
+    placeHolder: db.prepare('SELECT account_id FROM games WHERE city_x = ? AND city_y = ? AND account_id < ? ORDER BY account_id LIMIT 1'),
     placeOf: db.prepare('SELECT city_x, city_y FROM games WHERE account_id = ? AND city_x IS NOT NULL'),
     neighbours: db.prepare(
       `SELECT accounts.id, accounts.name, games.city_x, games.city_y, games.castle,

@@ -71,8 +71,7 @@ const rest = computed(() => {
 
 // Le héros tel qu'il est (ou tel qu'il arrivera, s'il n'est pas encore recruté).
 const shown = computed<Hero>(
-  () =>
-    recruited.value ?? { id: props.hero.id, level: 1, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {} },
+  () => recruited.value ?? { id: props.hero.id, level: 1, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {} },
 )
 const fighting = computed(() => heroFighting(shown.value))
 const stats = computed(() => statLines({ family: fighting.value.family, stats: fighting.value.stats }))
@@ -169,10 +168,8 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
     <section class="block" aria-label="Au combat">
       <h4 class="block-title">Au combat, en personne</h4>
       <p>
-        Se bat comme les {{ familyName }} : <span aria-hidden="true">⚔️</span> {{ formatAmount(fighting.attack) }}
-        d’attaque, <span aria-hidden="true">❤️</span> {{ formatAmount(fighting.health) }} de vie<template
-          v-if="!recruited"
-        > (au niveau 1)</template>.
+        Se bat comme les {{ familyName }} : <span aria-hidden="true">⚔️</span> {{ formatAmount(fighting.attack) }} d’attaque,
+        <span aria-hidden="true">❤️</span> {{ formatAmount(fighting.health) }} de vie<template v-if="!recruited"> (au niveau 1)</template>.
       </p>
       <ul class="stats" aria-label="Ses caractéristiques">
         <li v-for="line in stats" :key="line">{{ line }}</li>
@@ -187,9 +184,7 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
       </p>
       <p>{{ hero.active.description }}</p>
       <p class="muted">
-        Sa rage se remplit en {{ rageRounds }} manches de combat ; pleine, elle déclenche sa compétence.<template
-          v-if="power > 1"
-        >
+        Sa rage se remplit en {{ rageRounds }} manches de combat ; pleine, elle déclenche sa compétence.<template v-if="power > 1">
           Son Esprit la rend {{ percent(power - 1) }} plus puissante.</template
         >
       </p>
@@ -197,9 +192,7 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
 
     <section class="block" aria-label="Attributs">
       <h4 class="block-title">Attributs</h4>
-      <p v-if="attributesLeft > 0" class="points">
-        {{ plural(attributesLeft, 'point') }} d’attribut à placer.
-      </p>
+      <p v-if="attributesLeft > 0" class="points">{{ plural(attributesLeft, 'point') }} d’attribut à placer.</p>
       <ul class="skills">
         <li v-for="item in attributes" :key="item.attribute.id" class="skill">
           <span class="skill-icon" aria-hidden="true">{{ item.attribute.icon }}</span>
@@ -228,7 +221,9 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
       <h4 class="block-title">Équipement</h4>
       <ul class="slots">
         <li v-for="entry in slots" :key="entry.slot.id" class="slot">
-          <p class="slot-name"><span aria-hidden="true">{{ entry.slot.icon }}</span> {{ entry.slot.name }}</p>
+          <p class="slot-name">
+            <span aria-hidden="true">{{ entry.slot.icon }}</span> {{ entry.slot.name }}
+          </p>
           <ItemLine v-if="entry.item" :item="entry.item">
             <button
               v-if="atHome"

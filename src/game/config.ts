@@ -804,16 +804,7 @@ export type Family = 'warrior' | 'archer' | 'rider' | 'mage'
  * qui lui sont propres. Chacune a MAX_RANK rangs : `warrior` est le rang I des Guerriers, `warrior2`
  * leur rang II (les Porte-boucliers)… jusqu'à `warrior5`.
  */
-export type LineId =
-  | Family
-  | 'paladin'
-  | 'crossbowman'
-  | 'wolfRider'
-  | 'druid'
-  | 'arcanist'
-  | 'priest'
-  | 'orcShaman'
-  | 'runist'
+export type LineId = Family | 'paladin' | 'crossbowman' | 'wolfRider' | 'druid' | 'arcanist' | 'priest' | 'orcShaman' | 'runist'
 /** Une troupe : une troupe de base (son rang I), ou l'un de ses rangs suivants. */
 export type UnitId = LineId | `${LineId}${2 | 3 | 4 | 5}`
 /** Un nombre de troupes pour chaque type de troupe. */
@@ -1152,7 +1143,6 @@ const LINES: LineDef[] = [
   },
 ]
 
-
 /**
  * Un rang d'une troupe de base. Chaque rang au-dessus du premier multiplie son attaque, sa vie et ses
  * soins par RANK_STRENGTH, son coût et sa durée d'entraînement par RANK_COST, son entretien et sa
@@ -1185,9 +1175,7 @@ function rankOf(line: LineDef, rank: number): UnitDef {
 }
 
 /** Toutes les troupes : les rangs de chaque troupe de base, à la suite (Guerriers, Porte-boucliers… puis Archers…). */
-export const UNITS: UnitDef[] = LINES.flatMap((line) =>
-  Array.from({ length: MAX_RANK }, (_, i) => rankOf(line, i + 1)),
-)
+export const UNITS: UnitDef[] = LINES.flatMap((line) => Array.from({ length: MAX_RANK }, (_, i) => rankOf(line, i + 1)))
 
 export const UNIT_IDS: UnitId[] = UNITS.map((unit) => unit.id)
 
@@ -1408,7 +1396,8 @@ export const HEROES: HeroDef[] = [
       id: 'rockfall',
       name: 'Éboulement',
       icon: '🪨',
-      description: 'Il fait crouler la roche sur la cible de son armée : 300 % de son attaque, et la cible, étourdie, ne frappe pas de la manche.',
+      description:
+        'Il fait crouler la roche sur la cible de son armée : 300 % de son attaque, et la cible, étourdie, ne frappe pas de la manche.',
       verb: 'fait crouler la roche',
       strike: { power: 3, extra: 0 },
       stun: true,
@@ -1451,7 +1440,8 @@ export const HEROES: HeroDef[] = [
       id: 'silverVolley',
       name: 'Volée d’argent',
       icon: '🏹',
-      description: 'Ses flèches d’argent frappent la cible de son armée et les deux adversaires les plus proches : 250 % de son attaque, sans jamais manquer.',
+      description:
+        'Ses flèches d’argent frappent la cible de son armée et les deux adversaires les plus proches : 250 % de son attaque, sans jamais manquer.',
       verb: 'décoche une volée d’argent',
       strike: { power: 2.5, extra: 2, sure: true },
     },
@@ -1657,19 +1647,7 @@ export const RARITIES: RarityDef[] = [
   { id: 'legendary', name: 'Légendaire', points: 15, chance: 0.02, salvage: 800 },
 ]
 
-export type ItemKindId =
-  | 'sword'
-  | 'axe'
-  | 'bow'
-  | 'staff'
-  | 'mail'
-  | 'plate'
-  | 'cloak'
-  | 'robe'
-  | 'ring'
-  | 'amulet'
-  | 'brooch'
-  | 'talisman'
+export type ItemKindId = 'sword' | 'axe' | 'bow' | 'staff' | 'mail' | 'plate' | 'cloak' | 'robe' | 'ring' | 'amulet' | 'brooch' | 'talisman'
 
 export interface ItemKindDef {
   id: ItemKindId
@@ -2104,30 +2082,180 @@ const SPELLCASTER = { family: 'mage', spellCost: ATTACK_SPELL_COST } as const
 
 export const MONSTERS: MonsterDef[] = [
   { id: 'wolf', name: 'Loups', icon: '🐺', family: 'rider', attack: 12, health: 40, xp: 5, tier: 1, stats: { dodge: 0.2 } },
-  { id: 'goblin', name: 'Gobelins', icon: '👺', family: 'warrior', attack: 8, health: 35, xp: 4, tier: 1, stats: { defense: 15, dodge: 0.1, critical: 0.08 } },
-  { id: 'skeleton', name: 'Squelettes archers', icon: '💀', family: 'archer', attack: 11, health: 25, xp: 4, tier: 1, stats: { defense: 50, resistance: 0, fearless: true } },
+  {
+    id: 'goblin',
+    name: 'Gobelins',
+    icon: '👺',
+    family: 'warrior',
+    attack: 8,
+    health: 35,
+    xp: 4,
+    tier: 1,
+    stats: { defense: 15, dodge: 0.1, critical: 0.08 },
+  },
+  {
+    id: 'skeleton',
+    name: 'Squelettes archers',
+    icon: '💀',
+    family: 'archer',
+    attack: 11,
+    health: 25,
+    xp: 4,
+    tier: 1,
+    stats: { defense: 50, resistance: 0, fearless: true },
+  },
   { id: 'shaman', name: 'Chamans', icon: '🔥', ...SPELLCASTER, attack: 27, health: 20, xp: 6, tier: 1 },
-  { id: 'troll', name: 'Trolls', icon: '👹', family: 'warrior', attack: 40, health: 400, xp: 30, tier: 1, stats: { defense: 30, speed: 1, regen: 0.005 } },
+  {
+    id: 'troll',
+    name: 'Trolls',
+    icon: '👹',
+    family: 'warrior',
+    attack: 40,
+    health: 400,
+    xp: 30,
+    tier: 1,
+    stats: { defense: 30, speed: 1, regen: 0.005 },
+  },
   // Les monstres de la fin de partie : des sangliers énormes, qui chargent comme des cavaliers, et
   // les vouivres, des serpents ailés des vieilles légendes, dont le venin agit comme une magie.
-  { id: 'boar', name: 'Sangliers géants', icon: '🐗', family: 'rider', attack: 20, health: 110, xp: 10, tier: 1, stats: { critical: 0.15 } },
-  { id: 'wyvern', name: 'Vouivres', icon: '🐍', family: 'mage', attack: 55, health: 260, xp: 40, tier: 1, stats: { flying: true, poison: 0.3 } },
+  {
+    id: 'boar',
+    name: 'Sangliers géants',
+    icon: '🐗',
+    family: 'rider',
+    attack: 20,
+    health: 110,
+    xp: 10,
+    tier: 1,
+    stats: { critical: 0.15 },
+  },
+  {
+    id: 'wyvern',
+    name: 'Vouivres',
+    icon: '🐍',
+    family: 'mage',
+    attack: 55,
+    health: 260,
+    xp: 40,
+    tier: 1,
+    stats: { flying: true, poison: 0.3 },
+  },
   // Les monstres du palier II (Château 11 à 20) : deux fois plus forts environ, comme les troupes d'un rang de plus.
   { id: 'bear', name: 'Ours des cavernes', icon: '🐻', family: 'rider', attack: 40, health: 220, xp: 21, tier: 2, stats: { defense: 35 } },
-  { id: 'spider', name: 'Araignées géantes', icon: '🕷️', family: 'archer', attack: 30, health: 90, xp: 12, tier: 2, stats: { dodge: 0.15, poison: 0.4 } },
-  { id: 'wraith', name: 'Spectres', icon: '👻', ...SPELLCASTER, attack: 90, health: 80, xp: 16, tier: 2, stats: { defense: 80, resistance: 0, dodge: 0.25, fearless: true } },
+  {
+    id: 'spider',
+    name: 'Araignées géantes',
+    icon: '🕷️',
+    family: 'archer',
+    attack: 30,
+    health: 90,
+    xp: 12,
+    tier: 2,
+    stats: { dodge: 0.15, poison: 0.4 },
+  },
+  {
+    id: 'wraith',
+    name: 'Spectres',
+    icon: '👻',
+    ...SPELLCASTER,
+    attack: 90,
+    health: 80,
+    xp: 16,
+    tier: 2,
+    stats: { defense: 80, resistance: 0, dodge: 0.25, fearless: true },
+  },
   // Le palier III (Château 21 à 30).
-  { id: 'golem', name: 'Golems de pierre', icon: '🗿', family: 'warrior', attack: 80, health: 800, xp: 58, tier: 3, stats: { defense: 100, resistance: 30, speed: 1, fearless: true } },
-  { id: 'harpy', name: 'Harpies', icon: '🦅', family: 'archer', attack: 60, health: 180, xp: 24, tier: 3, stats: { flying: true, dodge: 0.2 } },
-  { id: 'lich', name: 'Liches', icon: '☠️', ...SPELLCASTER, attack: 180, health: 160, xp: 32, tier: 3, stats: { resistance: 60, fearless: true } },
+  {
+    id: 'golem',
+    name: 'Golems de pierre',
+    icon: '🗿',
+    family: 'warrior',
+    attack: 80,
+    health: 800,
+    xp: 58,
+    tier: 3,
+    stats: { defense: 100, resistance: 30, speed: 1, fearless: true },
+  },
+  {
+    id: 'harpy',
+    name: 'Harpies',
+    icon: '🦅',
+    family: 'archer',
+    attack: 60,
+    health: 180,
+    xp: 24,
+    tier: 3,
+    stats: { flying: true, dodge: 0.2 },
+  },
+  {
+    id: 'lich',
+    name: 'Liches',
+    icon: '☠️',
+    ...SPELLCASTER,
+    attack: 180,
+    health: 160,
+    xp: 32,
+    tier: 3,
+    stats: { resistance: 60, fearless: true },
+  },
   // Le palier IV (Château 31 à 40).
-  { id: 'mammoth', name: 'Mammouths de guerre', icon: '🦣', family: 'rider', attack: 160, health: 880, xp: 86, tier: 4, stats: { defense: 40, speed: 2 } },
-  { id: 'scorpion', name: 'Scorpions géants', icon: '🦂', family: 'archer', attack: 120, health: 360, xp: 48, tier: 4, stats: { defense: 60, poison: 0.4 } },
-  { id: 'vampire', name: 'Seigneurs vampires', icon: '🧛', ...SPELLCASTER, attack: 360, health: 320, xp: 64, tier: 4, stats: { resistance: 50, regen: 0.005 } },
+  {
+    id: 'mammoth',
+    name: 'Mammouths de guerre',
+    icon: '🦣',
+    family: 'rider',
+    attack: 160,
+    health: 880,
+    xp: 86,
+    tier: 4,
+    stats: { defense: 40, speed: 2 },
+  },
+  {
+    id: 'scorpion',
+    name: 'Scorpions géants',
+    icon: '🦂',
+    family: 'archer',
+    attack: 120,
+    health: 360,
+    xp: 48,
+    tier: 4,
+    stats: { defense: 60, poison: 0.4 },
+  },
+  {
+    id: 'vampire',
+    name: 'Seigneurs vampires',
+    icon: '🧛',
+    ...SPELLCASTER,
+    attack: 360,
+    health: 320,
+    xp: 64,
+    tier: 4,
+    stats: { resistance: 50, regen: 0.005 },
+  },
   // Le palier V (Château 41 à 50).
-  { id: 'behemoth', name: 'Béhémoths', icon: '🦖', family: 'warrior', attack: 320, health: 3200, xp: 230, tier: 5, stats: { defense: 80, speed: 1 } },
+  {
+    id: 'behemoth',
+    name: 'Béhémoths',
+    icon: '🦖',
+    family: 'warrior',
+    attack: 320,
+    health: 3200,
+    xp: 230,
+    tier: 5,
+    stats: { defense: 80, speed: 1 },
+  },
   { id: 'chimera', name: 'Chimères', icon: '🦁', family: 'rider', attack: 320, health: 1760, xp: 172, tier: 5, stats: { critical: 0.2 } },
-  { id: 'demon', name: 'Démons des abîmes', icon: '😈', ...SPELLCASTER, attack: 720, health: 640, xp: 127, tier: 5, stats: { resistance: 60, fearless: true } },
+  {
+    id: 'demon',
+    name: 'Démons des abîmes',
+    icon: '😈',
+    ...SPELLCASTER,
+    attack: 720,
+    health: 640,
+    xp: 127,
+    tier: 5,
+    stats: { resistance: 60, fearless: true },
+  },
 ]
 
 export type CampKindId = 'wolfDen' | 'goblinCamp' | 'hauntedRuins' | 'trollLair' | 'wyvernNest'
@@ -2271,35 +2399,40 @@ export const BAND_KINDS: BandKindDef[] = [
     name: 'Pillards gobelins',
     monsters: { goblin: 8, shaman: 1 },
     loot: { food: 100, wood: 100, gold: 25 },
-    minLevel: 1, tier: 1,
+    minLevel: 1,
+    tier: 1,
   },
   {
     id: 'skeletons',
     name: 'Patrouille de squelettes',
     monsters: { skeleton: 10, shaman: 2 },
     loot: { stone: 120, gold: 40, mana: 20 },
-    minLevel: 2, tier: 1,
+    minLevel: 2,
+    tier: 1,
   },
   {
     id: 'trolls',
     name: 'Bande de trolls',
     monsters: { troll: 1, goblin: 12 },
     loot: { food: 300, wood: 200, stone: 200, gold: 80, mana: 40 },
-    minLevel: 4, tier: 1,
+    minLevel: 4,
+    tier: 1,
   },
   {
     id: 'boars',
     name: 'Harde de sangliers',
     monsters: { boar: 4 },
     loot: { food: 260, wood: 120 },
-    minLevel: 3, tier: 1,
+    minLevel: 3,
+    tier: 1,
   },
   {
     id: 'wyverns',
     name: 'Vol de vouivres',
     monsters: { wyvern: 1, boar: 3 },
     loot: { stone: 150, gold: 150, mana: 120 },
-    minLevel: 5, tier: 1,
+    minLevel: 5,
+    tier: 1,
   },
   // Le grand campement : ses patrouilles et ses chefs. Ils n'apparaissent que là (d'où leur niveau
   // minimal, qu'aucune bande n'atteint ailleurs), et sont faits pour plusieurs armées à la fois.
@@ -2308,28 +2441,32 @@ export const BAND_KINDS: BandKindDef[] = [
     name: 'Patrouille des Crocs',
     monsters: { troll: 1, boar: 3, wolf: 6 },
     loot: { food: 80, wood: 80, stone: 50, gold: 20 },
-    minLevel: 99, tier: 1,
+    minLevel: 99,
+    tier: 1,
   },
   {
     id: 'keeper',
     name: 'Gardien de la clef',
     monsters: { troll: 3, wyvern: 1, goblin: 10 },
     loot: { gold: 60, mana: 30 },
-    minLevel: 99, tier: 1,
+    minLevel: 99,
+    tier: 1,
   },
   {
     id: 'eliteGuard',
     name: 'Garde d’élite',
     monsters: { troll: 4, boar: 4 },
     loot: { food: 120, wood: 120, stone: 120 },
-    minLevel: 99, tier: 1,
+    minLevel: 99,
+    tier: 1,
   },
   {
     id: 'warlord',
     name: 'Seigneur des Crocs',
     monsters: { troll: 6, wyvern: 3, boar: 6 },
     loot: { food: 300, wood: 300, stone: 300, gold: 150, mana: 80 },
-    minLevel: 99, tier: 1,
+    minLevel: 99,
+    tier: 1,
   },
   {
     // Des archers postés sur une tour, qui voient venir de loin (WATCH_RADIUS).
@@ -2337,7 +2474,8 @@ export const BAND_KINDS: BandKindDef[] = [
     name: 'Tour de guet',
     monsters: { skeleton: 6, goblin: 2 },
     loot: { wood: 100, stone: 100, gold: 20 },
-    minLevel: 99, tier: 1,
+    minLevel: 99,
+    tier: 1,
   },
   // Le palier II (Château 11 à 20).
   { id: 'bears', name: 'Ours en maraude', monsters: { bear: 5 }, loot: { food: 1500, wood: 700 }, minLevel: 1, tier: 2 },
@@ -2564,7 +2702,6 @@ export const BAND_SIGHT_FACTOR = 1.6
 export const CHASE_SPEED = 11
 /** Une bande renonce à sa poursuite quand elle s'éloigne autant de son repaire : l'armée l'a semée. */
 export const CHASE_LEASH = 220
-
 
 // --- Les créatures légendaires : le dragon ---
 // Un œuf de dragon se gagne par une quête. Couvé dans l'Aire du dragon, il éclôt. Le dragon grandit
@@ -2802,7 +2939,6 @@ export const START_NODES = 6
 export const MAX_NODES = 10
 /** Un gisement épuisé est remplacé : un nouveau apparaît toutes les 60 secondes, tant qu'il reste de la place. */
 export const NODE_SPAWN_SECONDS = 60
-
 
 /** Nombre de rapports de bataille conservés. */
 export const MAX_REPORTS = 8
@@ -3288,12 +3424,40 @@ export interface FestivalDef {
  * récompense, et une invasion qui dure toute la fête. Leurs dates sont dans events.ts.
  */
 export const FESTIVALS: FestivalDef[] = [
-  { id: 'lanterns', name: 'La Fête des Lanternes', holiday: 'Nouvel An chinois', icon: '🏮', theme: 'build', decorations: ['🏮', '🧧', '🎆'] },
+  {
+    id: 'lanterns',
+    name: 'La Fête des Lanternes',
+    holiday: 'Nouvel An chinois',
+    icon: '🏮',
+    theme: 'build',
+    decorations: ['🏮', '🧧', '🎆'],
+  },
   { id: 'eggs', name: 'La Chasse aux œufs', holiday: 'Pâques', icon: '🥚', theme: 'gather', decorations: ['🥚', '🌷', '🐣'] },
-  { id: 'saintJean', name: 'Les Feux de la Saint-Jean', holiday: 'Saint-Jean', icon: '🔥', theme: 'train', decorations: ['🔥', '🌻', '🎶'] },
-  { id: 'harvest', name: 'La Fête des Moissons', holiday: 'équinoxe d’automne', icon: '🌾', theme: 'gather', decorations: ['🌾', '🍎', '🧺'] },
+  {
+    id: 'saintJean',
+    name: 'Les Feux de la Saint-Jean',
+    holiday: 'Saint-Jean',
+    icon: '🔥',
+    theme: 'train',
+    decorations: ['🔥', '🌻', '🎶'],
+  },
+  {
+    id: 'harvest',
+    name: 'La Fête des Moissons',
+    holiday: 'équinoxe d’automne',
+    icon: '🌾',
+    theme: 'gather',
+    decorations: ['🌾', '🍎', '🧺'],
+  },
   { id: 'pumpkins', name: 'La Nuit des Citrouilles', holiday: 'Halloween', icon: '🎃', theme: 'hunt', decorations: ['🎃', '🕸️', '🦇'] },
-  { id: 'winter', name: 'Les Feux de l’Hiver', holiday: 'Noël et Nouvel An', icon: '🎄', theme: 'research', decorations: ['🎄', '❄️', '🎁'] },
+  {
+    id: 'winter',
+    name: 'Les Feux de l’Hiver',
+    holiday: 'Noël et Nouvel An',
+    icon: '🎄',
+    theme: 'research',
+    decorations: ['🎄', '❄️', '🎁'],
+  },
 ]
 /** Les récompenses du défi d'une fête : 50 % de plus. */
 export const FESTIVAL_REWARD_BOOST = 1.5
@@ -3335,7 +3499,12 @@ export interface InvasionThemeDef {
 export const INVASION_THEMES: InvasionThemeDef[] = [
   { id: 'undead', name: 'Les morts-vivants', icon: '💀', kinds: ['skeletons', 'wraiths', 'liches', 'vampires', 'demons'] },
   { id: 'ashGoblins', name: 'Les gobelins des cendres', icon: '🌋', kinds: ['goblins', 'trolls'] },
-  { id: 'beasts', name: 'Les bêtes sauvages', icon: '🐾', kinds: ['wolves', 'boars', 'bears', 'spiders', 'harpies', 'mammoths', 'scorpions', 'chimeras', 'behemoths'] },
+  {
+    id: 'beasts',
+    name: 'Les bêtes sauvages',
+    icon: '🐾',
+    kinds: ['wolves', 'boars', 'bears', 'spiders', 'harpies', 'mammoths', 'scorpions', 'chimeras', 'behemoths'],
+  },
 ]
 /** Pendant une invasion, cette part des bandes qui apparaissent sont des envahisseurs. */
 export const INVASION_SHARE = 0.5
@@ -3390,9 +3559,36 @@ export const GUILD_TAG_LENGTH = 3
 export const GUILD_DESCRIPTION_MAX = 300
 /** Les blasons qu'une guilde peut choisir. */
 export const GUILD_EMBLEMS = [
-  '🦁', '🐺', '🦅', '🐉', '🦄', '🐻', '🦉', '🐍', '🦌', '🐗',
-  '🌙', '☀️', '⭐', '🔥', '❄️', '🌲', '🌹', '🍀', '⚔️', '🛡️',
-  '🏰', '👑', '⚓', '💀', '🗝️', '🪶', '🏹', '🔱', '🍷', '🐚',
+  '🦁',
+  '🐺',
+  '🦅',
+  '🐉',
+  '🦄',
+  '🐻',
+  '🦉',
+  '🐍',
+  '🦌',
+  '🐗',
+  '🌙',
+  '☀️',
+  '⭐',
+  '🔥',
+  '❄️',
+  '🌲',
+  '🌹',
+  '🍀',
+  '⚔️',
+  '🛡️',
+  '🏰',
+  '👑',
+  '⚓',
+  '💀',
+  '🗝️',
+  '🪶',
+  '🏹',
+  '🔱',
+  '🍷',
+  '🐚',
 ]
 /** Une demande d'entrée attend au plus une semaine ; un joueur en a au plus cinq en même temps. */
 export const GUILD_REQUEST_DAYS = 7
@@ -3440,9 +3636,27 @@ export const GUILD_TECHS: GuildTechDef[] = [
     description: '+2 % de production de toutes les ressources par niveau.',
     effect: { kind: 'production', resources: ['food', 'wood', 'stone', 'gold', 'mana'], perLevel: 0.02 },
   },
-  { id: 'brotherhood', name: 'Fraternité d’armes', icon: '⚔️', description: '+1 % d’attaque par niveau.', effect: { kind: 'attack', perLevel: 0.01 } },
-  { id: 'shields', name: 'Boucliers jumeaux', icon: '🛡️', description: '+1 % de vie par niveau.', effect: { kind: 'health', perLevel: 0.01 } },
-  { id: 'forges', name: 'Forges communes', icon: '⚒️', description: '+2 % de vitesse d’entraînement par niveau.', effect: { kind: 'training', perLevel: 0.02 } },
+  {
+    id: 'brotherhood',
+    name: 'Fraternité d’armes',
+    icon: '⚔️',
+    description: '+1 % d’attaque par niveau.',
+    effect: { kind: 'attack', perLevel: 0.01 },
+  },
+  {
+    id: 'shields',
+    name: 'Boucliers jumeaux',
+    icon: '🛡️',
+    description: '+1 % de vie par niveau.',
+    effect: { kind: 'health', perLevel: 0.01 },
+  },
+  {
+    id: 'forges',
+    name: 'Forges communes',
+    icon: '⚒️',
+    description: '+2 % de vitesse d’entraînement par niveau.',
+    effect: { kind: 'training', perLevel: 0.02 },
+  },
   {
     id: 'worksites',
     name: 'Chantiers partagés',
@@ -3450,8 +3664,20 @@ export const GUILD_TECHS: GuildTechDef[] = [
     description: '+2 % de vitesse de construction par niveau.',
     effect: { kind: 'constructionSpeed', perLevel: 0.02 },
   },
-  { id: 'roads', name: 'Routes de la guilde', icon: '🛤️', description: '+2 % de vitesse de marche par niveau.', effect: { kind: 'marchSpeed', perLevel: 0.02 } },
-  { id: 'helpingHands', name: 'Mains secourables', icon: '🤝', description: '+1 aide par demande d’entraide, par niveau.', effect: { kind: 'helps', perLevel: 1 } },
+  {
+    id: 'roads',
+    name: 'Routes de la guilde',
+    icon: '🛤️',
+    description: '+2 % de vitesse de marche par niveau.',
+    effect: { kind: 'marchSpeed', perLevel: 0.02 },
+  },
+  {
+    id: 'helpingHands',
+    name: 'Mains secourables',
+    icon: '🤝',
+    description: '+1 aide par demande d’entraide, par niveau.',
+    effect: { kind: 'helps', perLevel: 1 },
+  },
 ]
 /** Chaque recherche de guilde va jusqu'au niveau 10. */
 export const GUILD_TECH_MAX_LEVEL = 10

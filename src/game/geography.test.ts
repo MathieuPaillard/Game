@@ -72,7 +72,9 @@ describe('la carte commune', () => {
     for (let turns = 0; turns < 1; turns += 1 / 720) {
       for (const [b, barrier] of BARRIERS.entries()) {
         const point = at((barrier.inner + barrier.outer) / 2, turns)
-        const inCirque = GEOGRAPHY.passes.some((pass) => pass.barrier === b && Math.hypot(point.x - pass.center.x, point.y - pass.center.y) < pass.radius + 150)
+        const inCirque = GEOGRAPHY.passes.some(
+          (pass) => pass.barrier === b && Math.hypot(point.x - pass.center.x, point.y - pass.center.y) < pass.radius + 150,
+        )
         if (!inCirque) expect(insideAny(point, mountains)).toBe(true)
       }
     }
@@ -235,7 +237,13 @@ describe('la carte commune', () => {
     expect(new Set(encampments.map((def) => def.name)).size).toBe(encampments.length)
     passes.forEach((pass, i) => {
       const def = encampments[i]
-      expect(def).toMatchObject({ barrier: pass.barrier, center: pass.center, radius: pass.radius, gate: pass.gate, gateFront: pass.gateFront })
+      expect(def).toMatchObject({
+        barrier: pass.barrier,
+        center: pass.center,
+        radius: pass.radius,
+        gate: pass.gate,
+        gateFront: pass.gateFront,
+      })
       for (const band of def.bands) {
         // Une patrouille fait sa ronde sans sortir du cirque.
         expect(distance(band.home, pass.center)).toBeLessThan(pass.radius - (band.still ? 0 : 60))

@@ -13,13 +13,6 @@ const scale = computed(() => Math.min(1, Math.max(0, props.ratio)))
 <template>
   <g class="health" :transform="`translate(${-width / 2} ${y})`" aria-hidden="true">
     <rect :width="width" height="10" rx="5" class="health-back" />
-    <rect
-      :width="width"
-      height="10"
-      rx="5"
-      class="health-fill"
-      :class="{ foe }"
-      :style="{ transform: `scaleX(${scale})` }"
-    />
+    <rect :width="width" height="10" rx="5" class="health-fill" :class="{ foe }" :style="{ transform: `scaleX(${scale})` }" />
   </g>
 </template>

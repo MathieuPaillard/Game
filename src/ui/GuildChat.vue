@@ -21,7 +21,10 @@ async function followNewest(force = false) {
   if ((force || atBottom) && list.value) list.value.scrollTop = list.value.scrollHeight
 }
 onMounted(() => followNewest(true))
-watch(() => props.messages.at(-1)?.id, () => followNewest())
+watch(
+  () => props.messages.at(-1)?.id,
+  () => followNewest(),
+)
 
 async function send() {
   if (!guild || sending.value || text.value.trim() === '') return

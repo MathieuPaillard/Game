@@ -330,8 +330,7 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
     const places = holy
       .view(guild?.id ?? null)
       .filter(
-        (view) =>
-          seen(getPlace(view.id)!.position) || ownGuild(view.holder?.id) || view.progress.some((entry) => ownGuild(entry.guild.id)),
+        (view) => seen(getPlace(view.id)!.position) || ownGuild(view.holder?.id) || view.progress.some((entry) => ownGuild(entry.guild.id)),
       )
       .map((view) => ({ ...view, ...garrison({ type: 'place', place: view.id }, view.holder?.id) }))
     // Les armées d'autres joueurs en marche sur les postes de sa guilde.

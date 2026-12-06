@@ -119,8 +119,7 @@ export function wars(store: Store, garrisons: Garrisons) {
     const army = attacker.armies.find((candidate) => candidate.id === armyId)!
     const account = store.accountById(war.attackerId)
     const post = target.post
-    const holder =
-      post.type === 'structure' ? store.guilds.findStructure(post.id)?.guild : store.holy.holding(post.place)?.guild.id
+    const holder = post.type === 'structure' ? store.guilds.findStructure(post.id)?.guild : store.holy.holding(post.place)?.guild.id
     // (Entre-temps, l'assaillant a pu rejoindre la guilde qu'il attaquait : il n'y a plus personne à combattre.)
     const joined = store.guilds.memberOf(war.attackerId)?.guildId === target.guild.id
     if (!account || holder !== target.guild.id || joined) {

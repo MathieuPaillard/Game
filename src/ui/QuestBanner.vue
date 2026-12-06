@@ -36,9 +36,7 @@ const reward = computed(() => {
       >
         <span class="progress-fill" :style="{ width: `${ratio * 100}%` }"></span>
       </div>
-      <span class="count">
-        {{ formatAmount(Math.min(progress.current, progress.target)) }} / {{ formatAmount(progress.target) }}
-      </span>
+      <span class="count"> {{ formatAmount(Math.min(progress.current, progress.target)) }} / {{ formatAmount(progress.target) }} </span>
     </div>
     <div class="quest-foot">
       <p class="reward">

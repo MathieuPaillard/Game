@@ -1,15 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import {
-  MANA_MAX,
-  MANA_PER_ROUND,
-  MANA_REFILL_SECONDS,
-  RESOURCE_IDS,
-  STAFF_ATTACK,
-  UNITS,
-  type LineId,
-  type UnitId,
-} from '../game/config'
+import { MANA_MAX, MANA_PER_ROUND, MANA_REFILL_SECONDS, RESOURCE_IDS, STAFF_ATTACK, UNITS, type LineId, type UnitId } from '../game/config'
 import {
   checkTraining,
   getRace,
@@ -97,7 +88,9 @@ const homeMana = computed(() =>
 <template>
   <article class="plaque" :class="{ empty: locked, working: training }">
     <header class="unit-head">
-      <h3 class="unit-name"><span aria-hidden="true">{{ unit.icon }}</span> {{ unit.name }}</h3>
+      <h3 class="unit-name">
+        <span aria-hidden="true">{{ unit.icon }}</span> {{ unit.name }}
+      </h3>
       <ul v-if="shown.length > 1" class="chips ranks" aria-label="Rang">
         <li v-for="rank in shown" :key="rank.id">
           <button
@@ -118,10 +111,12 @@ const homeMana = computed(() =>
 
     <!-- L'essentiel sur une ligne ; le reste se déplie -->
     <p class="summary">
-      <template v-if="unit.heal">soigne <strong>{{ unit.heal }}</strong> par sort · </template>
+      <template v-if="unit.heal"
+        >soigne <strong>{{ unit.heal }}</strong> par sort ·
+      </template>
       attaque <strong>{{ unit.attack }}</strong> · vie <strong>{{ unit.health }}</strong> · forts contre les
-      <strong>{{ getUnit(unit.strongAgainst).name }}</strong> · mangent {{ unit.upkeepPerHour }}
-      <span aria-hidden="true">🌾</span><span class="sr-only">de nourriture</span>/h
+      <strong>{{ getUnit(unit.strongAgainst).name }}</strong> · mangent {{ unit.upkeepPerHour }} <span aria-hidden="true">🌾</span
+      ><span class="sr-only">de nourriture</span>/h
     </p>
     <p v-if="unit.race" class="race-unit">
       Troupe propre aux {{ getRace(unit.race).name }} · se bat comme les {{ getUnit(unit.family).name }}
@@ -130,10 +125,8 @@ const homeMana = computed(() =>
       <summary>Rang {{ rankNumeral(unit.rank) }} · ses caractéristiques</summary>
       <p class="muted">{{ unit.description }}</p>
       <p class="muted">
-        {{ state.troops[unit.id] }} dans la cité<template v-if="atHome > state.troops[unit.id]">
-          (tous rangs : {{ atHome }})</template
-        ><template v-if="spell && !spell.healer">
-          · son bâton frappe à {{ Math.round(unit.attack * STAFF_ATTACK * 10) / 10 }}</template
+        {{ state.troops[unit.id] }} dans la cité<template v-if="atHome > state.troops[unit.id]"> (tous rangs : {{ atHome }})</template
+        ><template v-if="spell && !spell.healer"> · son bâton frappe à {{ Math.round(unit.attack * STAFF_ATTACK * 10) / 10 }}</template
         ><template v-if="spell"> · son sort coûte {{ spell.cost }} de mana sur {{ MANA_MAX }}</template>
       </p>
       <ul class="stats combat" aria-label="Caractéristiques de combat">
@@ -142,15 +135,15 @@ const homeMana = computed(() =>
       <p v-if="spell" class="spell">
         <span aria-hidden="true">✨</span>
         <template v-if="spell.healer">
-          Il soigne en lançant son sort, quand ses troupes sont blessées. Frais, il soigne {{ spell.inARow }} manches de
-          suite, puis une sur {{ spell.every }} :
+          Il soigne en lançant son sort, quand ses troupes sont blessées. Frais, il soigne {{ spell.inARow }} manches de suite, puis une sur
+          {{ spell.every }} :
         </template>
         <template v-else>
-          Frais, il lance {{ spell.inARow }} sorts de suite, puis un toutes les {{ spell.every }} manches ; le reste du
-          temps, il frappe de son bâton ({{ staffPercent }} % de son attaque) :
+          Frais, il lance {{ spell.inARow }} sorts de suite, puis un toutes les {{ spell.every }} manches ; le reste du temps, il frappe de
+          son bâton ({{ staffPercent }} % de son attaque) :
         </template>
-        il récupère {{ MANA_PER_ROUND }} de mana par manche. Hors combat, il retrouve tout son mana en {{ refill }} :
-        deux batailles d’affilée l’épuisent.
+        il récupère {{ MANA_PER_ROUND }} de mana par manche. Hors combat, il retrouve tout son mana en {{ refill }} : deux batailles
+        d’affilée l’épuisent.
       </p>
     </details>
     <ManaList v-if="homeMana.length" :casters="homeMana" label="Mana de ceux de la cité" />
@@ -165,13 +158,7 @@ const homeMana = computed(() =>
           <button type="button" class="chip" :aria-pressed="count === most" @click="count = most">Max {{ most }}</button>
         </li>
       </ul>
-      <CountPicker
-        :id="`train-${line}`"
-        v-model="count"
-        :min="1"
-        :max="maxTrainingBatch(state)"
-        :label="`${unit.name} à entraîner`"
-      />
+      <CountPicker :id="`train-${line}`" v-model="count" :min="1" :max="maxTrainingBatch(state)" :label="`${unit.name} à entraîner`" />
     </template>
 
     <!-- L'entraînement en cours, ou son coût et son bouton, collés en bas du panneau -->

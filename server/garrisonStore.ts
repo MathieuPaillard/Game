@@ -89,9 +89,7 @@ export function garrisonStore(db: DatabaseSync) {
     ofAccount: db.prepare(`${SELECT} WHERE garrisons.account_id = ? ORDER BY garrisons.army_id`),
     atPost: db.prepare(`${SELECT} WHERE garrisons.post = ? ORDER BY garrisons.arrive_at, garrisons.account_id, garrisons.army_id`),
     ofGuild: db.prepare(`${SELECT} WHERE garrisons.guild_id = ? ORDER BY garrisons.arrive_at, garrisons.account_id, garrisons.army_id`),
-    counts: db.prepare(
-      'SELECT post, COUNT(*) AS armies, SUM(troops) AS troops FROM garrisons WHERE arrive_at <= ? GROUP BY post',
-    ),
+    counts: db.prepare('SELECT post, COUNT(*) AS armies, SUM(troops) AS troops FROM garrisons WHERE arrive_at <= ? GROUP BY post'),
     guarded: db.prepare('SELECT 1 FROM garrisons WHERE post = ? AND guild_id = ? AND arrive_at <= ? LIMIT 1'),
   }
   return {
@@ -119,9 +117,7 @@ export function garrisonStore(db: DatabaseSync) {
     },
     /** Pour chaque poste gardé à l'heure `now` : ses armées arrivées, et leurs troupes. */
     counts(now: number): Map<string, GarrisonCount> {
-      return new Map(
-        sql.counts.all(now).map((row) => [String(row.post), { armies: Number(row.armies), troops: Number(row.troops) }]),
-      )
+      return new Map(sql.counts.all(now).map((row) => [String(row.post), { armies: Number(row.armies), troops: Number(row.troops) }]))
     },
     /** Une armée de cette guilde garde-t-elle ce poste à l'heure `now` (arrivée) ? */
     guarded(post: string, guildId: number, now: number): boolean {

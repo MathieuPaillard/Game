@@ -40,8 +40,8 @@ const groups = computed(() => [
   <section class="plaque" aria-labelledby="spells-title">
     <h3 id="spells-title" class="plaque-name">Sorts</h3>
     <p class="muted">
-      Un sort agit tout de suite, pour toute la cité ou pour toutes tes armées, pendant sa durée. Un même sort
-      ne se lance pas deux fois à la fois.
+      Un sort agit tout de suite, pour toute la cité ou pour toutes tes armées, pendant sa durée. Un même sort ne se lance pas deux fois à
+      la fois.
     </p>
     <template v-for="group in groups" :key="group.key">
       <h4 v-if="group.title" class="group-title">
@@ -61,9 +61,7 @@ const groups = computed(() => [
             <p class="muted">{{ item.spell.description }}</p>
             <p v-if="item.left !== null" class="left" role="status">Agit encore {{ formatDuration(item.left) }}</p>
             <p v-else-if="item.locked" class="reason">Se débloque à la Tour des mages niveau {{ item.spell.towerLevel }}</p>
-            <p v-else-if="item.recharge !== null" class="reason">
-              Se recharge : de nouveau prêt dans {{ formatDuration(item.recharge) }}
-            </p>
+            <p v-else-if="item.recharge !== null" class="reason">Se recharge : de nouveau prêt dans {{ formatDuration(item.recharge) }}</p>
             <CostList v-else :cost="item.cost" :reserves="state.resources" />
           </div>
           <button

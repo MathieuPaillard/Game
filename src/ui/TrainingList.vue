@@ -28,9 +28,7 @@ const lines = computed(() =>
 )
 
 /** La troupe choisie : d'abord celle qui s'entraîne, sinon la première qu'on peut entraîner. */
-const chosen = ref<LineId>(
-  (lines.value.find((line) => line.training) ?? lines.value.find((line) => !line.locked) ?? lines.value[0]).line,
-)
+const chosen = ref<LineId>((lines.value.find((line) => line.training) ?? lines.value.find((line) => !line.locked) ?? lines.value[0]).line)
 const counterPercent = Math.round((COUNTER_BONUS - 1) * 100)
 </script>
 
@@ -60,20 +58,13 @@ const counterPercent = Math.round((COUNTER_BONUS - 1) * 100)
     <details class="about">
       <summary>À savoir</summary>
       <p class="muted">
-        Chaque troupe s’entraîne de son côté, un rang à la fois, jusqu’à {{ maxTrainingBatch(state) }} troupes à la
-        fois. Chaque troupe inflige {{ counterPercent }} % de dégâts en plus à la famille qu’elle domine. Tous les
-        {{ RANK_STEP }} niveaux de Caserne, un nouveau rang s’ouvre, après sa grande recherche à l’Académie : deux fois
-        plus fort.
+        Chaque troupe s’entraîne de son côté, un rang à la fois, jusqu’à {{ maxTrainingBatch(state) }} troupes à la fois. Chaque troupe
+        inflige {{ counterPercent }} % de dégâts en plus à la famille qu’elle domine. Tous les {{ RANK_STEP }} niveaux de Caserne, un
+        nouveau rang s’ouvre, après sa grande recherche à l’Académie : deux fois plus fort.
       </p>
     </details>
 
-    <UnitCard
-      :key="chosen"
-      :line="chosen"
-      :state="state"
-      :now="now"
-      @train="(unit, count) => emit('train', unit, count)"
-    />
+    <UnitCard :key="chosen" :line="chosen" :state="state" :now="now" @train="(unit, count) => emit('train', unit, count)" />
   </section>
 </template>
 

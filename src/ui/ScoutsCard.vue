@@ -51,14 +51,14 @@ const out = computed(() =>
 
     <h3 class="sub-title">Les envoyer</h3>
     <p>
-      🔭 <strong>Explorer</strong> : touche un endroit de la grande carte, même sous la brume, puis « Envoyer un éclaireur ».
-      La brume se lève sur son chemin, et à {{ SCOUT_EXPLORE_RADIUS }} autour de l’endroit. Lieux saints, grands
-      campements et cités des autres joueurs s’y cachent.
+      🔭 <strong>Explorer</strong> : touche un endroit de la grande carte, même sous la brume, puis « Envoyer un éclaireur ». La brume se
+      lève sur son chemin, et à {{ SCOUT_EXPLORE_RADIUS }} autour de l’endroit. Lieux saints, grands campements et cités des autres joueurs
+      s’y cachent.
     </p>
     <p>
-      🔍 <strong>Espionner</strong> (Château {{ SPY_CASTLE_LEVEL }}, en ligne) : touche la cité d’un autre joueur, ou le
-      fort, une tour ou le lieu saint d’une autre guilde. L’éclaireur voit ses troupes, ses gardes, son dragon et ce
-      qu’elle a à piller ; l’autre joueur apprend qu’il a été espionné.
+      🔍 <strong>Espionner</strong> (Château {{ SPY_CASTLE_LEVEL }}, en ligne) : touche la cité d’un autre joueur, ou le fort, une tour ou
+      le lieu saint d’une autre guilde. L’éclaireur voit ses troupes, ses gardes, son dragon et ce qu’elle a à piller ; l’autre joueur
+      apprend qu’il a été espionné.
     </p>
     <button class="btn-quiet reports" type="button" @click="emit('reports')">📜 Lire les rapports d’éclaireurs</button>
   </article>

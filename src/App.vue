@@ -144,8 +144,8 @@ watch(
     <section class="plaque elsewhere-box">
       <h2 id="elsewhere-title" class="plaque-name">Ta partie est ouverte ailleurs</h2>
       <p>
-        Elle se joue dans un autre onglet de ce navigateur. Pour ne rien perdre, elle ne se joue que dans un onglet à
-        la fois : celui-ci attend.
+        Elle se joue dans un autre onglet de ce navigateur. Pour ne rien perdre, elle ne se joue que dans un onglet à la fois : celui-ci
+        attend.
       </p>
       <button class="btn" type="button" @click="playHere">Jouer ici</button>
     </section>

@@ -1,12 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import {
-  RAID_CASTLE_LEVEL,
-  RAID_PLUNDER_SHARE,
-  WALL_GUARDS_PER_LEVEL,
-  WAR_CASTLE_LEVEL,
-  WOUNDED_SHARE,
-} from '../game/config'
+import { RAID_CASTLE_LEVEL, RAID_PLUNDER_SHARE, WALL_GUARDS_PER_LEVEL, WAR_CASTLE_LEVEL, WOUNDED_SHARE } from '../game/config'
 import {
   allySurvivors,
   armySize,
@@ -53,7 +47,10 @@ const siege = computed(() => {
     foe: battle.foes.map((foe) => foeName(foe.foe)).join(', '),
     troops: formatArmy(troops),
     guards: guardsLeft,
-    foes: battle.foes.map((foe) => formatMonsters(foeSurvivors(foe))).filter(Boolean).join(' · '),
+    foes: battle.foes
+      .map((foe) => formatMonsters(foeSurvivors(foe)))
+      .filter(Boolean)
+      .join(' · '),
     helpers: battle.allies.filter((ally) => ally.army !== null).length,
   }
 })
@@ -103,45 +100,36 @@ const aegis = computed(() => Math.round(spellBonus(props.state, 'siegeHealth') *
     <h3 id="defense-title" class="plaque-name">Défense de la cité</h3>
 
     <div v-if="siege" class="siege" role="status">
-      <p>
-        <strong>La cité est assiégée !</strong> {{ siege.foe }} · manche {{ siege.round }}.
-      </p>
+      <p><strong>La cité est assiégée !</strong> {{ siege.foe }} · manche {{ siege.round }}.</p>
       <BattleScene :battle="siege.battle" :ally="siege.city" />
       <p>
-        Tes défenseurs : {{ siege.troops || 'plus aucune troupe' }}<template v-if="siege.guards">
-          + 🧱 {{ siege.guards }} gardes</template
-        >
+        Tes défenseurs : {{ siege.troops || 'plus aucune troupe' }}<template v-if="siege.guards"> + 🧱 {{ siege.guards }} gardes</template>
       </p>
       <p>En face : {{ siege.foes || 'personne' }}</p>
       <p v-if="siege.helpers">
-        {{ siege.helpers > 1 ? `${siege.helpers} de tes armées frappent` : 'Une de tes armées frappe' }} les raids de
-        l’extérieur.
+        {{ siege.helpers > 1 ? `${siege.helpers} de tes armées frappent` : 'Une de tes armées frappe' }} les raids de l’extérieur.
       </p>
-      <p class="muted">
-        Pendant le siège, tes troupes restent aux remparts : elles ne peuvent ni sortir de la cité ni être renvoyées.
-      </p>
+      <p class="muted">Pendant le siège, tes troupes restent aux remparts : elles ne peuvent ni sortir de la cité ni être renvoyées.</p>
     </div>
 
     <ul class="facts">
       <li v-if="level > 0">
-        <span aria-hidden="true">🧱</span> <strong>{{ guards }} gardes</strong> veillent sur les murs, toujours au
-        complet au début d’un siège ({{ WALL_GUARDS_PER_LEVEL }} de plus à chaque niveau).
+        <span aria-hidden="true">🧱</span> <strong>{{ guards }} gardes</strong> veillent sur les murs, toujours au complet au début d’un
+        siège ({{ WALL_GUARDS_PER_LEVEL }} de plus à chaque niveau).
       </li>
       <li v-else>
-        <span aria-hidden="true">🧱</span> Aucun garde : construis les Remparts, chaque niveau en ajoute
-        {{ WALL_GUARDS_PER_LEVEL }}.
+        <span aria-hidden="true">🧱</span> Aucun garde : construis les Remparts, chaque niveau en ajoute {{ WALL_GUARDS_PER_LEVEL }}.
       </li>
       <li v-if="healthBonus > 0">
-        <span aria-hidden="true">❤️</span> Tes troupes ont <strong>+{{ healthBonus }} % de vie</strong> quand elles
-        défendent la cité.
+        <span aria-hidden="true">❤️</span> Tes troupes ont <strong>+{{ healthBonus }} % de vie</strong> quand elles défendent la cité.
       </li>
       <li>
-        <span aria-hidden="true">🪖</span> <strong>{{ formatAmount(defenders) }} troupes</strong> dans la cité : elles
-        se battent aussi aux portes.
+        <span aria-hidden="true">🪖</span> <strong>{{ formatAmount(defenders) }} troupes</strong> dans la cité : elles se battent aussi aux
+        portes.
       </li>
       <li>
-        <span aria-hidden="true">📦</span> L’Entrepôt met <strong>{{ formatAmount(safe) }}</strong> de chaque
-        ressource à l’abri des pillards.
+        <span aria-hidden="true">📦</span> L’Entrepôt met <strong>{{ formatAmount(safe) }}</strong> de chaque ressource à l’abri des
+        pillards.
       </li>
     </ul>
 
@@ -156,8 +144,7 @@ const aegis = computed(() => Math.round(spellBonus(props.state, 'siegeHealth') *
       </li>
     </ul>
     <p v-if="respite !== null" class="magic">
-      <span aria-hidden="true">🛡️</span> Pillée, la cité est à l’abri des autres joueurs encore
-      {{ formatDuration(respite) }}.
+      <span aria-hidden="true">🛡️</span> Pillée, la cité est à l’abri des autres joueurs encore {{ formatDuration(respite) }}.
     </p>
 
     <ul v-if="raids.length" class="raids" aria-label="Raids en route">
@@ -172,32 +159,27 @@ const aegis = computed(() => Math.round(spellBonus(props.state, 'siegeHealth') *
       </li>
     </ul>
     <p v-if="veil !== null" class="magic">
-      <span aria-hidden="true">🌫️</span> La Brume d’oubli cache la cité : aucun raid ne partira avant
-      {{ formatDuration(veil) }}.
+      <span aria-hidden="true">🌫️</span> La Brume d’oubli cache la cité : aucun raid ne partira avant {{ formatDuration(veil) }}.
     </p>
     <p v-if="aegis > 0" class="magic">
-      <span aria-hidden="true">🛡️</span> L’Égide des remparts veille : +{{ aegis }} % de vie pour les défenseurs
-      pendant les sièges.
+      <span aria-hidden="true">🛡️</span> L’Égide des remparts veille : +{{ aegis }} % de vie pour les défenseurs pendant les sièges.
     </p>
     <p v-if="nextRaid !== null && !siege">Prochain raid : il partira dans {{ formatDuration(nextRaid) }}.</p>
-    <p v-else-if="nextRaid === null" class="muted">
-      Les raids commenceront quand le Château atteindra le niveau {{ RAID_CASTLE_LEVEL }}.
-    </p>
+    <p v-else-if="nextRaid === null" class="muted">Les raids commenceront quand le Château atteindra le niveau {{ RAID_CASTLE_LEVEL }}.</p>
 
     <p class="muted">
-      Un raid marche droit sur la cité : arrête-le en chemin avec une armée, ou laisse tes troupes et les gardes le
-      repousser aux portes. Repoussé, il laisse son butin dans tes réserves. Victorieux, il emporte
-      {{ plunderPercent }} % de ce qui n’est pas à l’abri. {{ woundedPercent }} % des défenseurs qui tombent ne sont
-      que blessés : ils vont à l’Hôpital, s’il y reste des lits.
+      Un raid marche droit sur la cité : arrête-le en chemin avec une armée, ou laisse tes troupes et les gardes le repousser aux portes.
+      Repoussé, il laisse son butin dans tes réserves. Victorieux, il emporte
+      {{ plunderPercent }} % de ce qui n’est pas à l’abri. {{ woundedPercent }} % des défenseurs qui tombent ne sont que blessés : ils vont
+      à l’Hôpital, s’il y reste des lits.
     </p>
     <p class="muted">
       <template v-if="sheltered">
-        Les autres joueurs ne peuvent pas attaquer ta cité avant le Château niveau {{ WAR_CASTLE_LEVEL }} (ni toi les
-        leurs).
+        Les autres joueurs ne peuvent pas attaquer ta cité avant le Château niveau {{ WAR_CASTLE_LEVEL }} (ni toi les leurs).
       </template>
       <template v-else>
-        En ligne, d’autres joueurs peuvent aussi attaquer ta cité : à l’arrivée de leur armée, tes troupes, tes gardes et
-        ton dragon s’y battent comme pendant un siège. Pillée, ta cité est ensuite à l’abri d’eux deux heures.
+        En ligne, d’autres joueurs peuvent aussi attaquer ta cité : à l’arrivée de leur armée, tes troupes, tes gardes et ton dragon s’y
+        battent comme pendant un siège. Pillée, ta cité est ensuite à l’abri d’eux deux heures.
       </template>
     </p>
   </section>

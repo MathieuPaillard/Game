@@ -8,7 +8,9 @@ const emit = defineEmits<{ logout: []; goOnline: [] }>()
 
 <template>
   <p v-if="player" class="account-line">
-    <span>Ton compte : <strong>{{ player }}</strong>. Ta partie est gardée sur le serveur.</span>
+    <span
+      >Ton compte : <strong>{{ player }}</strong>. Ta partie est gardée sur le serveur.</span
+    >
     <button class="btn-quiet" type="button" @click="emit('logout')">Se déconnecter</button>
   </p>
   <p v-else-if="ONLINE_AVAILABLE" class="account-line">

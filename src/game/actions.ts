@@ -256,9 +256,7 @@ export function parseAction(input: unknown): Action | null {
     case 'research':
       return isOneOf(input.tech, TECH_IDS) ? { type: 'research', tech: input.tech } : null
     case 'train':
-      return isOneOf(input.unit, UNIT_IDS) && isCount(input.count)
-        ? { type: 'train', unit: input.unit, count: input.count }
-        : null
+      return isOneOf(input.unit, UNIT_IDS) && isCount(input.count) ? { type: 'train', unit: input.unit, count: input.count } : null
     case 'dismiss': {
       const troops = parseArmy(input.troops)
       return troops ? { type: 'dismiss', troops } : null
@@ -285,9 +283,7 @@ export function parseAction(input: unknown): Action | null {
     case 'equip':
       return isCount(input.item) && isOneOf(input.hero, HERO_IDS) ? { type: 'equip', item: input.item, hero: input.hero } : null
     case 'unequip':
-      return isOneOf(input.hero, HERO_IDS) && isOneOf(input.slot, SLOT_IDS)
-        ? { type: 'unequip', hero: input.hero, slot: input.slot }
-        : null
+      return isOneOf(input.hero, HERO_IDS) && isOneOf(input.slot, SLOT_IDS) ? { type: 'unequip', hero: input.hero, slot: input.slot } : null
     case 'salvage':
       return isCount(input.item) ? { type: 'salvage', item: input.item } : null
     case 'hatch':
@@ -397,9 +393,7 @@ function parseTarget(value: unknown): Target | null {
   if (!isRecord(value)) return null
   switch (value.type) {
     case 'point':
-      return isCoordinate(value.x, WORLD.width) && isCoordinate(value.y, WORLD.height)
-        ? { type: 'point', x: value.x, y: value.y }
-        : null
+      return isCoordinate(value.x, WORLD.width) && isCoordinate(value.y, WORLD.height) ? { type: 'point', x: value.x, y: value.y } : null
     case 'camp':
       return typeof value.camp === 'string' && CAMP_ID.test(value.camp) ? { type: 'camp', camp: value.camp } : null
     case 'band':

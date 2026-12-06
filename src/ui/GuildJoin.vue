@@ -58,8 +58,8 @@ async function found() {
 <template>
   <div class="join">
     <p class="muted">
-      Une guilde, c’est s’entraider (chaque aide raccourcit un chantier, une recherche ou des soins), discuter, et réunir
-      un trésor pour des recherches qui profitent à la cité de chaque membre.
+      Une guilde, c’est s’entraider (chaque aide raccourcit un chantier, une recherche ou des soins), discuter, et réunir un trésor pour des
+      recherches qui profitent à la cité de chaque membre.
     </p>
 
     <section v-if="requests.length" aria-labelledby="my-requests">
@@ -104,12 +104,7 @@ async function found() {
             </div>
           </header>
           <p v-if="result.description">{{ result.description }}</p>
-          <button
-            class="btn"
-            type="button"
-            :disabled="result.requested || result.members >= GUILD_MAX_MEMBERS"
-            @click="join(result)"
-          >
+          <button class="btn" type="button" :disabled="result.requested || result.members >= GUILD_MAX_MEMBERS" @click="join(result)">
             {{ joinLabel(result) }}
           </button>
         </li>

@@ -17,7 +17,9 @@ const marching = computed(() =>
 <template>
   <p v-for="army in marching" :key="army.id" class="warning" role="status">
     ⚔️ Ton armée de {{ formatAmount(army.size) }} troupes
-    <template v-if="army.left > 0">y arrive dans <strong>{{ formatDuration(army.left) }}</strong>.</template>
+    <template v-if="army.left > 0"
+      >y arrive dans <strong>{{ formatDuration(army.left) }}</strong>.</template
+    >
     <template v-else>est à ses portes : la bataille se joue.</template>
   </p>
 </template>

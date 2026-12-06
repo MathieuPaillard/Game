@@ -10,16 +10,7 @@ import {
   TIER_REWARD_HOURS,
   TIER_STONES,
 } from '../game/config'
-import {
-  DAY,
-  challengesAt,
-  contractsOf,
-  festivalAt,
-  invasionAt,
-  nextFestival,
-  nextInvasion,
-  openContractDays,
-} from '../game/events'
+import { DAY, challengesAt, contractsOf, festivalAt, invasionAt, nextFestival, nextInvasion, openContractDays } from '../game/events'
 import { challengeProgress, productionReward, type GameState } from '../game/rules'
 import { plural } from '../game/words'
 import { formatAmount, formatDuration, resourcesText } from './format'
@@ -88,15 +79,14 @@ const rewards = computed(() => props.state.eventRewards.slice(0, 8))
   <section class="events" aria-labelledby="events-title">
     <h2 id="events-title" class="title">Événements</h2>
     <p class="muted">
-      Un calendrier commun à tous les joueurs. Chaque palier atteint, chaque contrat rempli, donne aussitôt sa
-      récompense, même pendant ton absence.
+      Un calendrier commun à tous les joueurs. Chaque palier atteint, chaque contrat rempli, donne aussitôt sa récompense, même pendant ton
+      absence.
     </p>
 
     <p v-if="festival" class="festival" role="status">
       <span aria-hidden="true">{{ festival.def.icon }}</span>
-      <strong>{{ festival.def.name }}</strong> ({{ festival.def.holiday }}) : encore
-      {{ formatDuration(festival.endsAt - now) }}. Son défi rapporte 50 % de plus, et des envahisseurs à ses couleurs
-      rôdent sur la carte.
+      <strong>{{ festival.def.name }}</strong> ({{ festival.def.holiday }}) : encore {{ formatDuration(festival.endsAt - now) }}. Son défi
+      rapporte 50 % de plus, et des envahisseurs à ses couleurs rôdent sur la carte.
     </p>
 
     <article v-for="challenge in challenges" :key="challenge.id" class="plaque" :class="{ feast: challenge.festival }">
@@ -111,13 +101,25 @@ const rewards = computed(() => props.state.eventRewards.slice(0, 8))
         </div>
       </header>
       <p class="muted">{{ challenge.theme.description }}</p>
-      <div class="track" role="meter" :aria-valuenow="Math.floor(challenge.points)" aria-valuemin="0" :aria-label="`Points : ${Math.floor(challenge.points)}`">
+      <div
+        class="track"
+        role="meter"
+        :aria-valuenow="Math.floor(challenge.points)"
+        aria-valuemin="0"
+        :aria-label="`Points : ${Math.floor(challenge.points)}`"
+      >
         <span class="track-fill" :style="{ width: `${challenge.ratio * 100}%` }"></span>
-        <span v-for="(mark, i) in challenge.marks" :key="i" class="track-mark" :class="{ reached: i < challenge.reached }" :style="{ left: `${mark * 100}%` }"></span>
+        <span
+          v-for="(mark, i) in challenge.marks"
+          :key="i"
+          class="track-mark"
+          :class="{ reached: i < challenge.reached }"
+          :style="{ left: `${mark * 100}%` }"
+        ></span>
       </div>
       <p>
-        <strong>{{ formatAmount(challenge.points) }} points</strong> · {{ plural(challenge.reached, 'palier') }}
-        sur {{ challenge.tiers.length }}
+        <strong>{{ formatAmount(challenge.points) }} points</strong> · {{ plural(challenge.reached, 'palier') }} sur
+        {{ challenge.tiers.length }}
       </p>
       <ol class="tiers">
         <li v-for="(tier, i) in challenge.tiers" :key="i" :class="{ reached: tier.reached }">
@@ -138,8 +140,8 @@ const rewards = computed(() => props.state.eventRewards.slice(0, 8))
         </div>
       </header>
       <p class="muted">
-        Les mêmes pour tous. Ce que tu fais remplit les contrats de sa sorte un à un, le plus ancien d’abord. Chaque contrat
-        rempli : {{ contractReward }}.
+        Les mêmes pour tous. Ce que tu fais remplit les contrats de sa sorte un à un, le plus ancien d’abord. Chaque contrat rempli :
+        {{ contractReward }}.
       </p>
       <ul class="contracts">
         <li v-for="contract in contracts" :key="contract.key" :class="{ done: contract.done }">
@@ -166,8 +168,8 @@ const rewards = computed(() => props.state.eventRewards.slice(0, 8))
       </header>
       <p class="muted">
         Chaque week-end, et pendant les fêtes, une bande sur deux qui apparaît est un envahisseur (repère
-        {{ invasion?.theme.icon ?? upcomingInvasion?.theme.icon }} sur la carte) : deux fois plus de butin, et 2 points
-        pour la Grande Chasse. À la fin de l’invasion, ceux qui restent s’en vont.
+        {{ invasion?.theme.icon ?? upcomingInvasion?.theme.icon }} sur la carte) : deux fois plus de butin, et 2 points pour la Grande
+        Chasse. À la fin de l’invasion, ceux qui restent s’en vont.
       </p>
     </article>
 
@@ -180,15 +182,18 @@ const rewards = computed(() => props.state.eventRewards.slice(0, 8))
         </div>
       </header>
       <p v-if="assault.open" class="muted">
-        Chaque samedi, {{ ASSAULT_RAIDS }} raids d’un niveau de plus arrivent ensemble à ta cité, même sous la Brume
-        d’oubli. Chacun repoussé (aux portes ou en chemin) rapporte 2 heures de production, en plus de son butin.
+        Chaque samedi, {{ ASSAULT_RAIDS }} raids d’un niveau de plus arrivent ensemble à ta cité, même sous la Brume d’oubli. Chacun
+        repoussé (aux portes ou en chemin) rapporte 2 heures de production, en plus de son butin.
       </p>
-      <p v-else class="muted">Le grand assaut ne vise que les cités qui attirent déjà les raids : dès le Château niveau {{ RAID_CASTLE_LEVEL }}.</p>
+      <p v-else class="muted">
+        Le grand assaut ne vise que les cités qui attirent déjà les raids : dès le Château niveau {{ RAID_CASTLE_LEVEL }}.
+      </p>
     </article>
 
     <p v-if="!festival" class="muted">
-      Prochaine fête : <span aria-hidden="true">{{ upcomingFestival.def.icon }}</span> {{ upcomingFestival.def.name }}
-      ({{ upcomingFestival.def.holiday }}), {{ formatDate(upcomingFestival.startsAt) }}.
+      Prochaine fête : <span aria-hidden="true">{{ upcomingFestival.def.icon }}</span> {{ upcomingFestival.def.name }} ({{
+        upcomingFestival.def.holiday
+      }}), {{ formatDate(upcomingFestival.startsAt) }}.
     </p>
 
     <section v-if="rewards.length" class="rewards" aria-labelledby="rewards-title">

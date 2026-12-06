@@ -33,9 +33,7 @@ function raceUnit(race: RaceId) {
             Troupe propre : <span aria-hidden="true">{{ raceUnit(race.id)?.icon }}</span> {{ raceUnit(race.id)?.name }}
           </li>
         </ul>
-        <button class="btn" type="button" :disabled="busy" @click="emit('choose', race.id)">
-          Jouer les {{ race.name }}
-        </button>
+        <button class="btn" type="button" :disabled="busy" @click="emit('choose', race.id)">Jouer les {{ race.name }}</button>
       </li>
     </ul>
 

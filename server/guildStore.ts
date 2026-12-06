@@ -3,7 +3,14 @@
 // leurs tours). Les tables sont créées par la deuxième et la quatrième étape de MIGRATIONS, dans db.ts.
 
 import type { DatabaseSync } from 'node:sqlite'
-import { GUILD_MESSAGES_KEPT, type GuildRankId, type GuildTechId, type Point, type Resources, type StructureKind } from '../src/game/config.ts'
+import {
+  GUILD_MESSAGES_KEPT,
+  type GuildRankId,
+  type GuildTechId,
+  type Point,
+  type Resources,
+  type StructureKind,
+} from '../src/game/config.ts'
 import type { GuildResearch } from '../src/game/guilds.ts'
 import type { HelpWork } from '../src/game/rules.ts'
 import type { GuildStructure } from '../src/game/territory.ts'
@@ -422,15 +429,7 @@ export function guildStore(db: DatabaseSync) {
       }))
     },
 
-    addHelp(
-      guildId: number,
-      accountId: number,
-      work: HelpWork,
-      startedAt: number,
-      endsAt: number,
-      now: number,
-      hallHelps = 0,
-    ): number {
+    addHelp(guildId: number, accountId: number, work: HelpWork, startedAt: number, endsAt: number, now: number, hallHelps = 0): number {
       const row = sql.addHelp.get(guildId, accountId, JSON.stringify(work), startedAt, endsAt - startedAt, endsAt, now, hallHelps)
       return Number(row?.id)
     },

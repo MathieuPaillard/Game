@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import {
-  ARMY_SIGHT, CITY_SIGHT, CITY_ACTIVITY_RADIUS, HERO_ATTRIBUTE_POINTS, MORALE_MAX, DRAGON_NATURES, QUESTS, RAID_CASTLE_LEVEL, RAID_FIRST_SECONDS, START_LEVELS, CAMP_LOOT, type CampKindId } from './config.ts'
+  ARMY_SIGHT,
+  CITY_SIGHT,
+  CITY_ACTIVITY_RADIUS,
+  HERO_ATTRIBUTE_POINTS,
+  MORALE_MAX,
+  DRAGON_NATURES,
+  QUESTS,
+  RAID_CASTLE_LEVEL,
+  RAID_FIRST_SECONDS,
+  START_LEVELS,
+  CAMP_LOOT,
+  type CampKindId,
+} from './config.ts'
 import { ENCAMPMENTS, GEOGRAPHY, soloStart } from './geography.ts'
 import { emptyFog, isExplored, reveal } from './fog.ts'
 import {
@@ -63,7 +75,10 @@ describe('restoreState', () => {
       { ...game, constructions: [null] },
       { ...game, constructions: [{ building: 'farm', targetLevel: 2, startedAt: T0, endsAt: 'x' }] },
       { ...game, armies: [{}] },
-      { ...game, armies: [{ id: 3, troops: {}, position: { x: 1, y: 2 }, order: { type: 'point' }, status: 'marching', load: {}, fought: [] }] },
+      {
+        ...game,
+        armies: [{ id: 3, troops: {}, position: { x: 1, y: 2 }, order: { type: 'point' }, status: 'marching', load: {}, fought: [] }],
+      },
       { ...game, battles: [{}] },
       { ...game, spells: [{}] },
       { ...game, nodes: [{}] },
@@ -189,7 +204,9 @@ describe('restoreState', () => {
   it('une partie d’avant les rangs garde ses troupes : les rangs suivants et les nouvelles recherches comptent zéro', () => {
     const game = { ...newGame('humans', T0), troops: armyOf({ warrior: 7, paladin: 2 }) }
     // Une partie de ce temps-là ne comptait que les troupes de base, et le premier cercle de recherches.
-    const text = JSON.stringify(game).replace(/"[a-zA-Z]+[2-5]":0,?/g, '').replace(/,}/g, '}')
+    const text = JSON.stringify(game)
+      .replace(/"[a-zA-Z]+[2-5]":0,?/g, '')
+      .replace(/,}/g, '}')
     expect(text).not.toContain('warrior2')
     expect(text).not.toContain('rank2')
     const restored = restoreState(JSON.parse(text))!
@@ -208,7 +225,10 @@ describe('restoreState', () => {
     const old = {
       ...fighting,
       city: { x: 800, y: 620 },
-      armies: [...fighting.armies, { ...fighting.armies[0], id: 77, troops: armyOf({ warrior: 10 }), load: { wood: 300 }, order: null, status: 'idle' }],
+      armies: [
+        ...fighting.armies,
+        { ...fighting.armies[0], id: 77, troops: armyOf({ warrior: 10 }), load: { wood: 300 }, order: null, status: 'idle' },
+      ],
       campsCleared: { wolfDen: T0 + 1000 },
       reports: [{ at: T0, foe: { type: 'camp', camp: 'trollLair' }, sent: {}, lost: {} }],
     }
@@ -301,7 +321,12 @@ describe('restoreState', () => {
 
   it('une partie d’avant les grands campements nommés oublie le seul qu’elle avait (le campement des Crocs n’existe plus)', () => {
     const game = newGame('humans', T0)
-    const started = startMarch({ ...game, troops: armyOf({ warrior: 10 }) }, { type: 'point', x: CITY.x + 200, y: CITY.y }, armyOf({ warrior: 10 }), T0)
+    const started = startMarch(
+      { ...game, troops: armyOf({ warrior: 10 }) },
+      { type: 'point', x: CITY.x + 200, y: CITY.y },
+      armyOf({ warrior: 10 }),
+      T0,
+    )
     const crocs = { ...started.bands[0], id: 990 }
     // Avant, un seul campement : `encampment`, des bandes qui en étaient (true) ou non, et une armée qui portait sa clef.
     const { encampments: _encampments, ...rest } = started
@@ -319,7 +344,12 @@ describe('restoreState', () => {
 
   it('oublie un grand campement qui n’existe plus : son état, ses bandes et sa clef', () => {
     const game = newGame('humans', T0)
-    const started = startMarch({ ...game, troops: armyOf({ warrior: 10 }) }, { type: 'point', x: CITY.x + 200, y: CITY.y }, armyOf({ warrior: 10 }), T0)
+    const started = startMarch(
+      { ...game, troops: armyOf({ warrior: 10 }) },
+      { type: 'point', x: CITY.x + 200, y: CITY.y },
+      armyOf({ warrior: 10 }),
+      T0,
+    )
     const gone = 'campement-disparu'
     const saved = {
       ...started,
@@ -346,17 +376,29 @@ describe('restoreState', () => {
       ],
     }
     const restored = restoreState(JSON.parse(JSON.stringify(old)))!
-    expect(restored.reports.map((report) => report.foes)).toEqual([[{ type: 'camp', camp: 'wolfDen', kind: 'wolfDen', growth: OLD_CAMP_GROWTH }]])
+    expect(restored.reports.map((report) => report.foes)).toEqual([
+      [{ type: 'camp', camp: 'wolfDen', kind: 'wolfDen', growth: OLD_CAMP_GROWTH }],
+    ])
     // Une mêlée d'aujourd'hui garde ses camps tels quels.
     const game = withCamp({ ...newGame('humans', T0), bands: [], nextBandAt: null, encampments: {} }, 'goblinCamp')
-    let fighting = startMarch({ ...game, troops: { ...game.troops, warrior: 30 } }, { type: 'camp', camp: CAMP_ID }, armyOf({ warrior: 30 }), T0)
+    let fighting = startMarch(
+      { ...game, troops: { ...game.troops, warrior: 30 } },
+      { type: 'camp', camp: CAMP_ID },
+      armyOf({ warrior: 30 }),
+      T0,
+    )
     for (let t = T0 + 1000; fighting.battles.length === 0; t += 1000) fighting = advance(fighting, t)
     expect(restoreState(JSON.parse(JSON.stringify(fighting)))!.battles).toEqual(fighting.battles)
   })
 
   it('une mêlée d’avant le moral : chacun l’a au plein, sans poison', () => {
     const game = withCamp({ ...newGame('humans', T0), bands: [], nextBandAt: null, encampments: {} }, 'goblinCamp')
-    let fighting = startMarch({ ...game, troops: { ...game.troops, warrior: 30 } }, { type: 'camp', camp: CAMP_ID }, armyOf({ warrior: 30 }), T0)
+    let fighting = startMarch(
+      { ...game, troops: { ...game.troops, warrior: 30 } },
+      { type: 'camp', camp: CAMP_ID },
+      armyOf({ warrior: 30 }),
+      T0,
+    )
     for (let t = T0 + 1000; fighting.battles.length === 0; t += 1000) fighting = advance(fighting, t)
     const battle = fighting.battles[0]
     const old = {
@@ -381,7 +423,12 @@ describe('restoreState', () => {
 
   it('une bande et une mêlée d’avant la force des monstres comptent leurs monstres une seule fois', () => {
     const game = withCamp({ ...newGame('humans', T0), bands: [], nextBandAt: null, encampments: {} }, 'goblinCamp')
-    let fighting = startMarch({ ...game, troops: { ...game.troops, warrior: 30 } }, { type: 'camp', camp: CAMP_ID }, armyOf({ warrior: 30 }), T0)
+    let fighting = startMarch(
+      { ...game, troops: { ...game.troops, warrior: 30 } },
+      { type: 'camp', camp: CAMP_ID },
+      armyOf({ warrior: 30 }),
+      T0,
+    )
     for (let t = T0 + 1000; fighting.battles.length === 0; t += 1000) fighting = advance(fighting, t)
     const battle = fighting.battles[0]
     const band = newGame('humans', T0).bands[0]
@@ -418,7 +465,10 @@ describe('restoreState', () => {
     const hurt = (hero: object) => ({ ...fighting, heroes: [{ ...fighting.heroes[0], ...hero }] })
     expect(restoreState(JSON.parse(JSON.stringify(hurt({ attributes: { vigor: 'beaucoup' } }))))).toBeNull()
     expect(restoreState(JSON.parse(JSON.stringify(hurt({ restUntil: 'demain' }))))).toBeNull()
-    const enraged = { ...fighting, battles: [{ ...battle, allies: [{ ...battle.allies[0], hero: { ...battle.allies[0].hero!, rage: 'pleine' } }] }] }
+    const enraged = {
+      ...fighting,
+      battles: [{ ...battle, allies: [{ ...battle.allies[0], hero: { ...battle.allies[0].hero!, rage: 'pleine' } }] }],
+    }
     expect(restoreState(JSON.parse(JSON.stringify(enraged)))).toBeNull()
   })
 
@@ -435,7 +485,11 @@ describe('restoreState', () => {
           xp: 0,
           skills: {},
           // Une épée portée comme un bijou n'est pas à sa place.
-          equipment: { weapon: { ...sword, id: 10 }, jewel: { ...sword, id: 11 }, armor: { id: 12, kind: 'plate', rarity: 'epic', level: 'haut' } },
+          equipment: {
+            weapon: { ...sword, id: 10 },
+            jewel: { ...sword, id: 11 },
+            armor: { id: 12, kind: 'plate', rarity: 'epic', level: 'haut' },
+          },
         },
       ],
     }
@@ -443,7 +497,9 @@ describe('restoreState', () => {
     expect(restored.items).toEqual([sword])
     expect(restored.heroes[0].equipment).toEqual({ weapon: { ...sword, id: 10 } })
     // Une partie d'avant l'équipement : un coffre vide, des héros sans rien.
-    const before = restoreState(JSON.parse(JSON.stringify({ ...game, items: undefined, heroes: [{ id: 'thalia', level: 1, xp: 0, skills: {} }] })))!
+    const before = restoreState(
+      JSON.parse(JSON.stringify({ ...game, items: undefined, heroes: [{ id: 'thalia', level: 1, xp: 0, skills: {} }] })),
+    )!
     expect(before.items).toEqual([])
     expect(before.heroes[0].equipment).toEqual({})
   })
@@ -609,7 +665,9 @@ describe('restoreState', () => {
     const state = restoreState({ ...newGame('orcs', T0), heroes: undefined, armies: [army] })!
     expect(state.heroes).toEqual([])
     // Et avant le mana, ses lanceurs de sorts étaient au plein ; avant les attaques entre joueurs, elle ne marchait sur aucune cité.
-    expect(state.armies).toEqual([{ ...army, hero: null, dragon: false, keys: [], escaped: [], mana: { points: {}, at: T0 }, war: null, post: null }])
+    expect(state.armies).toEqual([
+      { ...army, hero: null, dragon: false, keys: [], escaped: [], mana: { points: {}, at: T0 }, war: null, post: null },
+    ])
   })
 
   it('une cité d’avant les raids attire son premier raid si son Château est assez grand', () => {
@@ -722,7 +780,14 @@ describe('les attaques entre joueurs', () => {
       keys: [],
       mana: { points: {}, at: T0 },
     }
-    const incoming = { id: 9, attacker: { account: 3, name: 'Gauvain', tag: 'TAB' }, route: WAR.route, departAt: T0, arriveAt: T0 + 30_500, result: null }
+    const incoming = {
+      id: 9,
+      attacker: { account: 3, name: 'Gauvain', tag: 'TAB' },
+      route: WAR.route,
+      departAt: T0,
+      arriveAt: T0 + 30_500,
+      result: null,
+    }
     const kept = restoreState({ ...marching, armies: [{ ...army, war: WAR }], incoming: [incoming], shieldUntil: T0 + 1000 })!
     // (Une marche d'avant les garnisons visait une cité : elle n'a pas de poste.)
     expect(kept.armies[0].war).toEqual({ ...WAR, post: null })
@@ -758,7 +823,13 @@ describe('les attaques entre joueurs', () => {
     }
     const target = { post: { type: 'structure', id: 12, kind: 'tower' }, guild: { id: 4, name: 'Les Lys', tag: 'LYS' } }
     const post = { ...target, place: WAR.place, route: WAR.route, departAt: T0, arriveAt: T0 + 30_500, defenses: [], leaveAt: null }
-    const kept = restoreState({ ...marching, armies: [{ ...army, post }, { ...army, id: 6, war: { ...WAR, target: null, post: target } }] })!
+    const kept = restoreState({
+      ...marching,
+      armies: [
+        { ...army, post },
+        { ...army, id: 6, war: { ...WAR, target: null, post: target } },
+      ],
+    })!
     expect(kept.armies[0].post).toEqual(post)
     expect(kept.armies[1].war).toEqual({ ...WAR, target: null, post: target })
     const damaged = restoreState({
@@ -816,9 +887,22 @@ describe('le brouillard de guerre et les éclaireurs', () => {
   it('garde ses éclaireurs, ses rapports et les espions repérés ; oublie ce qui est abîmé, et les lieux qui n’existent plus', () => {
     const game = newGame('humans', T0)
     const spy = { ...SCOUT, id: 41, spy: 31, target: { type: 'player', ...MORGANE }, result: { type: 'missed' } }
-    const post = { ...SCOUT, id: 42, spy: 32, target: { type: 'post', post: { type: 'structure', id: 12, kind: 'tower' }, guild: { id: 4, name: 'Les Lys', tag: 'LYS' } } }
+    const post = {
+      ...SCOUT,
+      id: 42,
+      spy: 32,
+      target: { type: 'post', post: { type: 'structure', id: 12, kind: 'tower' }, guild: { id: 4, name: 'Les Lys', tag: 'LYS' } },
+    }
     const shrine = GEOGRAPHY.places[0].id
-    const report = { kind: 'scout', id: 39, at: T0, target: { type: 'point' }, place: ROUTE[1], result: null, found: { places: [shrine, 'nulle-part'], encampments: [ENCAMPMENTS[0].id, 'disparu'] } }
+    const report = {
+      kind: 'scout',
+      id: 39,
+      at: T0,
+      target: { type: 'point' },
+      place: ROUTE[1],
+      result: null,
+      found: { places: [shrine, 'nulle-part'], encampments: [ENCAMPMENTS[0].id, 'disparu'] },
+    }
     const spied = { kind: 'spied', id: 31, at: T0, spy: MORGANE }
     const notice = { id: 33, at: T0 + 5000, spy: MORGANE }
     const kept = restoreState({
@@ -831,7 +915,18 @@ describe('le brouillard de guerre et les éclaireurs', () => {
     expect(kept.scoutReports).toEqual([{ ...report, found: { places: [shrine], encampments: [ENCAMPMENTS[0].id] } }, spied])
     expect(kept.spotted).toEqual([notice])
     // Ce qu'a vu un éclaireur, avec les troupes qu'une version plus ancienne ne comptait pas encore.
-    const city = { type: 'city', castle: 10, troops: { warrior: 5 }, wounded: 0, guards: 3, walls: 2, dragon: null, armiesOut: 1, plunder: { food: 9 }, shieldUntil: 0 }
+    const city = {
+      type: 'city',
+      castle: 10,
+      troops: { warrior: 5 },
+      wounded: 0,
+      guards: 3,
+      walls: 2,
+      dragon: null,
+      armiesOut: 1,
+      plunder: { food: 9 },
+      shieldUntil: 0,
+    }
     const seen = restoreState({ ...game, scouts: [{ ...spy, result: city }] })!
     expect(seen.scouts[0].result).toEqual({ ...city, troops: armyOf({ warrior: 5 }) })
   })

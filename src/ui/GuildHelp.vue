@@ -78,8 +78,8 @@ function helpAll() {
 <template>
   <div class="help">
     <p class="muted">
-      Chaque aide d’un membre raccourcit le travail de {{ share }} % de sa durée (au moins {{ minutes }} minute), jusqu’à
-      {{ most }} aides par demande. Aider rapporte un point de contribution.
+      Chaque aide d’un membre raccourcit le travail de {{ share }} % de sa durée (au moins {{ minutes }} minute), jusqu’à {{ most }} aides
+      par demande. Aider rapporte un point de contribution.
     </p>
 
     <section aria-labelledby="my-works">
@@ -108,7 +108,9 @@ function helpAll() {
           <li v-for="request in others" :key="request.id" class="row">
             <span class="row-main">
               <strong>{{ request.name }}</strong> : {{ workName(request.work) }}
-              <span class="muted"> · encore {{ formatDuration(request.endsAt - now) }} · {{ request.helps }} / {{ request.max }} aides</span>
+              <span class="muted">
+                · encore {{ formatDuration(request.endsAt - now) }} · {{ request.helps }} / {{ request.max }} aides</span
+              >
             </span>
             <button class="btn" type="button" :disabled="request.helped || request.helps >= request.max" @click="help(request.id)">
               {{ request.helped ? 'Aidé' : 'Aider' }}

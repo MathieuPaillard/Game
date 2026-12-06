@@ -120,8 +120,7 @@ describe('les caractéristiques de combat', () => {
     return { family, count, attack: 10, health: 50, stats: { ...PLAIN_STATS, ...stats } }
   }
   /** Les dégâts d'un groupe sur un autre, sans le hasard. */
-  const dealt = (from: Stack, to: Stack) =>
-    total(strike([from], startingHealth([from]), [to], startingHealth([to])).damage)
+  const dealt = (from: Stack, to: Stack) => total(strike([from], startingHealth([from]), [to], startingHealth([to])).damage)
   const plain = 100 * 10 * BATTLE_DAMAGE_SCALE
 
   it('l’armure arrête une part des coups physiques ; la résistance, une part des sorts', () => {

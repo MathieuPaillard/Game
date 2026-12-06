@@ -325,7 +325,9 @@ function play(state: GameState, now: number): GameState {
     if (tech) {
       g = startResearch(g, tech, now)
       if (process.argv[4] === 'recherches' && g.research) {
-        console.log(`${time(now - T0).padStart(11)}     (recherche : ${tech} niv. ${g.research.targetLevel}, ${time(g.research.endsAt - now)})`)
+        console.log(
+          `${time(now - T0).padStart(11)}     (recherche : ${tech} niv. ${g.research.targetLevel}, ${time(g.research.endsAt - now)})`,
+        )
       }
     }
   }
@@ -349,7 +351,10 @@ function play(state: GameState, now: number): GameState {
 
   // Une garde mêlée, en gardant de quoi manger : des guerriers devant, des archers derrière.
   const warriors = Math.round(guard(g) * WARRIOR_SHARE)
-  for (const [unit, wanted] of [['warrior', warriors], ['archer', guard(g) - warriors]] as const) {
+  for (const [unit, wanted] of [
+    ['warrior', warriors],
+    ['archer', guard(g) - warriors],
+  ] as const) {
     const count = Math.min(maxTrainingBatch(g), wanted - g.troops[unit])
     if (count > 0 && g.resources.food > 600 && checkTraining(g, unit, count).ok) g = startTraining(g, unit, count, now)
   }
@@ -393,8 +398,7 @@ function play(state: GameState, now: number): GameState {
     const asked = goal?.kind === 'camps' ? beatableCamp(g, goal.level) : null
     const explore = strong !== null && !raid && !asked ? lookout(g, troops) : null
     const camp = asked ?? explore ?? beatableCamp(g, 1)
-    const target: Target | null =
-      raid ?? camp ?? (gathering && nodes[0] ? { type: 'node', node: nodes[0].id } : nearestTarget(g))
+    const target: Target | null = raid ?? camp ?? (gathering && nodes[0] ? { type: 'node', node: nodes[0].id } : nearestTarget(g))
     const hero = gathering ? (getHero(g, 'durgan') ? 'durgan' : null) : getHero(g, 'ysolde') ? 'ysolde' : null
     const dragon = !gathering && checkDragon(g).ok
     if (target && checkMarch(g, target, troops, hero, dragon).ok) {
@@ -436,7 +440,9 @@ function countFight(report: BattleReport): void {
   }
   if (VERBOSE) {
     const outcome = report.routed ? 'déroute' : report.outcome
-    console.log(`${time(report.at - T0).padStart(11)}     ${foeName(report.foe)} : ${lost}/${sent} tombés (${Math.round(share * 100)} %), ${outcome}`)
+    console.log(
+      `${time(report.at - T0).padStart(11)}     ${foeName(report.foe)} : ${lost}/${sent} tombés (${Math.round(share * 100)} %), ${outcome}`,
+    )
   }
 }
 console.log(`Race : ${race} · graine du hasard : ${seed}\n`)
@@ -449,7 +455,9 @@ for (let now = T0 + STEP; now <= T0 + LIMIT; now += STEP) {
     if (report.at > before) countFight(report)
     if (report.at > before && report.siege && report.outcome === 'defeat') {
       pillages++
-      console.log(`${time(report.at - T0).padStart(11)}     (la cité est pillée par un raid de niveau ${report.foe.type === 'band' ? report.foe.level : '?'})`)
+      console.log(
+        `${time(report.at - T0).padStart(11)}     (la cité est pillée par un raid de niveau ${report.foe.type === 'band' ? report.foe.level : '?'})`,
+      )
     }
   }
   const quest = currentQuest(game)
@@ -476,9 +484,16 @@ for (let now = T0 + STEP; now <= T0 + LIMIT; now += STEP) {
 }
 
 console.log(`\nFin : ${time(game.updatedAt - T0)} de jeu, ${game.quests.length} / ${QUESTS.length} objectifs.`)
-console.log('Bâtiments :', Object.entries(game.levels).map(([id, level]) => `${id} ${level}`).join(', '))
+console.log(
+  'Bâtiments :',
+  Object.entries(game.levels)
+    .map(([id, level]) => `${id} ${level}`)
+    .join(', '),
+)
 console.log('Héros :', game.heroes.map((hero) => `${hero.id} niv. ${hero.level}`).join(', ') || 'aucun')
-const worn = game.heroes.flatMap((hero) => Object.values(hero.equipment).map((item) => `${hero.id} : ${item!.kind} ${item!.rarity} niv. ${item!.level}`))
+const worn = game.heroes.flatMap((hero) =>
+  Object.values(hero.equipment).map((item) => `${hero.id} : ${item!.kind} ${item!.rarity} niv. ${item!.level}`),
+)
 console.log('Équipement :', worn.join(', ') || 'aucun', `· coffre : ${game.items.length} objet(s)`)
 console.log(`Batailles gagnées : ${game.stats.victories} · bandes vaincues : ${game.stats.bandsDefeated}`)
 console.log(`Raids repoussés : ${game.stats.raidsRepelled} · pillages subis : ${pillages}`)
