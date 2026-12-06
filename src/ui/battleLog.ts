@@ -138,9 +138,7 @@ function warEnding(report: BattleReport, name: string, count: number, length: st
   if (report.war?.missed) return `La cité ${of(name)} n’était plus là : ton armée rentre sans combattre.`
   if (report.siege) {
     const endings: Record<Outcome, string> = {
-      victory: report.rounds.some((round) => round.fled)
-        ? `Attaque repoussée en ${length} : à bout de moral, l’armée ${of(name)} a fui.`
-        : `Attaque repoussée en ${length} : l’armée ${of(name)} est tombée.`,
+      victory: repelled('Attaque repoussée', report, name, length),
       defeat:
         count === 0
           ? `Personne ne défendait la cité : l’armée ${of(name)} l’a pillée sans combat.`
@@ -159,12 +157,29 @@ function warEnding(report: BattleReport, name: string, count: number, length: st
           ? `Victoire en ${length} : la cité ${of(name)} est tombée, et ton armée la pille.`
           : `Victoire en ${length}, mais aucun de tes soldats n’a survécu pour emporter le pillage.`,
     defeat: `Défaite en ${length} : ton armée est tombée devant la cité ${of(name)}.`,
-    retreat: report.routed
-      ? `Après ${length}, à bout de moral, ton armée a fui vers ta cité avec ses survivants.`
-      : `Après ${length}, ton armée s’est retirée.`,
-    draw: `Après ${length}, les deux camps se séparent sans vainqueur.`,
+    retreat: withdrawn(report, length),
+    draw: undecided(length),
   }
   return endings[report.outcome]
+}
+
+/** L'attaque d'un autre joueur repoussée (« Attaque repoussée », « Poste défendu ») : son armée est tombée, ou elle a fui. */
+function repelled(title: string, report: BattleReport, name: string, length: string): string {
+  return report.rounds.some((round) => round.fled)
+    ? `${title} en ${length} : à bout de moral, l’armée ${of(name)} a fui.`
+    : `${title} en ${length} : l’armée ${of(name)} est tombée.`
+}
+
+/** Ton armée qui attaquait un autre joueur s'est retirée, ou a fui à bout de moral. */
+function withdrawn(report: BattleReport, length: string): string {
+  return report.routed
+    ? `Après ${length}, à bout de moral, ton armée a fui vers ta cité avec ses survivants.`
+    : `Après ${length}, ton armée s’est retirée.`
+}
+
+/** Une bataille sans vainqueur. */
+function undecided(length: string): string {
+  return `Après ${length}, les deux camps se séparent sans vainqueur.`
 }
 
 /**
@@ -175,9 +190,7 @@ function postEnding(report: BattleReport, name: string, count: number, length: s
   const foe = report.foe
   if (foe.type !== 'post') {
     const endings: Record<Outcome, string> = {
-      victory: report.rounds.some((round) => round.fled)
-        ? `Poste défendu en ${length} : à bout de moral, l’armée ${of(name)} a fui.`
-        : `Poste défendu en ${length} : l’armée ${of(name)} est tombée.`,
+      victory: repelled('Poste défendu', report, name, length),
       defeat: `Après ${length}, ton armée est tombée : la garnison n’a pas tenu.`,
       retreat: `Après ${length}, à bout de moral, ton armée a quitté son poste pour rentrer à ta cité.`,
       draw: `Après ${length}, l’armée ${of(name)} renonce : ton armée garde son poste.`,
@@ -201,10 +214,8 @@ function postEnding(report: BattleReport, name: string, count: number, length: s
   const endings: Record<Outcome, string> = {
     victory: won,
     defeat: `Défaite en ${length} : ton armée est tombée devant la garnison de [${foe.guild.tag}].`,
-    retreat: report.routed
-      ? `Après ${length}, à bout de moral, ton armée a fui vers ta cité avec ses survivants.`
-      : `Après ${length}, ton armée s’est retirée.`,
-    draw: `Après ${length}, les deux camps se séparent sans vainqueur.`,
+    retreat: withdrawn(report, length),
+    draw: undecided(length),
   }
   return endings[report.outcome]
 }
@@ -439,7 +450,7 @@ export function describeBattle(report: BattleReport): BattleStory {
         retreat: report.routed
           ? `Après ${length}, à bout de moral, ton armée a fui vers la cité avec ses survivants.`
           : `Après ${length}, tu as ordonné la retraite.`,
-        draw: `Après ${length}, les deux camps se séparent sans vainqueur.`,
+        draw: undecided(length),
       }
   const ending = endings[report.outcome]
 

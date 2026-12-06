@@ -6,13 +6,11 @@ import {
   WALL_GUARDS_PER_LEVEL,
   WAR_CASTLE_LEVEL,
   WOUNDED_SHARE,
-  type MonsterId,
 } from '../game/config'
 import {
   allySurvivors,
   armySize,
   foeSurvivors,
-  getMonster,
   protectedAmount,
   raidsHeldUntil,
   siegeOf,
@@ -20,12 +18,11 @@ import {
   wallGuards,
   wallHealthBonus,
   type GameState,
-  type Monsters,
 } from '../game/rules'
 import BattleScene from './BattleScene.vue'
 import { foeName } from './battleLog'
 import { playerName } from '../game/words'
-import { formatAmount, formatArmy, formatDuration } from './format'
+import { formatAmount, formatArmy, formatDuration, formatMonsters } from './format'
 import { bandName, incomingRaids, monstersIcon } from './world'
 
 // La défense de la cité, sous la fiche des Remparts : ses gardes, ce qui est à l'abri des pillards,
@@ -40,14 +37,6 @@ const defenders = computed(() => armySize(props.state.troops))
 const safe = computed(() => protectedAmount(props.state))
 const plunderPercent = Math.round(RAID_PLUNDER_SHARE * 100)
 const woundedPercent = Math.round(WOUNDED_SHARE * 100)
-
-/** Les monstres encore debout, en quelques mots. */
-function monstersText(monsters: Monsters): string {
-  return (Object.entries(monsters) as [MonsterId, number][])
-    .filter(([, count]) => count > 0)
-    .map(([id, count]) => `${getMonster(id).icon} ${getMonster(id).name} ${count}`)
-    .join(' · ')
-}
 
 // Le siège en cours : ce qui reste de tes défenseurs, et de chaque raid aux portes (et les armées
 // venues aider la cité, qui se battent aussi).
@@ -64,7 +53,7 @@ const siege = computed(() => {
     foe: battle.foes.map((foe) => foeName(foe.foe)).join(', '),
     troops: formatArmy(troops),
     guards: guardsLeft,
-    foes: battle.foes.map((foe) => monstersText(foeSurvivors(foe))).filter(Boolean).join(' · '),
+    foes: battle.foes.map((foe) => formatMonsters(foeSurvivors(foe))).filter(Boolean).join(' · '),
     helpers: battle.allies.filter((ally) => ally.army !== null).length,
   }
 })

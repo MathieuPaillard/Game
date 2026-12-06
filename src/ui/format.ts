@@ -1,5 +1,5 @@
-import { RESOURCES, RESOURCE_IDS, TRAVEL_STONE, UNIT_IDS, type Army, type Resources } from '../game/config'
-import { getUnit } from '../game/rules'
+import { RESOURCES, RESOURCE_IDS, TRAVEL_STONE, UNIT_IDS, type Army, type MonsterId, type Resources } from '../game/config'
+import { getMonster, getUnit } from '../game/rules'
 
 const exact = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 })
 const compact = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 })
@@ -33,6 +33,14 @@ export function resourcesText(resources: Partial<Resources>, stones = 0): string
 export function formatArmy(army: Army): string {
   return UNIT_IDS.filter((id) => army[id] > 0)
     .map((id) => `${getUnit(id).icon} ${getUnit(id).name} ${army[id]}`)
+    .join(' · ')
+}
+
+/** Des monstres en texte : « 🐺 Loups 12 · 👺 Gobelins 3 ». */
+export function formatMonsters(monsters: Partial<Record<MonsterId, number>>): string {
+  return (Object.entries(monsters) as [MonsterId, number][])
+    .filter(([, count]) => count > 0)
+    .map(([id, count]) => `${getMonster(id).icon} ${getMonster(id).name} ${count}`)
     .join(' · ')
 }
 

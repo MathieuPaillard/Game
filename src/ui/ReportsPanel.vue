@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { FORT_HITS, HERO_REST_SECONDS, STARVATION_ATTACK_MALUS, UNIT_IDS, type Army, type MonsterId } from '../game/config'
+import { FORT_HITS, HERO_REST_SECONDS, STARVATION_ATTACK_MALUS, UNIT_IDS, type Army } from '../game/config'
 import {
   armySize,
   foeLoot,
   getHeroDef,
-  getMonster,
   loadSize,
   postText,
   type BattleReport,
@@ -14,7 +13,7 @@ import {
 } from '../game/rules'
 import { describeBattle, foesName, postTitle, reportTitle } from './battleLog'
 import { agree, playerName, plural } from '../game/words'
-import { formatAgo, formatAmount, formatArmy, formatDuration, resourcesText } from './format'
+import { formatAgo, formatAmount, formatArmy, formatDuration, formatMonsters, resourcesText } from './format'
 import { heroWords } from './stats'
 import ItemLine from './ItemLine.vue'
 import ScoutReports from './ScoutReports.vue'
@@ -28,13 +27,6 @@ const tab = ref<'battles' | 'scouts'>(props.scouts ? 'scouts' : 'battles')
 const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
 // Le journal de chaque rapport, dans le même ordre que les rapports.
 const stories = computed(() => props.state.reports.map(describeBattle))
-
-function monstersText(monsters: Partial<Record<MonsterId, number>>): string {
-  return (Object.entries(monsters) as [MonsterId, number][])
-    .filter(([, count]) => count > 0)
-    .map(([id, count]) => `${getMonster(id).icon} ${getMonster(id).name} ${count}`)
-    .join(' · ')
-}
 
 /** Ce qu'a gagné le héros : « Ysolde de Valcourt gagne 40 XP et passe au niveau 3 ! », et s'il est blessé. */
 function heroText(gain: HeroGain): string {
@@ -238,7 +230,7 @@ function opponentLosses(report: BattleReport): string {
                 <span class="muted">· ton armée le rapporte à la cité</span>
               </p>
             </template>
-            <p v-else>Monstres vaincus : {{ monstersText(report.enemyLost) || 'aucun' }}</p>
+            <p v-else>Monstres vaincus : {{ formatMonsters(report.enemyLost) || 'aucun' }}</p>
             <p v-if="report.outcome === 'victory' && !report.war">
               Butin : {{ resourcesText(report.loot) || 'rien' }}
               <span v-if="report.siege" class="muted">· déjà dans tes réserves</span>

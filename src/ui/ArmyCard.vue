@@ -10,7 +10,6 @@ import {
   RESOURCES,
   RESOURCE_IDS,
   SIDE_ATTACK_BONUS,
-  type MonsterId,
 } from '../game/config'
 import {
   allySurvivors,
@@ -27,7 +26,6 @@ import {
   getEncampment,
   getHero,
   getHeroDef,
-  getMonster,
   heroResting,
   inGarrison,
   loadSize,
@@ -38,14 +36,13 @@ import {
   type FieldArmy,
   type FoeFighter,
   type GameState,
-  type Monsters,
   type Target,
 } from '../game/rules'
 import { plural } from '../game/words'
 import BattleScene from './BattleScene.vue'
 import ManaList from './ManaList.vue'
 import { foeName } from './battleLog'
-import { formatAmount, formatArmy, formatDuration } from './format'
+import { formatAmount, formatArmy, formatDuration, formatMonsters } from './format'
 import { fightingMana, restingMana, tired } from './mana'
 import { heroWords, moraleWord } from './stats'
 import { STATUS_ICONS, armyStatusText, bandName, chasers } from './world'
@@ -101,14 +98,6 @@ const eta = computed(() => {
   return to ? marchDuration(props.state, props.army.position, to, props.army.hero) : null
 })
 
-/** Les monstres encore debout, en quelques mots. */
-function monstersText(monsters: Monsters): string {
-  return (Object.entries(monsters) as [MonsterId, number][])
-    .filter(([, count]) => count > 0)
-    .map(([id, count]) => `${getMonster(id).icon} ${getMonster(id).name} ${count}`)
-    .join(' · ')
-}
-
 const FLANK_TEXTS = { front: 'de face', side: 'de côté', rear: 'de dos' }
 const sidePercent = Math.round(SIDE_ATTACK_BONUS * 100)
 const rearPercent = Math.round(REAR_ATTACK_BONUS * 100)
@@ -145,7 +134,7 @@ const fight = computed(() => {
       : null,
     inspired: ally.inspired !== null && ally.inspired.until > battle.round ? Math.round(ally.inspired.attack * 100) : 0,
     target: target
-      ? { name: foeName(target.foe), monsters: monstersText(foeSurvivors(target)), morale: moraleWord(target.morale) }
+      ? { name: foeName(target.foe), monsters: formatMonsters(foeSurvivors(target)), morale: moraleWord(target.morale) }
       : null,
     flank,
     attackers,
