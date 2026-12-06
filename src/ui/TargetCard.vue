@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { ArmyRequest, GarrisonRequest, SpyRequest, WarRequest } from '../game/actions'
 import {
   GARRISON_MAX_ARMIES,
@@ -10,8 +10,6 @@ import {
   PLACE_REINFORCE_MAX,
   REAR_ATTACK_BONUS,
   SIDE_ATTACK_BONUS,
-  STARVATION_ATTACK_MALUS,
-  UNIT_IDS,
   type Army,
   type HeroId,
   type MonsterId,
@@ -24,15 +22,12 @@ import {
   bandFighting,
   bandsNearPath,
   carryCapacity,
-  checkDragon,
   checkMarch,
   checkMarchSlot,
   checkPostMarch,
   checkPostOrder,
   checkWarMarch,
   checkWarOrder,
-  inGarrison,
-  dragonLevel,
   gatherRate,
   getBand,
   foeLevel,
@@ -48,8 +43,6 @@ import {
   getMonster,
   getNode,
   getUnit,
-  heroArmy,
-  heroResting,
   marchDuration,
   placeDefenders,
   placeFoe,
@@ -58,7 +51,6 @@ import {
   raidArrival,
   siegeOf,
   targetPosition,
-  timeUntilFamine,
   type Check,
   type GameState,
   type Monsters,
@@ -70,13 +62,15 @@ import { getPlace, guardianCamp, placeKind } from '../game/holy'
 import { agree, ofResource, plural } from '../game/words'
 import type { HolyView } from './api'
 import ArmySender from './ArmySender.vue'
+import PostedArmies from './PostedArmies.vue'
 import SpySection from './SpySection.vue'
-import CountPicker from './CountPicker.vue'
+import NewArmyPicks from './NewArmyPicks.vue'
 import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration } from './format'
 import { holyOf, ownProgress, placeBonusText } from './holy'
-import { monsterMana, restingMana, tired } from './mana'
-import { heroWords, statLines, traitLines } from './stats'
+import { useNewArmy } from './newArmy'
+import { monsterMana, tired } from './mana'
+import { statLines, traitLines } from './stats'
 import { STATUS_ICONS, armyStatusText, bandName } from './world'
 
 // La fiche d'une cible : un camp, une bande de monstres (ou un raid en marche vers la cité), un gisement, ou
@@ -224,43 +218,12 @@ const info = computed(() => {
 })
 const gathering = computed(() => info.value?.kind === 'node')
 
-// --- La nouvelle armée : toutes les troupes de la cité, et un héros libre à leur tête ---
+// --- La nouvelle armée : toutes les troupes de la cité, et un héros libre à leur tête (un récolteur pour un gisement) ---
 
-/** Un héros fait pour récolter : ses compétences aident à la récolte. */
-function gathers(id: HeroId): boolean {
-  return getHeroDef(id).skills.some((skill) => skill.effect.kind === 'gatherSpeed' || skill.effect.kind === 'load')
-}
-
-const freeHeroes = computed(() =>
-  props.state.heroes
-    .filter((recruited) => !heroArmy(props.state, recruited.id))
-    .map((recruited) => ({
-      id: recruited.id,
-      level: recruited.level,
-      def: getHeroDef(recruited.id),
-      words: heroWords(getHeroDef(recruited.id)),
-      // Blessé : il commande, sans se battre en personne, jusqu'à ce qu'il soit remis.
-      rest: recruited.restUntil !== null && heroResting(props.state, recruited.id, props.now) ? recruited.restUntil - props.now : null,
-    })),
-)
-const chosenHero = computed(() => freeHeroes.value.find((h) => h.id === hero.value) ?? null)
-const selection = reactive<Army>({ ...props.state.troops })
-// Par défaut : un récolteur pour un gisement, un combattant sinon.
-const hero = ref<HeroId | null>(
-  (freeHeroes.value.find((h) => gathers(h.id) === gathering.value) ?? freeHeroes.value[0])?.id ?? null,
-)
-
-// Le dragon, s'il est né : il part par défaut pour un combat, s'il est dans son aire et en forme.
-const dragon = computed(() => {
-  if (props.state.dragon?.stage !== 'grown') return null
-  const check = checkDragon(props.state)
-  return { level: dragonLevel(props.state), ok: check.ok, reason: check.ok ? null : check.reason }
-})
-const withDragon = ref(!gathering.value && checkDragon(props.state).ok)
-const takeDragon = computed(() => withDragon.value && dragon.value?.ok === true)
+const newArmy = useNewArmy(props, gathering.value)
 
 const position = computed(() => targetPosition(props.state, props.target))
-const march = computed(() => (position.value ? marchDuration(props.state, props.state.city, position.value, hero.value) : 0))
+const march = computed(() => (position.value ? marchDuration(props.state, props.state.city, position.value, newArmy.hero) : 0))
 const foes = computed(() =>
   (Object.entries(info.value?.monsters ?? {}) as [MonsterId, number][])
     .filter(([, count]) => count > 0)
@@ -281,46 +244,35 @@ const foeMana = computed(() => {
   const fighter = bandBattle(props.state, band.id)?.foe
   return tired(monsterMana(band.monsters, band.mana, props.now, fighter?.mana))
 })
-// Les lanceurs de sorts choisis pour la nouvelle armée, qui n'ont pas retrouvé tout leur mana.
-const sentMana = computed(() => tired(restingMana({ ...selection }, props.state.garrisonMana, props.now)))
 
 // Les bandes (et les raids) près du chemin depuis la cité.
 const dangers = computed(() =>
   position.value ? bandsNearPath(props.state, props.state.city, position.value, props.target).map(bandName) : [],
 )
 
-const available = computed(() => UNIT_IDS.filter((id) => props.state.troops[id] > 0))
 const blocked = computed(() => {
   const slot = checkMarchSlot(props.state, props.target)
   if (!slot.ok) return slot.reason
-  if (available.value.length === 0) return 'Aucune troupe dans la cité : entraîne-en à la Caserne.'
+  if (newArmy.available.length === 0) return 'Aucune troupe dans la cité : entraîne-en à la Caserne.'
   return null
 })
 // Pour une récolte : ce que l'armée choisie pourra porter, et en combien de temps elle le ramassera.
 const harvest = computed(() => {
   const node = info.value
   if (node?.kind !== 'node') return null
-  const troops = { ...selection }
-  const amount = Math.min(carryCapacity(props.state, troops, hero.value), node.remaining)
-  const rate = gatherRate(props.state, troops, node.resource, hero.value)
+  const troops = { ...newArmy.selection }
+  const amount = Math.min(carryCapacity(props.state, troops, newArmy.hero), node.remaining)
+  const rate = gatherRate(props.state, troops, node.resource, newArmy.hero)
   return { amount, seconds: rate > 0 ? amount / rate : 0 }
 })
-// Les réserves de nourriture seront-elles vides quand l'armée arrivera ?
-const hungryOnArrival = computed(() => {
-  const famineIn = timeUntilFamine(props.state)
-  return !gathering.value && famineIn !== null && famineIn < march.value
-})
-const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
 const sidePercent = Math.round(SIDE_ATTACK_BONUS * 100)
 // Le premier rang : combien de soldats au corps à corps se battent à la fois sur un pan.
 const width = computed(() => frontRank(props.state))
 const rearPercent = Math.round(REAR_ATTACK_BONUS * 100)
-const check = computed(() => checkMarch(props.state, props.target, { ...selection }, hero.value, takeDragon.value))
-/** Les troupes choisies pour la nouvelle armée. */
-const sentCount = computed(() => armySize({ ...selection }))
+const check = computed(() => checkMarch(props.state, props.target, { ...newArmy.selection }, newArmy.hero, newArmy.takeDragon))
 
 function send() {
-  if (check.value.ok) emit('march', { ...selection }, hero.value, takeDragon.value)
+  if (check.value.ok) emit('march', { ...newArmy.selection }, newArmy.hero, newArmy.takeDragon)
 }
 
 // --- La garnison d'un lieu saint que tient une guilde : la tenir (la sienne), ou l'attaquer (une autre) ---
@@ -329,14 +281,6 @@ function send() {
 const tab = ref<'guardians' | 'garrison'>('guardians')
 const holdingGuild = computed(() => (info.value?.kind === 'place' ? info.value.holder : null))
 const garrisonTab = computed(() => holdingGuild.value !== null && tab.value === 'garrison')
-/** Tes armées qui gardent ce lieu, ou qui s'y rendent. */
-const posted = computed(() => {
-  const target = props.target
-  if (target.type !== 'place') return []
-  return props.state.armies
-    .filter((army) => army.post?.post.type === 'place' && army.post.post.place === target.place)
-    .map((army) => ({ id: army.id, size: armySize(army.troops), left: inGarrison(army, props.now) ? null : Math.max(0, army.post!.arriveAt - props.now) }))
-})
 const postPlace = computed(() => (info.value?.kind === 'place' ? info.value.position : { x: 0, y: 0 }))
 const postOrder = computed<PostOrder | null>(() => {
   const holder = holdingGuild.value
@@ -574,76 +518,18 @@ const fieldArmies = computed(() =>
 
     <form v-if="!blocked" :id="`send-${info.key}`" class="send" @submit.prevent="send">
       <h3 class="sub-title">Nouvelle armée, depuis la cité</h3>
-      <fieldset v-if="freeHeroes.length" class="hero-pick">
-        <legend>Héros à sa tête</legend>
-        <ul class="chips">
-          <li>
-            <button type="button" class="chip" :aria-pressed="hero === null" @click="hero = null">Aucun</button>
-          </li>
-          <li v-for="h in freeHeroes" :key="h.id">
-            <button type="button" class="chip" :aria-pressed="hero === h.id" @click="hero = h.id">
-              <span aria-hidden="true">{{ h.def.icon }}</span>
-              {{ h.def.name }}
-              <span class="chip-tag">niv. {{ h.level }}</span>
-              <span v-if="h.rest !== null" class="chip-tag" title="Blessé">🤕</span>
-            </button>
-          </li>
-        </ul>
-        <p v-if="chosenHero?.rest != null" class="muted">
-          Blessé{{ chosenHero.words.e }}, {{ chosenHero.def.name }} mènera l’armée sans se battre en personne :
-          {{ chosenHero.words.il }} se remet encore {{ formatDuration(chosenHero.rest) }}.
+      <NewArmyPicks :state="state" :army="newArmy" :form-id="`send-${info.key}`" :march="march">
+        <p v-if="harvest && harvest.amount > 0 && info.kind === 'node'" class="muted">
+          Ton armée rapportera {{ formatAmount(harvest.amount) }} {{ RESOURCES[info.resource].icon }}, après environ
+          {{ formatDuration(harvest.seconds * 1000) }} de récolte.
         </p>
-      </fieldset>
-      <p v-else-if="state.heroes.length" class="muted">Tes héros mènent déjà d’autres armées.</p>
-
-      <div v-if="dragon" class="dragon-pick">
-        <button
-          type="button"
-          class="chip"
-          :aria-pressed="takeDragon"
-          :disabled="!dragon.ok"
-          @click="withDragon = !withDragon"
-        >
-          <span aria-hidden="true">🐉</span>
-          Emmener le dragon
-          <span class="chip-tag">niv. {{ dragon.level }}</span>
-        </button>
-        <p v-if="dragon.reason" class="muted">{{ dragon.reason }}.</p>
-      </div>
-
-      <div v-for="id in available" :key="id" class="pick">
-        <label :for="`send-${info.key}-${id}`">
-          {{ getUnit(id).icon }} {{ getUnit(id).name }} <span class="muted">(max {{ state.troops[id] }})</span>
-        </label>
-        <CountPicker
-          :id="`send-${info.key}-${id}`"
-          v-model="selection[id]"
-          :max="state.troops[id]"
-          :label="`${getUnit(id).name} à envoyer`"
-        />
-      </div>
-
-      <p v-if="harvest && harvest.amount > 0 && info.kind === 'node'" class="muted">
-        Ton armée rapportera {{ formatAmount(harvest.amount) }} {{ RESOURCES[info.resource].icon }}, après environ
-        {{ formatDuration(harvest.seconds * 1000) }} de récolte.
-      </p>
-      <p v-if="hungryOnArrival" class="warning">
-        Tes réserves de nourriture seront vides à l’arrivée : tes troupes affamées perdront {{ malusPercent }} % de
-        leur attaque.
-      </p>
-      <template v-if="!gathering && sentMana.length">
-        <p class="warning">
-          Tes lanceurs de sorts n’ont pas retrouvé tout leur mana : ils lanceront moins de sorts. Leur mana remonte
-          pendant la marche.
-        </p>
-        <ManaList :casters="sentMana" />
-      </template>
+      </NewArmyPicks>
     </form>
     <p v-else class="reason">{{ blocked }}</p>
 
     <!-- Le départ de la nouvelle armée, collé en bas du panneau : on le voit sans défiler -->
     <div v-if="!blocked" class="action-bar">
-      <p class="reason">{{ check.ok ? `${formatAmount(sentCount)} ${agree(sentCount, 'troupe')}` : check.reason }}</p>
+      <p class="reason">{{ check.ok ? `${formatAmount(newArmy.sentCount)} ${agree(newArmy.sentCount, 'troupe')}` : check.reason }}</p>
       <button class="btn" type="submit" :form="`send-${info.key}`" :disabled="!check.ok">
         {{ info.kind === 'node' ? 'Récolter' : info.kind === 'band' && info.raid ? 'Intercepter' : 'Attaquer' }}
       </button>
@@ -658,16 +544,7 @@ const fieldArmies = computed(() =>
       </p>
       <p v-else class="muted">🛡️ Personne ne le garde.</p>
       <template v-if="info.ours">
-        <ul v-if="info.defenders.length" class="defenders">
-          <li v-for="(defender, i) in info.defenders" :key="i" :class="{ allied: defender.mine }">
-            {{ defender.name }} · {{ formatAmount(defender.troops) }} troupes<template v-if="defender.arriving"> · en chemin</template>
-          </li>
-        </ul>
-        <p v-for="army in posted" :key="army.id" class="allied">
-          Ton armée de {{ formatAmount(army.size) }} troupes
-          <template v-if="army.left === null">y tient garnison.</template>
-          <template v-else>y arrive dans {{ formatDuration(army.left) }}.</template>
-        </p>
+        <PostedArmies v-if="postOrder" :state="state" :now="now" :post="postOrder.post" :defenders="info.defenders" />
         <p class="muted">
           Tant qu’une garnison de ta guilde le garde, les victoires des autres guildes sur ses gardiens ne comptent pas :
           elles doivent d’abord la vaincre. Ses armées s’y battent ensemble, chacune avec les bonus de sa cité
@@ -732,15 +609,6 @@ const fieldArmies = computed(() =>
   color: var(--gilt);
 }
 
-.defenders {
-  margin: 0;
-  padding-left: 1.2rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  font-variant-numeric: tabular-nums;
-}
-
 .foes {
   list-style: none;
   margin: 0;
@@ -799,34 +667,5 @@ const fieldArmies = computed(() =>
   gap: 0.6rem;
   padding-top: 0.75rem;
   border-top: 1px solid var(--seam);
-}
-
-.hero-pick {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.hero-pick legend {
-  margin-bottom: 0.4rem;
-  padding: 0;
-  color: var(--faded);
-}
-
-.pick {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-
-.dragon-pick {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
 }
 </style>

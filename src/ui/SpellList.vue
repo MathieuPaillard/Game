@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RESOURCES, RESOURCE_IDS, SPELLS, type SpellId } from '../game/config'
+import { SPELLS, type SpellId } from '../game/config'
 import { checkCast, type GameState } from '../game/rules'
-import { formatAmount, formatDuration } from './format'
+import { formatDuration } from './format'
+import CostList from './CostList.vue'
 
 // Les sorts de la Tour des mages : ceux qu'on peut lancer, ceux qui agissent, ceux à débloquer.
 const props = defineProps<{ state: GameState; now: number }>()
@@ -24,7 +25,7 @@ const spells = computed(() =>
       recharge: rechargeLeft(spell.id),
       ok: checkCast(props.state, spell.id).ok,
       locked: props.state.levels.mageTower < spell.towerLevel,
-      cost: RESOURCE_IDS.filter((id) => spell.cost[id]).map((id) => ({ id, amount: spell.cost[id] ?? 0 })),
+      cost: spell.cost,
     }
   }),
 )
@@ -63,12 +64,7 @@ const groups = computed(() => [
             <p v-else-if="item.recharge !== null" class="reason">
               Se recharge : de nouveau prêt dans {{ formatDuration(item.recharge) }}
             </p>
-            <ul v-else class="cost" aria-label="Coût">
-              <li v-for="c in item.cost" :key="c.id" :class="{ short: state.resources[c.id] < c.amount }">
-                <span aria-hidden="true">{{ RESOURCES[c.id].icon }}</span> {{ formatAmount(c.amount) }}
-                <span class="sr-only">{{ RESOURCES[c.id].name }}</span>
-              </li>
-            </ul>
+            <CostList v-else :cost="item.cost" :reserves="state.resources" />
           </div>
           <button
             v-if="item.left === null && !item.locked"

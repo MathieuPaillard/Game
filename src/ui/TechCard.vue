@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RESOURCES, RESOURCE_IDS, type TechDef } from '../game/config'
+import { type TechDef } from '../game/config'
 import { checkResearch, rankNumeral, researchCost, researchDuration, type GameState } from '../game/rules'
 import { plural } from '../game/words'
-import { formatAmount, formatDuration } from './format'
+import { formatDuration } from './format'
+import CostList from './CostList.vue'
 
 const props = defineProps<{ tech: TechDef; state: GameState; now: number }>()
 const emit = defineEmits<{ research: [] }>()
@@ -24,10 +25,7 @@ const progress = computed(() => {
 
 const check = computed(() => checkResearch(props.state, props.tech.id))
 const reason = computed(() => (check.value.ok ? null : check.value.reason))
-const cost = computed(() => {
-  const c = researchCost(props.tech, target.value)
-  return RESOURCE_IDS.filter((id) => c[id]).map((id) => ({ id, amount: c[id] ?? 0 }))
-})
+const cost = computed(() => researchCost(props.tech, target.value))
 const duration = computed(() => researchDuration(props.tech, target.value))
 
 /** L'effet cumulé des niveaux déjà atteints : « +20 % », « −10 % », « +1 armée » ou « rang II ouvert ». */
@@ -68,14 +66,7 @@ const effectNow = computed(() => {
       <p v-else-if="maxed" class="muted">{{ great ? `✓ ${effectNow}` : 'Niveau maximum atteint' }}</p>
 
       <template v-else>
-        <ul class="cost" aria-label="Coût">
-          <li v-for="item in cost" :key="item.id" :class="{ short: state.resources[item.id] < item.amount }">
-            <span aria-hidden="true">{{ RESOURCES[item.id].icon }}</span>
-            {{ formatAmount(item.amount) }}
-            <span class="sr-only">{{ RESOURCES[item.id].name }}</span>
-          </li>
-          <li class="muted"><span aria-hidden="true">⏱</span> {{ formatDuration(duration) }}</li>
-        </ul>
+        <CostList :cost="cost" :reserves="state.resources" :duration="duration" />
         <p v-if="reason" class="reason">{{ reason }}</p>
         <button class="btn" type="button" :disabled="!check.ok" @click="emit('research')">
           {{ great ? 'Lancer la grande recherche' : `Rechercher le niveau ${target}` }}

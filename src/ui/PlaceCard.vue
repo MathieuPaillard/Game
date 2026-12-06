@@ -4,7 +4,7 @@
 // Sénéchaux et le Suzerain y bâtissent le fort, puis des tours ; sur le territoire de sa guilde, chacun peut y
 // installer sa cité avec une pierre de passage.
 import { computed } from 'vue'
-import { RESOURCES, RESOURCE_IDS, TRAVEL_STONE, ZONES, type Point } from '../game/config'
+import { TRAVEL_STONE, ZONES, type Point } from '../game/config'
 import { isExplored } from '../game/fog'
 import { levelOf, regionAt } from '../game/geography'
 import { can } from '../game/guilds'
@@ -12,8 +12,9 @@ import { routeLength } from '../game/terrain'
 import { checkScout, checkTeleport, exploredAt, routeBetween, scoutSpeed, type GameState } from '../game/rules'
 import { checkStructure, getStructure, holds, inTerritory } from '../game/territory'
 import { guildServer, type MapStructure } from './api'
-import { formatAmount, formatDuration } from './format'
+import { formatDuration } from './format'
 import { useGuild } from './guild'
+import CostList from './CostList.vue'
 
 const props = defineProps<{ state: GameState; now: number; place: Point; structures: MapStructure[] }>()
 const emit = defineEmits<{ flash: [text: string, good: boolean]; scout: [place: Point] }>()
@@ -58,13 +59,6 @@ const problem = computed(() => {
   const others = props.structures.filter((structure) => structure.guild !== current.guild.id)
   return checkStructure(kind.value, props.place, own.value, others, current.guild.treasury, props.now)
 })
-const cost = computed(() =>
-  RESOURCE_IDS.filter((id) => (def.value.cost[id] ?? 0) > 0).map((id) => ({
-    id,
-    amount: def.value.cost[id] ?? 0,
-    short: (page.value?.guild.treasury[id] ?? 0) < (def.value.cost[id] ?? 0),
-  })),
-)
 
 async function build() {
   const done = await guild?.send((token) => guildServer.build(token, kind.value, props.place))
@@ -117,12 +111,7 @@ async function settle() {
         {{ def.description }} Sa terre : {{ def.radius }} alentour, une fois bâti. Le chantier dure
         {{ formatDuration(def.buildSeconds * 1000) }}, payé par le trésor.
       </p>
-      <ul class="cost" aria-label="Coût, payé par le trésor">
-        <li v-for="item in cost" :key="item.id" :class="{ short: item.short }">
-          <span aria-hidden="true">{{ RESOURCES[item.id].icon }}</span> {{ formatAmount(item.amount) }}
-          <span class="sr-only">{{ RESOURCES[item.id].name }}</span>
-        </li>
-      </ul>
+      <CostList :cost="def.cost" :reserves="page?.guild.treasury ?? {}" label="Coût, payé par le trésor" />
       <p v-if="problem" class="muted">{{ problem }}</p>
     </template>
 

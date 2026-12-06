@@ -5,7 +5,6 @@ import {
   MAX_RANK,
   RANK_STEP,
   RESOURCES,
-  RESOURCE_IDS,
   SECOND_CONSTRUCTION_CASTLE_LEVEL,
   type BuildingDef,
 } from '../game/config'
@@ -26,6 +25,7 @@ import {
   type GameState,
 } from '../game/rules'
 import { formatAmount, formatDuration } from './format'
+import CostList from './CostList.vue'
 
 // Ce qu'un bâtiment fait et ce que son amélioration apporte ; son coût et son bouton dans la barre d'action, collée en
 // bas du panneau. Son nom et son niveau sont dans l'en-tête du panneau.
@@ -48,10 +48,7 @@ const progress = computed(() => {
 const check = computed(() => checkUpgrade(props.state, props.building.id))
 const reason = computed(() => (check.value.ok ? null : check.value.reason))
 
-const cost = computed(() => {
-  const c = upgradeCost(props.building, target.value)
-  return RESOURCE_IDS.filter((id) => c[id]).map((id) => ({ id, amount: c[id] ?? 0 }))
-})
+const cost = computed(() => upgradeCost(props.building, target.value))
 const duration = computed(() => upgradeDuration(props.state, props.building, target.value))
 const outputNow = computed(() => buildingOutput(props.state, props.building, level.value))
 const outputNext = computed(() => buildingOutput(props.state, props.building, target.value))
@@ -133,14 +130,7 @@ const palier = computed(() => {
 
       <template v-else>
         <div class="action-info">
-          <ul class="cost" aria-label="Coût">
-            <li v-for="item in cost" :key="item.id" :class="{ short: state.resources[item.id] < item.amount }">
-              <span aria-hidden="true">{{ RESOURCES[item.id].icon }}</span>
-              {{ formatAmount(item.amount) }}
-              <span class="sr-only">{{ RESOURCES[item.id].name }}</span>
-            </li>
-            <li class="muted"><span aria-hidden="true">⏱</span> {{ formatDuration(duration) }}</li>
-          </ul>
+          <CostList :cost="cost" :reserves="state.resources" :duration="duration" />
           <p v-if="reason" class="reason">{{ reason }}</p>
         </div>
         <button class="btn" type="button" :disabled="!check.ok" @click="emit('upgrade')">

@@ -4,7 +4,6 @@ import {
   MANA_MAX,
   MANA_PER_ROUND,
   MANA_REFILL_SECONDS,
-  RESOURCES,
   RESOURCE_IDS,
   STAFF_ATTACK,
   UNITS,
@@ -28,6 +27,7 @@ import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration } from './format'
 import { castRhythm, restingMana, tired } from './mana'
 import { statLines } from './stats'
+import CostList from './CostList.vue'
 
 // Une troupe de la Caserne, avec ses rangs : on choisit lequel entraîner, et combien (des raccourcis, une réglette).
 // Son coût et le bouton « Entraîner » sont dans la barre d'action, collée en bas du panneau.
@@ -65,10 +65,7 @@ const progress = computed(() => {
 
 const check = computed(() => checkTraining(props.state, unit.value.id, count.value))
 const reason = computed(() => (check.value.ok ? null : check.value.reason))
-const cost = computed(() => {
-  const c = trainingCost(unit.value, amount.value)
-  return RESOURCE_IDS.filter((id) => c[id]).map((id) => ({ id, amount: c[id] ?? 0 }))
-})
+const cost = computed(() => trainingCost(unit.value, amount.value))
 const duration = computed(() => trainingDuration(props.state, unit.value, amount.value))
 /** Les troupes de tous les rangs dans la cité. */
 const atHome = computed(() => ranks.value.reduce((sum, rank) => sum + props.state.troops[rank.id], 0))
@@ -188,14 +185,7 @@ const homeMana = computed(() =>
 
       <template v-else>
         <div class="action-info">
-          <ul class="cost" aria-label="Coût">
-            <li v-for="item in cost" :key="item.id" :class="{ short: state.resources[item.id] < item.amount }">
-              <span aria-hidden="true">{{ RESOURCES[item.id].icon }}</span>
-              {{ formatAmount(item.amount) }}
-              <span class="sr-only">{{ RESOURCES[item.id].name }}</span>
-            </li>
-            <li class="muted"><span aria-hidden="true">⏱</span> {{ formatDuration(duration) }}</li>
-          </ul>
+          <CostList :cost="cost" :reserves="state.resources" :duration="duration" />
           <p v-if="reason" class="reason">{{ reason }}</p>
           <p v-else class="reason">après : {{ formatAmount(atHome + amount) }} ici</p>
         </div>

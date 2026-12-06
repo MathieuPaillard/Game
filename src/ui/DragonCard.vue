@@ -9,8 +9,6 @@ import {
   DRAGON_ICON,
   DRAGON_MAX_LEVEL,
   DRAGON_UPKEEP_PER_LEVEL,
-  RESOURCES,
-  RESOURCE_IDS,
 } from '../game/config'
 import {
   checkHatch,
@@ -25,6 +23,7 @@ import {
 } from '../game/rules'
 import { formatAmount, formatDuration } from './format'
 import { dragonOfNature } from './world'
+import CostList from './CostList.vue'
 
 // Le dragon, sous la fiche de l'Aire du dragon : l'œuf à couver, l'éclosion, puis le dragon lui-même
 // (son niveau, son expérience, ses forces, ce qu'il mange, et où il se trouve).
@@ -35,7 +34,6 @@ const dragon = computed(() => props.state.dragon)
 const level = computed(() => dragonLevel(props.state))
 const roost = computed(() => props.state.levels.dragonRoost)
 const hatch = computed(() => checkHatch(props.state))
-const cost = RESOURCE_IDS.filter((id) => DRAGON_HATCH_COST[id]).map((id) => ({ id, amount: DRAGON_HATCH_COST[id] ?? 0 }))
 
 // L'éclosion : le temps qui reste, et où en est la barre.
 const hatching = computed(() => {
@@ -86,13 +84,7 @@ const rest = computed(() => {
 
     <template v-else-if="dragon.stage === 'egg'">
       <p><span aria-hidden="true">{{ DRAGON_EGG_ICON }}</span> Un œuf de dragon attend d’être couvé.</p>
-      <ul class="cost" aria-label="Coût">
-        <li v-for="item in cost" :key="item.id" :class="{ short: state.resources[item.id] < item.amount }">
-          <span aria-hidden="true">{{ RESOURCES[item.id].icon }}</span> {{ formatAmount(item.amount) }}
-          <span class="sr-only">{{ RESOURCES[item.id].name }}</span>
-        </li>
-        <li class="muted"><span aria-hidden="true">⏱</span> {{ formatDuration(DRAGON_HATCH_SECONDS * 1000) }}</li>
-      </ul>
+      <CostList :cost="DRAGON_HATCH_COST" :reserves="state.resources" :duration="DRAGON_HATCH_SECONDS * 1000" />
       <p v-if="!hatch.ok" class="reason">{{ hatch.reason }}</p>
       <button class="btn" type="button" :disabled="!hatch.ok" @click="emit('hatch')">Couver l’œuf</button>
     </template>

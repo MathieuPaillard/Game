@@ -3,8 +3,6 @@ import { computed, reactive, watch } from 'vue'
 import {
   HEAL_COST_SHARE,
   HEAL_TIME_SHARE,
-  RESOURCES,
-  RESOURCE_IDS,
   UNIT_IDS,
   WOUNDED_SHARE,
   type Army,
@@ -22,7 +20,8 @@ import {
 } from '../game/rules'
 import { plural } from '../game/words'
 import CountPicker from './CountPicker.vue'
-import { formatAmount, formatArmy, formatDuration } from './format'
+import { formatArmy, formatDuration } from './format'
+import CostList from './CostList.vue'
 
 // L'hôpital, sous sa fiche : ses lits, les blessés qui attendent, et leurs soins.
 const props = defineProps<{ state: GameState; now: number }>()
@@ -51,10 +50,7 @@ const selection = computed<Army>(() => {
 })
 const count = computed(() => armySize(selection.value))
 const check = computed(() => checkHealing(props.state, selection.value))
-const cost = computed(() => {
-  const c = healingCost(selection.value)
-  return RESOURCE_IDS.filter((id) => c[id]).map((id) => ({ id, amount: c[id] ?? 0 }))
-})
+const cost = computed(() => healingCost(selection.value))
 const duration = computed(() => healingDuration(props.state, selection.value))
 
 // Les blessés en soins, et le temps qu'il leur reste.
@@ -120,13 +116,7 @@ function heal() {
     <!-- Les soins : leur coût et leur bouton, collés en bas du panneau -->
     <div v-if="woundedIds.length" class="action-bar">
       <div class="action-info">
-        <ul v-if="count > 0" class="cost" aria-label="Coût des soins">
-          <li v-for="c in cost" :key="c.id" :class="{ short: state.resources[c.id] < c.amount }">
-            <span aria-hidden="true">{{ RESOURCES[c.id].icon }}</span> {{ formatAmount(c.amount) }}
-            <span class="sr-only">{{ RESOURCES[c.id].name }}</span>
-          </li>
-          <li class="muted"><span aria-hidden="true">⏱</span> {{ formatDuration(duration) }}</li>
-        </ul>
+        <CostList v-if="count > 0" :cost="cost" :reserves="state.resources" :duration="duration" label="Coût des soins" />
         <p v-if="!check.ok" class="reason">{{ check.reason }}</p>
       </div>
       <button class="btn" type="submit" form="heal-form" :disabled="!check.ok">

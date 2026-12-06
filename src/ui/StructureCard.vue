@@ -16,23 +16,24 @@ import {
 } from '../game/config'
 import { can } from '../game/guilds'
 import {
-  armySize,
   checkPostMarch,
   checkPostOrder,
   checkTeleport,
   checkWarMarch,
   checkWarOrder,
-  inGarrison,
   samePost,
   type Check,
   type GameState,
   type Post,
   type PostOrder,
+  type WarMarch,
 } from '../game/rules'
 import { fortHits, fortSheltered, getStructure, inTerritory, standing } from '../game/territory'
 import { plural } from '../game/words'
 import { guildServer, type MapStructure } from './api'
 import ArmySender from './ArmySender.vue'
+import MarchingArmies from './MarchingArmies.vue'
+import PostedArmies from './PostedArmies.vue'
 import SpySection from './SpySection.vue'
 import { formatAmount, formatClock, formatDuration } from './format'
 import { useGuild } from './guild'
@@ -87,16 +88,6 @@ const post = computed<Post>(() => ({ type: 'structure', id: props.structure.id, 
 const place = computed(() => ({ x: props.structure.x, y: props.structure.y }))
 const garrison = computed(() => props.structure.garrison)
 const defenders = computed(() => props.structure.defenders ?? [])
-/** Tes armées qui y tiennent garnison, ou qui s'y rendent. */
-const mine = computed(() =>
-  props.state.armies
-    .filter((army) => army.post && samePost(army.post.post, post.value))
-    .map((army) => ({
-      id: army.id,
-      size: armySize(army.troops),
-      left: inGarrison(army, props.now) ? null : Math.max(0, army.post!.arriveAt - props.now),
-    })),
-)
 /** La garnison est au complet : GARRISON_MAX_ARMIES armées, en chemin comprises. */
 const full = computed(() => defenders.value.length >= GARRISON_MAX_ARMIES)
 
@@ -119,12 +110,8 @@ function station(request: ArmyRequest) {
 /** Les tours de sa guilde qu'on voit : tant qu'il en reste une, le fort est à l'abri. */
 const sheltered = computed(() => fort.value && fortSheltered(props.structures.filter((other) => other.guild === props.structure.guild)))
 const hits = computed(() => (fort.value ? fortHits(props.structure, props.now) : 0))
-/** Tes armées qui marchent déjà sur ce bâtiment, et quand elles arriveront. */
-const marching = computed(() =>
-  props.state.armies
-    .filter((army) => army.war?.post && samePost(army.war.post.post, post.value))
-    .map((army) => ({ id: army.id, size: armySize(army.troops), left: Math.max(0, army.war!.arriveAt - props.now) })),
-)
+/** Une marche de guerre sur ce bâtiment. */
+const aimsHere = (war: WarMarch) => war.post !== null && samePost(war.post.post, post.value)
 const blocked = computed(() =>
   sheltered.value ? `Le fort est à l’abri tant qu’une tour de [${props.structure.tag}] tient : abats-les d’abord.` : null,
 )
@@ -201,16 +188,7 @@ async function demolish() {
     </template>
 
     <template v-if="ours && tab === 'garrison'">
-      <ul v-if="defenders.length" class="defenders">
-        <li v-for="(defender, i) in defenders" :key="i" :class="{ own: defender.mine }">
-          {{ defender.name }} · {{ formatAmount(defender.troops) }} troupes<template v-if="defender.arriving"> · en chemin</template>
-        </li>
-      </ul>
-      <p v-for="army in mine" :key="army.id" class="own">
-        Ton armée de {{ formatAmount(army.size) }} troupes
-        <template v-if="army.left === null">y tient garnison.</template>
-        <template v-else>y arrive dans {{ formatDuration(army.left) }}.</template>
-      </p>
+      <PostedArmies :state="state" :now="now" :post="post" :defenders="defenders" />
       <p class="muted">
         Les armées des membres postées ici le défendent ensemble quand un autre joueur l’attaque, chacune avec les bonus
         de sa cité ({{ GARRISON_MAX_ARMIES }} au plus). Vaincue{{ fort ? '' : ' (ou absente)' }}, la garnison laisse
@@ -262,11 +240,7 @@ async function demolish() {
 
     <!-- Les autres guildes : l'attaquer -->
     <template v-if="!ours">
-      <p v-for="army in marching" :key="army.id" class="warning" role="status">
-        ⚔️ Ton armée de {{ formatAmount(army.size) }} troupes
-        <template v-if="army.left > 0">y arrive dans <strong>{{ formatDuration(army.left) }}</strong>.</template>
-        <template v-else>est à ses portes : la bataille se joue.</template>
-      </p>
+      <MarchingArmies :state="state" :now="now" :aims="aimsHere" />
       <p class="muted">
         La bataille se joue d’un coup, à l’arrivée de ton armée, contre toute sa garnison : les armées que les membres de
         sa guilde y ont postées l’entourent. Victorieuse (ou si personne ne le garde),
@@ -312,8 +286,7 @@ async function demolish() {
   flex: 1 0 auto;
 }
 
-.allied,
-.own {
+.allied {
   color: var(--heal);
 }
 
@@ -323,15 +296,6 @@ async function demolish() {
 
 .garrison strong {
   color: var(--gilt);
-}
-
-.defenders {
-  margin: 0;
-  padding-left: 1.2rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  font-variant-numeric: tabular-nums;
 }
 
 .sub-title {

@@ -5,8 +5,6 @@ import {
   HERO_MAX_LEVEL,
   RAGE_MAX,
   RAGE_PER_ROUND,
-  RESOURCES,
-  RESOURCE_IDS,
   SKILL_MAX_LEVEL,
   SLOTS,
   type AttributeId,
@@ -40,6 +38,7 @@ import ItemLine from './ItemLine.vue'
 import { formatAmount, formatDuration } from './format'
 import { heroWords, statLines } from './stats'
 import { armyStatusText } from './world'
+import CostList from './CostList.vue'
 
 // La plaque d'un héros : à recruter, ou déjà à ton service, avec son expérience, sa force au combat,
 // sa compétence active, ses attributs, son équipement et ses compétences.
@@ -114,10 +113,6 @@ const slots = computed(() =>
 )
 
 const recruitCheck = computed(() => checkRecruit(props.state, props.hero.id))
-const cost = computed(() =>
-  RESOURCE_IDS.filter((id) => props.hero.cost[id]).map((id) => ({ id, amount: props.hero.cost[id] ?? 0 })),
-)
-
 const skills = computed(() =>
   props.hero.skills.map((skill) => ({
     skill,
@@ -288,13 +283,7 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
     </section>
 
     <div v-if="!recruited" class="plaque-foot">
-      <ul class="cost" aria-label="Coût">
-        <li v-for="item in cost" :key="item.id" :class="{ short: state.resources[item.id] < item.amount }">
-          <span aria-hidden="true">{{ RESOURCES[item.id].icon }}</span>
-          {{ formatAmount(item.amount) }}
-          <span class="sr-only">{{ RESOURCES[item.id].name }}</span>
-        </li>
-      </ul>
+      <CostList :cost="hero.cost" :reserves="state.resources" />
       <p v-if="!recruitCheck.ok" class="reason">{{ recruitCheck.reason }}</p>
       <button class="btn" type="button" :disabled="!recruitCheck.ok" @click="emit('recruit')">Recruter</button>
     </div>

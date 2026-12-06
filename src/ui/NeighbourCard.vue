@@ -6,11 +6,12 @@
 import { computed } from 'vue'
 import type { ArmyRequest, SpyRequest, WarRequest } from '../game/actions'
 import { WAR_CASTLE_LEVEL, WAR_PLUNDER_SHARE, WAR_RESPITE_SECONDS, type Army, type HeroId } from '../game/config'
-import { armySize, checkWarMarch, checkWarOrder, marchDuration, type Check, type GameState } from '../game/rules'
+import { checkWarMarch, checkWarOrder, marchDuration, type Check, type GameState, type WarMarch } from '../game/rules'
 import type { Neighbour } from './api'
 import ArmySender from './ArmySender.vue'
+import MarchingArmies from './MarchingArmies.vue'
 import SpySection from './SpySection.vue'
-import { formatAmount, formatDuration } from './format'
+import { formatDuration } from './format'
 
 const props = defineProps<{
   state: GameState
@@ -37,12 +38,8 @@ const sheltered = computed(() => {
   return null
 })
 
-/** Tes armées qui marchent déjà sur cette cité, et quand elles arriveront. */
-const marching = computed(() =>
-  props.state.armies
-    .filter((army) => army.war?.target?.account === props.city.id)
-    .map((army) => ({ id: army.id, size: armySize(army.troops), left: Math.max(0, army.war!.arriveAt - props.now) })),
-)
+/** Une marche de guerre sur cette cité. */
+const aimsHere = (war: WarMarch) => war.target?.account === props.city.id
 
 /** Le temps de marche depuis sa cité, montagnes contournées. */
 const march = computed(() => marchDuration(props.state, props.state.city, place.value))
@@ -77,11 +74,7 @@ const respite = formatDuration(WAR_RESPITE_SECONDS * 1000)
     </p>
     <p v-else class="muted">Sans guilde.</p>
 
-    <p v-for="army in marching" :key="army.id" class="warning" role="status">
-      ⚔️ Ton armée de {{ formatAmount(army.size) }} troupes
-      <template v-if="army.left > 0">y arrive dans <strong>{{ formatDuration(army.left) }}</strong>.</template>
-      <template v-else>est à ses portes : la bataille se joue.</template>
-    </p>
+    <MarchingArmies :state="state" :now="now" :aims="aimsHere" />
 
     <p v-if="sheltered" class="reason">{{ sheltered }}</p>
     <template v-else>
