@@ -3470,6 +3470,23 @@ export const STRUCTURE_START_CLEAR = 90
 export const STRUCTURE_NODE_CLEAR = 110
 export const STRUCTURE_CAMP_CLEAR = 170
 
+// --- Les garnisons ---
+
+/**
+ * Les membres d'une guilde postent des armées à ses bâtiments (finis ou en chantier), et à ses lieux saints : ce sont
+ * leurs garnisons, qui les défendent quand l'armée d'un autre joueur les attaque. Une tour dont la garnison est vaincue
+ * (ou qui n'en a pas) tombe aussitôt, avec sa terre. Le fort ne peut être attaqué que lorsque plus aucune tour de sa
+ * guilde ne tient ; plus solide, il ne tombe qu'à la FORT_HITS-ième victoire, et ces victoires ne comptent qu'une par
+ * FORT_HIT_GAP_SECONDS (une autre, plus tôt, ne l'entame pas davantage) ; laissé en paix, il en répare une toutes les
+ * FORT_REPAIR_SECONDS. Tombé, il emporte tout le territoire. Tant qu'une garnison garde un lieu saint, les victoires
+ * des autres guildes sur ses gardiens ne comptent pas. Comme les attaques, les garnisons attendent le Château
+ * WAR_CASTLE_LEVEL. Au plus GARRISON_MAX_ARMIES armées par poste : autant qu'il en tient autour d'un assaillant.
+ */
+export const GARRISON_MAX_ARMIES = MAX_ATTACKERS
+export const FORT_HITS = 6
+export const FORT_HIT_GAP_SECONDS = 30 * 60
+export const FORT_REPAIR_SECONDS = 4 * 60 * 60
+
 // --- Les pierres de passage ---
 
 /**

@@ -32,6 +32,7 @@ import {
 import { assaultAfter } from './events.ts'
 import { ENCAMPMENTS, GEOGRAPHY, soloStart } from './geography.ts'
 import { isPlaceId, knownPlaces } from './holy.ts'
+import { isStructureKind } from './territory.ts'
 import {
   CAMP_BASE_GROWTH,
   addResources,
@@ -60,11 +61,13 @@ import {
   type GameState,
   type GuildChange,
   type GuildLink,
+  type GuildPost,
   type Hero,
   type IncomingAttack,
   type Item,
   type ManaPool,
   type Monsters,
+  type Posting,
   type Siege,
   type Stats,
   type Training,
@@ -116,7 +119,13 @@ type SavedReport = Partial<Omit<BattleReport, 'foe' | 'foes'>> & { foe?: SavedFo
  * Une armée enregistrée : avant qu'il y ait plusieurs grands campements, elle portait ou non la clef du
  * seul ; et avant le mana, elle n'en avait pas.
  */
-type SavedArmy = Omit<FieldArmy, 'keys' | 'mana' | 'war'> & { keys?: EncampmentId[]; key?: boolean; mana?: ManaPool; war?: unknown }
+type SavedArmy = Omit<FieldArmy, 'keys' | 'mana' | 'war' | 'post'> & {
+  keys?: EncampmentId[]
+  key?: boolean
+  mana?: ManaPool
+  war?: unknown
+  post?: unknown
+}
 
 /** Le seul grand campement d'avant qu'il y en ait plusieurs. */
 const OLD_ENCAMPMENT: EncampmentId = 'crocs'
@@ -315,7 +324,9 @@ export function restoreState(saved: unknown): GameState | null {
         escaped: army.escaped ?? [],
         mana: restoreMana(army.mana, state.updatedAt),
         // Avant les attaques entre joueurs, aucune armée ne marchait sur une autre cité ; une marche abîmée est oubliée.
-        war: isWar(army.war) ? army.war : null,
+        // Avant les garnisons, une armée ne marchait que sur une cité, et n'en tenait aucune.
+        war: isWar(army.war) ? { ...army.war, post: army.war.post ?? null } : null,
+        post: isPosting(army.post) ? army.post : null,
       })),
       // Avant les attaques entre joueurs, personne ne marchait sur la cité, et elle n'avait jamais été pillée.
       incoming: Array.isArray(state.incoming) ? state.incoming.filter(isIncoming) : [],
@@ -532,15 +543,51 @@ function isRoute(value: unknown): boolean {
   return Array.isArray(value) && value.length > 0 && value.every(isPoint)
 }
 
-/** La marche d'une armée sur une autre cité. */
-function isWar(value: unknown): value is WarMarch {
+/** La marche d'une armée sur une autre cité, ou sur le poste d'une autre guilde (avant les garnisons, sans `post`). */
+function isWar(value: unknown): value is Omit<WarMarch, 'post'> & { post?: GuildPost | null } {
+  if (!isObject(value)) return false
+  const post = value.post ?? null
+  const target = value.target ?? null
   return (
-    isObject(value) &&
     [value.id, value.departAt, value.arriveAt].every(finite) &&
-    isWarPlayer(value.target) &&
+    (post === null ? isWarPlayer(target) : target === null && isGuildPost(post)) &&
     isPoint(value.place) &&
     isRoute(value.route) &&
     (value.result === null || isWarOutcome(value.result))
+  )
+}
+
+/** Un poste d'une guilde, et la guilde : une tour ou un fort (son numéro), ou un lieu saint qui existe. */
+function isGuildPost(value: unknown): value is GuildPost {
+  if (!isObject(value) || !isObject(value.post) || !isObject(value.guild)) return false
+  const { post, guild } = value
+  const known =
+    post.type === 'structure' ? finite(post.id) && isStructureKind(post.kind) : post.type === 'place' && isPlaceId(post.place)
+  return known && finite(guild.id) && typeof guild.name === 'string' && typeof guild.tag === 'string'
+}
+
+/** La garnison d'une armée : son poste, son chemin, les attaques subies que la partie n'a pas encore appliquées. */
+function isPosting(value: unknown): value is Posting {
+  return (
+    isGuildPost(value) &&
+    isObject(value) &&
+    [value.departAt, value.arriveAt].every(finite) &&
+    isPoint(value.place) &&
+    isRoute(value.route) &&
+    Array.isArray(value.defenses) &&
+    value.defenses.every(
+      (defense) =>
+        isObject(defense) &&
+        [defense.id, defense.at].every(finite) &&
+        isWarPlayer(defense.attacker) &&
+        isObject(defense.result) &&
+        typeof defense.result.outcome === 'string' &&
+        isCounts(defense.result.mana) &&
+        isCounts(defense.result.survivors) &&
+        Array.isArray(defense.result.rounds) &&
+        isWarReport(defense.result.attackers),
+    ) &&
+    (value.leaveAt === null || finite(value.leaveAt))
   )
 }
 
@@ -850,8 +897,9 @@ function namesFoes(report: BattleReport): boolean {
     (foe) =>
       (foe.type !== 'camp' || isCampKind(foe.kind)) &&
       (foe.type !== 'place' || isPlaceId(foe.place)) &&
-      (foe.type !== 'player' || isWarPlayer(foe)),
-  )
+      (foe.type !== 'player' || isWarPlayer(foe)) &&
+      (foe.type !== 'post' || isGuildPost(foe)),
+  ) && (report.post === undefined || isGuildPost(report.post))
 }
 
 function upgradeReport(report: SavedReport): BattleReport {

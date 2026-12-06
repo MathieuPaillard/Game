@@ -572,12 +572,28 @@ describe('les lieux saints', () => {
     expect(await holyOf(server, tokens.Merlin)).toEqual([])
     await wins(server, tokens, 'Arthur', COMPANIES - 10)
     expect(await holyOf(server, tokens.Merlin)).toEqual([
-      { id: SHRINE, holder: null, reinforcement: 0, needed: COMPANIES, progress: [{ guild: badge, victories: COMPANIES - 10 }] },
+      {
+        id: SHRINE,
+        holder: null,
+        reinforcement: 0,
+        needed: COMPANIES,
+        progress: [{ guild: badge, victories: COMPANIES - 10 }],
+        garrison: { armies: 0, troops: 0 },
+      },
     ])
     // Les dix dernières compagnies, vaincues par Merlin : la guilde prend le lieu.
     await wins(server, tokens, 'Merlin', 10)
     expect(await holyOf(server, tokens.Merlin)).toEqual([
-      { id: SHRINE, holder: { ...badge, takenAt: T0 }, reinforcement: 0, needed: COMPANIES, progress: [] },
+      {
+        id: SHRINE,
+        holder: { ...badge, takenAt: T0 },
+        reinforcement: 0,
+        needed: COMPANIES,
+        progress: [],
+        // Personne ne le garde encore (et ses membres voient qui le garde).
+        garrison: { armies: 0, troops: 0 },
+        defenders: [],
+      },
     ])
     // Chacune de ses cités en profite dès maintenant.
     for (const name of ['Arthur', 'Merlin']) expect(linkOf(server, name, T0)).toEqual({ techs: {}, places: [SHRINE] })

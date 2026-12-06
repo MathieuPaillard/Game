@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseAction, performAction, type Action } from './actions.ts'
+import { parseAction, parseGarrison, parseWar, performAction, type Action } from './actions.ts'
 import { RESOURCE_IDS, type Army, type BuildingId } from './config.ts'
 import {
   claimQuest,
@@ -245,5 +245,42 @@ describe('performAction', () => {
     expect(result.ok).toBe(true)
     expect(result.state.levels.farm).toBe(2)
     expect(result.state.constructions.map((c) => c.building)).toEqual(['sawmill'])
+  })
+})
+
+describe('parseWar et parseGarrison', () => {
+  const troops = { warrior: 10 }
+
+  it('une attaque vise la cité d’un joueur, ou le poste d’une guilde, avec une nouvelle armée ou une armée dehors', () => {
+    expect(parseWar({ target: 4, troops })).toEqual({ target: 4, troops: { ...emptyArmy(), warrior: 10 }, hero: null, dragon: false })
+    expect(parseWar({ target: 4, army: 7 })).toEqual({ target: 4, army: 7 })
+    expect(parseWar({ post: { structure: 12 }, army: 7 })).toEqual({ post: { structure: 12 }, army: 7 })
+    expect(parseWar({ post: { place: 'altar' }, troops, hero: 'ysolde', dragon: true })).toMatchObject({
+      post: { place: 'altar' },
+      hero: 'ysolde',
+      dragon: true,
+    })
+    // Pas les deux à la fois, ni rien d'autre : un poste inconnu, un numéro qui n'en est pas un, un champ en trop.
+    for (const bad of [
+      { target: 4, post: { structure: 12 }, army: 7 },
+      { army: 7 },
+      { target: 0, army: 7 },
+      { post: { structure: 0 }, army: 7 },
+      { post: { place: 'nulle-part' }, army: 7 },
+      { post: { structure: 12, place: 'altar' }, army: 7 },
+      { post: { structure: 12 }, army: 7, troops },
+      { post: { structure: 12 }, army: 7, x: 1 },
+      { target: 4, troops: { warrior: -1 } },
+    ]) {
+      expect(parseWar(bad)).toBeNull()
+    }
+  })
+
+  it('une garnison vise un poste, sans joueur', () => {
+    expect(parseGarrison({ post: { structure: 12 }, troops })).toMatchObject({ post: { structure: 12 }, hero: null, dragon: false })
+    expect(parseGarrison({ post: { place: 'altar' }, army: 3 })).toEqual({ post: { place: 'altar' }, army: 3 })
+    expect(parseGarrison({ target: 4, army: 3 })).toBeNull()
+    expect(parseGarrison({ post: { structure: 12 }, target: 4, army: 3 })).toBeNull()
+    expect(parseGarrison({ post: 'structure:12', army: 3 })).toBeNull()
   })
 })

@@ -608,7 +608,7 @@ describe('restoreState', () => {
     const state = restoreState({ ...newGame('orcs', T0), heroes: undefined, armies: [army] })!
     expect(state.heroes).toEqual([])
     // Et avant le mana, ses lanceurs de sorts étaient au plein ; avant les attaques entre joueurs, elle ne marchait sur aucune cité.
-    expect(state.armies).toEqual([{ ...army, hero: null, dragon: false, keys: [], escaped: [], mana: { points: {}, at: T0 }, war: null }])
+    expect(state.armies).toEqual([{ ...army, hero: null, dragon: false, keys: [], escaped: [], mana: { points: {}, at: T0 }, war: null, post: null }])
   })
 
   it('une cité d’avant les raids attire son premier raid si son Château est assez grand', () => {
@@ -723,7 +723,8 @@ describe('les attaques entre joueurs', () => {
     }
     const incoming = { id: 9, attacker: { account: 3, name: 'Gauvain', tag: 'TAB' }, route: WAR.route, departAt: T0, arriveAt: T0 + 30_500, result: null }
     const kept = restoreState({ ...marching, armies: [{ ...army, war: WAR }], incoming: [incoming], shieldUntil: T0 + 1000 })!
-    expect(kept.armies[0].war).toEqual(WAR)
+    // (Une marche d'avant les garnisons visait une cité : elle n'a pas de poste.)
+    expect(kept.armies[0].war).toEqual({ ...WAR, post: null })
     expect(kept.incoming).toEqual([incoming])
     expect(kept.shieldUntil).toBe(T0 + 1000)
     const damaged = restoreState({
@@ -735,5 +736,42 @@ describe('les attaques entre joueurs', () => {
     expect(damaged.armies[0].war).toBeNull()
     expect(damaged.incoming).toEqual([incoming])
     expect(damaged.shieldUntil).toBe(0)
+  })
+
+  it('une armée garde sa garnison, et une marche sur un poste ; une garnison abîmée ou un poste inconnu sont oubliés', () => {
+    const marching = newGame('humans', T0)
+    const army = {
+      id: 5,
+      troops: { ...emptyArmy(), warrior: 4 },
+      position: { ...CITY },
+      order: null,
+      status: 'marching' as const,
+      load: {},
+      fought: [],
+      escaped: [],
+      hero: null,
+      dragon: false,
+      keys: [],
+      mana: { points: {}, at: T0 },
+      war: null,
+    }
+    const target = { post: { type: 'structure', id: 12, kind: 'tower' }, guild: { id: 4, name: 'Les Lys', tag: 'LYS' } }
+    const post = { ...target, place: WAR.place, route: WAR.route, departAt: T0, arriveAt: T0 + 30_500, defenses: [], leaveAt: null }
+    const kept = restoreState({ ...marching, armies: [{ ...army, post }, { ...army, id: 6, war: { ...WAR, target: null, post: target } }] })!
+    expect(kept.armies[0].post).toEqual(post)
+    expect(kept.armies[1].war).toEqual({ ...WAR, target: null, post: target })
+    const damaged = restoreState({
+      ...marching,
+      armies: [
+        { ...army, post: { ...post, leaveAt: 'bientôt' } },
+        { ...army, id: 6, post: { ...post, post: { type: 'place', place: 'nulle-part' } } },
+        { ...army, id: 7, war: { ...WAR, post: target } },
+      ],
+    })!
+    expect(damaged.armies.map((entry) => [entry.post, entry.war])).toEqual([
+      [null, null],
+      [null, null],
+      [null, null],
+    ])
   })
 })

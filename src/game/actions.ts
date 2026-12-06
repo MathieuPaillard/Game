@@ -20,7 +20,7 @@ import {
   type TechId,
   type UnitId,
 } from './config.ts'
-import { isPlaceId } from './holy.ts'
+import { isPlaceId, type PlaceId } from './holy.ts'
 import {
   advance,
   castSpell,
@@ -115,9 +115,17 @@ export type ActionResult = { ok: true; state: GameState } | { ok: false; reason:
  * les autres cités : une nouvelle armée sort de la cité (ses troupes, son héros, le dragon), ou une armée déjà dehors
  * y marche (`army`).
  */
-export type WarRequest =
-  | { target: number; troops: Army; hero: HeroId | null; dragon: boolean }
-  | { target: number; army: number }
+/** Le poste d'une guilde que vise une attaque ou une garnison : une tour ou un fort (son numéro sur le serveur), ou un lieu saint. */
+export type PostRequest = { structure: number } | { place: PlaceId }
+
+/** L'armée d'une attaque ou d'une garnison : une nouvelle, qui sort de la cité, ou une armée déjà dehors. */
+export type ArmyRequest = { troops: Army; hero: HeroId | null; dragon: boolean } | { army: number }
+
+/** Une attaque : sur la cité d'un autre joueur (`target`, son compte), ou sur le poste d'une autre guilde (`post`). */
+export type WarRequest = ({ target: number } | { post: PostRequest }) & ArmyRequest
+
+/** Une garnison : le poste de sa guilde, et l'armée qui va le tenir. */
+export type GarrisonRequest = { post: PostRequest } & ArmyRequest
 
 /** L'ordre est-il possible dans cet état de la partie ? Sinon, pourquoi ? */
 export function checkAction(state: GameState, action: Action): Check {
@@ -301,12 +309,38 @@ export function parseAction(input: unknown): Action | null {
 
 /** Une attaque envoyée au serveur, si elle est bien formée (sinon null) : les règles vérifient ensuite qu'elle est possible. */
 export function parseWar(input: unknown): WarRequest | null {
-  if (!isRecord(input) || !isCount(input.target) || input.target === 0) return null
+  if (!isRecord(input)) return null
+  const { target, post, ...rest } = input
+  const army = parseArmyRequest(rest)
+  if (!army) return null
+  if (target !== undefined && post === undefined) return isCount(target) && target > 0 ? { target, ...army } : null
+  const parsed = post !== undefined && target === undefined ? parsePost(post) : null
+  return parsed && { post: parsed, ...army }
+}
+
+/** Une garnison venue du navigateur, vérifiée comme une attaque : le poste, puis l'armée. */
+export function parseGarrison(input: unknown): GarrisonRequest | null {
+  if (!isRecord(input)) return null
+  const { post, ...rest } = input
+  const parsed = parsePost(post)
+  const army = parseArmyRequest(rest)
+  return parsed && army && { post: parsed, ...army }
+}
+
+/** Un poste : une tour ou un fort (un numéro), ou un lieu saint qui existe ; rien d'autre. */
+function parsePost(value: unknown): PostRequest | null {
+  if (!isRecord(value) || Object.keys(value).length !== 1) return null
+  if (value.structure !== undefined) return isCount(value.structure) && value.structure > 0 ? { structure: value.structure } : null
+  return isPlaceId(value.place) ? { place: value.place } : null
+}
+
+/** L'armée d'une attaque ou d'une garnison : une armée déjà dehors (`army`), ou des troupes, un héros et le dragon. */
+function parseArmyRequest(input: Record<string, unknown>): ArmyRequest | null {
   if (input.army !== undefined) {
-    if (Object.keys(input).some((key) => key !== 'target' && key !== 'army')) return null
-    return isCount(input.army) ? { target: input.target, army: input.army } : null
+    if (Object.keys(input).some((key) => key !== 'army')) return null
+    return isCount(input.army) ? { army: input.army } : null
   }
-  if (Object.keys(input).some((key) => !['target', 'troops', 'hero', 'dragon'].includes(key))) return null
+  if (Object.keys(input).some((key) => !['troops', 'hero', 'dragon'].includes(key))) return null
   const troops = parseArmy(input.troops)
   if (!troops) return null
   // Le héros et le dragon sont facultatifs : absents (ou null, false), l'armée part sans eux.
@@ -314,7 +348,7 @@ export function parseWar(input: unknown): WarRequest | null {
   if (hero !== null && !isOneOf(hero, HERO_IDS)) return null
   const dragon = input.dragon ?? false
   if (typeof dragon !== 'boolean') return null
-  return { target: input.target, troops, hero, dragon }
+  return { troops, hero, dragon }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

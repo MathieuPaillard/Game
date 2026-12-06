@@ -10,6 +10,7 @@ import { companiesToTake, placeKind, type PlaceId } from '../src/game/holy.ts'
 import { scheduleGuild, type GameState, type GuildLink } from '../src/game/rules.ts'
 import { restoreState } from '../src/game/save.ts'
 import type { Store } from './db.ts'
+import type { Garrisons } from './garrisons.ts'
 import type { Guild } from './guildStore.ts'
 import type { GuildBadge } from './holyStore.ts'
 
@@ -47,7 +48,7 @@ export interface HolyView {
 /** Combien de guildes la course d'un lieu saint montre, en plus de celle du joueur. */
 const RACE_SHOWN = 5
 
-export function holyPlaces(store: Store) {
+export function holyPlaces(store: Store, garrisons: Garrisons) {
   /** Les cités des membres d'une guilde apprennent ses lieux saints : ils comptent dès maintenant. */
   function relink(guildId: number, now: number) {
     const guild = store.guilds.findGuild(guildId)
@@ -59,10 +60,14 @@ export function holyPlaces(store: Store) {
     }
   }
 
-  /** Une guilde prend un lieu saint : la discussion des deux guildes l'annonce, et leurs cités l'apprennent. */
+  /**
+   * Une guilde prend un lieu saint : la discussion des deux guildes l'annonce, et leurs cités l'apprennent. La garnison
+   * de l'ancienne guilde rentre.
+   */
   function take(place: Place, guildId: number, now: number) {
     const before = store.holy.holding(place.id)
     store.holy.take(place.id, guildId, now)
+    if (before) garrisons.releasePost(`place:${place.id}`, now)
     const winner = store.guilds.findGuild(guildId)
     store.guilds.addMessage(guildId, null, `La guilde prend un lieu saint : ${place.name} !`, now)
     if (before && winner) {
@@ -72,10 +77,14 @@ export function holyPlaces(store: Store) {
     if (before) relink(before.guild.id, now)
   }
 
-  /** Des compagnies de gardiens de ce lieu, vaincues par des membres de cette guilde. */
+  /**
+   * Des compagnies de gardiens de ce lieu, vaincues par des membres de cette guilde. Tant qu'une garnison de la guilde
+   * qui le tient le garde, celles des autres guildes ne comptent pas : il faut d'abord vaincre sa garnison.
+   */
   function win(place: Place, guildId: number, victories: number, now: number) {
     const holding = store.holy.holding(place.id)
     const companies = placeKind(place).companies
+    if (holding && holding.guild.id !== guildId && store.garrisons.guarded(`place:${place.id}`, holding.guild.id, now)) return
     if (holding?.guild.id === guildId) {
       // La guilde qui tient le lieu le renforce : il en faudra autant de plus aux autres, jusqu'au double.
       store.holy.reinforce(place.id, Math.min(companies * (PLACE_REINFORCE_MAX - 1), holding.reinforcement + victories))

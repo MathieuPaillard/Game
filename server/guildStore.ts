@@ -180,6 +180,8 @@ function toStructure(row: Row): GuildStructure {
     y: Number(row.y),
     startedAt: Number(row.started_at),
     endsAt: Number(row.ends_at),
+    hits: Number(row.hits ?? 0),
+    hitAt: Number(row.hit_at ?? 0),
   }
 }
 
@@ -288,6 +290,7 @@ export function guildStore(db: DatabaseSync) {
        WHERE guild_structures.x BETWEEN ? AND ? AND guild_structures.y BETWEEN ? AND ? ORDER BY guild_structures.id`,
     ),
     deleteStructure: db.prepare('DELETE FROM guild_structures WHERE id = ?'),
+    hitStructure: db.prepare('UPDATE guild_structures SET hits = ?, hit_at = ? WHERE id = ?'),
     deleteStructuresOf: db.prepare('DELETE FROM guild_structures WHERE guild_id = ?'),
   }
 
@@ -479,6 +482,11 @@ export function guildStore(db: DatabaseSync) {
         tag: String(row.tag),
         emblem: String(row.emblem),
       }))
+    },
+
+    /** Le fort encaisse une victoire : ses coups, et l'heure du dernier (il se répare ensuite). */
+    hitStructure(id: number, hits: number, at: number) {
+      sql.hitStructure.run(hits, at, id)
     },
 
     deleteStructure(id: number) {

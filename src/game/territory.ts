@@ -3,6 +3,9 @@
 // cité d'un membre peut se téléporter. Les nombres sont dans config.ts ; le serveur garde les bâtiments.
 
 import {
+  FORT_HITS,
+  FORT_HIT_GAP_SECONDS,
+  FORT_REPAIR_SECONDS,
   GUILD_MAX_TOWERS,
   RESOURCE_IDS,
   STRUCTURES,
@@ -29,6 +32,9 @@ export interface GuildStructure {
   startedAt: number
   /** La fin de son chantier : il ne tient sa terre qu'ensuite. */
   endsAt: number
+  /** Le fort : les victoires d'autres joueurs qui l'ont entamé, et l'heure de la dernière (il se répare ensuite). */
+  hits: number
+  hitAt: number
 }
 
 export function isStructureKind(value: unknown): value is StructureKind {
@@ -83,6 +89,32 @@ const DIRECTIONS: [number, number][] = Array.from({ length: 24 }, (_, i) => [
 /** Le bâtiment est-il fini à cette heure ? */
 export function standing(structure: GuildStructure, at: number): boolean {
   return structure.endsAt <= at
+}
+
+/** Les victoires qui entament encore le fort à cette heure : il en répare une toutes les FORT_REPAIR_SECONDS. */
+export function fortHits(structure: Pick<GuildStructure, 'hits' | 'hitAt'>, at: number): number {
+  if (structure.hits <= 0) return 0
+  const repaired = Math.floor(Math.max(0, at - structure.hitAt) / (FORT_REPAIR_SECONDS * 1000))
+  return Math.max(0, structure.hits - repaired)
+}
+
+/**
+ * Une victoire sur le fort à cette heure : ce qu'il a encaissé ensuite (`hits`), si elle a compté (une seule par
+ * FORT_HIT_GAP_SECONDS), et s'il tombe (FORT_HITS).
+ */
+export function fortStrike(
+  structure: Pick<GuildStructure, 'hits' | 'hitAt'>,
+  at: number,
+): { hits: number; counted: boolean; fell: boolean } {
+  const before = fortHits(structure, at)
+  const counted = before === 0 || at - structure.hitAt >= FORT_HIT_GAP_SECONDS * 1000
+  const hits = counted ? before + 1 : before
+  return { hits, counted, fell: hits >= FORT_HITS }
+}
+
+/** Une tour de cette guilde tient-elle encore (finie ou en chantier) ? Tant qu'il y en a une, son fort est à l'abri. */
+export function fortSheltered(structures: GuildStructure[]): boolean {
+  return structures.some((structure) => structure.kind === 'tower')
 }
 
 /** Ce point est-il sur la terre que tient ce bâtiment (une fois fini) ? */

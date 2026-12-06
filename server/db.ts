@@ -1,10 +1,11 @@
 // La base de données du serveur : un simple fichier SQLite, géré par Node.js lui-même.
 // Les comptes, les sessions (qui est connecté) et les parties ; puis les guildes (voir guildStore.ts), les lieux saints
-// (holyStore.ts) et les attaques entre joueurs (warStore.ts).
+// (holyStore.ts), les attaques entre joueurs (warStore.ts) et les garnisons (garrisonStore.ts).
 
 import { DatabaseSync } from 'node:sqlite'
 import type { GameState } from '../src/game/rules.ts'
 import type { Point } from '../src/game/config.ts'
+import { GARRISON_TABLES, garrisonStore } from './garrisonStore.ts'
 import { GUILD_TABLES, TERRITORY_TABLES, guildStore } from './guildStore.ts'
 import { HOLY_TABLES, holyStore } from './holyStore.ts'
 import { WAR_TABLES, warStore } from './warStore.ts'
@@ -53,6 +54,8 @@ const MIGRATIONS = [
   HOLY_TABLES,
   // Les attaques entre joueurs : les armées en marche sur la cité d'un autre, et l'heure de leur arrivée.
   WAR_TABLES,
+  // Les garnisons des postes des guildes, que les attaques visent aussi ; et les coups qu'encaisse le fort.
+  GARRISON_TABLES,
 ]
 
 /** La cité d'un autre joueur, sur la carte du monde partagé : son compte, son nom, sa place, son Château et sa guilde. */
@@ -224,6 +227,9 @@ export function openStore(file: string) {
 
     /** Les attaques entre joueurs. */
     wars: warStore(db),
+
+    /** Les garnisons des postes des guildes. */
+    garrisons: garrisonStore(db),
 
     close() {
       db.close()

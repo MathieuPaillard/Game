@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  FORT_HITS,
+  FORT_HIT_GAP_SECONDS,
+  FORT_REPAIR_SECONDS,
   GUILD_MAX_TOWERS,
   STRUCTURE_CAMP_CLEAR,
   STRUCTURE_NODE_CLEAR,
@@ -13,6 +16,9 @@ import { GEOGRAPHY, MOUNTAINS, campSpotsNear, nodeSpotsNear, placeKey, soloStart
 import {
   buildable,
   checkStructure,
+  fortHits,
+  fortSheltered,
+  fortStrike,
   getStructure,
   holds,
   inTerritory,
@@ -45,7 +51,7 @@ function spotNear(center: Point, from: number, to: number, except: (point: Point
 
 /** Un bâtiment d'une guilde, fini à T0 (ou à `endsAt`). */
 function built(kind: StructureKind, point: Point, id = 1, guild = 1, endsAt = T0): GuildStructure {
-  return { id, guild, kind, x: point.x, y: point.y, startedAt: endsAt - 1000, endsAt }
+  return { id, guild, kind, x: point.x, y: point.y, startedAt: endsAt - 1000, endsAt, hits: 0, hitAt: 0 }
 }
 
 const CITY = soloStart(7)
@@ -138,5 +144,34 @@ describe('le territoire des guildes', () => {
     expect(distance(next, FORT_SPOT)).toBeLessThanOrEqual(FORT.radius)
     expect(territoryPlace(FORT_SPOT, [fort], new Set(inside.map(placeKey)), T0)).toBeNull()
     expect(territoryPlace(FORT_SPOT, [built('fort', FORT_SPOT, 1, 1, T0 + 1)], new Set(), T0)).toBeNull()
+  })
+})
+
+describe('le fort attaqué', () => {
+  const MINUTE = 60 * 1000
+
+  it('il ne tombe qu’à la dernière victoire, une seule comptant par intervalle, et il se répare quand on le laisse en paix', () => {
+    let fort = { hits: 0, hitAt: 0 }
+    let at = T0
+    for (let i = 1; i < FORT_HITS; i++) {
+      const strike = fortStrike(fort, at)
+      expect(strike).toEqual({ hits: i, counted: true, fell: false })
+      fort = { hits: strike.hits, hitAt: at }
+      // Une autre victoire trop tôt ne l'entame pas davantage.
+      expect(fortStrike(fort, at + MINUTE)).toEqual({ hits: i, counted: false, fell: false })
+      at += FORT_HIT_GAP_SECONDS * 1000
+    }
+    expect(fortStrike(fort, at)).toEqual({ hits: FORT_HITS, counted: true, fell: true })
+    // Laissé en paix, il répare une victoire à chaque intervalle de réparation.
+    expect(fortHits(fort, fort.hitAt + FORT_REPAIR_SECONDS * 1000 - 1)).toBe(FORT_HITS - 1)
+    expect(fortHits(fort, fort.hitAt + FORT_REPAIR_SECONDS * 1000)).toBe(FORT_HITS - 2)
+    expect(fortHits(fort, fort.hitAt + 100 * FORT_REPAIR_SECONDS * 1000)).toBe(0)
+  })
+
+  it('tant qu’une de ses tours tient, même en chantier, le fort est à l’abri', () => {
+    const fort = built('fort', FORT_SPOT)
+    const tower = built('tower', spotNear(FORT_SPOT, STRUCTURE_SPACING, FORT.radius), 2, 1, T0 + 1000)
+    expect(fortSheltered([fort])).toBe(false)
+    expect(fortSheltered([fort, tower])).toBe(true)
   })
 })

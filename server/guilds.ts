@@ -73,6 +73,7 @@ import {
   territoryPlace,
 } from '../src/game/territory.ts'
 import type { Store } from './db.ts'
+import type { Garrisons } from './garrisons.ts'
 import type { Guild, HelpRequest, Member } from './guildStore.ts'
 import { field, idParam, pointField, readJson, textField, type Env } from './http.ts'
 
@@ -130,7 +131,7 @@ function helpView(help: HelpRequest, me: number, max: number) {
 
 export function guildRoutes(
   app: Hono<Env>,
-  { store, clock, signedIn }: { store: Store; clock: () => number; signedIn: MiddlewareHandler<Env> },
+  { store, clock, signedIn, garrisons }: { store: Store; clock: () => number; signedIn: MiddlewareHandler<Env>; garrisons: Garrisons },
 ) {
   const guilds = store.guilds
 
@@ -170,8 +171,9 @@ export function guildRoutes(
     return updateGame(accountId, now, (state) => linkGuild(state, guild, store.holy.placesOf(guild.id), now))
   }
 
-  /** Un membre s'en va (départ, exclusion, dissolution) : sa cité perd les recherches de la guilde. */
+  /** Un membre s'en va (départ, exclusion, dissolution) : sa cité perd les recherches de la guilde, et ses garnisons rentrent. */
   function depart(accountId: number, now: number) {
+    garrisons.releaseMember(accountId, now)
     guilds.removeMember(accountId)
     guilds.deleteHelpsOf(accountId)
     updateGame(accountId, now, (state) => scheduleGuild(state, now, null))
@@ -625,9 +627,14 @@ export function guildRoutes(
     if (!can(member.rank, 'build')) return c.json({ error: 'Seuls les Sénéchaux et le Suzerain démolissent le territoire.' }, 403)
     const structure = guilds.findStructure(idParam(c.req.param('id')) ?? 0)
     if (!structure || structure.guild !== guild.id) return c.json({ error: 'Ce bâtiment n’existe plus.' }, 404)
-    // Sans son fort, le territoire tombe tout entier.
-    if (structure.kind === 'fort') guilds.deleteStructuresOf(guild.id)
-    else guilds.deleteStructure(structure.id)
+    // Sans son fort, le territoire tombe tout entier ; les garnisons des bâtiments démolis rentrent.
+    if (structure.kind === 'fort') {
+      garrisons.releaseStructures(guild.id, now)
+      guilds.deleteStructuresOf(guild.id)
+    } else {
+      garrisons.releasePost(`structure:${structure.id}`, now)
+      guilds.deleteStructure(structure.id)
+    }
     const fallen = structure.kind === 'fort' ? 'le fort, et tout le territoire avec lui' : 'une tour'
     guilds.addMessage(guild.id, null, `${member.name} démolit ${fallen}.`, now)
     return c.json({ now })

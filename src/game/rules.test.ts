@@ -350,7 +350,18 @@ import {
   withDefense,
   withIncoming,
   withWarResult,
+  assaultPost,
+  checkPostMarch,
+  checkPostOrder,
+  inGarrison,
+  sendToPost,
+  startPosting,
+  withPostDefense,
+  withPostLeave,
+  type GarrisonFighter,
+  type GuildPost,
   type IncomingAttack,
+  type PostOrder,
   type WarOrder,
 } from './rules.ts'
 
@@ -4744,7 +4755,7 @@ describe('les attaques entre joueurs', () => {
     .sort((a, b) => distance(a, CITY) - distance(b, CITY))[0]
   const ARTHUR = { account: 1, name: 'Arthur', tag: null }
   const MORGANE = { account: 2, name: 'Morgane', tag: 'LYS' }
-  const ORDER: WarOrder = { id: 7, target: MORGANE, place: ENEMY }
+  const ORDER: WarOrder = { id: 7, target: MORGANE, post: null, place: ENEMY }
   const READY = { castle: WAR_CASTLE_LEVEL }
 
   /** La cité attaquée : à sa place, son Château au premier palier, ses Remparts, ces troupes. */
@@ -4912,5 +4923,147 @@ describe('les attaques entre joueurs', () => {
     const played = withDefense(target, 8, attack({ warrior: 50 }, {}).defense)
     const moved = relocateCity(played, CITY)
     expect(moved.incoming.map((entry) => entry.id)).toEqual([8])
+  })
+})
+
+describe('les garnisons', () => {
+  /** La place de départ la plus proche de la cité des tests : celle de l'assaillant. */
+  const ENEMY = GEOGRAPHY.starts
+    .filter((start) => distance(start, CITY) > 1)
+    .sort((a, b) => distance(a, CITY) - distance(b, CITY))[0]
+  const ARTHUR = { account: 1, name: 'Arthur', tag: null }
+  const GAUVAIN = { account: 3, name: 'Gauvain', tag: 'LYS' }
+  const LYS = { id: 4, name: 'Les Lys', tag: 'LYS' }
+  /** Une tour de la guilde des Lys, à l'est de la cité des tests. */
+  const TOWER: PostOrder = { post: { type: 'structure', id: 12, kind: 'tower' }, guild: LYS, place: nearCity(300) }
+  const TARGET: GuildPost = { post: TOWER.post, guild: LYS }
+  const ORDER: WarOrder = { id: 9, target: null, post: TARGET, place: TOWER.place }
+  const READY = { castle: WAR_CASTLE_LEVEL }
+
+  /** Un membre des Lys dont une armée de ces troupes tient garnison à la tour depuis une heure. */
+  function guard(troops: Partial<Army>): GameState {
+    return advance(startPosting(richGame(READY, troops), TOWER, army(troops), T0), T0 + HOUR)
+  }
+
+  /** L'armée de l'assaillant, partie de sa cité une heure après, et la bataille contre ces gardes à son arrivée. */
+  function attackOn(troops: Partial<Army>, guards: GameState[]) {
+    const attacker = startWar({ ...richGame(READY, troops), city: { ...ENEMY } }, ORDER, army(troops), T0 + HOUR)
+    const at = attacker.armies[0].war!.arriveAt
+    const garrison: GarrisonFighter[] = guards.map((state, i) => ({
+      state: advance(state, at),
+      army: state.armies[0].id,
+      player: { ...GAUVAIN, account: 10 + i },
+    }))
+    return { attacker, at, ...assaultPost(advance(attacker, at), attacker.armies[0].id, garrison, at) }
+  }
+
+  it('une armée va tenir garnison : les bandes la laissent passer, elle y reste, et on la rappelle quand on veut', () => {
+    const young = richGame({ castle: WAR_CASTLE_LEVEL - 1 }, { warrior: 10 })
+    expect(checkPostMarch(young, TOWER.place, army({ warrior: 10 })).ok).toBe(false)
+    // Une meute sur le chemin, qui attaquerait toute autre armée.
+    const { game } = withBand(richGame(READY, { warrior: 500 }), onRoad(TOWER.place, 0.5), { wolf: 50 })
+    const sent = startPosting(game, TOWER, army({ warrior: 500 }), T0)
+    const out = sent.armies[0]
+    const post = out.post!
+    expect(post).toMatchObject({ ...TARGET, place: TOWER.place, departAt: T0, defenses: [], leaveAt: null })
+    expect(post.arriveAt % 1000).toBe(500)
+    expect(inGarrison(out, T0)).toBe(false)
+    const there = advance(sent, post.arriveAt + 60_000)
+    expect(there.battles).toEqual([])
+    expect(there.bands.every((band) => band.chase === null)).toBe(true)
+    expect(inGarrison(there.armies[0], there.updatedAt)).toBe(true)
+    expect(armyPosition(there.armies[0], there.updatedAt)).toEqual(TOWER.place)
+    expect(checkPostOrder(there, out.id, TOWER)).toEqual({ ok: false, reason: 'Elle tient déjà garnison ici' })
+    // Rappelée, elle quitte son poste, et rentre de là où elle était.
+    const recalled = orderArmy(there, out.id, CITY_TARGET, there.updatedAt)
+    expect(recalled.armies[0]).toMatchObject({ post: null, order: CITY_TARGET, status: 'marching', position: TOWER.place })
+    // Une armée dehors peut aussi rejoindre une garnison, d'où elle est.
+    const roaming = quiet(startMarch(richGame(READY, { warrior: 50 }), toPoint(nearCity(-200)), army({ warrior: 50 }), T0))
+    const joined = sendToPost(roaming, roaming.armies[0].id, TOWER, T0 + 10_000)
+    expect(joined.armies[0].post!.route[0]).toEqual(advance(roaming, T0 + 10_000).armies[0].position)
+  })
+
+  it('à l’arrivée de l’assaillant, toute la garnison se bat : vaincue, elle tombe ou fuit, et l’assaillant reste sur place', () => {
+    const guards = [guard({ warrior: 60, archer: 40 }), guard({ warrior: 50, archer: 50 })]
+    const { attacker, at, attack: won, defenses } = attackOn({ warrior: 6000 }, guards)
+    expect(won.outcome).toBe('victory')
+    expect(defenses).toHaveLength(2)
+    for (const defense of defenses) expect(['defeat', 'retreat']).toContain(defense.outcome)
+    // L'assaillant voit chaque armée de la garnison, et tout ce qu'elles avaient.
+    expect(won.defenders.armies!.map((entry) => entry.player.account)).toEqual([10, 11])
+    expect(won.defenders.troops).toEqual(army({ warrior: 110, archer: 90 }))
+    expect(won.rounds[0].attackers).toBe(2)
+    // Chaque camp compte ce qu'il a abattu de l'autre.
+    const felled = emptyArmy()
+    for (const round of won.rounds) for (const id of UNIT_IDS) felled[id] += round.enemyTroops?.[id] ?? 0
+    expect(felled).toEqual(won.defenders.lost)
+
+    // L'assaillant reste au poste, prêt pour la suite (le serveur a écrit ce que la tour est devenue).
+    const after = advance(withWarResult(attacker, ORDER.id, { ...won, fate: { fell: true } }), at + 1000)
+    expect(after.reports[0]).toMatchObject({ foe: { type: 'post', ...TARGET }, outcome: 'victory', fate: { fell: true } })
+    expect(after.armies[0]).toMatchObject({ war: null, order: null, status: 'idle', position: TOWER.place })
+    expect(after.stats).toMatchObject({ victories: 1, citiesPlundered: 0 })
+
+    // Chaque membre de la garnison applique l'issue à son heure : ses pertes, son rapport.
+    const member = withPostDefense(guards[0], guards[0].armies[0].id, { id: ORDER.id, at, attacker: ARTHUR, result: defenses[0] })
+    const applied = advance(member, at + 1000)
+    expect(applied.reports[0]).toMatchObject({ foe: { type: 'player', ...ARTHUR }, post: TARGET, outcome: defenses[0].outcome })
+    if (defenses[0].outcome === 'defeat') expect(applied.armies).toEqual([])
+    else expect(applied.armies[0]).toMatchObject({ post: null, order: CITY_TARGET, troops: defenses[0].survivors })
+  })
+
+  it('victorieuse, la garnison garde son poste avec ses survivants', () => {
+    const guards = [guard({ warrior: 3000, archer: 2000 })]
+    const { at, attack: beaten, defenses } = attackOn({ warrior: 30 }, guards)
+    expect(['defeat', 'retreat']).toContain(beaten.outcome)
+    expect(defenses[0].outcome).toBe('victory')
+    const member = withPostDefense(guards[0], guards[0].armies[0].id, { id: ORDER.id, at, attacker: ARTHUR, result: defenses[0] })
+    const kept = advance(member, at + 1000)
+    expect(kept.armies[0].troops).toEqual(defenses[0].survivors)
+    expect(kept.armies[0].post).toMatchObject({ ...TARGET, defenses: [] })
+    expect(inGarrison(kept.armies[0], kept.updatedAt)).toBe(true)
+    expect(kept.stats).toMatchObject({ victories: 1, attacksRepelled: 1 })
+  })
+
+  it('sans garnison, l’assaillant l’emporte sans combat', () => {
+    const { attack: won, defenses } = attackOn({ warrior: 20 }, [])
+    expect(won.outcome).toBe('victory')
+    expect(won.rounds).toEqual([])
+    expect(won.defenders.armies).toEqual([])
+    expect(defenses).toEqual([])
+  })
+
+  it('les armées de la garnison entourent l’assaillant : de côté ou de dos, elles frappent plus fort, et l’encerclent', () => {
+    const guards = Array.from({ length: 6 }, () => guard({ warrior: 10 }))
+    const { attack, defenses } = attackOn({ warrior: 2000 }, guards)
+    const first = attack.rounds[0]
+    expect(first.attackers).toBe(6)
+    expect(first.encircled).toBe(true)
+    expect(first.riposte).toBe(5)
+    // Les premières lui font face ; la quatrième et la cinquième sont sur ses côtés, la sixième dans son dos.
+    expect(defenses.map((defense) => defense.rounds[0].flank ?? 'front')).toEqual(['front', 'front', 'front', 'side', 'side', 'rear'])
+  })
+
+  it('rappelée par le serveur (le poste est perdu), une armée rentre à l’heure dite, d’où elle est', () => {
+    const marching = startPosting(richGame(READY, { warrior: 50 }), TOWER, army({ warrior: 50 }), T0)
+    const midway = (T0 + marching.armies[0].post!.arriveAt) / 2
+    const turned = advance(withPostLeave(marching, marching.armies[0].id, midway), midway + 500)
+    expect(turned.armies[0]).toMatchObject({ post: null, order: CITY_TARGET, status: 'marching' })
+    expect(turned.armies[0].position).toEqual(armyPosition(marching.armies[0], midway))
+    const posted = guard({ warrior: 50 })
+    // (Au milieu d'une seconde : aucun pas du monde ne la fait encore avancer.)
+    const left = advance(withPostLeave(posted, posted.armies[0].id, T0 + HOUR + 500), T0 + HOUR + 500)
+    expect(left.armies[0]).toMatchObject({ post: null, order: CITY_TARGET, position: TOWER.place })
+  })
+
+  it('l’issue d’une attaque compte à son heure, d’un saut comme seconde par seconde', () => {
+    const guards = [guard({ warrior: 300, archer: 100 })]
+    const { at, defenses } = attackOn({ warrior: 400 }, guards)
+    const written = withPostDefense(guards[0], guards[0].armies[0].id, { id: ORDER.id, at, attacker: ARTHUR, result: defenses[0] })
+    const jump = advance(written, at + 3000)
+    let step = written
+    for (let t = written.updatedAt + 1000; t <= at + 3000; t += 1000) step = advance(step, t)
+    expectSameGame(jump, advance(step, at + 3000))
+    expect(jump.reports[0].post).toEqual(TARGET)
   })
 })

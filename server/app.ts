@@ -9,10 +9,13 @@
 //   POST   /api/game               commencer une partie   { race } → { game, now }
 //   POST   /api/game/actions       donner un ordre        un ordre (voir actions.ts) → { ok, reason?, game, now }
 //   DELETE /api/game               effacer la partie, pour recommencer
-//   GET    /api/world              autour de sa cité : celles des autres joueurs, et les forts et les tours des
-//                                  guildes ; et les lieux saints tenus ou disputés → { cities, structures, holy, now }
-//   POST   /api/war                attaquer la cité d'un autre joueur  { target, troops, hero?, dragon? } ou { target, army }
-//                                  → { game, now } (voir wars.ts)
+//   GET    /api/world              autour de sa cité : celles des autres joueurs, les forts et les tours des guildes (et leurs
+//                                  garnisons) ; les lieux saints tenus ou disputés ; les armées en marche sur les postes de
+//                                  sa guilde → { cities, structures, holy, marches, now }
+//   POST   /api/war                attaquer la cité d'un autre joueur, ou le poste d'une autre guilde
+//                                  { target | post, troops, hero?, dragon? } ou { target | post, army } → { game, now } (voir wars.ts)
+//   POST   /api/garrison           tenir garnison à un poste de sa guilde  { post, troops, hero?, dragon? } ou { post, army }
+//                                  → { game, now } (voir garrisons.ts)
 // Les guildes et leur territoire ont leurs adresses dans guilds.ts. Toutes, sauf les deux premières, demandent le jeton de session dans l'en-tête
 // « Authorization: Bearer <jeton> ». `now` est l'heure du serveur : c'est elle qui fait foi.
 
@@ -24,8 +27,9 @@ import { secureHeaders } from 'hono/secure-headers'
 import { parseAction, performAction } from '../src/game/actions.ts'
 import { NEIGHBOURS_MAX, NEIGHBOURS_RADIUS, RACES } from '../src/game/config.ts'
 import { freeStart, soloStart } from '../src/game/geography.ts'
-import { advance, newGame, relocateCity, type GameState } from '../src/game/rules.ts'
+import { advance, newGame, postKey, relocateCity, type GameState, type Post } from '../src/game/rules.ts'
 import { MAX_STRUCTURE_RADIUS } from '../src/game/territory.ts'
+import { garrisonRoutes, garrisons } from './garrisons.ts'
 import { holyPlaces } from './holy.ts'
 import { restoreState } from '../src/game/save.ts'
 import {
@@ -65,8 +69,9 @@ export interface AppOptions {
 
 export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWORD_HASHING }: AppOptions) {
   const app = new Hono<Env>()
-  const holy = holyPlaces(store)
-  const attacks = wars(store)
+  const posts = garrisons(store)
+  const holy = holyPlaces(store, posts)
+  const attacks = wars(store, posts)
   /**
    * L'heure du serveur, une fois jouées les attaques entre joueurs arrivées jusque-là : chaque demande la prend avant de
    * faire avancer une partie, pour qu'aucune partie ne dépasse l'heure d'une bataille qui n'a pas encore été jouée.
@@ -202,8 +207,9 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
       const current = advance(game, now)
       store.saveGame(account.id, current, now)
       holy.credit(account.id, current, now)
-      // Une cité qui a dû changer de place a fait rentrer ses armées : leurs attaques sont oubliées.
+      // Une cité qui a dû changer de place a fait rentrer ses armées : leurs attaques sont oubliées, leurs garnisons quittées.
       attacks.reconcile(account.id, current, now)
+      posts.reconcile(account.id, current)
     }
     return c.json({ player: { name: account.name }, game, now })
   })
@@ -240,8 +246,9 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
     const result = performAction(game, action, now)
     store.saveGame(account.id, result.state, now)
     holy.credit(account.id, result.state, now)
-    // Une armée rappelée renonce à son attaque : la cité qu'elle visait ne la voit plus venir.
+    // Une armée rappelée renonce à son attaque : la cité qu'elle visait ne la voit plus venir. Ou elle quitte sa garnison.
     attacks.reconcile(account.id, result.state, now)
+    posts.reconcile(account.id, result.state)
     if (!result.ok) return c.json({ ok: false, reason: result.reason, game: result.state, now })
     return c.json({ ok: true, game: result.state, now })
   })
@@ -252,6 +259,7 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
     const now = tick()
     store.deleteGame(account.id)
     attacks.reconcile(account.id, null, now)
+    posts.reconcile(account.id, null)
     return c.body(null, 204)
   })
 
@@ -259,10 +267,13 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
 
   /**
    * Autour de la cité du joueur : les cités des autres joueurs (leur joueur, leur place, leur Château et leur guilde),
-   * et les forts et les tours des guildes, dont la terre touche ce qu'il peut voir.
+   * et les forts et les tours des guildes, dont la terre touche ce qu'il peut voir, avec leurs garnisons (les armées,
+   * et leurs troupes ; pour sa guilde, qui les tient) ; les lieux saints tenus ou disputés, de même ; et les armées en
+   * marche sur les postes de sa guilde.
    */
   app.get('/api/world', signedIn, (c) => {
     const account = c.get('account')
+    const now = clock()
     const place = store.placeOf(account.id)
     const cities = place ? store.neighbours(place, account.id, NEIGHBOURS_RADIUS, NEIGHBOURS_MAX) : []
     const near = place ? store.guilds.structuresNear(place, NEIGHBOURS_RADIUS + MAX_STRUCTURE_RADIUS) : []
@@ -275,12 +286,41 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
           .filter((structure) => !near.some((other) => other.id === structure.id))
           .map((structure) => ({ ...structure, guildName: guild.name, tag: guild.tag, emblem: guild.emblem }))
       : []
+    // Les garnisons : ce qu'on en voit (ses armées arrivées, leurs troupes), et pour sa guilde, qui les tient.
+    const counts = store.garrisons.counts(now)
+    const guards = guild ? store.garrisons.ofGuild(guild.id) : []
+    const garrison = (post: Post, guildId: number | undefined) => {
+      const key = postKey(post)
+      const count = counts.get(key) ?? { armies: 0, troops: 0 }
+      if (guildId === undefined || guildId !== guild?.id) return { garrison: count }
+      const defenders = guards
+        .filter((row) => row.post === key)
+        .map((row) => ({ name: row.name, troops: row.troops, arriving: row.arriveAt > now, mine: row.accountId === account.id }))
+      return { garrison: count, defenders }
+    }
+    const structures = [...near, ...own].map((structure) => ({
+      ...structure,
+      ...garrison({ type: 'structure', id: structure.id, kind: structure.kind }, structure.guild),
+    }))
     // Les lieux saints que tiennent des guildes, ou que des guildes veulent prendre.
-    return c.json({ cities, structures: [...near, ...own], holy: holy.view(guild?.id ?? null), now: clock() })
+    const places = holy.view(guild?.id ?? null).map((view) => ({ ...view, ...garrison({ type: 'place', place: view.id }, view.holder?.id) }))
+    // Les armées d'autres joueurs en marche sur les postes de sa guilde.
+    const marches = guild
+      ? store.wars.towardGuild(guild.id, now).map((war) => ({
+          id: war.id,
+          attacker: attacks.player({ id: war.attackerId, name: war.attackerName }),
+          post: war.post,
+          route: war.route ?? [],
+          departAt: war.sentAt,
+          arriveAt: war.arriveAt,
+        }))
+      : []
+    return c.json({ cities, structures, holy: places, marches, now })
   })
 
-  guildRoutes(app, { store, clock: tick, signedIn })
-  warRoutes(app, { store, wars: attacks, tick, signedIn, loadGame })
+  guildRoutes(app, { store, clock: tick, signedIn, garrisons: posts })
+  warRoutes(app, { store, wars: attacks, garrisons: posts, tick, signedIn, loadGame })
+  garrisonRoutes(app, { store, garrisons: posts, tick, signedIn, loadGame })
 
   app.all('/api/*', (c) => c.json({ error: 'Cette adresse n’existe pas.' }, 404))
 
