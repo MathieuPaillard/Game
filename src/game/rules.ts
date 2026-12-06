@@ -451,17 +451,25 @@ export interface PostDefense {
   result: GarrisonResult
 }
 
-/** Ce qu'une attaque a donné pour une armée de la garnison. */
-export interface GarrisonResult {
-  /** Victoire : l'assaillant est tombé ou a fui ; défaite : toute l'armée est tombée ; retraite : elle a fui. */
+/** Ce qu'une bataille entre joueurs a donné pour une armée (l'assaillant, ou une armée d'une garnison). */
+export interface ArmyResult {
+  /** Victoire : l'autre camp est tombé ou a fui ; défaite : toute l'armée est tombée ; retraite : elle a fui. */
   outcome: Outcome
+  /** Ses troupes encore debout, et le mana de leurs lanceurs de sorts. */
   survivors: Army
   mana: Partial<Record<UnitId, number>>
+  /** Son héros s'est battu en personne (il ne se reposait pas), et il est tombé ; son dragon est tombé. */
   heroFought: boolean
   heroFell: boolean
   dragonFell: boolean
+  /** Elle avait faim : son attaque était réduite. */
   starving: boolean
+  /** Le journal du combat, vu de l'armée. */
   rounds: BattleRound[]
+}
+
+/** Ce qu'une attaque a donné pour une armée de la garnison. */
+export interface GarrisonResult extends ArmyResult {
   /** L'armée qui attaquait : ses troupes, ses pertes, son héros, son dragon. */
   attackers: WarReport
 }
@@ -484,23 +492,10 @@ export interface GarrisonArmy {
   dragon: boolean
 }
 
-/** Ce qu'une attaque a donné pour l'armée qui attaquait. */
-export interface WarResult {
-  /** Victoire : la cité est tombée, et l'armée la pille ; défaite : l'armée est tombée ; retraite : elle a fui. */
-  outcome: Outcome
+/** Ce qu'une attaque a donné pour l'armée qui attaquait (victoire : la cité est tombée, et l'armée la pille). */
+export interface WarResult extends ArmyResult {
   /** La cité n'était plus là (partie, ou effacée) : l'armée rentre sans combattre. */
   missed?: true
-  /** Ses troupes encore debout, et le mana de leurs lanceurs de sorts. */
-  survivors: Army
-  mana: Partial<Record<UnitId, number>>
-  /** Son héros s'est battu en personne (il ne se reposait pas), et il est tombé ; son dragon est tombé. */
-  heroFought: boolean
-  heroFell: boolean
-  dragonFell: boolean
-  /** Elle avait faim : son attaque était réduite. */
-  starving: boolean
-  /** Le journal du combat, vu de l'armée. */
-  rounds: BattleRound[]
   /** Les défenseurs de la cité (leurs troupes, leurs pertes, les gardes des Remparts, le dragon), ou la garnison du poste. */
   defenders: WarReport
   /** Ce qu'elle a pillé, déjà limité à ce que portent ses survivants. */
@@ -2450,6 +2445,21 @@ function dragonAfterBattle(
   return dragonGains(state, xp, ally.dragon.health <= 1e-9 || (ally.siege === null && outcome === 'defeat'), at)
 }
 
+/** Le héros gagne cette expérience ; blessé (`wounded`), il se repose avant de se battre de nouveau. Renvoie la partie, et ce qu'il a gagné. */
+function heroGains(state: GameState, hero: Hero, xp: number, wounded: boolean, at: number): { state: GameState; gain: HeroGain } {
+  const after = gainXp(hero, xp)
+  return {
+    state: updateHero(state, wounded ? { ...after, restUntil: at + HERO_REST_SECONDS * SECOND } : after),
+    gain: {
+      hero: hero.id,
+      xp,
+      level: after.level,
+      levelsGained: after.level - hero.level,
+      ...(wounded ? { wounded: true as const } : {}),
+    },
+  }
+}
+
 /** Le dragon gagne cette expérience ; blessé (`wounded`), il se repose dans son aire. Renvoie la partie, et ce qu'il a gagné. */
 function dragonGains(state: GameState, xp: number, wounded: boolean, at: number): { state: GameState; gain: DragonGain | null } {
   const dragon = state.dragon
@@ -3160,14 +3170,18 @@ function checkTarget(state: GameState, target: Target, armyId: number | null): C
   return { ok: true }
 }
 
+/** Ce point est-il sur la carte, hors des montagnes (et des portes) ? Sinon, pourquoi `who` (« Aucune armée ») n'y va pas. */
+function checkGround(place: Point, who: string): Check {
+  const inside = place.x >= 0 && place.x <= WORLD.width && place.y >= 0 && place.y <= WORLD.height
+  if (!inside) return { ok: false, reason: 'Cet endroit est hors de la carte' }
+  if (insideAny(place, WALLS)) return { ok: false, reason: `${who} ne peut franchir ces montagnes` }
+  return { ok: true }
+}
+
 function checkTargetKind(state: GameState, target: Target, armyId: number | null): Check {
   switch (target.type) {
-    case 'point': {
-      const inside = target.x >= 0 && target.x <= WORLD.width && target.y >= 0 && target.y <= WORLD.height
-      if (!inside) return { ok: false, reason: 'Cet endroit est hors de la carte' }
-      if (insideAny(target, WALLS)) return { ok: false, reason: 'Aucune armée ne peut franchir ces montagnes' }
-      return { ok: true }
-    }
+    case 'point':
+      return checkGround(target, 'Aucune armée')
     case 'camp':
       return getCamp(state, target.camp) ? { ok: true } : { ok: false, reason: 'Ce camp n’est plus là' }
     case 'place':
@@ -3245,36 +3259,8 @@ export function startMarch(
   const current = advance(state, now)
   const check = checkMarch(current, target, troops, hero, dragon)
   if (!check.ok) throw new Error(check.reason)
-
-  const home = { ...current.troops }
-  for (const id of UNIT_IDS) home[id] -= troops[id]
-  const army: FieldArmy = {
-    id: current.nextId,
-    troops: { ...troops },
-    position: { ...current.city },
-    order: { ...target },
-    status: 'marching',
-    load: {},
-    fought: [],
-    escaped: [],
-    hero,
-    dragon,
-    keys: [],
-    // Ses lanceurs de sorts partent avec le mana qu'ils avaient dans la cité.
-    mana: { points: manaNow(current.garrisonMana, castersIn(troops), now), at: now },
-    war: null,
-    post: null,
-  }
-  return {
-    ...current,
-    troops: home,
-    armies: [...current.armies, army],
-    nextId: current.nextId + 1,
-    // L'armée peut s'éloigner : bandes, gisements et camps viendront aussi autour d'elle.
-    nextBandAt: current.nextBandAt ?? now + BAND_SPAWN_SECONDS * SECOND,
-    nextNodeAt: current.nextNodeAt ?? now + NODE_SPAWN_SECONDS * SECOND,
-    nextCampAt: current.nextCampAt ?? now + CAMP_SPAWN_SECONDS * SECOND,
-  }
+  // L'armée peut s'éloigner : bandes, gisements et camps viendront aussi autour d'elle.
+  return wakeSpawns(leaving(current, troops, hero, dragon, now, { order: { ...target } }), now)
 }
 
 /**
@@ -3953,36 +3939,59 @@ function allyFallen(ally: AllyFighter): boolean {
 
 // Les combattants qui entrent dans une mêlée.
 
-function armyFighter(state: GameState, army: FieldArmy, at: number, ambush: boolean): AllyFighter {
-  const healthFactor = armyHealthFactor(state, army.hero)
+/**
+ * Un combattant de ton camp qui entre dans la mêlée à `at` : ces troupes (`sent`), leur vie grandie de `healthFactor`,
+ * et ce qui les accompagne (`company` : son armée, l'embuscade, les gardes des Remparts, le dragon, le mana, le héros). Sa
+ * vie de départ est celle de tout son monde.
+ */
+function newAlly(
+  state: GameState,
+  ref: string,
+  sent: Army,
+  healthFactor: number,
+  at: number,
+  company: Pick<AllyFighter, 'army' | 'ambush' | 'siege' | 'dragon' | 'mana' | 'hero'>,
+): AllyFighter {
   const health = emptyArmy()
-  for (const id of UNIT_IDS) health[id] = army.troops[id] * getUnit(id).health * healthFactor
+  for (const id of UNIT_IDS) health[id] = sent[id] * getUnit(id).health * healthFactor
   const fighter: AllyFighter = {
-    ref: armyRef(army.id),
+    ref,
     joinedAt: at,
     target: null,
     slot: 0,
     start: 0,
     taken: 0,
-    army: army.id,
-    sent: { ...army.troops },
+    army: company.army,
+    sent: { ...sent },
     health,
     healthFactor,
     starving: isStarving(state),
-    ambush,
-    siege: null,
-    dragon: army.dragon && state.dragon ? battleDragon(state, healthFactor) : null,
-    mana: manaNow(army.mana, castersIn(army.troops), at),
+    ambush: company.ambush,
+    siege: company.siege,
+    dragon: company.dragon,
+    mana: company.mana,
     rounds: [],
     met: [],
     loot: {},
     morale: MORALE_MAX,
     poison: null,
-    hero: army.hero === null ? null : battleHero(state, army.hero, healthFactor, at),
+    hero: company.hero,
     inspired: null,
     found: [],
   }
   return { ...fighter, start: fighterHealth(fighter).now }
+}
+
+function armyFighter(state: GameState, army: FieldArmy, at: number, ambush: boolean): AllyFighter {
+  const healthFactor = armyHealthFactor(state, army.hero)
+  return newAlly(state, armyRef(army.id), army.troops, healthFactor, at, {
+    army: army.id,
+    ambush,
+    siege: null,
+    dragon: army.dragon && state.dragon ? battleDragon(state, healthFactor) : null,
+    mana: manaNow(army.mana, castersIn(army.troops), at),
+    hero: army.hero === null ? null : battleHero(state, army.hero, healthFactor, at),
+  })
 }
 
 /** La cité se défend : ses troupes, mieux protégées par les Remparts, leurs gardes, et le dragon s'il est dans son aire. */
@@ -3994,35 +4003,15 @@ function cityFighter(state: GameState, at: number): AllyFighter {
       spellBonus(state, 'siegeHealth') +
       wallHealthBonus(state.levels.walls)) *
     trialBoost(state)
-  const health = emptyArmy()
-  for (const id of UNIT_IDS) health[id] = state.troops[id] * getUnit(id).health * healthFactor
   const guards = wallGuards(state)
-  const fighter: AllyFighter = {
-    ref: CITY_REF,
-    joinedAt: at,
-    target: null,
-    slot: 0,
-    start: 0,
-    taken: 0,
+  return newAlly(state, CITY_REF, state.troops, healthFactor, at, {
     army: null,
-    sent: { ...state.troops },
-    health,
-    healthFactor,
-    starving: isStarving(state),
     ambush: false,
     siege: { guards, guardHealth: guards * WALL_GUARD.health },
     dragon: dragonAtHome(state, at) ? battleDragon(state, healthFactor, true) : null,
     mana: manaNow(state.garrisonMana, castersIn(state.troops), at),
-    rounds: [],
-    met: [],
-    loot: {},
-    morale: MORALE_MAX,
-    poison: null,
     hero: null,
-    inspired: null,
-    found: [],
-  }
-  return { ...fighter, start: fighterHealth(fighter).now }
+  })
 }
 
 /** Des monstres qui entrent dans la mêlée, avec le mana de leurs lanceurs de sorts (au plein, pour un camp). */
@@ -4945,16 +4934,9 @@ function leave(state: GameState, battleId: number, ref: string, at: number, outc
   let heroGain: HeroGain | null = null
   if (hero) {
     // Tombé au combat, ou toute son armée tombée autour de lui : il se repose avant de se battre de nouveau.
-    const wounded = ally.hero !== null && (ally.hero.health <= 1e-9 || outcome === 'defeat')
-    const after = gainXp(hero, xp)
-    next = updateHero(next, wounded ? { ...after, restUntil: at + HERO_REST_SECONDS * SECOND } : after)
-    heroGain = {
-      hero: hero.id,
-      xp,
-      level: after.level,
-      levelsGained: after.level - hero.level,
-      ...(wounded ? { wounded: true as const } : {}),
-    }
+    const gained = heroGains(next, hero, xp, ally.hero !== null && (ally.hero.health <= 1e-9 || outcome === 'defeat'), at)
+    next = gained.state
+    heroGain = gained.gain
   }
   const room = army ? carryCapacity(next, survivors, army.hero) - loadSize(army.load) : 0
   const loot = outcome === 'defeat' ? {} : fitLoad(ally.loot, room)
@@ -5498,30 +5480,43 @@ function spawnBand(state: GameState, at: number): GameState {
         invader = { id: invasion.id, theme: invasion.theme.id, endsAt: invasion.endsAt }
       }
     }
-    const growth = bandGrowth(current)
     const band: Band = {
-      id: current.nextId,
-      kind,
-      level,
-      home: { ...home },
-      monsters: scaled(bandMonsters(kind, level), growth),
-      growth,
+      ...newBand(current.nextId, kind, level, home, bandMonsters(kind, level), bandGrowth(current), at),
       phase: values[3] * loopLength(patrolLoop(home)),
-      since: at,
       direction: values[4] < 0.5 ? 1 : -1,
-      raid: false,
-      encampment: null,
-      still: false,
-      chase: null,
-      goal: null,
-      mana: fullMana(at),
       invasion: invader,
-      assault: false,
     }
     next = { ...current, bands: [...current.bands, band], seed: nextSeed, nextId: current.nextId + 1 }
   }
   const room = areas.some((area) => area.bands > patrolsIn(next, area))
   return { ...next, nextBandAt: room || fieldArmies(next).length > 0 ? at + BAND_SPAWN_SECONDS * SECOND : null }
+}
+
+/**
+ * Une bande de cette sorte et de ce niveau qui apparaît à `home` à l'instant `at`, avec ces monstres (`base`, grandis
+ * `growth` fois) et tout son mana : une patrouille au début de sa ronde, que chacun complète (un raid, une bande d'un
+ * grand campement, une bande d'invasion).
+ */
+function newBand(id: number, kind: BandKindId, level: number, home: Point, base: Monsters, growth: number, at: number): Band {
+  return {
+    id,
+    kind,
+    level,
+    home: { ...home },
+    monsters: scaled(base, growth),
+    growth,
+    phase: 0,
+    since: at,
+    direction: 1,
+    raid: false,
+    encampment: null,
+    still: false,
+    chase: null,
+    goal: null,
+    mana: fullMana(at),
+    invasion: null,
+    assault: false,
+  }
 }
 
 /**
@@ -5560,23 +5555,9 @@ function resetEncampment(state: GameState, id: EncampmentId, at: number): GameSt
 
 function placeEncampmentBand(state: GameState, id: EncampmentId, def: EncampmentBandDef, at: number): GameState {
   const band: Band = {
-    id: state.nextId,
-    kind: def.kind,
-    level: def.level,
-    home: { ...def.home },
-    monsters: scaled(bandMonsters(def.kind, def.level), MONSTER_COUNT_SCALE),
-    growth: MONSTER_COUNT_SCALE,
-    phase: 0,
-    since: at,
-    direction: 1,
-    raid: false,
+    ...newBand(state.nextId, def.kind, def.level, def.home, bandMonsters(def.kind, def.level), MONSTER_COUNT_SCALE, at),
     encampment: id,
     still: def.still,
-    chase: null,
-    goal: null,
-    mana: fullMana(at),
-    invasion: null,
-    assault: false,
   }
   return { ...state, bands: [...state.bands, band], nextId: state.nextId + 1 }
 }
@@ -5705,28 +5686,8 @@ function spawnRaid(state: GameState, at: number): GameState {
   const gates = far.length > 0 ? far : around
   const { values, seed } = draws(state.seed, 2)
   const gate = gates[Math.floor(values[0] * gates.length)]
-  const tier = castleTier(state)
-  const kinds = BAND_KINDS.filter((kind) => kind.tier === tier && kind.minLevel <= level)
-  const kind = kinds[Math.floor(values[1] * kinds.length)].id
-  const band: Band = {
-    id: state.nextId,
-    kind,
-    level,
-    home: { ...gate },
-    monsters: scaled(raidMonsters(kind, level), raidGrowth(state)),
-    growth: raidGrowth(state),
-    phase: 0,
-    since: at,
-    direction: 1,
-    raid: true,
-    encampment: null,
-    still: false,
-    chase: null,
-    goal: { ...state.city },
-    mana: fullMana(at),
-    invasion: null,
-    assault: false,
-  }
+  const kinds = raidKinds(state, level)
+  const band = newRaid(state, state.nextId, kinds[Math.floor(values[1] * kinds.length)].id, level, gate, at)
   return {
     ...state,
     bands: [...state.bands, band],
@@ -5734,6 +5695,18 @@ function spawnRaid(state: GameState, at: number): GameState {
     nextId: state.nextId + 1,
     nextRaidAt: at + RAID_INTERVAL_SECONDS * SECOND,
   }
+}
+
+/** Les sortes de raids de ce niveau, au palier du Château. */
+function raidKinds(state: GameState, level: number): BandKindDef[] {
+  const tier = castleTier(state)
+  return BAND_KINDS.filter((kind) => kind.tier === tier && kind.minLevel <= level)
+}
+
+/** Un raid de cette sorte et de ce niveau, qui part maintenant (`at`) de cette porte et marche droit sur la cité. */
+function newRaid(state: GameState, id: number, kind: BandKindId, level: number, gate: Point, at: number): Band {
+  const growth = raidGrowth(state)
+  return { ...newBand(id, kind, level, gate, raidMonsters(kind, level), growth, at), raid: true, goal: { ...state.city } }
 }
 
 /** Le temps de marche d'un raid, de la plus lointaine de ses portes jusqu'à la cité. */
@@ -5751,8 +5724,7 @@ function launchAssault(state: GameState, at: number): GameState {
   if (state.levels.castle < RAID_CASTLE_LEVEL) return next
   const level = Math.min(MAX_BAND_LEVEL, raidLevel(state) + ASSAULT_LEVEL_BONUS)
   const gates = raidGatesAround(state.city)
-  const tier = castleTier(state)
-  const kinds = BAND_KINDS.filter((kind) => kind.tier === tier && kind.minLevel <= level)
+  const kinds = raidKinds(state, level)
   const { values, seed } = draws(state.seed, 1 + ASSAULT_RAIDS)
   const first = Math.floor(values[0] * gates.length)
   const step = Math.max(1, Math.floor(gates.length / ASSAULT_RAIDS))
@@ -5761,25 +5733,7 @@ function launchAssault(state: GameState, at: number): GameState {
     const kind = kinds[Math.floor(values[1 + k] * kinds.length)].id
     // Chacun attend à sa porte, et se met en marche à temps pour arriver à l'heure annoncée.
     const since = arrival - Math.ceil((distance(gate, state.city) / RAID_SPEED) * SECOND)
-    return {
-      id: state.nextId + k,
-      kind,
-      level,
-      home: { ...gate },
-      monsters: scaled(raidMonsters(kind, level), raidGrowth(state)),
-      growth: raidGrowth(state),
-      phase: 0,
-      since: Math.max(at, since),
-      direction: 1,
-      raid: true,
-      encampment: null,
-      still: false,
-      chase: null,
-      goal: { ...state.city },
-      mana: fullMana(at),
-      invasion: null,
-      assault: true,
-    }
+    return { ...newRaid(state, state.nextId + k, kind, level, gate, at), since: Math.max(at, since), assault: true }
   })
   return { ...next, bands: [...next.bands, ...bands], seed, nextId: state.nextId + ASSAULT_RAIDS }
 }
@@ -6014,6 +5968,12 @@ function warRoute(state: GameState, from: Point, place: Point): Point[] | string
   return routeBetween(state, from, place) ?? 'Aucun chemin n’y mène'
 }
 
+/** Un chemin de marche de guerre (warRoute) mène-t-il de `from` à cette place ? */
+function checkWarRoute(state: GameState, from: Point, place: Point): Check {
+  const route = warRoute(state, from, place)
+  return typeof route === 'string' ? { ok: false, reason: route } : { ok: true }
+}
+
 /** Une nouvelle armée peut-elle sortir de la cité pour marcher sur cette place (une cité, un poste) ? */
 export function checkWarMarch(state: GameState, place: Point, troops: Army, hero: HeroId | null = null, dragon = false): Check {
   const ready = checkWarReady(state)
@@ -6036,8 +5996,7 @@ function checkLeaving(state: GameState, place: Point, troops: Army, hero: HeroId
     const fit = checkDragon(state)
     if (!fit.ok) return fit
   }
-  const route = warRoute(state, state.city, place)
-  return typeof route === 'string' ? { ok: false, reason: route } : { ok: true }
+  return checkWarRoute(state, state.city, place)
 }
 
 /** Une armée déjà dehors peut-elle marcher sur cette place ? Pas pendant une bataille, ni quand elle marche déjà sur une cité. */
@@ -6048,15 +6007,14 @@ export function checkWarOrder(state: GameState, armyId: number, place: Point): C
   if (!army) return { ok: false, reason: 'Cette armée n’est plus dehors' }
   if (army.war) return { ok: false, reason: `Elle marche déjà sur ${warGoalText(army.war)}` }
   if (armyBattle(state, armyId)) return { ok: false, reason: 'Elle se bat : fais-la d’abord battre en retraite' }
-  const route = warRoute(state, armyPosition(army, state.updatedAt), place)
-  return typeof route === 'string' ? { ok: false, reason: route } : { ok: true }
+  return checkWarRoute(state, armyPosition(army, state.updatedAt), place)
 }
 
-/** Le chemin d'une armée qui part de `from` à l'instant `now` vers cette place, avec ce héros (qui peut la presser). */
-function journeyTo(state: GameState, from: Point, place: Point, hero: HeroId | null, now: number): Journey {
+/** Le trajet de qui part de `from` à l'instant `now` vers cette place, à cette vitesse : une armée (que son héros peut presser), un éclaireur. */
+function journeyTo(state: GameState, from: Point, place: Point, speed: number, now: number): Journey {
   const route = warRoute(state, from, place)
   if (typeof route === 'string') throw new Error(route)
-  return { route, departAt: now, arriveAt: warArrival(now, routeLength(route), marchSpeed(state, hero)) }
+  return { route, departAt: now, arriveAt: warArrival(now, routeLength(route), speed) }
 }
 
 /** La marche d'une armée qui part de `from` à l'instant `now` sur la cité ou le poste de `order`. */
@@ -6066,7 +6024,7 @@ function newWar(state: GameState, order: WarOrder, from: Point, hero: HeroId | n
     target: order.target && { ...order.target },
     post: order.post && copyPost(order.post),
     place: { ...order.place },
-    ...journeyTo(state, from, order.place, hero, now),
+    ...journeyTo(state, from, order.place, marchSpeed(state, hero), now),
     result: null,
   }
 }
@@ -6153,8 +6111,7 @@ export function checkPostOrder(state: GameState, armyId: number, target: PostOrd
   if (army.war) return { ok: false, reason: `Elle marche sur ${warGoalText(army.war)}` }
   if (army.post && samePost(army.post.post, target.post)) return { ok: false, reason: 'Elle tient déjà garnison ici' }
   if (armyBattle(state, armyId)) return { ok: false, reason: 'Elle se bat : fais-la d’abord battre en retraite' }
-  const route = warRoute(state, armyPosition(army, state.updatedAt), target.place)
-  return typeof route === 'string' ? { ok: false, reason: route } : { ok: true }
+  return checkWarRoute(state, armyPosition(army, state.updatedAt), target.place)
 }
 
 /** La garnison d'une armée qui part de `from` à l'instant `now` vers le poste de `order`. */
@@ -6162,7 +6119,7 @@ function newPosting(state: GameState, order: PostOrder, from: Point, hero: HeroI
   return {
     ...copyPost(order),
     place: { ...order.place },
-    ...journeyTo(state, from, order.place, hero, now),
+    ...journeyTo(state, from, order.place, marchSpeed(state, hero), now),
     defenses: [],
     leaveAt: null,
   }
@@ -6615,7 +6572,7 @@ export function assault(
   const cityLost = fallenOf(city, defenders.troops)
   return {
     attack: {
-      ...attackResult(own, outcome, survivors),
+      ...armyResult(own, outcome, survivors),
       defenders: {
         troops: { ...city.sent },
         lost: cityLost,
@@ -6642,8 +6599,8 @@ export function assault(
   }
 }
 
-/** Ce que la bataille laisse à l'armée qui attaquait (sans ce qu'elle dit de l'autre camp). */
-function attackResult(own: AllyFighter, outcome: Outcome, survivors: Army): Omit<WarResult, 'defenders' | 'plunder'> {
+/** Ce que la bataille laisse à une armée, l'assaillant ou une armée de la garnison (sans ce qu'elle dit de l'autre camp). */
+function armyResult(own: AllyFighter, outcome: Outcome, survivors: Army): ArmyResult {
   return {
     outcome,
     survivors,
@@ -6710,7 +6667,7 @@ export function assaultPost(
   const attackers: WarReport = { troops: { ...own.sent }, lost: fallenOf(own, survivors), hero: army.hero, dragon: own.dragon !== null }
   return {
     attack: {
-      ...attackResult(own, outcome, survivors),
+      ...armyResult(own, outcome, survivors),
       defenders: {
         troops: listed.reduce((sum, entry) => addArmies(sum, entry.troops), emptyArmy()),
         lost: listed.reduce((sum, entry) => addArmies(sum, entry.lost), emptyArmy()),
@@ -6720,21 +6677,10 @@ export function assaultPost(
       },
       plunder: {},
     },
-    defenses: defenders.map((side) => {
-      const fighter = side.fighter
-      const standing = allySurvivors(fighter).troops
-      return {
-        outcome: side.left ?? 'victory',
-        survivors: standing,
-        mana: keepMana(fighter.mana, castersIn(standing)),
-        heroFought: fighter.hero !== null,
-        heroFell: fighter.hero !== null && fighter.hero.health <= 1e-9,
-        dragonFell: fighter.dragon !== null && fighter.dragon.health <= 1e-9,
-        starving: fighter.starving,
-        rounds: fighter.rounds,
-        attackers,
-      }
-    }),
+    defenses: defenders.map((side) => ({
+      ...armyResult(side.fighter, side.left ?? 'victory', allySurvivors(side.fighter).troops),
+      attackers,
+    })),
   }
 }
 
@@ -6746,7 +6692,7 @@ export function assaultPost(
 function afterWarBattle(
   state: GameState,
   army: FieldArmy,
-  result: Pick<WarResult, 'outcome' | 'survivors' | 'heroFought' | 'heroFell' | 'dragonFell' | 'starving' | 'rounds'>,
+  result: ArmyResult,
   at: number,
   report: Pick<BattleReport, 'foe' | 'loot' | 'war' | 'post' | 'fate'>,
   missed: boolean,
@@ -6770,16 +6716,9 @@ function afterWarBattle(
   let heroGain: HeroGain | null = null
   if (hero) {
     // Tombé au combat, ou toute son armée tombée autour de lui : il se repose avant de se battre de nouveau.
-    const wounded = result.heroFought && (result.heroFell || result.outcome === 'defeat')
-    const after = gainXp(hero, xp)
-    next = updateHero(next, wounded ? { ...after, restUntil: at + HERO_REST_SECONDS * SECOND } : after)
-    heroGain = {
-      hero: hero.id,
-      xp,
-      level: after.level,
-      levelsGained: after.level - hero.level,
-      ...(wounded ? { wounded: true as const } : {}),
-    }
+    const gained = heroGains(next, hero, xp, result.heroFought && (result.heroFell || result.outcome === 'defeat'), at)
+    next = gained.state
+    heroGain = gained.gain
   }
   const written: BattleReport = {
     at,
@@ -7108,9 +7047,8 @@ function checkScoutReady(state: GameState): Check {
 export function checkScout(state: GameState, place: Point): Check {
   const ready = checkScoutReady(state)
   if (!ready.ok) return ready
-  const inside = place.x >= 0 && place.x <= WORLD.width && place.y >= 0 && place.y <= WORLD.height
-  if (!inside) return { ok: false, reason: 'Cet endroit est hors de la carte' }
-  if (insideAny(place, WALLS)) return { ok: false, reason: 'Aucun éclaireur ne peut franchir ces montagnes' }
+  const ground = checkGround(place, 'Aucun éclaireur')
+  if (!ground.ok) return ground
   if (distance(place, state.city) < 1) return { ok: false, reason: 'C’est ta propre cité' }
   if (!routeBetween(state, state.city, place)) {
     return { ok: false, reason: 'Aucun chemin n’y mène : la porte d’un grand campement est fermée' }
@@ -7138,8 +7076,7 @@ export function checkSpyReady(state: GameState): Check {
 export function checkSpy(state: GameState, place: Point): Check {
   const ready = checkSpyReady(state)
   if (!ready.ok) return ready
-  const route = warRoute(state, state.city, place)
-  return typeof route === 'string' ? { ok: false, reason: route } : { ok: true }
+  return checkWarRoute(state, state.city, place)
 }
 
 /** Cette cité peut-elle être espionnée ? Comme pour les attaques, son Château doit avoir atteint SPY_CASTLE_LEVEL. */
@@ -7171,21 +7108,16 @@ function copyScoutTarget(target: ScoutTarget): ScoutTarget {
 
 /** Un éclaireur quitte le Relais vers cette place : il y arrive au milieu d'une seconde du monde, et rentre en autant de temps. */
 function scoutLeaves(state: GameState, target: ScoutTarget, spy: number | null, place: Point, now: number): GameState {
-  const route = routeBetween(state, state.city, place)
-  if (!route) throw new Error('Aucun chemin n’y mène')
-  const length = routeLength(route)
   const speed = scoutSpeed(state)
-  const arriveAt = warArrival(now, length, speed)
+  const journey = journeyTo(state, state.city, place, speed, now)
   const scout: Scout = {
     id: state.nextId,
     target,
     spy,
     place: { ...place },
-    route,
-    departAt: now,
-    arriveAt,
+    ...journey,
     arrived: false,
-    returnAt: arriveAt + Math.round((length / speed) * SECOND),
+    returnAt: journey.arriveAt + Math.round((routeLength(journey.route) / speed) * SECOND),
     result: null,
   }
   return { ...state, scouts: [...state.scouts, scout], nextId: state.nextId + 1 }
