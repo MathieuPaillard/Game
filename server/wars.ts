@@ -15,9 +15,9 @@
 // il abat une tour, avec sa terre ; il entame le fort, qui ne tombe qu'à la FORT_HITS-ième victoire, et emporte alors
 // tout le territoire ; il chasse la garnison d'un lieu saint, dont les victoires sur les gardiens comptent de nouveau.
 
-import type { Hono, MiddlewareHandler } from 'hono'
-import { parseWar } from '../src/game/actions.ts'
-import { FORT_HITS } from '../src/game/config.ts'
+import type { Hono } from 'hono'
+import { parseWar, type PostRequest } from '../src/game/actions.ts'
+import { FORT_HITS, type Point } from '../src/game/config.ts'
 import { getPlace } from '../src/game/holy.ts'
 import {
   advance,
@@ -37,16 +37,18 @@ import {
   withPostDefense,
   withWarResult,
   type GameState,
+  type GuildName,
   type GuildPost,
   type PostFate,
+  type WarMarch,
   type WarOrder,
   type WarPlayer,
 } from '../src/game/rules.ts'
 import { fortSheltered, fortStrike } from '../src/game/territory.ts'
 import { playerName, plural } from '../src/game/words.ts'
 import type { Account, Store } from './db.ts'
-import type { Garrisons } from './garrisons.ts'
-import { readJson, type Env } from './http.ts'
+import type { Garrisons, KnownPost } from './garrisons.ts'
+import { readJson, type Env, type GameRoutes, type Refusal } from './http.ts'
 import type { War } from './warStore.ts'
 
 /** Le poste d'une guilde, vu de ses membres : « notre tour », « notre fort », « notre garnison de … ». */
@@ -219,29 +221,106 @@ export function wars(store: Store, garrisons: Garrisons) {
 export type Wars = ReturnType<typeof wars>
 
 /**
+ * La cité d'un autre joueur que visent une attaque ou un espionnage (`targetId` : son compte), hors de sa guilde : son
+ * compte et sa partie, telle qu'elle est enregistrée ; ou pourquoi on ne la vise pas.
+ */
+export function enemyCity(store: Store, account: Account, targetId: number): { enemy: Account; game: GameState } | Refusal {
+  if (targetId === account.id) return { error: 'C’est ta propre cité.', status: 409 }
+  const enemy = store.accountById(targetId)
+  const game = enemy && store.loadGame(targetId)
+  if (!enemy || !game) return { error: 'Cette cité n’existe plus.', status: 404 }
+  const mine = store.guilds.memberOf(account.id)
+  const theirs = store.guilds.memberOf(enemy.id)
+  if (mine && theirs && mine.guildId === theirs.guildId) return { error: 'C’est une cité de ta guilde.', status: 409 }
+  return { enemy, game }
+}
+
+/**
+ * Le poste d'une autre guilde que visent une attaque ou un espionnage, tel qu'il est maintenant (sa place, sa guilde) ;
+ * ou pourquoi on ne le vise pas (`unheld` : quand aucune guilde ne tient ce lieu saint).
+ */
+export function enemyPost(
+  store: Store,
+  garrisons: Garrisons,
+  account: Account,
+  request: PostRequest,
+  unheld: string,
+): (KnownPost & { guild: GuildName }) | Refusal {
+  const known = garrisons.resolve(request)
+  if (!known) return { error: 'Ce poste n’existe plus.', status: 404 }
+  if (!known.guild) return { error: unheld, status: 409 }
+  const mine = store.guilds.memberOf(account.id)
+  if (mine && mine.guildId === known.guild.id) return { error: 'Ce poste est à ta guilde.', status: 409 }
+  return { ...known, guild: known.guild }
+}
+
+/**
+ * Ce que vise une attaque : sa place, la cité (`target`) ou le poste (`post`), comment la noter (`note`, qui renvoie son
+ * numéro) et qui prévenir quand l'armée part (`announce`).
+ */
+interface Aim {
+  place: Point
+  target: WarPlayer | null
+  post: GuildPost | null
+  note: () => number
+  announce: (id: number, march: WarMarch) => void
+}
+
+/**
  * L'adresse des attaques : POST /api/war { target, troops, hero?, dragon? } (une nouvelle armée sort de la cité) ou
  * { target, army } (une armée déjà dehors) → { game, now }. `target` : le compte d'un autre joueur ; ou, au lieu de
  * `target`, `post` : { structure } (une tour ou le fort d'une autre guilde) ou { place } (un lieu saint qu'une autre
- * guilde tient). `tick` donne l'heure, une fois les attaques arrivées jouées ; `loadGame` la partie du joueur.
+ * guilde tient).
  */
 export function warRoutes(
   app: Hono<Env>,
-  {
-    store,
-    wars,
-    garrisons,
-    tick,
-    signedIn,
-    loadGame,
-  }: {
-    store: Store
-    wars: Wars
-    garrisons: Garrisons
-    tick: () => number
-    signedIn: MiddlewareHandler<Env>
-    loadGame: (account: Account) => GameState | null
-  },
+  { store, wars, garrisons, tick, signedIn, loadGame }: GameRoutes & { wars: Wars; garrisons: Garrisons },
 ) {
+  /** Sur la cité d'un autre joueur, hors de sa guilde, que son Château et un pillage récent n'abritent plus. */
+  function cityAim(account: Account, targetId: number, now: number): Aim | Refusal {
+    const city = enemyCity(store, account, targetId)
+    if ('error' in city) return city
+    // La cité visée, telle qu'elle est maintenant : encore à l'abri (son Château, un pillage récent), ou non.
+    const open = checkWarTarget(advance(city.game, now), now)
+    if (!open.ok) return { error: `${open.reason}.`, status: 409 }
+    return {
+      place: city.game.city,
+      target: wars.player(city.enemy),
+      post: null,
+      note: () => store.wars.add(account.id, city.enemy.id, now),
+      // La cité visée voit l'armée venir, dans sa partie telle qu'elle est enregistrée.
+      announce: (id, march) => {
+        const { route, departAt, arriveAt } = march
+        const incoming = { id, attacker: wars.player(account), route, departAt, arriveAt, result: null }
+        store.saveGame(city.enemy.id, withIncoming(city.game, incoming), now)
+      },
+    }
+  }
+
+  /** Sur le poste d'une autre guilde : le fort n'est à portée que lorsque plus aucune de ses tours ne tient. */
+  function postAim(account: Account, request: PostRequest, now: number): Aim | Refusal {
+    const unheld = 'Aucune guilde ne tient ce lieu saint : bats ses gardiens pour le prendre.'
+    const known = enemyPost(store, garrisons, account, request, unheld)
+    if ('error' in known) return known
+    const post = known.post
+    if (post.type === 'structure' && post.kind === 'fort' && fortSheltered(store.guilds.structuresOf(known.guild.id))) {
+      return { error: 'Le fort est à l’abri tant qu’une tour de sa guilde tient : abats-les d’abord.', status: 409 }
+    }
+    const target: GuildPost = { post, guild: known.guild }
+    return {
+      place: known.place,
+      target: null,
+      post: target,
+      note: () => store.wars.addPost(account.id, postKey(post), known.guild.id, now),
+      // La guilde du poste voit venir l'armée : sa discussion l'annonce, et la carte de ses membres la montre.
+      announce: (_id, march) => {
+        const minutes = Math.max(1, Math.ceil((march.arriveAt - now) / 60_000))
+        const text = `⚔️ ${playerName(wars.player(account))} marche sur ${ours(target)} : arrivée dans ${minutes} min.`
+        store.guilds.addMessage(known.guild.id, null, text, now)
+      },
+    }
+  }
+
   app.post('/api/war', signedIn, async (c) => {
     const request = parseWar(await readJson(c))
     if (!request) return c.json({ error: 'Cette attaque n’existe pas.' }, 400)
@@ -251,77 +330,29 @@ export function warRoutes(
     const now = tick()
     const game = loadGame(account)
     if (!game) return c.json({ error: 'Choisis d’abord ta race.' }, 409)
-    const mine = store.guilds.memberOf(account.id)
     const current = advance(game, now)
-
-    // Sur le poste d'une autre guilde : il doit exister, et le fort n'est à portée que lorsque plus aucune tour ne tient.
-    if ('post' in request) {
-      const known = garrisons.resolve(request.post)
-      if (!known) return c.json({ error: 'Ce poste n’existe plus.' }, 404)
-      if (!known.guild) return c.json({ error: 'Aucune guilde ne tient ce lieu saint : bats ses gardiens pour le prendre.' }, 409)
-      if (mine && mine.guildId === known.guild.id) return c.json({ error: 'Ce poste est à ta guilde.' }, 409)
-      const post = known.post
-      if (post.type === 'structure' && post.kind === 'fort' && fortSheltered(store.guilds.structuresOf(known.guild.id))) {
-        return c.json({ error: 'Le fort est à l’abri tant qu’une tour de sa guilde tient : abats-les d’abord.' }, 409)
-      }
-      // On n'attaque que ce qu'on a vu : un poste encore sous la brume, il faut d'abord l'explorer.
-      const seen = checkExplored(current, known.place, now)
-      if (!seen.ok) return c.json({ error: `${seen.reason}.` }, 409)
-      const check =
-        'army' in request
-          ? checkWarOrder(current, request.army, known.place)
-          : checkWarMarch(current, known.place, request.troops, request.hero, request.dragon)
-      if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
-      const key = postKey(post)
-      const id = store.wars.addPost(account.id, key, known.guild.id, now)
-      const target: GuildPost = { post, guild: known.guild }
-      const order: WarOrder = { id, target: null, post: target, place: known.place }
-      const next =
-        'army' in request
-          ? sendToWar(current, request.army, order, now)
-          : startWar(current, order, request.troops, now, request.hero, request.dragon)
-      const march = next.armies.find((candidate) => candidate.war?.id === id)!.war!
-      store.wars.setArrival(id, march.arriveAt, march.route)
-      store.saveGame(account.id, next, now)
-      // La guilde du poste voit venir l'armée : sa discussion l'annonce, et la carte de ses membres la montre.
-      const minutes = Math.max(1, Math.ceil((march.arriveAt - now) / 60_000))
-      store.guilds.addMessage(known.guild.id, null, `⚔️ ${playerName(wars.player(account))} marche sur ${ours(target)} : arrivée dans ${minutes} min.`, now)
-      garrisons.reconcile(account.id, next)
-      return c.json({ game: next, now })
-    }
-
-    // Sur la cité d'un autre joueur, hors de sa guilde.
-    if (request.target === account.id) return c.json({ error: 'C’est ta propre cité.' }, 409)
-    const enemy = store.accountById(request.target)
-    const target = enemy && store.loadGame(request.target)
-    if (!enemy || !target) return c.json({ error: 'Cette cité n’existe plus.' }, 404)
-    const theirs = store.guilds.memberOf(enemy.id)
-    if (mine && theirs && mine.guildId === theirs.guildId) return c.json({ error: 'C’est une cité de ta guilde.' }, 409)
-    // La cité visée, telle qu'elle est maintenant : encore à l'abri (son Château, un pillage récent), ou non.
-    const open = checkWarTarget(advance(target, now), now)
-    if (!open.ok) return c.json({ error: `${open.reason}.` }, 409)
-    const place = target.city
-    const seen = checkExplored(current, place, now)
+    const aim = 'post' in request ? postAim(account, request.post, now) : cityAim(account, request.target, now)
+    if ('error' in aim) return c.json({ error: aim.error }, aim.status)
+    // On n'attaque que ce qu'on a vu : une place encore sous la brume, il faut d'abord l'explorer.
+    const seen = checkExplored(current, aim.place, now)
     if (!seen.ok) return c.json({ error: `${seen.reason}.` }, 409)
     const check =
       'army' in request
-        ? checkWarOrder(current, request.army, place)
-        : checkWarMarch(current, place, request.troops, request.hero, request.dragon)
+        ? checkWarOrder(current, request.army, aim.place)
+        : checkWarMarch(current, aim.place, request.troops, request.hero, request.dragon)
     if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
 
-    // L'attaque est notée, puis l'armée part ; on sait alors quand elle arrivera.
-    const id = store.wars.add(account.id, enemy.id, now)
-    const order: WarOrder = { id, target: wars.player(enemy), post: null, place }
+    // L'attaque est notée, puis l'armée part ; on sait alors quand elle arrivera (et, sur un poste, par où elle passe).
+    const id = aim.note()
+    const order: WarOrder = { id, target: aim.target, post: aim.post, place: aim.place }
     const next =
       'army' in request
         ? sendToWar(current, request.army, order, now)
         : startWar(current, order, request.troops, now, request.hero, request.dragon)
-    const war = next.armies.find((army) => army.war?.id === id)!.war!
-    store.wars.setArrival(id, war.arriveAt)
+    const march = next.armies.find((army) => army.war?.id === id)!.war!
+    store.wars.setArrival(id, march.arriveAt, aim.post ? march.route : null)
     store.saveGame(account.id, next, now)
-    // La cité visée voit l'armée venir, dans sa partie telle qu'elle est enregistrée.
-    const incoming = { id, attacker: wars.player(account), route: war.route, departAt: war.departAt, arriveAt: war.arriveAt, result: null }
-    store.saveGame(enemy.id, withIncoming(target, incoming), now)
+    aim.announce(id, march)
     // Une armée qui tenait garnison l'a quittée.
     garrisons.reconcile(account.id, next)
     return c.json({ game: next, now })

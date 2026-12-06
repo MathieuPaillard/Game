@@ -5,7 +5,7 @@
 // poste perdu (une tour abattue, le fort tombé ou démoli, un lieu saint repris, un membre qui quitte sa guilde) rappelle
 // ses armées : chaque partie, telle qu'elle est enregistrée, les fait rentrer à l'heure dite (withPostLeave).
 
-import type { Hono, MiddlewareHandler } from 'hono'
+import type { Hono } from 'hono'
 import { parseGarrison, type PostRequest } from '../src/game/actions.ts'
 import { GARRISON_MAX_ARMIES, type Point } from '../src/game/config.ts'
 import { getPlace } from '../src/game/holy.ts'
@@ -28,7 +28,7 @@ import {
 } from '../src/game/rules.ts'
 import type { Account, Store } from './db.ts'
 import type { GarrisonRow } from './garrisonStore.ts'
-import { readJson, type Env } from './http.ts'
+import { readJson, type Env, type GameRoutes } from './http.ts'
 
 /** Un poste tel que le serveur le connaît maintenant : le poste, sa place, et la guilde qui le tient (null : personne). */
 export interface KnownPost {
@@ -161,22 +161,7 @@ export type Garrisons = ReturnType<typeof garrisons>
  * ou { post, army } (une armée déjà dehors) → { game, now }. `post` : { structure } (une tour ou le fort de sa guilde,
  * par son numéro) ou { place } (un lieu saint que tient sa guilde).
  */
-export function garrisonRoutes(
-  app: Hono<Env>,
-  {
-    store,
-    garrisons,
-    tick,
-    signedIn,
-    loadGame,
-  }: {
-    store: Store
-    garrisons: Garrisons
-    tick: () => number
-    signedIn: MiddlewareHandler<Env>
-    loadGame: (account: Account) => GameState | null
-  },
-) {
+export function garrisonRoutes(app: Hono<Env>, { store, garrisons, tick, signedIn, loadGame }: GameRoutes & { garrisons: Garrisons }) {
   app.post('/api/garrison', signedIn, async (c) => {
     const request = parseGarrison(await readJson(c))
     if (!request) return c.json({ error: 'Cette garnison n’existe pas.' }, 400)

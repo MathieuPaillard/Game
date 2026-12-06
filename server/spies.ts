@@ -7,8 +7,9 @@
 // l'heure exacte. Le joueur espionné en est prévenu : un espion repéré dans sa partie ; pour un poste, un mot dans la
 // discussion de sa guilde. On n'espionne que ce qu'on a vu (une terre explorée), et pas les siens.
 
-import type { Hono, MiddlewareHandler } from 'hono'
-import { parseSpy } from '../src/game/actions.ts'
+import type { Hono } from 'hono'
+import { parseSpy, type PostRequest } from '../src/game/actions.ts'
+import type { Point } from '../src/game/config.ts'
 import {
   advance,
   checkExplored,
@@ -28,9 +29,9 @@ import { fortHits } from '../src/game/territory.ts'
 import { of, playerName } from '../src/game/words.ts'
 import type { Account, Store } from './db.ts'
 import type { Garrisons } from './garrisons.ts'
-import { readJson, type Env } from './http.ts'
+import { readJson, type Env, type GameRoutes, type Refusal } from './http.ts'
 import type { Spy } from './spyStore.ts'
-import { ours, type Wars } from './wars.ts'
+import { enemyCity, enemyPost, ours, type Wars } from './wars.ts'
 
 /** Les espionnages : ce que voient les éclaireurs à leur arrivée, et l'oubli de ceux qui ne partiront plus. */
 export function spies(store: Store, garrisons: Garrisons, wars: Wars) {
@@ -91,22 +92,37 @@ export type Spies = ReturnType<typeof spies>
  */
 export function spyRoutes(
   app: Hono<Env>,
-  {
-    store,
-    garrisons,
-    wars,
-    tick,
-    signedIn,
-    loadGame,
-  }: {
-    store: Store
-    garrisons: Garrisons
-    wars: Wars
-    tick: () => number
-    signedIn: MiddlewareHandler<Env>
-    loadGame: (account: Account) => GameState | null
-  },
+  { store, garrisons, wars, tick, signedIn, loadGame }: GameRoutes & { garrisons: Garrisons; wars: Wars },
 ) {
+  /** Ce que vise un espionnage : la cité ou le poste, sa place, et comment le noter (qui renvoie son numéro). */
+  type Aim = { target: SpyOrder['target']; place: Point; note: () => number }
+
+  /** La cité d'un autre joueur, hors de sa guilde, que son Château n'abrite plus. */
+  function cityAim(account: Account, targetId: number, now: number): Aim | Refusal {
+    const city = enemyCity(store, account, targetId)
+    if ('error' in city) return city
+    // La cité visée, telle qu'elle est maintenant : encore à l'abri des autres joueurs (son Château), ou non.
+    const open = checkSpyTarget(advance(city.game, now))
+    if (!open.ok) return { error: `${open.reason}.`, status: 409 }
+    return {
+      target: { type: 'player', ...wars.player(city.enemy) },
+      place: { ...city.game.city },
+      note: () => store.spies.add(account.id, { targetId: city.enemy.id }, now),
+    }
+  }
+
+  /** Le poste d'une autre guilde. */
+  function postAim(account: Account, request: PostRequest, now: number): Aim | Refusal {
+    const unheld = 'Aucune guilde ne tient ce lieu saint : il n’y a pas de garnison à espionner.'
+    const known = enemyPost(store, garrisons, account, request, unheld)
+    if ('error' in known) return known
+    return {
+      target: { type: 'post', post: known.post, guild: known.guild },
+      place: known.place,
+      note: () => store.spies.add(account.id, { post: postKey(known.post), guildId: known.guild.id }, now),
+    }
+  }
+
   app.post('/api/spy', signedIn, async (c) => {
     const request = parseSpy(await readJson(c))
     if (!request) return c.json({ error: 'Cet espionnage n’existe pas.' }, 400)
@@ -117,42 +133,15 @@ export function spyRoutes(
     const game = loadGame(account)
     if (!game) return c.json({ error: 'Choisis d’abord ta race.' }, 409)
     const current = advance(game, now)
-    const mine = store.guilds.memberOf(account.id)
-    /** L'espionnage est-il possible, vers cette place encore sous la brume ou non ? Sinon, pourquoi. */
-    const refusal = (place: { x: number; y: number }) => {
-      for (const check of [checkExplored(current, place, now), checkSpy(current, place)]) {
-        if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
-      }
-      return null
-    }
-
-    let order: SpyOrder
-    if ('post' in request) {
-      const known = garrisons.resolve(request.post)
-      if (!known) return c.json({ error: 'Ce poste n’existe plus.' }, 404)
-      if (!known.guild) return c.json({ error: 'Aucune guilde ne tient ce lieu saint : il n’y a pas de garnison à espionner.' }, 409)
-      if (mine && mine.guildId === known.guild.id) return c.json({ error: 'Ce poste est à ta guilde.' }, 409)
-      const refused = refusal(known.place)
-      if (refused) return refused
-      const id = store.spies.add(account.id, { post: postKey(known.post), guildId: known.guild.id }, now)
-      order = { id, target: { type: 'post', post: known.post, guild: known.guild }, place: known.place }
-    } else {
-      if (request.target === account.id) return c.json({ error: 'C’est ta propre cité.' }, 409)
-      const enemy = store.accountById(request.target)
-      const target = enemy && store.loadGame(request.target)
-      if (!enemy || !target) return c.json({ error: 'Cette cité n’existe plus.' }, 404)
-      const theirs = store.guilds.memberOf(enemy.id)
-      if (mine && theirs && mine.guildId === theirs.guildId) return c.json({ error: 'C’est une cité de ta guilde.' }, 409)
-      // La cité visée, telle qu'elle est maintenant : encore à l'abri des autres joueurs (son Château), ou non.
-      const open = checkSpyTarget(advance(target, now))
-      if (!open.ok) return c.json({ error: `${open.reason}.` }, 409)
-      const refused = refusal(target.city)
-      if (refused) return refused
-      const id = store.spies.add(account.id, { targetId: enemy.id }, now)
-      order = { id, target: { type: 'player', ...wars.player(enemy) }, place: { ...target.city } }
+    const aim = 'post' in request ? postAim(account, request.post, now) : cityAim(account, request.target, now)
+    if ('error' in aim) return c.json({ error: aim.error }, aim.status)
+    // L'espionnage est-il possible, vers cette place encore sous la brume ou non ?
+    for (const check of [checkExplored(current, aim.place, now), checkSpy(current, aim.place)]) {
+      if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
     }
 
     // L'espionnage est noté, puis l'éclaireur part ; on sait alors quand il arrivera.
+    const order: SpyOrder = { id: aim.note(), target: aim.target, place: aim.place }
     const next = startSpying(current, order, now)
     const scout = next.scouts.find((entry) => entry.spy === order.id)!
     store.spies.setArrival(order.id, scout.arriveAt)

@@ -1,11 +1,29 @@
-// Ce que partagent les adresses du serveur : ce que sait une requête d'un joueur connecté, et la lecture
-// de son corps JSON.
+// Ce que partagent les adresses du serveur : ce que sait une requête d'un joueur connecté, ce dont ont besoin les
+// adresses qui touchent aux parties, et la lecture du corps JSON.
 
-import type { Context } from 'hono'
-import type { Account } from './db.ts'
+import type { Context, MiddlewareHandler } from 'hono'
+import type { GameState } from '../src/game/rules.ts'
+import type { Account, Store } from './db.ts'
 
 /** Ce que retient une requête d'un joueur connecté : son compte, et l'empreinte de son jeton. */
 export type Env = { Variables: { account: Account; tokenHash: string } }
+
+/**
+ * Ce dont ont besoin les adresses qui envoient une armée ou un éclaireur : la base, l'heure (`tick`, une fois les
+ * attaques et les espionnages arrivés joués), la vérification de la session, et la partie d'un joueur (`loadGame`).
+ */
+export interface GameRoutes {
+  store: Store
+  tick: () => number
+  signedIn: MiddlewareHandler<Env>
+  loadGame: (account: Account) => GameState | null
+}
+
+/** Une demande refusée : son message, et le code HTTP de la réponse. */
+export interface Refusal {
+  error: string
+  status: 404 | 409
+}
 
 /** Le corps JSON de la requête, ou undefined s'il est absent ou mal formé. */
 export async function readJson(c: Context): Promise<unknown> {
