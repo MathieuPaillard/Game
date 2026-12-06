@@ -3,7 +3,6 @@ import { parseAction, parseGarrison, parseSpy, parseWar, performAction, type Act
 import { RESOURCE_IDS, type Army, type BuildingId } from './config.ts'
 import {
   claimQuest,
-  emptyArmy,
   emptyResources,
   getBuilding,
   learnSkill,
@@ -15,6 +14,7 @@ import {
   startTraining,
   startUpgrade,
   upgradeDuration,
+  armyOf,
   type GameState,
 } from './rules.ts'
 
@@ -30,10 +30,6 @@ function richGame(levels: Partial<Record<BuildingId, number>> = {}, troops: Part
   const resources = emptyResources()
   for (const id of RESOURCE_IDS) resources[id] = 1e9
   return { ...game, resources, levels: { ...game.levels, ...levels }, troops: { ...game.troops, ...troops } }
-}
-
-function army(troops: Partial<Army>): Army {
-  return { ...emptyArmy(), ...troops }
 }
 
 describe('le mode d’essai', () => {
@@ -61,16 +57,16 @@ describe('parseAction', () => {
       { type: 'train', unit: 'warrior3', count: 4 },
       { type: 'research', tech: 'rank2' },
       { type: 'research', tech: 'forge4' },
-      { type: 'march', target: { type: 'camp', camp: DEN }, troops: army({ warrior: 5, paladin5: 1 }) },
-      { type: 'march', target: { type: 'camp', camp: DEN }, troops: army({ warrior: 5 }) },
-      { type: 'march', target: { type: 'band', band: 3 }, troops: army({ archer: 2 }) },
-      { type: 'march', target: { type: 'node', node: 4 }, troops: army({ rider: 6 }) },
-      { type: 'march', target: { type: 'point', x: 120.5, y: 900 }, troops: army({ mage: 1 }) },
+      { type: 'march', target: { type: 'camp', camp: DEN }, troops: armyOf({ warrior: 5, paladin5: 1 }) },
+      { type: 'march', target: { type: 'camp', camp: DEN }, troops: armyOf({ warrior: 5 }) },
+      { type: 'march', target: { type: 'band', band: 3 }, troops: armyOf({ archer: 2 }) },
+      { type: 'march', target: { type: 'node', node: 4 }, troops: armyOf({ rider: 6 }) },
+      { type: 'march', target: { type: 'point', x: 120.5, y: 900 }, troops: armyOf({ mage: 1 }) },
       // Les gardiens d'un lieu saint de la carte.
-      { type: 'march', target: { type: 'place', place: 'shrine-1-2' }, troops: army({ warrior: 5 }) },
-      { type: 'march', target: { type: 'place', place: 'altar' }, troops: army({ warrior: 5 }) },
-      { type: 'march', target: { type: 'camp', camp: DEN }, troops: army({ warrior: 5 }), hero: 'ysolde' },
-      { type: 'march', target: { type: 'camp', camp: 'camp-123456' }, troops: army({ warrior: 5 }), dragon: true },
+      { type: 'march', target: { type: 'place', place: 'shrine-1-2' }, troops: armyOf({ warrior: 5 }) },
+      { type: 'march', target: { type: 'place', place: 'altar' }, troops: armyOf({ warrior: 5 }) },
+      { type: 'march', target: { type: 'camp', camp: DEN }, troops: armyOf({ warrior: 5 }), hero: 'ysolde' },
+      { type: 'march', target: { type: 'camp', camp: 'camp-123456' }, troops: armyOf({ warrior: 5 }), dragon: true },
       { type: 'hatch' },
       { type: 'recruit', hero: 'durgan' },
       { type: 'skill', hero: 'thalia', skill: 'lightning' },
@@ -83,8 +79,8 @@ describe('parseAction', () => {
       { type: 'cast', spell: 'harvest' },
       { type: 'order', army: 7, target: { type: 'city' } },
       { type: 'order', army: 7, target: { type: 'band', band: 2 } },
-      { type: 'dismiss', troops: army({ mage: 2 }) },
-      { type: 'heal', troops: army({ warrior: 3, archer: 1 }) },
+      { type: 'dismiss', troops: armyOf({ mage: 2 }) },
+      { type: 'heal', troops: armyOf({ warrior: 3, archer: 1 }) },
     ]
     // Comme s'ils arrivaient du réseau : transformés en texte, puis relus.
     for (const action of actions) expect(parseAction(JSON.parse(JSON.stringify(action)))).toEqual(action)
@@ -95,7 +91,7 @@ describe('parseAction', () => {
     expect(parseAction({ type: 'march', target, troops: { warrior: 1 }, hero: null })).toEqual({
       type: 'march',
       target,
-      troops: army({ warrior: 1 }),
+      troops: armyOf({ warrior: 1 }),
     })
   })
 
@@ -104,14 +100,14 @@ describe('parseAction', () => {
     expect(parseAction({ type: 'march', target, troops: { warrior: 1 }, dragon: false })).toEqual({
       type: 'march',
       target,
-      troops: army({ warrior: 1 }),
+      troops: armyOf({ warrior: 1 }),
     })
   })
 
   it('complète une armée : un type de troupe absent compte pour zéro', () => {
     expect(parseAction({ type: 'dismiss', troops: { rider: 3 } })).toEqual({
       type: 'dismiss',
-      troops: army({ rider: 3 }),
+      troops: armyOf({ rider: 3 }),
     })
   })
 
@@ -202,7 +198,7 @@ describe('performAction', () => {
       ok: true,
       state: startTraining(game, 'mage', 4, t),
     })
-    const troops = army({ warrior: 6 })
+    const troops = armyOf({ warrior: 6 })
     const target = { type: 'camp', camp: DEN } as const
     const marched = startMarch(game, target, troops, t)
     expect(performAction(game, { type: 'march', target, troops }, t)).toEqual({ ok: true, state: marched })
@@ -211,7 +207,7 @@ describe('performAction', () => {
       ok: true,
       state: orderArmy(marched, id, { type: 'city' }, t + 1000),
     })
-    const dismissed = performAction(game, { type: 'dismiss', troops: army({ warrior: 4 }) }, t)
+    const dismissed = performAction(game, { type: 'dismiss', troops: armyOf({ warrior: 4 }) }, t)
     expect(dismissed.ok && dismissed.state.troops.warrior).toBe(6)
 
     const recruited = recruitHero(game, 'ysolde', t)
@@ -253,7 +249,7 @@ describe('parseWar et parseGarrison', () => {
   const troops = { warrior: 10 }
 
   it('une attaque vise la cité d’un joueur, ou le poste d’une guilde, avec une nouvelle armée ou une armée dehors', () => {
-    expect(parseWar({ target: 4, troops })).toEqual({ target: 4, troops: { ...emptyArmy(), warrior: 10 }, hero: null, dragon: false })
+    expect(parseWar({ target: 4, troops })).toEqual({ target: 4, troops: armyOf({ warrior: 10 }), hero: null, dragon: false })
     expect(parseWar({ target: 4, army: 7 })).toEqual({ target: 4, army: 7 })
     expect(parseWar({ post: { structure: 12 }, army: 7 })).toEqual({ post: { structure: 12 }, army: 7 })
     expect(parseWar({ post: { place: 'altar' }, troops, hero: 'ysolde', dragon: true })).toMatchObject({

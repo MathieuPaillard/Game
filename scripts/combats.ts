@@ -18,6 +18,7 @@ import { GEOGRAPHY, raidGatesAround } from '../src/game/geography.ts'
 import { guardianCamp } from '../src/game/holy.ts'
 import {
   advance,
+  armyOf,
   armySize,
   bandGrowth,
   bandMonsters,
@@ -182,7 +183,7 @@ function setup(stage: Stage, troops: Partial<Army>, seed: number): GameState {
     resources: { food: 1e9, wood: 1e9, stone: 1e9, gold: 1e9, mana: 1e9 },
     // Le Commandement, pour sortir jusqu'à trois armées contre un camp.
     techs: { ...base.techs, command: 2 },
-    troops: { ...emptyArmy(), ...troops },
+    troops: armyOf(troops),
     heroes:
       ysolde === null
         ? []
@@ -264,7 +265,7 @@ const count = (monsters: Monsters) => Object.values(monsters).reduce<number>((su
 /** Joue un combat jusqu'à son rapport (celui de l'armée, ou celui de la cité pendant un siège ; contre un camp, ceux de toutes les armées). */
 function play(stage: Stage, army: Partial<Army>, foe: Foe, seed: number): { report: BattleReport; monsters: number } | null {
   let game = setup(stage, army, seed)
-  const troops = { ...emptyArmy(), ...army }
+  const troops = armyOf(army)
   const hero = stage.hero === null ? null : 'ysolde'
   if (foe.type === 'camp') return playCamp(game, stage, army, foe.kind, foe.armies, foe.guardians)
   let monsters: Monsters
@@ -306,7 +307,7 @@ function playCamp(
     { x: 40, y: 0 },
   ]
   split(army, parts).forEach((part, i) => {
-    const troops = { ...emptyArmy(), ...part }
+    const troops = armyOf(part)
     const lead = i === 0 && stage.hero !== null ? 'ysolde' : null
     game = startMarch(game, { type: 'camp', camp: camp.id }, troops, T0, lead, i === 0 && stage.dragon !== null)
     const id = game.armies[game.armies.length - 1].id
@@ -362,8 +363,8 @@ function summary(stage: Stage, army: Partial<Army>, foe: Foe): string {
 /** Le banc d'essai : à chaque moment de la partie, ce que coûte chaque combat à l'armée prudente et à l'active. */
 function bench() {
   for (const { stage, foes } of STAGES) {
-    const modest = armySize({ ...emptyArmy(), ...stage.armies.modest })
-    const active = armySize({ ...emptyArmy(), ...stage.armies.active })
+    const modest = armySize(armyOf(stage.armies.modest))
+    const active = armySize(armyOf(stage.armies.active))
     const extra = `${stage.hero === null ? '' : `, Ysolde niv. ${stage.hero}`}${stage.dragon === null ? '' : `, dragon niv. ${stage.dragon}`}`
     console.log(`\n${stage.name}${extra}${stage.walls ? `, Remparts ${stage.walls}` : ''} : troupes tombées, avec ${modest} | ${active} troupes`)
     for (const foe of foes) {

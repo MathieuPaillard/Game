@@ -41,7 +41,7 @@ import {
   CAMP_BASE_GROWTH,
   addResources,
   armySize,
-  emptyArmy,
+  armyOf,
   emptyResources,
   emptyStats,
   emptyTechs,
@@ -285,7 +285,7 @@ export function restoreState(saved: unknown): GameState | null {
   try {
     const state = druidsBecomeArcanists(saved as SavedState)
     // Les armées parties avec une version plus ancienne rentrent à la cité, avec ce qu'elles portaient.
-    let troops = { ...emptyArmy(), ...state.troops }
+    let troops = armyOf(state.troops)
     let resources = { ...emptyResources(), ...state.resources }
     for (const old of state.expeditions ?? (state.expedition ? [state.expedition] : [])) {
       const back = old.result?.survivors ?? old.troops
@@ -310,8 +310,8 @@ export function restoreState(saved: unknown): GameState | null {
       // Avant le mana, les lanceurs de sorts lançaient leur sort à chaque manche : ils sont au plein.
       garrisonMana: restoreMana(state.garrisonMana, state.updatedAt),
       // Avant l'hôpital, personne n'était blessé : les troupes tombées mouraient.
-      wounded: { ...emptyArmy(), ...state.wounded },
-      healing: state.healing ? { ...state.healing, troops: { ...emptyArmy(), ...state.healing.troops } } : null,
+      wounded: armyOf(state.wounded),
+      healing: state.healing ? { ...state.healing, troops: armyOf(state.healing.troops) } : null,
       trainings: state.trainings ?? (state.training ? [state.training] : []),
       // Avant les attributs, aucun point n'était placé : le héros reçoit tous ceux de ses niveaux. Et personne n'était blessé.
       heroes: (state.heroes ?? []).map((hero) => ({
@@ -331,7 +331,7 @@ export function restoreState(saved: unknown): GameState | null {
       // une armée ne comptait que quatre types de troupes : les autres valent zéro.
       armies: (state.armies ?? []).map(({ key, ...army }) => ({
         ...army,
-        troops: { ...emptyArmy(), ...army.troops },
+        troops: armyOf(army.troops),
         hero: army.hero ?? null,
         dragon: army.dragon ?? false,
         // Avant le grand campement, personne ne portait de clef ; avant qu'il y en ait plusieurs, une armée
@@ -662,8 +662,8 @@ function isSpyResult(value: unknown): value is SpyResult {
 
 /** Ce qu'a vu un éclaireur, avec les troupes qu'une version plus ancienne ne comptait pas encore. */
 function restoreSpyResult(result: SpyResult): SpyResult {
-  if (result.type === 'city') return { ...result, troops: { ...emptyArmy(), ...result.troops } }
-  if (result.type === 'post') return { ...result, armies: result.armies.map((army) => ({ ...army, troops: { ...emptyArmy(), ...army.troops } })) }
+  if (result.type === 'city') return { ...result, troops: armyOf(result.troops) }
+  if (result.type === 'post') return { ...result, armies: result.armies.map((army) => ({ ...army, troops: armyOf(army.troops) })) }
   return result
 }
 
@@ -908,8 +908,8 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
       ...battle,
       allies: battle.allies.map((ally) => ({
         ...ally,
-        sent: { ...emptyArmy(), ...ally.sent },
-        health: { ...emptyArmy(), ...ally.health },
+        sent: armyOf(ally.sent),
+        health: armyOf(ally.health),
         mana: ally.mana ?? {},
         met: (ally.met ?? []).map((met) => ({ ...met, foe: upgradeFoe(met.foe) })),
         loot: ally.loot ?? {},
@@ -937,7 +937,7 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
   const foeRef = battle.band !== null ? `band:${battle.band}` : `camp:${camp}`
   const rounds = battle.rounds ?? []
   const last = rounds[rounds.length - 1]
-  const sent = { ...emptyArmy(), ...battle.sent }
+  const sent = armyOf(battle.sent)
   const siege = battle.siege ?? null
   const dragon = battle.dragon ?? null
   let start = UNIT_IDS.reduce((sum, id) => sum + sent[id] * getUnit(id).health * battle.healthFactor, 0)
@@ -952,7 +952,7 @@ function upgradeBattle(battle: Battle | OldBattle): Battle {
     taken: last?.taken ?? 0,
     army: battle.army,
     sent,
-    health: { ...emptyArmy(), ...battle.armyHealth },
+    health: armyOf(battle.armyHealth),
     healthFactor: battle.healthFactor,
     starving: battle.starving ?? false,
     ambush: battle.ambush ?? false,
@@ -1028,15 +1028,15 @@ function namesFoes(report: BattleReport): boolean {
 
 function upgradeReport(report: SavedReport): BattleReport {
   const { camp, victory, ...rest } = report
-  const sent = { ...emptyArmy(), ...report.sent }
-  const lost = { ...emptyArmy(), ...report.lost }
+  const sent = armyOf(report.sent)
+  const lost = armyOf(report.lost)
   const outcome = report.outcome ?? (victory ? 'victory' : armySize(sent) > armySize(lost) ? 'draw' : 'defeat')
   return {
     ...rest,
     sent,
     lost,
     // Avant l'hôpital, aucune troupe tombée n'était seulement blessée.
-    wounded: { ...emptyArmy(), ...report.wounded },
+    wounded: armyOf(report.wounded),
     startedAt: report.startedAt ?? report.at ?? 0,
     // null : le rapport d'un siège. Les très vieux rapports, eux, ne disaient pas quelle armée s'était battue.
     army: report.army === undefined ? 0 : report.army,

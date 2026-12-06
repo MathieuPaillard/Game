@@ -183,6 +183,7 @@ import {
   advance,
   aggroRadius,
   allySurvivors,
+  armyOf,
   armySize,
   bandGrowth,
   bandLoot,
@@ -526,10 +527,6 @@ function richGame(levels: Partial<Record<BuildingId, number>> = {}, troops: Part
   }
 }
 
-function army(troops: Partial<Army>): Army {
-  return { ...emptyArmy(), ...troops }
-}
-
 /** La même partie, où plus rien n'apparaît (une armée qui sort relance les apparitions : on les coupe à nouveau). */
 function quiet(game: GameState): GameState {
   return { ...game, nextBandAt: null, nextNodeAt: null, nextCampAt: null }
@@ -553,7 +550,7 @@ function withFood(food: number, troops: Partial<Army>): GameState {
     city: { ...CITY },
     explored: reveal(emptyFog(), CITY, CITY_SIGHT),
     resources: { ...game.resources, food },
-    troops: army(troops),
+    troops: armyOf(troops),
     bands: [],
     nextBandAt: null,
     nodes: [],
@@ -785,7 +782,7 @@ describe('production', () => {
       resources: { food: 9000, wood: 9000, stone: 9000, gold: 3000, mana: 900 },
       levels: { ...START_LEVELS, castle: 5, barracks: 1, academy: 1, mageTower: 1 },
       techs: { ...base.techs, command: 2 },
-      troops: army({ warrior: 95 }),
+      troops: armyOf({ warrior: 95 }),
     }
     let start = startUpgrade(game, 'farm', T0)
     start = startResearch(start, 'agriculture', T0)
@@ -797,9 +794,9 @@ describe('production', () => {
     start = learnSkill(recruitHero(start, 'durgan', T0), 'durgan', 'pickaxes', T0)
     // Trois armées dehors : vers un camp (le plus proche), vers un gisement, et contre une bande.
     const camp = [...base.camps].sort((a, b) => distance(a.position, base.city) - distance(b.position, base.city))[0]
-    start = startMarch(start, toCamp(camp.id), army({ warrior: 30 }), T0, 'ysolde')
-    start = startMarch(start, toNode(start.nodes[0].id), army({ warrior: 30 }), T0, 'durgan')
-    start = startMarch(start, toBand(start.bands[0].id), army({ warrior: 35 }), T0)
+    start = startMarch(start, toCamp(camp.id), armyOf({ warrior: 30 }), T0, 'ysolde')
+    start = startMarch(start, toNode(start.nodes[0].id), armyOf({ warrior: 30 }), T0, 'durgan')
+    start = startMarch(start, toBand(start.bands[0].id), armyOf({ warrior: 35 }), T0)
     const end = T0 + 3 * HOUR
 
     const oneShot = advance(start, end)
@@ -870,32 +867,32 @@ function withHospital(game: GameState, level: number): GameState {
 
 describe('l’hôpital', () => {
   it('ses lits grandissent avec son niveau, et comptent les blessés qui attendent comme ceux en soins', () => {
-    const game = { ...withHospital(richGame(), 2), wounded: army({ warrior: 10 }) }
+    const game = { ...withHospital(richGame(), 2), wounded: armyOf({ warrior: 10 }) }
     expect(hospitalBeds(withHospital(game, 0))).toBe(0)
     expect(hospitalBeds(withHospital(game, 3))).toBeGreaterThan(hospitalBeds(game))
     expect(freeBeds(game)).toBe(hospitalBeds(game) - 10)
-    const healing = startHealing(game, army({ warrior: 4 }), T0)
+    const healing = startHealing(game, armyOf({ warrior: 4 }), T0)
     expect(freeBeds(healing)).toBe(hospitalBeds(game) - 10)
   })
 
   it('dehors aussi, une part des tombés d’une armée n’est que blessée : elle va à l’hôpital', () => {
     const { game, id } = withBand(withHospital(richGame({}, { warrior: 10 }), 1), nearCity(300), { troll: 200 }, 4, 'trolls')
-    const lost = runUntil(startMarch(game, toBand(id), army({ warrior: 10 }), T0), (s) => s.reports.length > 0)
+    const lost = runUntil(startMarch(game, toBand(id), armyOf({ warrior: 10 }), T0), (s) => s.reports.length > 0)
     const fallen = lost.reports[0].lost.warrior
     const hurt = Math.ceil(fallen * WOUNDED_SHARE)
     expect(fallen).toBeGreaterThan(0)
-    expect(lost.reports[0].wounded).toEqual(army({ warrior: hurt }))
-    expect(lost.wounded).toEqual(army({ warrior: hurt }))
+    expect(lost.reports[0].wounded).toEqual(armyOf({ warrior: hurt }))
+    expect(lost.wounded).toEqual(armyOf({ warrior: hurt }))
   })
 
   it('quand les lits manquent, les blessés se partagent ceux qui restent : les autres meurent', () => {
     const base = withHospital(richGame({}, { warrior: 9, archer: 9 }), 1)
     const beds = hospitalBeds(base)
-    const { game } = withRaid({ ...base, wounded: army({ rider: beds - 2 }) }, { troll: 500 }, RAID_SPEED, 4, 'trolls')
+    const { game } = withRaid({ ...base, wounded: armyOf({ rider: beds - 2 }) }, { troll: 500 }, RAID_SPEED, 4, 'trolls')
     const lost = runUntil(game, (s) => s.reports.length > 0)
-    expect(lost.reports[0].lost).toEqual(army({ warrior: 9, archer: 9 }))
-    expect(lost.reports[0].wounded).toEqual(army({ warrior: 1, archer: 1 }))
-    expect(lost.wounded).toEqual(army({ rider: beds - 2, warrior: 1, archer: 1 }))
+    expect(lost.reports[0].lost).toEqual(armyOf({ warrior: 9, archer: 9 }))
+    expect(lost.reports[0].wounded).toEqual(armyOf({ warrior: 1, archer: 1 }))
+    expect(lost.wounded).toEqual(armyOf({ rider: beds - 2, warrior: 1, archer: 1 }))
     expect(freeBeds(lost)).toBe(0)
   })
 
@@ -904,8 +901,8 @@ describe('l’hôpital', () => {
     expect(HEAL_COST_SHARE).toBeLessThan(1)
     expect(HEAL_TIME_SHARE).toBeGreaterThan(0)
     expect(HEAL_TIME_SHARE).toBeLessThan(1)
-    const game = { ...withHospital(richGame({ barracks: 1 }, { warrior: 2 }), 1), wounded: army({ warrior: 10, archer: 4 }) }
-    const troops = army({ warrior: 6, archer: 4 })
+    const game = { ...withHospital(richGame({ barracks: 1 }, { warrior: 2 }), 1), wounded: armyOf({ warrior: 10, archer: 4 }) }
+    const troops = armyOf({ warrior: 6, archer: 4 })
     expect(checkHealing(game, troops)).toEqual({ ok: true })
     const started = startHealing(game, troops, T0)
     const warrior = getUnit('warrior')
@@ -914,29 +911,29 @@ describe('l’hôpital', () => {
       const training = 6 * (warrior.cost[id] ?? 0) + 4 * (archer.cost[id] ?? 0)
       expect(game.resources[id] - started.resources[id]).toBe(training > 0 ? Math.ceil(training * HEAL_COST_SHARE - 1e-9) : 0)
     }
-    expect(started.wounded).toEqual(army({ warrior: 4 }))
+    expect(started.wounded).toEqual(armyOf({ warrior: 4 }))
     const duration = (trainingDuration(game, warrior, 6) + trainingDuration(game, archer, 4)) * HEAL_TIME_SHARE
     const endsAt = started.healing!.endsAt
     expect(endsAt - T0).toBe(Math.round(duration))
-    expect(advance(started, endsAt - 1).troops).toEqual(army({ warrior: 2 }))
+    expect(advance(started, endsAt - 1).troops).toEqual(armyOf({ warrior: 2 }))
     const healed = advance(started, endsAt)
     expect(healed.healing).toBeNull()
-    expect(healed.troops).toEqual(army({ warrior: 8, archer: 4 }))
+    expect(healed.troops).toEqual(armyOf({ warrior: 8, archer: 4 }))
   })
 
   it('on ne soigne que les blessés qu’on a, un groupe à la fois, et il faut l’hôpital', () => {
-    const game = { ...richGame(), wounded: army({ warrior: 3 }) }
-    expect(checkHealing(game, army({ warrior: 1 }))).toEqual({ ok: false, reason: 'Construis d’abord l’Hôpital' })
+    const game = { ...richGame(), wounded: armyOf({ warrior: 3 }) }
+    expect(checkHealing(game, armyOf({ warrior: 1 }))).toEqual({ ok: false, reason: 'Construis d’abord l’Hôpital' })
     const built = withHospital(game, 1)
-    expect(checkHealing(built, army({}))).toEqual({ ok: false, reason: 'Choisis les blessés à soigner' })
-    expect(checkHealing(built, army({ warrior: 4 }))).toEqual({ ok: false, reason: 'Tu n’as pas autant de blessés' })
-    expect(checkHealing(built, army({ warrior: -1 }))).toEqual({ ok: false, reason: 'Nombre de blessés invalide' })
-    const busy = startHealing(built, army({ warrior: 1 }), T0)
-    expect(checkHealing(busy, army({ warrior: 1 }))).toEqual({ ok: false, reason: 'Des blessés sont déjà en soins' })
+    expect(checkHealing(built, armyOf({}))).toEqual({ ok: false, reason: 'Choisis les blessés à soigner' })
+    expect(checkHealing(built, armyOf({ warrior: 4 }))).toEqual({ ok: false, reason: 'Tu n’as pas autant de blessés' })
+    expect(checkHealing(built, armyOf({ warrior: -1 }))).toEqual({ ok: false, reason: 'Nombre de blessés invalide' })
+    const busy = startHealing(built, armyOf({ warrior: 1 }), T0)
+    expect(checkHealing(busy, armyOf({ warrior: 1 }))).toEqual({ ok: false, reason: 'Des blessés sont déjà en soins' })
   })
 
   it('les blessés ne mangent pas : seules les troupes debout coûtent leur entretien', () => {
-    expect(upkeepPerHour({ ...richGame(), wounded: army({ warrior: 100 }) })).toBe(upkeepPerHour(richGame()))
+    expect(upkeepPerHour({ ...richGame(), wounded: armyOf({ warrior: 100 }) })).toBe(upkeepPerHour(richGame()))
   })
 
   it('d’un coup ou seconde par seconde, les blessés et leurs soins donnent le même résultat', () => {
@@ -953,7 +950,7 @@ describe('l’hôpital', () => {
     for (let t = end + 1000; t <= later; t += 1000) stepped = advance(stepped, t)
     stepped = advance(stepped, later)
     expectSameGame(advance(healing, later), stepped)
-    expect(stepped.wounded).toEqual(army({}))
+    expect(stepped.wounded).toEqual(armyOf({}))
   })
 })
 
@@ -1128,7 +1125,7 @@ describe('entraînement', () => {
 
     const last = Math.max(...game.trainings.map((t) => t.endsAt))
     const done = advance(game, last)
-    expect(done.troops).toEqual(army({ warrior: 10, archer: 5, mage: 2 }))
+    expect(done.troops).toEqual(armyOf({ warrior: 10, archer: 5, mage: 2 }))
     expect(done.trainings).toEqual([])
   })
 
@@ -1175,7 +1172,7 @@ describe('entraînement', () => {
     const firstRound = (monsters: Monsters) =>
       withoutLuck(() => {
         const { game, id } = withBand(richGame({}, { paladin: paladins }), nearCity(300), monsters)
-        const start = startMarch(game, toBand(id), army({ paladin: paladins }), T0)
+        const start = startMarch(game, toBand(id), armyOf({ paladin: paladins }), T0)
         return runUntil(start, (s) => s.reports.length > 0).reports[0].rounds[0]
       })
     // Le bonus contre leur famille, et ce que changent l'armure et l'esquive de chaque monstre.
@@ -1193,7 +1190,7 @@ describe('entraînement', () => {
 
 describe('entretien des troupes', () => {
   it('les troupes mangent de la nourriture chaque heure', () => {
-    const game = { ...newGame('humans', T0), troops: army({ warrior: 100 }) }
+    const game = { ...newGame('humans', T0), troops: armyOf({ warrior: 100 }) }
     expect(upkeepPerHour(game)).toBe(100 * getUnit('warrior').upkeepPerHour)
     const later = advance(game, T0 + HOUR)
     expect(later.resources.food).toBeCloseTo(
@@ -1203,7 +1200,7 @@ describe('entretien des troupes', () => {
 
   it('les troupes dehors mangent aussi', () => {
     const home = richGame({}, { warrior: 50 })
-    const away = startMarch(home, toCamp(campOf('wolfDen')), army({ warrior: 50 }), T0)
+    const away = startMarch(home, toCamp(campOf('wolfDen')), armyOf({ warrior: 50 }), T0)
     expect(upkeepPerHour(away)).toBe(upkeepPerHour(home))
   })
 
@@ -1226,7 +1223,7 @@ describe('entretien des troupes', () => {
     // Un adversaire assez fort pour que l'attaque compte à chaque manche (voir MIN_BATTLE_ROUNDS).
     const attack = (game: GameState) => {
       const { game: target, id } = withBand(game, nearCity(300), { troll: 2, goblin: 30, wolf: 15 }, 4, 'trolls')
-      const start = startMarch(target, toBand(id), army({ warrior: 60 }), T0)
+      const start = startMarch(target, toBand(id), armyOf({ warrior: 60 }), T0)
       return runUntil(start, (s) => s.reports.length > 0).reports[0]
     }
     const hungry = attack(withFood(0, { warrior: 2060 }))
@@ -1238,7 +1235,7 @@ describe('entretien des troupes', () => {
 
   it('une bataille affamée donne le même résultat d’un coup ou seconde par seconde', () => {
     // Les réserves s'épuisent pendant la marche : l'armée arrive affamée.
-    const start = startMarch(withFood(50, { warrior: 2060 }), toCamp(campOf('goblinCamp')), army({ warrior: 60 }), T0)
+    const start = startMarch(withFood(50, { warrior: 2060 }), toCamp(campOf('goblinCamp')), armyOf({ warrior: 60 }), T0)
     const end = T0 + 10 * 60 * 1000
     const oneShot = advance(start, end)
     let stepped = start
@@ -1251,34 +1248,34 @@ describe('entretien des troupes', () => {
 
   it('on peut renvoyer des troupes pour réduire l’entretien', () => {
     const game = richGame({}, { warrior: 100, archer: 20 })
-    const after = dismissTroops(game, army({ warrior: 40 }), T0)
-    expect(after.troops).toEqual(army({ warrior: 60, archer: 20 }))
+    const after = dismissTroops(game, armyOf({ warrior: 40 }), T0)
+    expect(after.troops).toEqual(armyOf({ warrior: 60, archer: 20 }))
     expect(upkeepPerHour(after)).toBeLessThan(upkeepPerHour(game))
-    expect(checkDismiss(game, army({ archer: 21 })).ok).toBe(false)
-    expect(checkDismiss(game, army({})).ok).toBe(false)
+    expect(checkDismiss(game, armyOf({ archer: 21 })).ok).toBe(false)
+    expect(checkDismiss(game, armyOf({})).ok).toBe(false)
   })
 })
 
 describe('les armées dehors', () => {
   it('une armée sort de la cité, marche jusqu’à l’endroit choisi, puis attend un ordre', () => {
     const spot = nearCity(200)
-    const start = startMarch(richGame({}, { warrior: 10 }), toPoint(spot), army({ warrior: 10 }), T0)
+    const start = startMarch(richGame({}, { warrior: 10 }), toPoint(spot), armyOf({ warrior: 10 }), T0)
     expect(start.troops.warrior).toBe(0)
-    expect(start.armies[0]).toMatchObject({ status: 'marching', position: CITY, troops: army({ warrior: 10 }) })
+    expect(start.armies[0]).toMatchObject({ status: 'marching', position: CITY, troops: armyOf({ warrior: 10 }) })
     const march = marchDuration(start, CITY, spot)
     expect(distance(advance(start, T0 + march / 2).armies[0].position, CITY)).toBeCloseTo(100)
     expect(advance(start, T0 + march + 1000).armies[0]).toMatchObject({ status: 'idle', order: null, position: spot })
   })
 
   it('rappelée, l’armée rentre à la cité et ses troupes retrouvent la caserne', () => {
-    let game = startMarch(richGame({}, { warrior: 10 }), toPoint(nearCity(200)), army({ warrior: 10 }), T0)
+    let game = startMarch(richGame({}, { warrior: 10 }), toPoint(nearCity(200)), armyOf({ warrior: 10 }), T0)
     game = orderArmy(game, game.armies[0].id, CITY_TARGET, T0 + 5000)
     const home = runUntil(game, (s) => s.armies.length === 0)
     expect(home.troops.warrior).toBe(10)
   })
 
   it('on peut changer l’ordre d’une armée en pleine marche', () => {
-    let game = startMarch(richGame({}, { warrior: 10 }), toPoint(nearCity(300)), army({ warrior: 10 }), T0)
+    let game = startMarch(richGame({}, { warrior: 10 }), toPoint(nearCity(300)), armyOf({ warrior: 10 }), T0)
     game = advance(game, T0 + 10_000)
     game = orderArmy(game, game.armies[0].id, toPoint(nearCity(-300)), T0 + 10_000)
     const arrived = runUntil(game, (s) => s.armies[0].status === 'idle')
@@ -1286,17 +1283,17 @@ describe('les armées dehors', () => {
   })
 
   it('sans Commandement, une seule armée dehors ; le Commandement en permet davantage', () => {
-    const single = startMarch(richGame({}, { warrior: 20 }), toCamp(campOf('wolfDen')), army({ warrior: 10 }), T0)
-    expect(checkMarch(single, toCamp(campOf('goblinCamp')), army({ warrior: 10 }))).toEqual({
+    const single = startMarch(richGame({}, { warrior: 20 }), toCamp(campOf('wolfDen')), armyOf({ warrior: 10 }), T0)
+    expect(checkMarch(single, toCamp(campOf('goblinCamp')), armyOf({ warrior: 10 }))).toEqual({
       ok: false,
       reason: 'Ton armée est déjà dehors',
     })
     let game = withTechs(richGame({}, { warrior: 90 }), { command: 2 })
     expect(maxArmies(game)).toBe(3)
     for (const camp of ['wolfDen', 'goblinCamp', 'hauntedRuins'] as const) {
-      game = startMarch(game, toCamp(campOf(camp)), army({ warrior: 20 }), T0)
+      game = startMarch(game, toCamp(campOf(camp)), armyOf({ warrior: 20 }), T0)
     }
-    expect(checkMarch(game, toCamp(campOf('trollLair')), army({ warrior: 10 }))).toEqual({
+    expect(checkMarch(game, toCamp(campOf('trollLair')), armyOf({ warrior: 10 }))).toEqual({
       ok: false,
       reason: 'Tes 3 armées sont déjà dehors',
     })
@@ -1304,11 +1301,11 @@ describe('les armées dehors', () => {
 
   it('vérifie les troupes, les cibles et les ordres', () => {
     const game = richGame({}, { warrior: 5 })
-    expect(checkMarch(game, toCamp(campOf('wolfDen')), army({ warrior: 6 })).ok).toBe(false)
-    expect(checkMarch(game, toCamp(campOf('wolfDen')), army({})).ok).toBe(false)
-    expect(checkMarch(game, CITY_TARGET, army({ warrior: 1 })).ok).toBe(false)
-    expect(checkMarch(game, { type: 'point', x: -5, y: 10 }, army({ warrior: 1 })).ok).toBe(false)
-    expect(checkMarch(game, toBand(99), army({ warrior: 1 }))).toEqual({ ok: false, reason: 'Cette bande n’est plus là' })
+    expect(checkMarch(game, toCamp(campOf('wolfDen')), armyOf({ warrior: 6 })).ok).toBe(false)
+    expect(checkMarch(game, toCamp(campOf('wolfDen')), armyOf({})).ok).toBe(false)
+    expect(checkMarch(game, CITY_TARGET, armyOf({ warrior: 1 })).ok).toBe(false)
+    expect(checkMarch(game, { type: 'point', x: -5, y: 10 }, armyOf({ warrior: 1 })).ok).toBe(false)
+    expect(checkMarch(game, toBand(99), armyOf({ warrior: 1 }))).toEqual({ ok: false, reason: 'Cette bande n’est plus là' })
     expect(checkOrder(game, 99, CITY_TARGET)).toEqual({ ok: false, reason: 'Cette armée n’est plus dehors' })
   })
 
@@ -1317,7 +1314,7 @@ describe('les armées dehors', () => {
   })
 
   it('une armée qui attend au calme ne coûte rien à faire avancer, même une semaine', () => {
-    const start = startMarch(richGame({}, { warrior: 10 }), toPoint(nearCity(150)), army({ warrior: 10 }), T0)
+    const start = startMarch(richGame({}, { warrior: 10 }), toPoint(nearCity(150)), armyOf({ warrior: 10 }), T0)
     const parked = runUntil(start, (s) => s.armies[0].status === 'idle')
     const later = advance(parked, parked.updatedAt + 7 * 24 * HOUR)
     expect(later.armies).toEqual(parked.armies)
@@ -1328,7 +1325,7 @@ describe('les armées dehors', () => {
 
 describe('les batailles', () => {
   it('même face à une armée écrasante, une bataille dure au moins MIN_BATTLE_ROUNDS manches', () => {
-    const start = startMarch(richGame({}, { warrior: 1000 }), toCamp(campOf('wolfDen')), army({ warrior: 1000 }), T0)
+    const start = startMarch(richGame({}, { warrior: 1000 }), toCamp(campOf('wolfDen')), armyOf({ warrior: 1000 }), T0)
     const report = runUntil(start, (s) => s.reports.length > 0).reports[0]
     expect(report.outcome).toBe('victory')
     expect(report.rounds.length).toBeGreaterThanOrEqual(MIN_BATTLE_ROUNDS)
@@ -1342,7 +1339,7 @@ describe('les batailles', () => {
   it('quand les deux camps tombent dans la même manche, la bande est vaincue, mais personne ne rapporte le butin', () => {
     // Des Guerriers contre des gobelins : aussi rapides, ils frappent dans le même temps de la manche.
     const { game, id } = withBand(richGame({}, { warrior: 2 }), nearCity(300), { goblin: 3 }, 1, 'goblins')
-    const fighting = runUntil(quiet(startMarch(game, toBand(id), army({ warrior: 2 }), T0)), (s) => s.battles.length > 0)
+    const fighting = runUntil(quiet(startMarch(game, toBand(id), armyOf({ warrior: 2 }), T0)), (s) => s.battles.length > 0)
     const end = withoutLuck(() => runUntil(lastBreath(fighting), (s) => s.reports.length > 0))
     expect(end.reports[0]).toMatchObject({ outcome: 'victory', loot: {}, lost: { warrior: 2 }, enemyLost: { goblin: 1 } })
     expect(end.bands).toEqual([])
@@ -1362,18 +1359,18 @@ describe('les batailles', () => {
   })
 
   it('un camp vaincu disparaît : on ne peut plus le viser', () => {
-    const start = startMarch(richGame({}, { warrior: 1000 }), toCamp(campOf('wolfDen')), army({ warrior: 1000 }), T0)
+    const start = startMarch(richGame({}, { warrior: 1000 }), toCamp(campOf('wolfDen')), armyOf({ warrior: 1000 }), T0)
     const won = runUntil(start, (s) => s.reports.length > 0)
     expect(won.reports[0].outcome).toBe('victory')
     expect(getCamp(won, campOf('wolfDen'))).toBeUndefined()
     expect(won.camps.map((camp) => camp.id)).toEqual(TEST_CAMPS.filter((camp) => camp.kind !== 'wolfDen').map((camp) => camp.id))
     const gone = { ok: false, reason: 'Ce camp n’est plus là' }
-    expect(checkMarch(won, toCamp(campOf('wolfDen')), army({ warrior: 10 }))).toEqual(gone)
+    expect(checkMarch(won, toCamp(campOf('wolfDen')), armyOf({ warrior: 10 }))).toEqual(gone)
     expect(checkOrder(won, won.armies[0].id, toCamp(campOf('wolfDen')))).toEqual(gone)
   })
 
   it('une armée qui arrive à un camp vaincu entre-temps attend sur place', () => {
-    const start = startMarch(richGame({}, { warrior: 50 }), toCamp(campOf('wolfDen')), army({ warrior: 50 }), T0)
+    const start = startMarch(richGame({}, { warrior: 50 }), toCamp(campOf('wolfDen')), armyOf({ warrior: 50 }), T0)
     // D'autres armées l'ont vaincu pendant la marche.
     const emptied: GameState = { ...start, camps: start.camps.filter((camp) => camp.id !== campOf('wolfDen')) }
     const arrived = runUntil(emptied, (s) => s.armies[0].status === 'idle')
@@ -1382,18 +1379,18 @@ describe('les batailles', () => {
   })
 
   it('en mode d’essai, « Terminer » achève tout de suite chantiers, recherche, entraînements, soins et éclosion', () => {
-    const base = { ...richGame({ castle: 5, barracks: 2, academy: 1, dragonRoost: 1, hospital: 1 }), wounded: army({ archer: 4 }) }
+    const base = { ...richGame({ castle: 5, barracks: 2, academy: 1, dragonRoost: 1, hospital: 1 }), wounded: armyOf({ archer: 4 }) }
     let game = startUpgrade(base, 'farm', T0)
     game = startResearch(game, 'forge', T0)
     game = startTraining(game, 'warrior', 10, T0)
-    game = startHealing(game, army({ archer: 4 }), T0)
+    game = startHealing(game, armyOf({ archer: 4 }), T0)
     game = { ...game, dragon: { stage: 'egg', hatchAt: null, xp: 0, restUntil: null, nature: null } }
     game = hatchEgg(game, T0)
     expect(checkFinish(game)).toEqual({ ok: false, reason: 'Seulement en mode d’essai' })
     const done = finishNow({ ...game, trial: true }, T0 + 1000)
     expect(done.levels.farm).toBe(base.levels.farm + 1)
     expect(done.techs.forge).toBe(1)
-    expect(done.troops).toEqual(army({ ...base.troops, warrior: base.troops.warrior + 10, archer: base.troops.archer + 4 }))
+    expect(done.troops).toEqual(armyOf({ ...base.troops, warrior: base.troops.warrior + 10, archer: base.troops.archer + 4 }))
     expect(done).toMatchObject({ constructions: [], trainings: [], research: null, healing: null, updatedAt: T0 + 1000 })
     expect(done.dragon?.stage).toBe('grown')
     expect(checkFinish(done)).toEqual({ ok: false, reason: 'Rien n’est en cours' })
@@ -1402,7 +1399,7 @@ describe('les batailles', () => {
   it('le mode d’essai rend les troupes du joueur bien plus fortes', () => {
     const firstRound = (trial: boolean) => {
       const target = withBand({ ...richGame({}, { warrior: 50 }), trial }, nearCity(300), { goblin: 2000 })
-      const start = startMarch(target.game, toBand(target.id), army({ warrior: 50 }), T0)
+      const start = startMarch(target.game, toBand(target.id), armyOf({ warrior: 50 }), T0)
       return allyIn(runUntil(start, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!
     }
     const normal = firstRound(false)
@@ -1413,9 +1410,9 @@ describe('les batailles', () => {
 
   it('une armée ne rapporte que le butin qu’elle peut porter', () => {
     // Une armée bien plus forte que la tanière : elle ne perd presque personne, donc presque pas de place.
-    const start = startMarch(richGame({}, { warrior: 1000 }), toCamp(campOf('wolfDen')), army({ warrior: 1000 }), T0)
+    const start = startMarch(richGame({}, { warrior: 1000 }), toCamp(campOf('wolfDen')), armyOf({ warrior: 1000 }), T0)
     // Elle porte déjà presque tout ce qu'elle peut : il ne lui reste de la place que pour 600 ressources.
-    const capacity = carryCapacity(start, army({ warrior: 1000 }))
+    const capacity = carryCapacity(start, armyOf({ warrior: 1000 }))
     const loaded = { ...start, armies: start.armies.map((a) => ({ ...a, load: { stone: capacity - 600 } })) }
     const won = runUntil(loaded, (s) => s.reports.length > 0)
     const report = won.reports[0]
@@ -1429,7 +1426,7 @@ describe('les batailles', () => {
 
   it('une armée qui se bat ne peut pas reprendre aussitôt le même combat', () => {
     const { game, id } = withBand(richGame({}, { warrior: 50 }), nearCity(300), { goblin: 2000 })
-    const fighting = runUntil(startMarch(game, toBand(id), army({ warrior: 50 }), T0), (s) => s.battles.length > 0)
+    const fighting = runUntil(startMarch(game, toBand(id), armyOf({ warrior: 50 }), T0), (s) => s.battles.length > 0)
     const armyId = fighting.armies[0].id
     expect(checkOrder(fighting, armyId, toBand(id))).toEqual({ ok: false, reason: 'Ton armée combat déjà cette cible' })
     expect(checkOrder(fighting, armyId, CITY_TARGET)).toEqual({ ok: true })
@@ -1442,7 +1439,7 @@ describe('les batailles', () => {
   })
 
   it('dit la vie qui reste à chaque camp', () => {
-    const start = startMarch(richGame({}, { warrior: 30 }), toCamp(campOf('wolfDen')), army({ warrior: 30 }), T0)
+    const start = startMarch(richGame({}, { warrior: 30 }), toCamp(campOf('wolfDen')), armyOf({ warrior: 30 }), T0)
     const fighting = runUntil(start, (s) => (allyIn(s)?.rounds.length ?? 0) === 2)
     const ally = allyIn(fighting)!
     const own = fighterHealth(ally)
@@ -1458,7 +1455,7 @@ describe('les batailles', () => {
 
   it('une bataille dure un moment : une manche toutes les quelques secondes', () => {
     const den = testCamp(campOf('wolfDen'))
-    const start = startMarch(richGame({}, { warrior: 30 }), toCamp(campOf('wolfDen')), army({ warrior: 30 }), T0)
+    const start = startMarch(richGame({}, { warrior: 30 }), toCamp(campOf('wolfDen')), armyOf({ warrior: 30 }), T0)
     const fighting = runUntil(start, (s) => s.battles.length > 0)
     expect(fighting.armies[0]).toMatchObject({ status: 'fighting', position: den.position })
     const done = runUntil(fighting, (s) => s.battles.length === 0)
@@ -1470,7 +1467,7 @@ describe('les batailles', () => {
   it('victorieuse, l’armée reste sur place avec le butin, puis le rapporte à la cité', () => {
     const den = testCamp(campOf('wolfDen'))
     const loot = foeLoot(campFoe(den))
-    const start = startMarch(richGame({}, { warrior: 1000 }), toCamp(campOf('wolfDen')), army({ warrior: 1000 }), T0)
+    const start = startMarch(richGame({}, { warrior: 1000 }), toCamp(campOf('wolfDen')), armyOf({ warrior: 1000 }), T0)
     const won = runUntil(start, (s) => s.reports.length > 0)
     expect(won.reports[0]).toMatchObject({ foe: campFoe(den), outcome: 'victory', ambush: false, loot: loot })
     expect(won.armies[0]).toMatchObject({ status: 'idle', order: null, position: den.position, load: loot })
@@ -1486,7 +1483,7 @@ describe('les batailles', () => {
   })
 
   it('le journal raconte chaque manche', () => {
-    const troops = army({ warrior: 20, archer: 10 })
+    const troops = armyOf({ warrior: 20, archer: 10 })
     const start = startMarch(richGame({}, troops), toCamp(campOf('goblinCamp')), troops, T0)
     const report = runUntil(start, (s) => s.reports.length > 0).reports[0]
     expect(report.enemies).toEqual(campDefenders(testCamp(campOf('goblinCamp'))))
@@ -1502,7 +1499,7 @@ describe('les batailles', () => {
 
   it('un camp est d’une sorte, qui donne ses défenseurs et son butin ; sa victoire compte pour sa sorte', () => {
     const lair = testCamp(campOf('trollLair'))
-    const start = startMarch(richGame({}, { warrior: 1000 }), toCamp(lair.id), army({ warrior: 1000 }), T0)
+    const start = startMarch(richGame({}, { warrior: 1000 }), toCamp(lair.id), armyOf({ warrior: 1000 }), T0)
     // Ses défenseurs n'ont plus qu'un souffle de vie : l'armée l'emporte.
     const won = runUntil(foeBreath(runUntil(start, (s) => s.battles.length > 0)), (s) => s.reports.length > 0)
     expect(won.reports[0]).toMatchObject({
@@ -1520,7 +1517,7 @@ describe('les batailles', () => {
   })
 
   it('à bout de moral, une armée vaincue fuit : elle rentre à la cité avec ses survivants', () => {
-    const start = startMarch(richGame({}, { archer: 20 }), toCamp(campOf('trollLair')), army({ archer: 20 }), T0)
+    const start = startMarch(richGame({}, { archer: 20 }), toCamp(campOf('trollLair')), armyOf({ archer: 20 }), T0)
     const fled = runUntil(start, (s) => s.reports.length > 0)
     const report = fled.reports[0]
     expect(report).toMatchObject({ outcome: 'retreat', routed: true })
@@ -1533,7 +1530,7 @@ describe('les batailles', () => {
   })
 
   it('une armée anéantie disparaît, sans butin', () => {
-    const start = startMarch(richGame({}, { archer: 1 }), toCamp(campOf('trollLair')), army({ archer: 1 }), T0)
+    const start = startMarch(richGame({}, { archer: 1 }), toCamp(campOf('trollLair')), armyOf({ archer: 1 }), T0)
     const fighting = runUntil(start, (s) => s.battles.length > 0)
     const after = withoutLuck(() => runUntil(allyBreath(fighting), (s) => s.reports.length > 0))
     expect(after.armies).toEqual([])
@@ -1543,7 +1540,7 @@ describe('les batailles', () => {
 
   it('on peut battre en retraite pendant la bataille', () => {
     const { game, id } = withBand(richGame({}, { warrior: 200 }), nearCity(350), { goblin: 400 }, 3, 'goblins')
-    const start = startMarch(game, toBand(id), army({ warrior: 200 }), T0)
+    const start = startMarch(game, toBand(id), armyOf({ warrior: 200 }), T0)
     // Elle se retire dès que la bande a perdu des monstres.
     const fighting = runUntil(start, (s) => (s.battles[0]?.foes[0]?.taken ?? 0) > 0 && total(foeSurvivors(foeIn(s)!)) < 400)
     const rounds = allyIn(fighting)!.rounds.length
@@ -1568,7 +1565,7 @@ describe('la place de la cité', () => {
     const city = { x: CITY.x + 300, y: CITY.y + 100 }
     const game: GameState = { ...richGame({ castle: RAID_CASTLE_LEVEL }, { warrior: 10 }), city, nextRaidAt: T0 + 1000 }
     const point = { x: city.x + 200, y: city.y }
-    const marched = startMarch(game, toPoint(point), army({ warrior: 10 }), T0)
+    const marched = startMarch(game, toPoint(point), armyOf({ warrior: 10 }), T0)
     expect(marched.armies[0].position).toEqual(city)
     const raided = advance(marched, T0 + 1000)
     const raid = raided.bands.find((band) => band.raid)!
@@ -1596,12 +1593,12 @@ describe('la place de la cité', () => {
   it('une cité qui change de place y rentre avec ses armées, leur mana et leur chargement ; la carte change avec elle', () => {
     // Une armée attend dehors avec ce qu'elle a ramassé, ses mages à bout de mana ; cinq mages, reposés, gardent la cité.
     const { game } = withBand(richGame({}, { warrior: 30, mage: 15 }), nearCity(-400), { wolf: 2 })
-    const out = placeArmy(startMarch(game, toPoint(nearCity(300)), army({ warrior: 20, mage: 10 }), T0), nearCity(300))
+    const out = placeArmy(startMarch(game, toPoint(nearCity(300)), armyOf({ warrior: 20, mage: 10 }), T0), nearCity(300))
     const tired = { ...out, armies: [{ ...out.armies[0], load: { wood: 500 }, mana: { points: { mage: 0 }, at: T0 } }] }
     const moved = relocateCity(tired, elsewhere)
     expect(moved.city).toEqual(elsewhere)
     expect(moved.armies).toEqual([])
-    expect(moved.troops).toEqual(army({ warrior: 30, mage: 15 }))
+    expect(moved.troops).toEqual(armyOf({ warrior: 30, mage: 15 }))
     expect(moved.resources.wood).toBe(tired.resources.wood + 500)
     // Ses mages partagent leur mana avec ceux de la garnison : un tiers du plein.
     expect(manaAt(moved.garrisonMana, 'mage', T0)).toBeCloseTo(MANA_MAX / 3)
@@ -1614,7 +1611,7 @@ describe('la place de la cité', () => {
     expect(moved.levels).toEqual(tired.levels)
     expect(moved.heroes).toEqual(tired.heroes)
     // Et la partie continue là-bas : une armée en part et y rentre.
-    const marched = startMarch(moved, toPoint({ x: elsewhere.x + 150, y: elsewhere.y }), army({ warrior: 5 }), T0)
+    const marched = startMarch(moved, toPoint({ x: elsewhere.x + 150, y: elsewhere.y }), armyOf({ warrior: 5 }), T0)
     expect(marched.armies[0].position).toEqual(elsewhere)
   })
 
@@ -1624,7 +1621,7 @@ describe('la place de la cité', () => {
     expect(() => teleportCity(game, elsewhere, T0)).toThrow()
     const stoned = { ...game, travelStones: 2 }
     expect(checkTeleport(stoned)).toEqual({ ok: true })
-    const out = startMarch(stoned, toPoint(nearCity(200)), army({ warrior: 5 }), T0)
+    const out = startMarch(stoned, toPoint(nearCity(200)), armyOf({ warrior: 5 }), T0)
     expect(checkTeleport(out)).toEqual({ ok: false, reason: 'Tes armées doivent d’abord rentrer à la cité' })
     // Un raid assiège la cité : on ne part pas.
     const { game: raided } = withRaid(stoned, { wolf: 3 }, 1)
@@ -1651,7 +1648,7 @@ describe('les zones d’activité', () => {
     const lost = withBand(near.game, east(1400, 300), { wolf: 2 })
     const aimed = withBand(lost.game, east(1400, -300), { wolf: 2 })
     expect(distance(CITY, east(1400, 300))).toBeGreaterThan(CITY_ACTIVITY_RADIUS + ACTIVITY_MARGIN)
-    const start = startMarch(aimed.game, toBand(aimed.id), army({ warrior: 10 }), T0)
+    const start = startMarch(aimed.game, toBand(aimed.id), armyOf({ warrior: 10 }), T0)
     const later = advance(start, start.nextBandAt!)
     const ids = later.bands.map((band) => band.id)
     expect(ids).toContain(near.id)
@@ -1663,7 +1660,7 @@ describe('les zones d’activité', () => {
     const game = richGame({}, { warrior: 10 })
     const node = (id: number, position: Point): ResourceNode => ({ id, resource: 'wood', level: 1, position, remaining: 1000 })
     const nodes = [node(900, east(-200, 300)), node(901, east(1400, 300)), node(902, east(1400, -300))]
-    const start = startMarch({ ...game, nodes }, toNode(902), army({ warrior: 10 }), T0)
+    const start = startMarch({ ...game, nodes }, toNode(902), armyOf({ warrior: 10 }), T0)
     const later = advance(start, start.nextNodeAt!)
     const ids = later.nodes.map((n) => n.id)
     expect(ids).toEqual(expect.arrayContaining([900, 902]))
@@ -1671,7 +1668,7 @@ describe('les zones d’activité', () => {
   })
 
   it('autour d’une armée partie loin de la cité, des bandes et des gisements apparaissent', () => {
-    const start = placeArmy(startMarch(richGame({}, { warrior: 10 }), toPoint(east(200)), army({ warrior: 10 }), T0), far)
+    const start = placeArmy(startMarch(richGame({}, { warrior: 10 }), toPoint(east(200)), armyOf({ warrior: 10 }), T0), far)
     expect(distance(CITY, far)).toBeGreaterThan(CITY_ACTIVITY_RADIUS)
     const later = advance(start, Math.max(start.nextBandAt!, start.nextNodeAt!))
     // La zone de l'armée, encore vide, passe avant celle de la cité.
@@ -1694,7 +1691,7 @@ describe('les zones d’activité', () => {
     const full = advance(game, T0 + 1000 + (MAX_BANDS - 1) * BAND_SPAWN_SECONDS * 1000)
     expect(patrols(full)).toHaveLength(MAX_BANDS)
     expect(full.nextBandAt).toBeNull()
-    const out = startMarch({ ...full, troops: army({ warrior: 10 }) }, toPoint(nearCity(150)), army({ warrior: 10 }), full.updatedAt)
+    const out = startMarch({ ...full, troops: armyOf({ warrior: 10 }) }, toPoint(nearCity(150)), armyOf({ warrior: 10 }), full.updatedAt)
     expect(out.nextBandAt).not.toBeNull()
     const waiting = advance(out, out.nextBandAt!)
     expect(waiting.nextBandAt).toBe(out.nextBandAt! + BAND_SPAWN_SECONDS * 1000)
@@ -1703,7 +1700,7 @@ describe('les zones d’activité', () => {
   })
 
   it('donne le même résultat d’un coup ou seconde par seconde, quand une armée s’éloigne', () => {
-    const start = startMarch(richGame({}, { warrior: 300 }), toPoint(east(1450)), army({ warrior: 300 }), T0)
+    const start = startMarch(richGame({}, { warrior: 300 }), toPoint(east(1450)), armyOf({ warrior: 300 }), T0)
     const end = T0 + 6 * 60_000
     let stepped = start
     for (let t = T0 + 1000; t <= end; t += 1000) stepped = advance(stepped, t)
@@ -1802,7 +1799,7 @@ describe('les bandes de monstres', () => {
     // L'armée va attendre sur la ronde de la bande : la bande l'attaque en passant.
     const home = nearCity(350)
     const { game } = withBand(richGame({}, { warrior: 500 }), home, { wolf: 2 })
-    const start = startMarch(game, toPoint({ x: home.x, y: home.y + PATROL_RADIUS }), army({ warrior: 500 }), T0)
+    const start = startMarch(game, toPoint({ x: home.x, y: home.y + PATROL_RADIUS }), armyOf({ warrior: 500 }), T0)
     const attacked = runUntil(start, (s) => s.reports.length > 0)
     expect(attacked.reports[0]).toMatchObject({
       ambush: true,
@@ -1818,7 +1815,7 @@ describe('les bandes de monstres', () => {
     // La ronde de la bande croise la route, et sa zone d'aggro (niveau 2) est plus large que la ronde.
     const { game } = withBand(richGame({}, { warrior: 500 }), nearCity(250), { wolf: 2 }, 2)
     const goal = nearCity(600)
-    const won = runUntil(startMarch(game, toPoint(goal), army({ warrior: 500 }), T0), (s) => s.reports.length > 0)
+    const won = runUntil(startMarch(game, toPoint(goal), armyOf({ warrior: 500 }), T0), (s) => s.reports.length > 0)
     expect(won.reports[0]).toMatchObject({ ambush: true, outcome: 'victory' })
     expect(won.armies[0]).toMatchObject({ status: 'marching', order: toPoint(goal) })
     const arrived = runUntil(won, (s) => s.armies[0].status === 'idle')
@@ -1828,7 +1825,7 @@ describe('les bandes de monstres', () => {
   it('une armée envoyée contre une bande la poursuit, l’attaque, et une autre bande viendra', () => {
     const { game, id } = withBand(richGame({}, { warrior: 500 }), nearCity(400), { goblin: 3 }, 2, 'goblins')
     expect(game.nextBandAt).toBeNull()
-    const start = startMarch(game, toBand(id), army({ warrior: 500 }), T0)
+    const start = startMarch(game, toBand(id), armyOf({ warrior: 500 }), T0)
     // La carte n'attendait plus de bande ; l'armée qui sort peut s'éloigner : les apparitions reprennent.
     expect(start.nextBandAt).toBe(T0 + BAND_SPAWN_SECONDS * 1000)
     const won = runUntil(start, (s) => s.reports.length > 0)
@@ -1842,7 +1839,7 @@ describe('les bandes de monstres', () => {
     // Attaquée sur sa ronde, elle la reprend aussitôt.
     const home = nearCity(350)
     const { game, id } = withBand(richGame({}, { archer: 1 }), home, { troll: 5 }, 3, 'trolls')
-    const start = startMarch(game, toPoint(nearCity(100)), army({ archer: 1 }), T0)
+    const start = startMarch(game, toPoint(nearCity(100)), armyOf({ archer: 1 }), T0)
     const placed: GameState = {
       ...start,
       armies: [{ ...start.armies[0], position: { x: home.x, y: home.y - PATROL_RADIUS - 20 }, order: null, status: 'idle' }],
@@ -1855,7 +1852,7 @@ describe('les bandes de monstres', () => {
 
   it('une bande qui avait poursuivi l’armée regagne sa ronde après la bataille', () => {
     const { game, id } = withBand(richGame({}, { archer: 1 }), nearCity(350), { troll: 5 }, 3, 'trolls')
-    const after = runUntil(startMarch(game, toBand(id), army({ archer: 1 }), T0), (s) => s.reports.length > 0)
+    const after = runUntil(startMarch(game, toBand(id), armyOf({ archer: 1 }), T0), (s) => s.reports.length > 0)
     expect(after.reports[0]).toMatchObject({ outcome: 'retreat', routed: true })
     expect(after.bands[0]).toMatchObject({ id, since: null, chase: { army: null } })
     const back = runUntil(after, (s) => s.bands[0].chase === null)
@@ -1867,7 +1864,7 @@ describe('les bandes de monstres', () => {
     const spot = bandSpotsNear(CITY, CITY_ACTIVITY_RADIUS).filter((p) => distance(p, CITY) >= CITY_SPOT_CLEAR)[0]
     for (let seed = 1; seed <= 60; seed++) {
       let game: GameState = { ...richGame({}, { warrior: 10 }), seed }
-      game = quiet(startMarch(game, toPoint({ x: spot.x, y: spot.y + 40 }), army({ warrior: 10 }), T0))
+      game = quiet(startMarch(game, toPoint({ x: spot.x, y: spot.y + 40 }), armyOf({ warrior: 10 }), T0))
       game = runUntil(game, (s) => s.armies[0].status === 'idle')
       const later = advance({ ...game, nextBandAt: game.updatedAt + 1000 }, game.updatedAt + 1000)
       expect(later.bands).toHaveLength(1)
@@ -1900,7 +1897,7 @@ describe('les gisements de ressources', () => {
   })
 
   it('une armée récolte jusqu’à ne plus rien pouvoir porter, puis rentre seule à la cité', () => {
-    const troops = army({ warrior: 10 })
+    const troops = armyOf({ warrior: 10 })
     const { game, id } = withNode(richGame({}, troops), nearCity(200), 'wood', 1e6)
     const start = startMarch(game, toNode(id), troops, T0)
     const gathering = runUntil(start, (s) => s.armies[0]?.status === 'gathering')
@@ -1914,7 +1911,7 @@ describe('les gisements de ressources', () => {
   })
 
   it('rappelée en pleine récolte, l’armée rapporte ce qu’elle a déjà ramassé', () => {
-    const troops = army({ warrior: 10 })
+    const troops = armyOf({ warrior: 10 })
     const { game, id } = withNode(richGame({}, troops), nearCity(200), 'stone', 1e6)
     const gathering = runUntil(startMarch(game, toNode(id), troops, T0), (s) => s.armies[0]?.status === 'gathering')
     const busy = advance(gathering, gathering.updatedAt + 10_000)
@@ -1928,7 +1925,7 @@ describe('les gisements de ressources', () => {
 
   it('un gisement épuisé disparaît, et un autre viendra le remplacer', () => {
     const { game, id } = withNode(richGame({}, { warrior: 50 }), nearCity(200), 'food', 30)
-    const exhausted = runUntil(startMarch(game, toNode(id), army({ warrior: 50 }), T0), (s) => s.nodes.length === 0)
+    const exhausted = runUntil(startMarch(game, toNode(id), armyOf({ warrior: 50 }), T0), (s) => s.nodes.length === 0)
     expect(exhausted.armies[0].order).toEqual(CITY_TARGET)
     expect(exhausted.armies[0].load.food).toBeCloseTo(30)
     expect(exhausted.nextNodeAt).not.toBeNull()
@@ -1936,12 +1933,12 @@ describe('les gisements de ressources', () => {
 
   it('une seule armée à la fois récolte un gisement', () => {
     const { game, id } = withNode(withTechs(richGame({}, { warrior: 20 }), { command: 1 }), nearCity(200), 'gold', 500)
-    const sent = startMarch(game, toNode(id), army({ warrior: 10 }), T0)
-    expect(checkMarch(sent, toNode(id), army({ warrior: 10 }))).toEqual({
+    const sent = startMarch(game, toNode(id), armyOf({ warrior: 10 }), T0)
+    expect(checkMarch(sent, toNode(id), armyOf({ warrior: 10 }))).toEqual({
       ok: false,
       reason: 'Une de tes armées récolte déjà ici',
     })
-    expect(checkMarch(sent, toNode(id + 99), army({ warrior: 10 }))).toEqual({
+    expect(checkMarch(sent, toNode(id + 99), armyOf({ warrior: 10 }))).toEqual({
       ok: false,
       reason: 'Ce gisement est épuisé',
     })
@@ -1992,7 +1989,7 @@ describe('les camps de monstres', () => {
   it('un camp vaincu disparaît, et un autre s’installe ailleurs plus tard', () => {
     const den: Camp = { ...testCamp(campOf('wolfDen')) }
     const game: GameState = { ...richGame({}, { warrior: 1000 }), camps: [den] }
-    const start = startMarch(game, toCamp(den.id), army({ warrior: 1000 }), T0)
+    const start = startMarch(game, toCamp(den.id), armyOf({ warrior: 1000 }), T0)
     // Une armée dehors : un camp pourra venir dans CAMP_SPAWN_SECONDS.
     expect(start.nextCampAt).toBe(T0 + CAMP_SPAWN_SECONDS * 1000)
     const won = runUntil(start, (s) => s.reports.length > 0)
@@ -2092,7 +2089,7 @@ describe('les raids et la défense de la cité', () => {
     expect(waiting.tickedAt).toBe(game.tickedAt)
     // À son arrivée, le siège commence : les troupes de la cité se battent.
     const besieged = advance(game, arrival)
-    expect(siegeOf(besieged)).toMatchObject({ round: 0, allies: [{ army: null, sent: army({ warrior: 500 }), rounds: [] }], foes: [{ band: id }] })
+    expect(siegeOf(besieged)).toMatchObject({ round: 0, allies: [{ army: null, sent: armyOf({ warrior: 500 }), rounds: [] }], foes: [{ band: id }] })
     expect(raidArrival(besieged.bands[0])).toBeNull()
   })
 
@@ -2183,9 +2180,9 @@ describe('les raids et la défense de la cité', () => {
   it('sans hôpital, les défenseurs tombés pendant un siège meurent', () => {
     const { game } = withRaid(richGame({}, { warrior: 9 }), { troll: 500 }, RAID_SPEED, 4, 'trolls')
     const lost = runUntil(game, (s) => s.reports.length > 0)
-    expect(lost.reports[0]).toMatchObject({ outcome: 'defeat', sent: army({ warrior: 9 }), lost: army({ warrior: 9 }), wounded: army({}) })
-    expect(lost.troops).toEqual(army({}))
-    expect(lost.wounded).toEqual(army({}))
+    expect(lost.reports[0]).toMatchObject({ outcome: 'defeat', sent: armyOf({ warrior: 9 }), lost: armyOf({ warrior: 9 }), wounded: armyOf({}) })
+    expect(lost.troops).toEqual(armyOf({}))
+    expect(lost.wounded).toEqual(armyOf({}))
   })
 
   it('avec un hôpital, une part des défenseurs tombés n’est que blessée : elle y va', () => {
@@ -2193,19 +2190,19 @@ describe('les raids et la défense de la cité', () => {
     const hurt = Math.ceil(9 * WOUNDED_SHARE)
     expect(hospitalBeds(game)).toBeGreaterThanOrEqual(hurt)
     const lost = runUntil(game, (s) => s.reports.length > 0)
-    expect(lost.reports[0]).toMatchObject({ outcome: 'defeat', lost: army({ warrior: 9 }), wounded: army({ warrior: hurt }) })
+    expect(lost.reports[0]).toMatchObject({ outcome: 'defeat', lost: armyOf({ warrior: 9 }), wounded: armyOf({ warrior: hurt }) })
     // Plus personne ne se relève aussitôt : les blessés attendent leurs soins à l'hôpital.
-    expect(lost.reports[0].siege?.healed).toEqual(army({}))
-    expect(lost.troops).toEqual(army({}))
-    expect(lost.wounded).toEqual(army({ warrior: hurt }))
+    expect(lost.reports[0].siege?.healed).toEqual(armyOf({}))
+    expect(lost.troops).toEqual(armyOf({}))
+    expect(lost.wounded).toEqual(armyOf({ warrior: hurt }))
   })
 
   it('pendant un siège, les troupes restent aux remparts : ni sortie, ni renvoi', () => {
     const { game } = withRaid(richGame({}, { warrior: 500 }), { troll: 500 }, RAID_SPEED, 4, 'trolls')
     const besieged = advance(game, raidArrival(game.bands[0])!)
     const reason = 'La cité est assiégée : tes troupes défendent les remparts'
-    expect(checkMarch(besieged, toCamp(campOf('wolfDen')), army({ warrior: 10 }))).toEqual({ ok: false, reason })
-    expect(checkDismiss(besieged, army({ warrior: 10 }))).toEqual({ ok: false, reason })
+    expect(checkMarch(besieged, toCamp(campOf('wolfDen')), armyOf({ warrior: 10 }))).toEqual({ ok: false, reason })
+    expect(checkDismiss(besieged, armyOf({ warrior: 10 }))).toEqual({ ok: false, reason })
     // Les troupes entraînées pendant le siège arrivent trop tard pour se battre, et n'y perdent rien.
     const trained = startTraining({ ...besieged, levels: { ...besieged.levels, barracks: 1 } }, 'archer', 1, besieged.updatedAt)
     const over = runUntil(trained, (s) => s.battles.length === 0 && s.trainings.length === 0)
@@ -2247,7 +2244,7 @@ describe('les raids et la défense de la cité', () => {
 
   it('une armée peut intercepter un raid avant qu’il n’atteigne la cité', () => {
     const { game, id } = withRaid(richGame({}, { warrior: 500 }), { goblin: 3 }, undefined, 2, 'goblins')
-    const start = startMarch(game, toBand(id), army({ warrior: 500 }), T0)
+    const start = startMarch(game, toBand(id), armyOf({ warrior: 500 }), T0)
     const won = runUntil(start, (s) => s.reports.length > 0)
     const loot = raidLoot('goblins', 2)
     expect(won.reports[0]).toMatchObject({ outcome: 'victory', ambush: false, siege: null, loot })
@@ -2269,7 +2266,7 @@ describe('les raids et la défense de la cité', () => {
     const { game, id } = withRaid(idleCity({}, { archer: 1 }), { troll: 50 }, 400, 3, 'trolls')
     const gate = game.bands[0].home
     // L'armée remonte le chemin du raid : il l'attaque dès qu'elle est à sa portée.
-    const start = startMarch(game, toPoint(onRoad(gate, 0.3)), army({ archer: 1 }), T0)
+    const start = startMarch(game, toPoint(onRoad(gate, 0.3)), armyOf({ archer: 1 }), T0)
     const beaten = runUntil(start, (s) => s.reports.length > 0)
     // Battue, l'armée fuit vers la cité.
     expect(beaten.reports[0]).toMatchObject({ ambush: true, outcome: 'retreat', routed: true, siege: null })
@@ -2299,17 +2296,17 @@ describe('les raids et la défense de la cité', () => {
       resources: { food: 9000, wood: 9000, stone: 9000, gold: 3000, mana: 900 },
       levels: { ...START_LEVELS, castle: RAID_CASTLE_LEVEL + 1, walls: 2 },
       techs: { ...base.techs, command: 1 },
-      troops: army({ warrior: 60, archer: 30 }),
+      troops: armyOf({ warrior: 60, archer: 30 }),
       nextRaidAt: T0 + 20_000,
     }
     // Une armée attend dehors, sur le chemin possible d'un raid (à mi-chemin d'une porte des raids, que rien
     // ne sépare de la cité) ; une autre part en intercepter un.
     const gate = raidGatesAround(start.city)[1]
     const halfway = { x: Math.round((start.city.x + gate.x) / 2), y: Math.round((start.city.y + gate.y) / 2) }
-    start = startMarch(start, toPoint(halfway), army({ warrior: 10 }), T0)
+    start = startMarch(start, toPoint(halfway), armyOf({ warrior: 10 }), T0)
     start = advance(start, T0 + 20_000)
     expect(start.bands.filter((band) => band.raid)).toHaveLength(1)
-    start = startMarch(start, toBand(start.bands.find((band) => band.raid)!.id), army({ warrior: 20 }), T0 + 20_000)
+    start = startMarch(start, toBand(start.bands.find((band) => band.raid)!.id), armyOf({ warrior: 20 }), T0 + 20_000)
     const end = T0 + 3 * HOUR
 
     const oneShot = advance(start, end)
@@ -2371,7 +2368,7 @@ describe('le dragon', () => {
 
   it('le dragon accompagne une armée, se bat avec elle et gagne de l’expérience', () => {
     const { game, id } = withBand(withDragon(richGame({}, { warrior: 50 }), 1), nearCity(300), { goblin: 40 }, 2, 'goblins')
-    const start = startMarch(game, toBand(id), army({ warrior: 50 }), T0, null, true)
+    const start = startMarch(game, toBand(id), armyOf({ warrior: 50 }), T0, null, true)
     expect(start.armies[0].dragon).toBe(true)
     expect(dragonArmy(start)?.id).toBe(start.armies[0].id)
     expect(checkDragon(start)).toEqual({ ok: false, reason: 'Le dragon accompagne déjà une armée' })
@@ -2394,7 +2391,7 @@ describe('le dragon', () => {
       withoutLuck(() => {
         // Une bande assez nombreuse pour que les coups de la première manche ne soient pas plafonnés.
         const target = withBand(game, nearCity(300), { goblin: 2000 })
-        const start = startMarch(target.game, toBand(target.id), army({ warrior: 50 }), T0, null, dragon)
+        const start = startMarch(target.game, toBand(target.id), armyOf({ warrior: 50 }), T0, null, dragon)
         return allyIn(runUntil(start, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!.rounds[0]
       })
     const game = withDragon(richGame({}, { warrior: 50 }), 2)
@@ -2408,7 +2405,7 @@ describe('le dragon', () => {
   it('le dragon ne se bat jamais seul : quand son escorte tombe, il rompt le combat et va se reposer', () => {
     // Une escorte minuscule face à une armée de trolls : elle tombe vite, bien avant le dragon.
     const { game, id } = withBand(withDragon(richGame({}, { warrior: 1 }), 1), nearCity(300), { troll: 400 }, 5, 'trolls')
-    const start = startMarch(game, toBand(id), army({ warrior: 1 }), T0, null, true)
+    const start = startMarch(game, toBand(id), armyOf({ warrior: 1 }), T0, null, true)
     const lost = runUntil(start, (s) => s.reports.length > 0)
     const report = lost.reports[0]
     expect(report).toMatchObject({ outcome: 'defeat', loot: {}, dragon: { wounded: true } })
@@ -2441,7 +2438,7 @@ describe('le dragon', () => {
     expect(won.reports[0].dragon!.xp).toBeGreaterThan(0)
 
     // L'armée part à l'ouest : le raid vient de l'est (la première porte des raids), il ne la croise pas.
-    const out = startMarch(withDragon(richGame({}, { warrior: 20 }), 2), toPoint(nearCity(-600)), army({ warrior: 10 }), T0, null, true)
+    const out = startMarch(withDragon(richGame({}, { warrior: 20 }), 2), toPoint(nearCity(-600)), armyOf({ warrior: 10 }), T0, null, true)
     const raid = withRaid(out, { goblin: 30 }, 300)
     expect(siegeOf(advance(raid.game, raidArrival(raid.game.bands[0])!))?.allies[0].dragon).toBeNull()
   })
@@ -2453,17 +2450,17 @@ describe('le dragon', () => {
 
   it('sans dragon, il ne part pas ; et il lui faut toujours une escorte', () => {
     const game = richGame({}, { warrior: 10 })
-    expect(checkMarch(game, toCamp(campOf('wolfDen')), army({ warrior: 1 }), null, true)).toEqual({
+    expect(checkMarch(game, toCamp(campOf('wolfDen')), armyOf({ warrior: 1 }), null, true)).toEqual({
       ok: false,
       reason: 'Tu n’as pas encore de dragon',
     })
-    expect(checkMarch(withDragon(game), toCamp(campOf('wolfDen')), army({}), null, true).ok).toBe(false)
-    expect(checkMarch(withDragon(game), toCamp(campOf('wolfDen')), army({ warrior: 1 }), null, true)).toEqual({ ok: true })
+    expect(checkMarch(withDragon(game), toCamp(campOf('wolfDen')), armyOf({}), null, true).ok).toBe(false)
+    expect(checkMarch(withDragon(game), toCamp(campOf('wolfDen')), armyOf({ warrior: 1 }), null, true)).toEqual({ ok: true })
   })
 
   it('donne le même résultat d’un coup ou seconde par seconde, avec le dragon', () => {
     const { game, id } = withBand(withDragon(richGame({}, { warrior: 40 }), 2), nearCity(300), { troll: 20 }, 4, 'trolls')
-    const start = startMarch(game, toBand(id), army({ warrior: 40 }), T0, null, true)
+    const start = startMarch(game, toBand(id), armyOf({ warrior: 40 }), T0, null, true)
     const end = T0 + 30 * 60 * 1000
     const oneShot = advance(start, end)
     let stepped = start
@@ -2522,26 +2519,26 @@ describe('les héros', () => {
 
   it('un héros mène une seule armée à la fois, et revient avec elle à la cité', () => {
     const game = withHero(withTechs(richGame({}, { warrior: 20 }), { command: 1 }), 'ysolde')
-    const sent = startMarch(game, toPoint(nearCity(200)), army({ warrior: 10 }), T0, 'ysolde')
+    const sent = startMarch(game, toPoint(nearCity(200)), armyOf({ warrior: 10 }), T0, 'ysolde')
     expect(sent.armies[0].hero).toBe('ysolde')
     expect(heroArmy(sent, 'ysolde')?.id).toBe(sent.armies[0].id)
-    expect(checkMarch(sent, toCamp(campOf('wolfDen')), army({ warrior: 10 }), 'ysolde')).toEqual({
+    expect(checkMarch(sent, toCamp(campOf('wolfDen')), armyOf({ warrior: 10 }), 'ysolde')).toEqual({
       ok: false,
       reason: 'Ysolde de Valcourt mène déjà une armée',
     })
-    expect(checkMarch(sent, toCamp(campOf('wolfDen')), army({ warrior: 10 }), 'thalia')).toEqual({
+    expect(checkMarch(sent, toCamp(campOf('wolfDen')), armyOf({ warrior: 10 }), 'thalia')).toEqual({
       ok: false,
       reason: 'Recrute d’abord ce héros',
     })
     const back = runUntil(orderArmy(sent, sent.armies[0].id, CITY_TARGET, T0), (s) => s.armies.length === 0)
     expect(heroArmy(back, 'ysolde')).toBeUndefined()
-    expect(checkMarch(back, toCamp(campOf('wolfDen')), army({ warrior: 10 }), 'ysolde').ok).toBe(true)
+    expect(checkMarch(back, toCamp(campOf('wolfDen')), armyOf({ warrior: 10 }), 'ysolde').ok).toBe(true)
   })
 
   it('le héros gagne de l’expérience pour chaque monstre vaincu', () => {
     const game = recruitHero(richGame({ castle: 5 }, { warrior: 1000 }), 'ysolde', T0)
     const den = getCampKind('wolfDen')
-    const won = runUntil(startMarch(game, toCamp(campOf('wolfDen')), army({ warrior: 1000 }), T0, 'ysolde'), (s) =>
+    const won = runUntil(startMarch(game, toCamp(campOf('wolfDen')), armyOf({ warrior: 1000 }), T0, 'ysolde'), (s) =>
       s.reports.length > 0,
     )
     const xp = (Object.entries(den.defenders) as [MonsterId, number][]).reduce(
@@ -2560,7 +2557,7 @@ describe('les héros', () => {
 
   it('une armée anéantie rend son héros à la cité, avec l’expérience gagnée', () => {
     const game = withHero(richGame({}, { archer: 3 }), 'ysolde')
-    const fighting = runUntil(startMarch(game, toCamp(campOf('trollLair')), army({ archer: 3 }), T0, 'ysolde'), (s) =>
+    const fighting = runUntil(startMarch(game, toCamp(campOf('trollLair')), armyOf({ archer: 3 }), T0, 'ysolde'), (s) =>
       s.battles.length > 0,
     )
     const lost = withoutLuck(() => runUntil(allyBreath(fighting), (s) => s.reports.length > 0))
@@ -2571,7 +2568,7 @@ describe('les héros', () => {
   })
 
   it('les compétences du héros renforcent son armée', () => {
-    const troops = army({ warrior: 200 })
+    const troops = armyOf({ warrior: 200 })
     const base = withHero(richGame({}, troops), 'ysolde')
     const strong = withHero(base, 'ysolde', { rally: 5, spears: 5, shieldWall: 5 })
     // Une bande assez nombreuse pour que les coups de la première manche ne soient pas plafonnés.
@@ -2593,7 +2590,7 @@ describe('les héros', () => {
     expect(marchDuration(game, CITY, nearCity(300), 'faelan')).toBeLessThan(
       marchDuration(game, CITY, nearCity(300)),
     )
-    const troops = army({ warrior: 10 })
+    const troops = armyOf({ warrior: 10 })
     expect(carryCapacity(game, troops, 'durgan')).toBeCloseTo(carryCapacity(game, troops) * 1.5)
     expect(gatherRate(game, troops, 'stone', 'durgan')).toBeCloseTo(gatherRate(game, troops, 'stone') * 1.5)
     // Sur le terrain : l'armée de Durgan rapporte davantage.
@@ -2674,7 +2671,7 @@ describe('les quêtes', () => {
     expect(questProgress(game, quest('families')).current).toBe(40)
     // Les troupes de sa race : sa troupe propre, de tous rangs, dans la cité et dehors, mais pas ses soigneurs.
     const home = { ...game, troops: { ...game.troops, paladin: 17, paladin2: 3 } }
-    const outside = startMarch(home, toPoint(nearCity(200)), army({ paladin: 12, paladin2: 3 }), T0)
+    const outside = startMarch(home, toPoint(nearCity(200)), armyOf({ paladin: 12, paladin2: 3 }), T0)
     expect(outside.troops.paladin).toBe(5)
     expect(questProgress(outside, quest('raceTroops')).current).toBe(20)
     expect(questProgress({ ...game, race: 'dwarves' }, quest('raceTroops')).current).toBe(0)
@@ -2722,15 +2719,15 @@ describe('les quêtes', () => {
 
   it('les victoires, les bandes vaincues et les récoltes sont comptées', () => {
     const { game, id } = withBand(richGame({}, { warrior: 500 }), nearCity(400), { goblin: 3 }, 2, 'goblins')
-    const won = runUntil(startMarch(game, toBand(id), army({ warrior: 500 }), T0), (s) => s.reports.length > 0)
+    const won = runUntil(startMarch(game, toBand(id), armyOf({ warrior: 500 }), T0), (s) => s.reports.length > 0)
     expect(won.stats).toMatchObject({ victories: 1, bandsDefeated: 1 })
     const home = runUntil(orderArmy(won, won.armies[0].id, CITY_TARGET, won.updatedAt), (s) => s.armies.length === 0)
-    const camp = runUntil(startMarch(home, toCamp(campOf('wolfDen')), army({ warrior: 500 }), home.updatedAt), (s) =>
+    const camp = runUntil(startMarch(home, toCamp(campOf('wolfDen')), armyOf({ warrior: 500 }), home.updatedAt), (s) =>
       s.reports.length > 1,
     )
     expect(camp.stats).toMatchObject({ victories: 2, bandsDefeated: 1, campsDefeated: { wolfDen: 1 } })
 
-    const troops = army({ warrior: 10 })
+    const troops = armyOf({ warrior: 10 })
     const { game: withWood, id: node } = withNode(richGame({}, troops), nearCity(200), 'wood', 1e6)
     const full = runUntil(startMarch(withWood, toNode(node), troops, T0), (s) => s.armies[0]?.order?.type === 'city')
     expect(full.stats.gathered).toBeCloseTo(carryCapacity(withWood, troops))
@@ -2774,7 +2771,7 @@ describe('les sorts', () => {
   })
 
   it('les sorts de guerre renforcent toutes les armées', () => {
-    const troops = army({ warrior: 200 })
+    const troops = armyOf({ warrior: 200 })
     const game = richGame({ castle: 5, mageTower: 5 }, troops)
     // Une bande assez nombreuse pour que les coups de la première manche ne soient pas plafonnés.
     const firstRound = (state: GameState) => {
@@ -2899,7 +2896,7 @@ describe('recherches', () => {
     const attack = (game: GameState) =>
       withoutLuck(() => {
         const { game: target, id } = withBand(game, nearCity(300), { troll: 10 }, 2, 'trolls')
-        const start = startMarch(target, toBand(id), army({ warrior: 40 }), T0)
+        const start = startMarch(target, toBand(id), armyOf({ warrior: 40 }), T0)
         return allyIn(runUntil(start, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!
       })
     const plain = attack(richGame({}, { warrior: 40 }))
@@ -2969,14 +2966,14 @@ describe('les paliers : les rangs des troupes et les cercles de recherches', () 
     const both = startTraining(started, 'archer2', 10, T0)
     const done = advance(both, Math.max(...both.trainings.map((t) => t.endsAt)))
     // Les troupes d'un rang rejoignent la garnison, à côté des autres.
-    expect(done.troops).toEqual(army({ warrior: 10, archer2: 10 }))
+    expect(done.troops).toEqual(armyOf({ warrior: 10, archer2: 10 }))
   })
 
   it('dix troupes du rang II frappent comme vingt du rang I', () => {
     const firstDealt = (troops: Partial<Army>) =>
       withoutLuck(() => {
         const { game, id } = withBand(richGame({}, troops), nearCity(300), { goblin: 1000 })
-        const start = startMarch(game, toBand(id), army(troops), T0)
+        const start = startMarch(game, toBand(id), armyOf(troops), T0)
         return allyIn(runUntil(start, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!.rounds[0].dealt
       })
     expect(firstDealt({ warrior2: 10 })).toBe(firstDealt({ warrior: 10 * RANK_STRENGTH }))
@@ -3040,7 +3037,7 @@ describe('les paliers : les rangs des troupes et les cercles de recherches', () 
   })
 
   it('les recherches nouvelles : lits, entraînement, charge, récolte, gardes, réserves à l’abri et armées', () => {
-    const troops = army({ warrior: 100 })
+    const troops = armyOf({ warrior: 100 })
     const game = withHospital(richGame({ castle: 30, walls: 10, barracks: 5 }, troops), 5)
     const ratio = (id: TechId, levels: number, measure: (g: GameState) => number) =>
       measure(withTechs(game, { [id]: levels })) / measure(game)
@@ -3124,7 +3121,7 @@ describe('les poursuites', () => {
   function fleeing(): { game: GameState; id: number; home: Point } {
     const home = nearCity(400)
     const { game, id } = withBand(richGame({}, { warrior: 10 }), home, { wolf: 2 })
-    const start = startMarch(game, toPoint({ x: home.x, y: 150 }), army({ warrior: 10 }), T0)
+    const start = startMarch(game, toPoint({ x: home.x, y: 150 }), armyOf({ warrior: 10 }), T0)
     // Elle part un peu au nord de la ronde : la bande, qui en passe tout près, la voit.
     const placed = { ...start, armies: [{ ...start.armies[0], position: { x: home.x, y: home.y - PATROL_RADIUS - 70 } }] }
     return { game: placed, id, home }
@@ -3137,7 +3134,7 @@ describe('les poursuites', () => {
     const spot = { x: home.x, y: home.y - PATROL_RADIUS - 90 }
     expect(patrolDistance(home, spot)).toBeGreaterThan(aggroRadius(2))
     expect(patrolDistance(home, spot)).toBeLessThan(sightRadius(2))
-    const placed = placeArmy(startMarch(game, toPoint(nearCity(100)), army({ warrior: 500 }), T0), spot)
+    const placed = placeArmy(startMarch(game, toPoint(nearCity(100)), armyOf({ warrior: 500 }), T0), spot)
     const chasing = runUntil(placed, (s) => s.bands[0].chase !== null)
     expect(chasing.bands[0].chase?.army).toBe(placed.armies[0].id)
     const caught = runUntil(chasing, (s) => s.battles.length > 0)
@@ -3181,7 +3178,7 @@ describe('les poursuites', () => {
     // La ronde passe à sa vue… si le mur n'était pas là.
     const home = fromCrocs(45, CROCS.radius + CIRQUE_WALL + 50)
     const { game } = withBand(emptied(atCrocs(richGame({}, { warrior: 20 }))), home, { goblin: 5 }, 5, 'goblins')
-    const hidden = placeArmy(startMarch(game, toPoint(AWAY), army({ warrior: 10 }), T0), fromCrocs(45, CROCS.radius - 10))
+    const hidden = placeArmy(startMarch(game, toPoint(AWAY), armyOf({ warrior: 10 }), T0), fromCrocs(45, CROCS.radius - 10))
     expect(insideAny(hidden.armies[0].position, MOUNTAINS)).toBe(false)
     expect(patrolDistance(home, hidden.armies[0].position)).toBeLessThan(sightRadius(5))
     const later = advance(hidden, T0 + HOUR)
@@ -3203,7 +3200,7 @@ describe('les soigneurs', () => {
   /** Une armée face à une bande de trolls, jusqu'à sa première manche : son combattant dans la mêlée. */
   function firstRound(troops: Partial<Army>, monsters: Monsters = { troll: 40 }, techs: Partial<Record<TechId, number>> = {}) {
     const { game, id } = withBand(withTechs(richGame({}, troops), techs), nearCity(300), monsters, 2, 'trolls')
-    const start = startMarch(game, toBand(id), army(troops), T0)
+    const start = startMarch(game, toBand(id), armyOf(troops), T0)
     return allyIn(runUntil(start, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!
   }
 
@@ -3238,7 +3235,7 @@ describe('les soigneurs', () => {
   it('en lançant leur sort, ils rendent de la vie à leur armée, sans dépasser ce qu’elle a perdu', () => {
     // Une petite bande : ses coups, répartis sur toute l'armée, ne font tomber personne.
     const ally = firstRound({ warrior: 50, priest: 10 }, { troll: 10 })
-    expect(allySurvivors(ally).troops).toEqual(army({ warrior: 50, priest: 10 }))
+    expect(allySurvivors(ally).troops).toEqual(armyOf({ warrior: 50, priest: 10 }))
     const round = ally.rounds[0]
     const power = 10 * getUnit('priest').heal! * ally.healthFactor
     expect(round.taken).toBeGreaterThan(0)
@@ -3251,7 +3248,7 @@ describe('les soigneurs', () => {
 
   it('ils relèvent des troupes tombées', () => {
     const { game, id } = withBand(richGame({}, { warrior: 20, priest: 10 }), nearCity(300), { wolf: 3 })
-    const fighting = runUntil(startMarch(game, toBand(id), army({ warrior: 20, priest: 10 }), T0), (s) => (allyIn(s)?.rounds.length ?? 0) > 0)
+    const fighting = runUntil(startMarch(game, toBand(id), armyOf({ warrior: 20, priest: 10 }), T0), (s) => (allyIn(s)?.rounds.length ?? 0) > 0)
     // Les guerriers ont beaucoup souffert : il n'en reste qu'un quart debout.
     const battle = fighting.battles[0]
     const ally = battle.allies[0]
@@ -3271,7 +3268,7 @@ describe('les soigneurs', () => {
 
   it('donnent le même résultat d’un coup ou seconde par seconde', () => {
     const { game, id } = withBand(richGame({}, { warrior: 30, priest: 8 }), nearCity(300), { troll: 25 }, 2, 'trolls')
-    const start = startMarch(game, toBand(id), army({ warrior: 30, priest: 8 }), T0)
+    const start = startMarch(game, toBand(id), armyOf({ warrior: 30, priest: 8 }), T0)
     const end = T0 + 3 * 60_000
     let step = start
     for (let t = T0 + 1000; t <= end; t += 1000) step = advance(step, t)
@@ -3297,7 +3294,7 @@ describe('le mana des lanceurs de sorts', () => {
   /** Une armée qui attaque une bande, jusqu'au début de la mêlée (aucune manche jouée). */
   function untilBattle(troops: Partial<Army>, monsters: Monsters, level = 2, kind: BandKindId = 'trolls') {
     const { game, id } = withBand(richGame({}, troops), nearCity(300), monsters, level, kind)
-    return { game: runUntil(quiet(startMarch(game, toBand(id), army(troops), T0)), (s) => s.battles.length > 0), band: id }
+    return { game: runUntil(quiet(startMarch(game, toBand(id), armyOf(troops), T0)), (s) => s.battles.length > 0), band: id }
   }
 
   /** La première manche de la mêlée, après avoir changé le mana de ses deux premiers combattants. */
@@ -3322,7 +3319,7 @@ describe('le mana des lanceurs de sorts', () => {
     // Une grande armée encaisse des coups à chaque manche, sans perdre ses Prêtres.
     const troops = { warrior: 400, priest: 10 }
     const { game, id } = withBand(richGame({}, troops), nearCity(300), { troll: 40 }, 2, 'trolls')
-    const ally = allyIn(runUntil(startMarch(game, toBand(id), army(troops), T0), (s) => (allyIn(s)?.rounds.length ?? 0) >= 8))!
+    const ally = allyIn(runUntil(startMarch(game, toBand(id), armyOf(troops), T0), (s) => (allyIn(s)?.rounds.length ?? 0) >= 8))!
     const pattern = castPattern(getUnit('priest').spellCost!, 8)
     expect(pattern).toContain(false)
     const rounds = ally.rounds.slice(0, 8)
@@ -3372,7 +3369,7 @@ describe('le mana des lanceurs de sorts', () => {
     const troops = { warrior: 400, priest: 10 }
     const first = withBand(richGame({}, troops), nearCity(300), { troll: 10 }, 2, 'trolls')
     const second = withBand(first.game, nearCity(-300), { troll: 10 }, 2, 'trolls')
-    const won = runUntil(quiet(startMarch(second.game, toBand(first.id), army(troops), T0)), (s) => s.reports.length > 0)
+    const won = runUntil(quiet(startMarch(second.game, toBand(first.id), armyOf(troops), T0)), (s) => s.reports.length > 0)
     // L'armée garde le mana qui reste à ses Prêtres.
     const pool = won.armies[0].mana
     const left = manaAt(pool, 'priest', won.updatedAt)
@@ -3399,7 +3396,7 @@ describe('le mana des lanceurs de sorts', () => {
 
   it('une armée part avec le mana de la garnison, et le partage avec elle en rentrant', () => {
     const tired = { ...richGame({}, { mage: 20 }), garrisonMana: { points: { mage: 30 }, at: T0 } }
-    const out = startMarch(tired, toPoint(nearCity(100)), army({ mage: 10 }), T0)
+    const out = startMarch(tired, toPoint(nearCity(100)), armyOf({ mage: 10 }), T0)
     expect(manaAt(out.armies[0].mana, 'mage', T0)).toBe(30)
     // Ses Mages s'épuisent dehors (on les vide), puis elle rentre.
     const there = runUntil(out, (s) => s.armies[0].status === 'idle')
@@ -3416,8 +3413,8 @@ describe('le mana des lanceurs de sorts', () => {
     const at = training.trainings[0].endsAt
     const trained = advance(training, at)
     expect(manaAt(trained.garrisonMana, 'mage', at)).toBeCloseTo((manaAt(tired.garrisonMana, 'mage', at) + MANA_MAX) / 2)
-    const hurt = { ...withHospital(tired, 5), wounded: army({ mage: 10 }) }
-    const healing = startHealing(hurt, army({ mage: 10 }), T0)
+    const hurt = { ...withHospital(tired, 5), wounded: armyOf({ mage: 10 }) }
+    const healing = startHealing(hurt, armyOf({ mage: 10 }), T0)
     const end = healing.healing!.endsAt
     const healed = advance(healing, end)
     expect(manaAt(healed.garrisonMana, 'mage', end)).toBeCloseTo((manaAt(tired.garrisonMana, 'mage', end) + MANA_MAX) / 2)
@@ -3436,7 +3433,7 @@ describe('le mana des lanceurs de sorts', () => {
     const troops = { warrior: 300, priest: 10, mage: 20 }
     const first = withBand(richGame({}, troops), nearCity(300), { goblin: 60, shaman: 15 }, 1, 'goblins')
     const second = withBand(first.game, nearCity(-300), { goblin: 60, shaman: 15 }, 1, 'goblins')
-    const start = quiet(startMarch(second.game, toBand(first.id), army(troops), T0))
+    const start = quiet(startMarch(second.game, toBand(first.id), armyOf(troops), T0))
     const order = T0 + 2 * 60_000
     const end = T0 + 5 * 60_000
     let step = start
@@ -3465,7 +3462,7 @@ describe('le cône de flammes et les natures du dragon', () => {
     for (const side of SIDES.slice(0, count)) {
       game = withBand(game, { x: spot.x + side.x, y: spot.y + side.y + PATROL_RADIUS }, { goblin: goblins }, 1, 'goblins').game
     }
-    return placeArmy(startMarch(game, toPoint(nearCity(100)), army({ warrior: 500 }), T0, null, true), spot)
+    return placeArmy(startMarch(game, toPoint(nearCity(100)), armyOf({ warrior: 500 }), T0, null, true), spot)
   }
   /** La partie quand l'armée a joué `count` manches. */
   const after = (game: GameState, count: number) => runUntil(game, (s) => (allyIn(s)?.rounds.length ?? 0) >= count)
@@ -3547,7 +3544,7 @@ describe('les mêlées', () => {
       // Au départ, une bande se trouve en haut de sa ronde : son repaire est donc juste en dessous.
       game = withBand(game, { x: spot.x + side.x, y: spot.y + side.y + PATROL_RADIUS }, { goblin: goblins[i] }, 1, 'goblins').game
     })
-    return placeArmy(startMarch(game, toPoint(nearCity(100)), army(sent), T0), spot)
+    return placeArmy(startMarch(game, toPoint(nearCity(100)), armyOf(sent), T0), spot)
   }
   const WEST = { x: -30, y: 0 }
   const EAST = { x: 30, y: 0 }
@@ -3650,8 +3647,8 @@ describe('les mêlées', () => {
 
   it('plusieurs armées attaquent la même bande, et se partagent son butin selon leurs coups', () => {
     const { game, id } = withBand(withTechs(richGame({}, { warrior: 400 }), { command: 2 }), nearCity(350), { goblin: 60 }, 2, 'goblins')
-    let start = startMarch(game, toBand(id), army({ warrior: 300 }), T0)
-    start = startMarch(start, toBand(id), army({ warrior: 100 }), T0)
+    let start = startMarch(game, toBand(id), armyOf({ warrior: 300 }), T0)
+    start = startMarch(start, toBand(id), armyOf({ warrior: 100 }), T0)
     const together = runUntil(start, (s) => s.battles[0]?.allies.length === 2)
     expect(together.battles[0].foes).toHaveLength(1)
     const done = runUntil(together, (s) => s.reports.length === 2)
@@ -3669,9 +3666,9 @@ describe('les mêlées', () => {
   it('une armée rejoint la mêlée où se bat la bande qu’elle vise', () => {
     // Des trolls : peu nombreux, ils frappent peu mais tiennent longtemps. La première armée tient jusqu'à l'arrivée de la seconde.
     const { game, id } = withBand(withTechs(richGame({}, { warrior: 400 }), { command: 1 }), nearCity(350), { troll: 30 }, 2, 'trolls')
-    const first = startMarch(game, toBand(id), army({ warrior: 200 }), T0)
+    const first = startMarch(game, toBand(id), armyOf({ warrior: 200 }), T0)
     const fighting = runUntil(first, (s) => s.battles.length > 0)
-    const second = startMarch(fighting, toBand(id), army({ warrior: 200 }), fighting.updatedAt)
+    const second = startMarch(fighting, toBand(id), armyOf({ warrior: 200 }), fighting.updatedAt)
     const joined = runUntil(second, (s) => s.battles[0]?.allies.length === 2)
     expect(joined.battles).toHaveLength(1)
     expect(joined.battles[0].allies.every((ally) => ally.target === `band:${id}`)).toBe(true)
@@ -3719,8 +3716,8 @@ describe('les mêlées', () => {
 
   it('les monstres ripostent aussi : une bande frappée par deux armées les frappe toutes les deux', () => {
     const { game, id } = withBand(withTechs(richGame({}, { warrior: 400 }), { command: 2 }), nearCity(350), { troll: 30 }, 2, 'trolls')
-    let start = startMarch(game, toBand(id), army({ warrior: 200 }), T0)
-    start = startMarch(start, toBand(id), army({ warrior: 200 }), T0)
+    let start = startMarch(game, toBand(id), armyOf({ warrior: 200 }), T0)
+    start = startMarch(start, toBand(id), armyOf({ warrior: 200 }), T0)
     const together = runUntil(start, (s) => s.battles[0]?.allies.length === 2)
     const round = together.battles[0].round
     const [battle] = runUntil(together, (s) => (s.battles[0]?.round ?? 0) > round).battles
@@ -3764,7 +3761,7 @@ describe('le relief', () => {
     const side = fromCrocs(60, 650)
     expect(insideAny(side, MOUNTAINS)).toBe(false)
     const game = emptied({ ...richGame({}, { warrior: 10 }), city: side })
-    const start = quiet(startMarch(game, toPoint(cirque), army({ warrior: 10 }), T0))
+    const start = quiet(startMarch(game, toPoint(cirque), armyOf({ warrior: 10 }), T0))
     const straight = Math.round((distance(side, cirque) / marchSpeed(start)) * 1000)
     expect(marchDuration(start, side, cirque)).toBeGreaterThan(straight)
     const positions: Point[] = []
@@ -3786,19 +3783,19 @@ describe('le relief', () => {
     // Dans le mur du cirque.
     const peak = fromCrocs(90, CROCS.radius + CIRQUE_WALL / 2)
     expect(insideAny(peak, MOUNTAINS)).toBe(true)
-    expect(checkMarch(game, toPoint(peak), army({ warrior: 10 }))).toEqual({
+    expect(checkMarch(game, toPoint(peak), armyOf({ warrior: 10 }))).toEqual({
       ok: false,
       reason: 'Aucune armée ne peut franchir ces montagnes',
     })
     expect(insideAny(BEYOND, MOUNTAINS)).toBe(false)
-    expect(checkMarch(game, toPoint(BEYOND), army({ warrior: 10 }))).toEqual({
+    expect(checkMarch(game, toPoint(BEYOND), armyOf({ warrior: 10 }))).toEqual({
       ok: false,
       reason: 'Aucun chemin n’y mène : la porte d’un grand campement est fermée',
     })
   })
 
   it('une armée qui se trouve au-delà de la porte peut toujours rentrer', () => {
-    const start = quiet(startMarch(emptied(atCrocs(richGame({}, { warrior: 10 }))), toPoint(AWAY), army({ warrior: 10 }), T0))
+    const start = quiet(startMarch(emptied(atCrocs(richGame({}, { warrior: 10 }))), toPoint(AWAY), armyOf({ warrior: 10 }), T0))
     const away = placeArmy(start, BEYOND)
     expect(checkOrder(away, away.armies[0].id, CITY_TARGET)).toEqual({ ok: true })
     const home = runUntil(orderArmy(away, away.armies[0].id, CITY_TARGET, T0), (s) => s.armies.length === 0, 3 * HOUR)
@@ -3811,7 +3808,7 @@ describe('le relief', () => {
     const behind = toward(CROCS.gateFront, GATE, distance(CROCS.gateFront, GATE) + 40)
     const facing = toward(home, CROCS.center, distance(home, behind))
     const { game } = withBand(emptied(atCrocs(richGame({}, { warrior: 20 }))), home, { goblin: 5 }, 5, 'goblins')
-    const start = quiet(startMarch(game, toPoint(AWAY), army({ warrior: 10 }), T0))
+    const start = quiet(startMarch(game, toPoint(AWAY), armyOf({ warrior: 10 }), T0))
     expect(patrolDistance(home, behind)).toBeLessThan(aggroRadius(5))
     // Le temps d'une ronde entière : la bande ne voit jamais l'armée cachée…
     const hidden = advance(placeArmy(start, behind), T0 + 100_000)
@@ -3846,7 +3843,7 @@ describe('le grand campement', () => {
     const warlord = encampment.find((band) => band.kind === 'warlord')!
     expect(bandPosition(warlord, T0 + HOUR)).toEqual(warlord.home)
     // Une armée qui arrive à son entrée aussi, même loin de la cité.
-    const out = placeArmy(startMarch(richGame({}, { warrior: 10 }), toPoint(nearCity(100)), army({ warrior: 10 }), T0), CROCS_ENTRANCE)
+    const out = placeArmy(startMarch(richGame({}, { warrior: 10 }), toPoint(nearCity(100)), armyOf({ warrior: 10 }), T0), CROCS_ENTRANCE)
     expect(advance(out, out.nextBandAt!).encampments[CROCS.id]).toBeDefined()
   })
 
@@ -3855,7 +3852,7 @@ describe('le grand campement', () => {
     const game = withEncampment({ ...atCrocs(richGame({}, troops)), trial: true })
     const keeper = keeperOf(game)!
     // L'armée est posée près du gardien, dans le cirque, pour ne pas avoir à traverser tout le campement.
-    const start = startMarch(game, toPoint(AWAY), army(troops), game.updatedAt)
+    const start = startMarch(game, toPoint(AWAY), armyOf(troops), game.updatedAt)
     const placed: GameState = {
       ...start,
       armies: [{ ...start.armies[0], position: { x: keeper.home.x + 20, y: keeper.home.y }, order: null, status: 'idle' }],
@@ -3872,7 +3869,7 @@ describe('le grand campement', () => {
   it('la clef perdue retourne à son gardien', () => {
     const game = withEncampment(atCrocs(richGame({}, { warrior: 10 })))
     const withoutKeeper = { ...game, bands: game.bands.filter((band) => band.kind !== 'keeper') }
-    const start = startMarch(withoutKeeper, toPoint(AWAY), army({ warrior: 10 }), game.updatedAt)
+    const start = startMarch(withoutKeeper, toPoint(AWAY), armyOf({ warrior: 10 }), game.updatedAt)
     const carrying: GameState = { ...start, armies: [{ ...start.armies[0], keys: [CROCS.id] }] }
     const home = runUntil(orderArmy(carrying, carrying.armies[0].id, CITY_TARGET, carrying.updatedAt), (s) => s.armies.length === 0)
     expect(keeperOf(home)).toBeDefined()
@@ -3888,7 +3885,7 @@ describe('le grand campement', () => {
       .filter((band) => band.encampment === CROCS.id && canChase(band))
       .sort((a, b) => distance(b.home, spot) - distance(a.home, spot))[0]
     expect(patrolDistance(far.home, spot)).toBeGreaterThan(sightRadius(far.level))
-    const placed = placeArmy(startMarch({ ...game, bands: [far, tower] }, toPoint(AWAY), army({ warrior: 10 }), game.updatedAt), spot)
+    const placed = placeArmy(startMarch({ ...game, bands: [far, tower] }, toPoint(AWAY), armyOf({ warrior: 10 }), game.updatedAt), spot)
     const alerted = advance(placed, placed.updatedAt + 2000)
     expect(alerted.bands.find((band) => band.id === far.id)?.chase?.army).toBe(placed.armies[0].id)
     // La tour abattue, plus d'alerte : la patrouille garde sa ronde.
@@ -3911,12 +3908,12 @@ describe('le grand campement', () => {
     const before = { x: trap.x - 40, y: trap.y + 30 }
     const after = { x: trap.x + 40, y: trap.y - 30 }
     expect(insideAny(before, MOUNTAINS) || insideAny(after, MOUNTAINS)).toBe(false)
-    const placed = placeArmy(startMarch(game, toPoint(AWAY), army({ warrior: 300 }), game.updatedAt), before)
+    const placed = placeArmy(startMarch(game, toPoint(AWAY), armyOf({ warrior: 300 }), game.updatedAt), before)
     const id = placed.armies[0].id
     const crossed = runUntil(orderArmy(placed, id, toPoint(after), placed.updatedAt), (s) => s.armies[0].status === 'idle')
     const lost = Math.floor(TRAP_DAMAGE / getUnit('warrior').health)
     expect(crossed.reports).toHaveLength(1)
-    expect(crossed.reports[0]).toMatchObject({ foe: { type: 'trap' }, army: id, sent: army({ warrior: 300 }), lost: army({ warrior: lost }) })
+    expect(crossed.reports[0]).toMatchObject({ foe: { type: 'trap' }, army: id, sent: armyOf({ warrior: 300 }), lost: armyOf({ warrior: lost }) })
     expect(crossed.armies[0].troops.warrior).toBe(300 - lost)
     expect(crossed.encampments[CROCS.id]?.sprung).toEqual([0])
     // Désarmé : l'armée repasse sans encombre.
@@ -3929,17 +3926,17 @@ describe('le grand campement', () => {
   it('une armée anéantie par un piège disparaît, et la clef qu’elle portait retourne à son gardien', () => {
     const game = { ...withEncampment(atCrocs(richGame({}, { warrior: 5 }))), bands: [] }
     const trap = CROCS.traps[0]
-    const start = startMarch(game, toPoint(AWAY), army({ warrior: 5 }), game.updatedAt)
+    const start = startMarch(game, toPoint(AWAY), armyOf({ warrior: 5 }), game.updatedAt)
     const placed = placeArmy({ ...start, armies: [{ ...start.armies[0], keys: [CROCS.id] }] }, { x: trap.x - 40, y: trap.y + 30 })
     const id = placed.armies[0].id
     const wiped = runUntil(orderArmy(placed, id, toPoint({ x: trap.x + 40, y: trap.y - 30 }), placed.updatedAt), (s) => s.armies.length === 0)
-    expect(wiped.reports[0]).toMatchObject({ foe: { type: 'trap' }, lost: army({ warrior: 5 }) })
+    expect(wiped.reports[0]).toMatchObject({ foe: { type: 'trap' }, lost: armyOf({ warrior: 5 }) })
     expect(wiped.bands.some((band) => band.kind === 'keeper')).toBe(true)
   })
 
   it('donne le même résultat d’un coup ou seconde par seconde, alertes, poursuites et pièges compris', () => {
     const game = withEncampment({ ...atCrocs(richGame({}, { warrior: 3000 })), trial: true })
-    const start = startMarch(game, toPoint(CROCS.center), army({ warrior: 3000 }), game.updatedAt)
+    const start = startMarch(game, toPoint(CROCS.center), armyOf({ warrior: 3000 }), game.updatedAt)
     const end = start.updatedAt + 30 * 60_000
     let stepped = start
     for (let t = start.updatedAt + 1000; t <= end; t += 1000) stepped = advance(stepped, t)
@@ -4237,7 +4234,7 @@ describe('les caractéristiques au combat', () => {
   /** Une armée qui part combattre une bande posée près de la cité ; la partie quand la bataille commence. */
   function battleWith(troops: Partial<Army>, monsters: Monsters, level = 1): GameState {
     const { game, id } = withBand(richGame({}, troops), nearCity(300), monsters, level, 'goblins')
-    return runUntil(quiet(startMarch(game, toBand(id), army(troops), T0)), (s) => s.battles.length > 0)
+    return runUntil(quiet(startMarch(game, toBand(id), armyOf(troops), T0)), (s) => s.battles.length > 0)
   }
 
   it('les plus rapides frappent les premiers : les archers abattent les gobelins avant leur riposte', () => {
@@ -4272,7 +4269,7 @@ describe('les caractéristiques au combat', () => {
     expect(end.reports[0]).toMatchObject({ outcome: 'victory', enemyLost: { skeleton: 60 } })
     // Un camp : ses défenseurs ne fuient pas, ils tombent tous (une armée renforcée par le mode essai en vient à bout).
     const troops = { warrior: 300, archer: 300 }
-    const camp = startMarch({ ...richGame({}, troops), trial: true }, toCamp(campOf('goblinCamp')), army(troops), T0)
+    const camp = startMarch({ ...richGame({}, troops), trial: true }, toCamp(campOf('goblinCamp')), armyOf(troops), T0)
     const fighting = runUntil(camp, (s) => (allyIn(s)?.rounds.length ?? 0) >= 3)
     expect(foeIn(fighting)!.morale).toBe(MORALE_MAX)
     const won = runUntil(camp, (s) => s.reports.length > 0)
@@ -4331,7 +4328,7 @@ describe('les héros au combat', () => {
   function heroBattle(id: HeroId, troops: Partial<Army>, monsters: Monsters, level = 1, hero: Partial<Hero> = {}): GameState {
     const { game, id: band } = withBand(richGame({}, troops), nearCity(300), monsters, level, 'goblins')
     const led = { ...game, heroes: [{ ...newHero(id), ...hero }] }
-    return runUntil(quiet(startMarch(led, toBand(band), army(troops), T0, id)), (s) => s.battles.length > 0)
+    return runUntil(quiet(startMarch(led, toBand(band), armyOf(troops), T0, id)), (s) => s.battles.length > 0)
   }
   /** La partie quand l'armée a joué `count` manches. */
   const after = (game: GameState, count: number) => runUntil(game, (s) => (allyIn(s)?.rounds.length ?? 0) >= count)
@@ -4441,7 +4438,7 @@ describe('les héros au combat', () => {
       for (const side of sides) {
         game = withBand(game, { x: spot.x + side.x, y: spot.y + side.y + PATROL_RADIUS }, { goblin: 200 }, 1, 'goblins').game
       }
-      return placeArmy(startMarch(game, toPoint(nearCity(100)), army({ warrior: 500 }), T0, id), spot)
+      return placeArmy(startMarch(game, toPoint(nearCity(100)), armyOf({ warrior: 500 }), T0, id), spot)
     }
     expect(allyIn(after(surrounded('faelan'), 5))!.rounds[4].skill!.foes).toBe(3)
     expect(allyIn(after(surrounded('thalia'), 5))!.rounds[4].skill!.foes).toBe(4)
@@ -4505,7 +4502,7 @@ describe('l’équipement des héros', () => {
   /** La partie quand une armée de guerriers a vaincu une petite bande de cette sorte, posée près de la cité. */
   function beat(kind: BandKindId, game = richGame({}, { warrior: 200 })): GameState {
     const { game: placed, id } = withBand(game, nearCity(300), { goblin: 5 }, 1, kind)
-    return runUntil(quiet(startMarch(placed, toBand(id), army({ warrior: 200 }), T0)), (s) => s.reports.length > 0)
+    return runUntil(quiet(startMarch(placed, toBand(id), armyOf({ warrior: 200 }), T0)), (s) => s.reports.length > 0)
   }
 
   it('un objet donne des points d’attributs selon sa rareté, sa sorte et son niveau', () => {
@@ -4545,7 +4542,7 @@ describe('l’équipement des héros', () => {
     expect(checkEquip(game, 999, 'garrok')).toEqual({ ok: false, reason: 'Cet objet n’est pas dans le coffre' })
     expect(checkEquip(game, sword.id, 'thalia')).toMatchObject({ ok: false })
     // Dehors avec une armée, il ne change pas d'équipement.
-    const out = startMarch(game, toPoint(nearCity(100)), army({ warrior: 10 }), T0, 'garrok')
+    const out = startMarch(game, toPoint(nearCity(100)), armyOf({ warrior: 10 }), T0, 'garrok')
     const away = { ok: false, reason: 'Garrok aux Deux Haches est dehors : son équipement se change à la cité' }
     expect(checkEquip(out, sword.id, 'garrok')).toEqual(away)
     expect(checkUnequip(out, 'garrok', 'jewel')).toEqual(away)
@@ -4594,7 +4591,7 @@ describe('l’équipement des héros', () => {
 
   it('anéantie, une armée perd les objets qu’elle avait trouvés', () => {
     const { game, id } = withBand(richGame({}, { warrior: 30 }), nearCity(300), { troll: 30 }, 2, 'goblins')
-    const fighting = runUntil(quiet(startMarch(game, toBand(id), army({ warrior: 30 }), T0)), (s) => s.battles.length > 0)
+    const fighting = runUntil(quiet(startMarch(game, toBand(id), armyOf({ warrior: 30 }), T0)), (s) => s.battles.length > 0)
     const [battle] = fighting.battles
     const holding = { ...fighting, battles: [{ ...battle, allies: [{ ...battle.allies[0], found: [ring] }] }] }
     const end = withoutLuck(() => runUntil(allyBreath(holding), (s) => s.reports.length > 0))
@@ -4649,7 +4646,7 @@ describe('la force des monstres', () => {
     }
     // Le camp garde la force qu'il avait en s'installant, quel que soit le Château de la cité aujourd'hui.
     for (const castle of [1, 8]) {
-      const start = startMarch(richGame({ castle }, { warrior: 50 }), toCamp(campOf('wolfDen')), army({ warrior: 50 }), T0)
+      const start = startMarch(richGame({ castle }, { warrior: 50 }), toCamp(campOf('wolfDen')), armyOf({ warrior: 50 }), T0)
       const foe = foeIn(runUntil(start, (s) => s.battles.length > 0))!
       expect(foe.growth).toBe(CAMP_BASE_GROWTH)
       expect(fighterHealth(foe).start).toBe((campDefenders(testCamp(campOf('wolfDen'))).wolf ?? 0) * getMonster('wolf').health)
@@ -4664,7 +4661,7 @@ describe('la force des monstres', () => {
   it('les monstres frappent MONSTER_ATTACK_SCALE fois leur attaque', () => {
     // Juste assez de gobelins pour remplir le premier rang : tous frappent.
     const { game, id } = withBand(richGame({}, { warrior: 4000 }), nearCity(300), { goblin: WIDTH }, 1, 'goblins')
-    const start = quiet(startMarch(game, toBand(id), army({ warrior: 4000 }), T0))
+    const start = quiet(startMarch(game, toBand(id), armyOf({ warrior: 4000 }), T0))
     const ally = withoutLuck(() => allyIn(runUntil(start, (s) => (allyIn(s)?.rounds.length ?? 0) > 0))!)
     const goblin = getMonster('goblin')
     const blow = meanBlow(statsOf(goblin), statsOf(getUnit('warrior')))
@@ -4678,7 +4675,7 @@ describe('la force des monstres', () => {
       const start = { ...richGame({}, { warrior: 1000 }), heroes: [newHero('ysolde')] }
       const { game, id } = withBand(start, nearCity(300), { skeleton: count }, 2, 'skeletons')
       const grown = { ...game, bands: game.bands.map((band) => (band.id === id ? { ...band, growth } : band)) }
-      const end = runUntil(quiet(startMarch(grown, toBand(id), army({ warrior: 1000 }), T0, 'ysolde')), (s) => s.reports.length > 0)
+      const end = runUntil(quiet(startMarch(grown, toBand(id), armyOf({ warrior: 1000 }), T0, 'ysolde')), (s) => s.reports.length > 0)
       return end.reports[0]
     }
     const small = fight(10, 1)
@@ -4699,7 +4696,7 @@ describe('les lieux saints', () => {
 
   /** Une armée de la cité, posée tout près du sanctuaire, à qui l'on ordonne d'en attaquer les gardiens. */
   function atShrine(troops: Partial<Army>): GameState {
-    const out = startMarch(richGame({}, troops), { type: 'point', x: CITY.x + 50, y: CITY.y }, army(troops), T0)
+    const out = startMarch(richGame({}, troops), { type: 'point', x: CITY.x + 50, y: CITY.y }, armyOf(troops), T0)
     const placed = quiet(placeArmy(out, { x: SHRINE.position.x + 60, y: SHRINE.position.y }))
     return orderArmy(placed, placed.armies[0].id, TO_SHRINE, T0)
   }
@@ -4802,7 +4799,7 @@ describe('les attaques entre joueurs', () => {
 
   /** Une armée de ces troupes part de la cité des tests sur celle de Morgane, qui la voit venir. */
   function attack(troops: Partial<Army>, defenders: Partial<Army>, levels?: Partial<Record<BuildingId, number>>) {
-    const attacker = startWar(richGame(READY, troops), ORDER, army(troops), T0)
+    const attacker = startWar(richGame(READY, troops), ORDER, armyOf(troops), T0)
     const target = withIncoming(defender(defenders, levels), incomingOf(attacker))
     const at = attacker.armies[0].war!.arriveAt
     // Le serveur fait avancer les deux parties jusqu'à l'arrivée, et y joue la bataille.
@@ -4812,19 +4809,19 @@ describe('les attaques entre joueurs', () => {
   it('il faut le Château du premier palier pour attaquer comme pour être attaqué', () => {
     const young = richGame({ castle: WAR_CASTLE_LEVEL - 1 }, { warrior: 10 })
     expect(checkWarReady(young).ok).toBe(false)
-    expect(checkWarMarch(young, ENEMY, army({ warrior: 10 })).ok).toBe(false)
+    expect(checkWarMarch(young, ENEMY, armyOf({ warrior: 10 })).ok).toBe(false)
     expect(checkWarTarget(young, T0).ok).toBe(false)
     const ready = richGame(READY, { warrior: 10 })
-    expect(checkWarMarch(ready, ENEMY, army({ warrior: 10 })).ok).toBe(true)
+    expect(checkWarMarch(ready, ENEMY, armyOf({ warrior: 10 })).ok).toBe(true)
     expect(checkWarTarget(ready, T0).ok).toBe(true)
-    expect(checkWarMarch(ready, ready.city, army({ warrior: 10 }))).toEqual({ ok: false, reason: 'C’est ta propre cité' })
-    expect(checkWarMarch(ready, ENEMY, army({ warrior: 11 })).ok).toBe(false)
+    expect(checkWarMarch(ready, ready.city, armyOf({ warrior: 10 }))).toEqual({ ok: false, reason: 'C’est ta propre cité' })
+    expect(checkWarMarch(ready, ENEMY, armyOf({ warrior: 11 })).ok).toBe(false)
   })
 
   it('une armée marche sur une autre cité : les bandes la laissent passer, et son arrivée est connue dès son départ', () => {
     // Une meute sur le chemin, qui attaquerait toute autre armée.
     const { game } = withBand(richGame(READY, { warrior: 500 }), onRoad(ENEMY, 0.5), { wolf: 50 })
-    const sent = startWar(game, ORDER, army({ warrior: 500 }), T0)
+    const sent = startWar(game, ORDER, armyOf({ warrior: 500 }), T0)
     const out = sent.armies[0]
     const war = out.war!
     expect(war).toMatchObject({ id: ORDER.id, target: MORGANE, place: ENEMY, departAt: T0, result: null })
@@ -4851,7 +4848,7 @@ describe('les attaques entre joueurs', () => {
   })
 
   it('une armée déjà dehors peut marcher sur une autre cité, d’où elle est', () => {
-    const out = quiet(startMarch(richGame(READY, { warrior: 50 }), toPoint(nearCity(300)), army({ warrior: 50 }), T0))
+    const out = quiet(startMarch(richGame(READY, { warrior: 50 }), toPoint(nearCity(300)), armyOf({ warrior: 50 }), T0))
     const id = out.armies[0].id
     const sent = sendToWar(out, id, ORDER, T0 + 10_000)
     const war = sent.armies[0].war!
@@ -4867,17 +4864,17 @@ describe('les attaques entre joueurs', () => {
     expect(won.outcome).toBe('victory')
     expect(lost.outcome).toBe('defeat')
     // Tous les défenseurs sont tombés, les gardes des Remparts aussi.
-    expect(lost.lost).toEqual(army(defenders))
+    expect(lost.lost).toEqual(armyOf(defenders))
     expect(lost.guards).toBe(wallGuards(target))
     expect(lost.guardsLost).toBe(lost.guards)
-    expect(won.defenders).toMatchObject({ troops: army(defenders), lost: army(defenders), guards: lost.guards })
+    expect(won.defenders).toMatchObject({ troops: armyOf(defenders), lost: armyOf(defenders), guards: lost.guards })
     // Les manches suivent les règles des mêlées : un seul assaillant ne peut ôter qu'une part de la vie de la cité par manche.
     expect(won.rounds.length).toBeGreaterThanOrEqual(MIN_BATTLE_ROUNDS)
     expect(lost.rounds.length).toBe(won.rounds.length)
     // Chaque camp compte ce qu'il a abattu de l'autre.
     const felled = emptyArmy()
     for (const round of won.rounds) for (const id of UNIT_IDS) felled[id] += round.enemyTroops?.[id] ?? 0
-    expect(felled).toEqual(army(defenders))
+    expect(felled).toEqual(armyOf(defenders))
     // Elle pille ce que l'Entrepôt ne met pas à l'abri, dans la limite de ce que portent ses survivants.
     const room = carryCapacity(advance(attacker, at), won.survivors)
     expect(won.plunder).toEqual(warPlunder(advance(target, at), room))
@@ -4911,7 +4908,7 @@ describe('les attaques entre joueurs', () => {
     expect(held.outcome).toBe('victory')
     expect(beaten.plunder).toEqual({})
     const city = advance(withDefense(target, ORDER.id, held), at + 1000)
-    expect(city.reports[0]).toMatchObject({ outcome: 'victory', war: { troops: army({ warrior: 20 }) } })
+    expect(city.reports[0]).toMatchObject({ outcome: 'victory', war: { troops: armyOf({ warrior: 20 }) } })
     expect(city.stats).toMatchObject({ victories: 1, attacksRepelled: 1 })
     expect(city.shieldUntil).toBe(0)
     const home = advance(withWarResult(attacker, ORDER.id, beaten), at + 1000)
@@ -4928,13 +4925,13 @@ describe('les attaques entre joueurs', () => {
   })
 
   it('l’issue compte après ce qui arrive au même instant, d’un saut comme seconde par seconde', () => {
-    const attacker = startWar(richGame(READY, { warrior: 5000 }), ORDER, army({ warrior: 5000 }), T0)
+    const attacker = startWar(richGame(READY, { warrior: 5000 }), ORDER, armyOf({ warrior: 5000 }), T0)
     const at = attacker.armies[0].war!.arriveAt
     // Des archers finissent leur entraînement à l'instant même où l'armée arrive : ils défendent la cité.
     const training = { unit: 'archer' as const, count: 50, startedAt: T0, endsAt: at }
     const target = withIncoming({ ...defender({ warrior: 30 }), trainings: [training] }, incomingOf(attacker))
     const { defense } = assault(advance(attacker, at), attacker.armies[0].id, advance(target, at), at)
-    expect(defense.lost).toEqual(army({ warrior: 30, archer: 50 }))
+    expect(defense.lost).toEqual(armyOf({ warrior: 30, archer: 50 }))
     const written = withDefense(target, ORDER.id, defense)
     const jump = advance(written, at + 3000)
     expect(jump.troops).toEqual(emptyArmy())
@@ -4944,11 +4941,11 @@ describe('les attaques entre joueurs', () => {
   })
 
   it('une armée qui ne trouve plus la cité rentre sans combattre ; une cité qui part laisse les attaques à venir', () => {
-    const attacker = startWar(richGame(READY, { warrior: 50 }), ORDER, army({ warrior: 50 }), T0)
+    const attacker = startWar(richGame(READY, { warrior: 50 }), ORDER, armyOf({ warrior: 50 }), T0)
     const at = attacker.armies[0].war!.arriveAt
     const home = advance(withWarResult(attacker, ORDER.id, missedWar(attacker.armies[0])), at + 1000)
     expect(home.reports[0]).toMatchObject({ outcome: 'draw', war: { missed: true }, rounds: [] })
-    expect(home.armies[0]).toMatchObject({ war: null, order: CITY_TARGET, troops: army({ warrior: 50 }) })
+    expect(home.armies[0]).toMatchObject({ war: null, order: CITY_TARGET, troops: armyOf({ warrior: 50 }) })
     // La cité visée part : les armées qui marchent sur elle n'y trouveront personne ; une bataille déjà jouée compte encore.
     const target = withIncoming(withIncoming(defender({}), incomingOf(attacker)), { ...incomingOf(attacker), id: 8 })
     const played = withDefense(target, 8, attack({ warrior: 50 }, {}).defense)
@@ -4973,12 +4970,12 @@ describe('les garnisons', () => {
 
   /** Un membre des Lys dont une armée de ces troupes tient garnison à la tour depuis une heure. */
   function guard(troops: Partial<Army>): GameState {
-    return advance(startPosting(richGame(READY, troops), TOWER, army(troops), T0), T0 + HOUR)
+    return advance(startPosting(richGame(READY, troops), TOWER, armyOf(troops), T0), T0 + HOUR)
   }
 
   /** L'armée de l'assaillant, partie de sa cité une heure après, et la bataille contre ces gardes à son arrivée. */
   function attackOn(troops: Partial<Army>, guards: GameState[]) {
-    const attacker = startWar({ ...richGame(READY, troops), city: { ...ENEMY } }, ORDER, army(troops), T0 + HOUR)
+    const attacker = startWar({ ...richGame(READY, troops), city: { ...ENEMY } }, ORDER, armyOf(troops), T0 + HOUR)
     const at = attacker.armies[0].war!.arriveAt
     const garrison: GarrisonFighter[] = guards.map((state, i) => ({
       state: advance(state, at),
@@ -4990,10 +4987,10 @@ describe('les garnisons', () => {
 
   it('une armée va tenir garnison : les bandes la laissent passer, elle y reste, et on la rappelle quand on veut', () => {
     const young = richGame({ castle: WAR_CASTLE_LEVEL - 1 }, { warrior: 10 })
-    expect(checkPostMarch(young, TOWER.place, army({ warrior: 10 })).ok).toBe(false)
+    expect(checkPostMarch(young, TOWER.place, armyOf({ warrior: 10 })).ok).toBe(false)
     // Une meute sur le chemin, qui attaquerait toute autre armée.
     const { game } = withBand(richGame(READY, { warrior: 500 }), onRoad(TOWER.place, 0.5), { wolf: 50 })
-    const sent = startPosting(game, TOWER, army({ warrior: 500 }), T0)
+    const sent = startPosting(game, TOWER, armyOf({ warrior: 500 }), T0)
     const out = sent.armies[0]
     const post = out.post!
     expect(post).toMatchObject({ ...TARGET, place: TOWER.place, departAt: T0, defenses: [], leaveAt: null })
@@ -5009,7 +5006,7 @@ describe('les garnisons', () => {
     const recalled = orderArmy(there, out.id, CITY_TARGET, there.updatedAt)
     expect(recalled.armies[0]).toMatchObject({ post: null, order: CITY_TARGET, status: 'marching', position: TOWER.place })
     // Une armée dehors peut aussi rejoindre une garnison, d'où elle est.
-    const roaming = quiet(startMarch(richGame(READY, { warrior: 50 }), toPoint(nearCity(-200)), army({ warrior: 50 }), T0))
+    const roaming = quiet(startMarch(richGame(READY, { warrior: 50 }), toPoint(nearCity(-200)), armyOf({ warrior: 50 }), T0))
     const joined = sendToPost(roaming, roaming.armies[0].id, TOWER, T0 + 10_000)
     expect(joined.armies[0].post!.route[0]).toEqual(advance(roaming, T0 + 10_000).armies[0].position)
   })
@@ -5022,7 +5019,7 @@ describe('les garnisons', () => {
     for (const defense of defenses) expect(['defeat', 'retreat']).toContain(defense.outcome)
     // L'assaillant voit chaque armée de la garnison, et tout ce qu'elles avaient.
     expect(won.defenders.armies!.map((entry) => entry.player.account)).toEqual([10, 11])
-    expect(won.defenders.troops).toEqual(army({ warrior: 110, archer: 90 }))
+    expect(won.defenders.troops).toEqual(armyOf({ warrior: 110, archer: 90 }))
     expect(won.rounds[0].attackers).toBe(2)
     // Chaque camp compte ce qu'il a abattu de l'autre.
     const felled = emptyArmy()
@@ -5076,7 +5073,7 @@ describe('les garnisons', () => {
   })
 
   it('rappelée par le serveur (le poste est perdu), une armée rentre à l’heure dite, d’où elle est', () => {
-    const marching = startPosting(richGame(READY, { warrior: 50 }), TOWER, army({ warrior: 50 }), T0)
+    const marching = startPosting(richGame(READY, { warrior: 50 }), TOWER, armyOf({ warrior: 50 }), T0)
     const midway = (T0 + marching.armies[0].post!.arriveAt) / 2
     const turned = advance(withPostLeave(marching, marching.armies[0].id, midway), midway + 500)
     expect(turned.armies[0]).toMatchObject({ post: null, order: CITY_TARGET, status: 'marching' })
@@ -5134,7 +5131,7 @@ describe('le brouillard de guerre et les éclaireurs', () => {
   })
 
   it('une armée dissipe la brume autour d’elle, tout le long de son chemin', () => {
-    const out = quiet(startMarch(richGame({}, { warrior: 20 }), toPoint(FAR), army({ warrior: 20 }), T0))
+    const out = quiet(startMarch(richGame({}, { warrior: 20 }), toPoint(FAR), armyOf({ warrior: 20 }), T0))
     const route = routeBetween(out, CITY, FAR)!
     const middle = walk(route, routeLength(route) * 0.7)
     expect(isExplored(out.explored, middle)).toBe(false)
@@ -5248,7 +5245,7 @@ describe('le brouillard de guerre et les éclaireurs', () => {
     expect(seen).toEqual({
       type: 'city',
       castle: SPY_CASTLE_LEVEL,
-      troops: army({ warrior: 120, archer: 30 }),
+      troops: armyOf({ warrior: 120, archer: 30 }),
       wounded: 0,
       guards: wallGuards(there),
       walls: 4,
@@ -5265,9 +5262,9 @@ describe('le brouillard de guerre et les éclaireurs', () => {
   })
 
   it('espionner un poste : sa garnison, et ce qu’endure encore un fort', () => {
-    const posted = placeArmy(startMarch(richGame({}, { warrior: 40 }), toPoint(nearCity(300)), army({ warrior: 40 }), T0), nearCity(300))
+    const posted = placeArmy(startMarch(richGame({}, { warrior: 40 }), toPoint(nearCity(300)), armyOf({ warrior: 40 }), T0), nearCity(300))
     const seen = spyPost([{ state: posted, army: posted.armies[0].id, player: MORGANE }], 4)
-    expect(seen).toEqual({ type: 'post', armies: [{ player: MORGANE, troops: army({ warrior: 40 }), hero: null, dragon: false }], hits: 4 })
+    expect(seen).toEqual({ type: 'post', armies: [{ player: MORGANE, troops: armyOf({ warrior: 40 }), hero: null, dragon: false }], hits: 4 })
     expect(spyPost([], null)).toEqual({ type: 'post', armies: [], hits: null })
   })
 
@@ -5290,7 +5287,7 @@ describe('le brouillard de guerre et les éclaireurs', () => {
   })
 
   it('d’un saut ou seconde par seconde, la brume se lève de même', () => {
-    const out = quiet(startMarch(sendScout(richGame(RELAY, { warrior: 20 }), FAR, T0), toPoint(FAR), army({ warrior: 20 }), T0))
+    const out = quiet(startMarch(sendScout(richGame(RELAY, { warrior: 20 }), FAR, T0), toPoint(FAR), armyOf({ warrior: 20 }), T0))
     const end = out.scouts[0].arriveAt + 2000
     const jump = advance(out, end)
     let step = out

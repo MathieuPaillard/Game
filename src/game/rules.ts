@@ -1407,6 +1407,11 @@ export function emptyArmy(): Army {
   return Object.fromEntries(UNIT_IDS.map((id) => [id, 0])) as Army
 }
 
+/** Une armée de ces troupes, zéro pour les autres (et pour les sortes de troupes qu'une version plus ancienne ne comptait pas). */
+export function armyOf(counts: Partial<Army> = {}): Army {
+  return { ...emptyArmy(), ...counts }
+}
+
 export function emptyTechs(): Record<TechId, number> {
   return Object.fromEntries(TECHS.map((tech) => [tech.id, 0])) as Record<TechId, number>
 }
@@ -7511,7 +7516,7 @@ function nextEvent(state: GameState): PendingEvent | null {
       apply: (s) =>
         recordActivity(
           {
-            ...joinGarrison(s, { ...emptyArmy(), [training.unit]: training.count }, training.endsAt),
+            ...joinGarrison(s, armyOf({ [training.unit]: training.count }), training.endsAt),
             trainings: s.trainings.filter((t) => t.unit !== training.unit),
           },
           'train',

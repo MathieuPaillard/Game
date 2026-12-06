@@ -9,66 +9,29 @@ import {
 } from '../src/game/config.ts'
 import { GEOGRAPHY } from '../src/game/geography.ts'
 import { getPlace } from '../src/game/holy.ts'
-import { advance, armySize, distance, emptyArmy, type GameState } from '../src/game/rules.ts'
-import { buildable } from '../src/game/territory.ts'
-import { nameKey } from './auth.ts'
-import { richGame, T0, testServer } from './testServer.ts'
+import { advance, armySize, type GameState } from '../src/game/rules.ts'
+import { FAR, HOME, HOUR, LYS, NEXT_DOOR, T0, cityAt, spotNear, testServer, type TestServer } from './testServer.ts'
 
-type Server = ReturnType<typeof testServer>
-
-const HOUR = 60 * 60 * 1000
-/** Trois places de départ voisines : celle d'Arthur, l'assaillant, puis celles de Gauvain et Morgane, des Lys. */
-const HOME: Point = GEOGRAPHY.starts[Math.floor(GEOGRAPHY.starts.length / 3)]
-const [NEXT_DOOR, FAR] = GEOGRAPHY.starts
-  .filter((start) => distance(start, HOME) > 1)
-  .sort((a, b) => distance(a, HOME) - distance(b, HOME))
-const LYS = { name: 'Les Lys', tag: 'LYS', emblem: '🌹', description: 'Fidèles.', open: true }
+// Arthur, l'assaillant, est à HOME ; Gauvain et Morgane, des Lys, à NEXT_DOOR et à FAR.
 const TABLE = { name: 'La Table', tag: 'TBL', emblem: '⚔️', description: 'Ronde.', open: true }
 
-function troops(counts: Partial<Army>): Army {
-  return { ...emptyArmy(), ...counts }
-}
-
-/** Une cité du premier palier des attaques, à cette place, avec ces troupes (sans bandes autour). */
+/** Une cité du premier palier des attaques, à cette place, avec ces troupes. */
 function city(place: Point, army: Partial<Army> = {}): GameState {
-  const game = richGame({ castle: WAR_CASTLE_LEVEL, hospital: 3 })
-  return { ...game, city: { ...place }, troops: troops(army), bands: [], nextBandAt: null }
-}
-
-/** Le premier endroit où l'on peut bâtir autour de `center`, entre ces distances. */
-function spotNear(center: Point, from: number, to: number): Point {
-  for (let radius = from; radius <= to; radius += 20) {
-    for (let i = 0; i < 32; i++) {
-      const angle = (i / 32) * 2 * Math.PI
-      const point = { x: Math.round(center.x + radius * Math.cos(angle)), y: Math.round(center.y + radius * Math.sin(angle)) }
-      if (buildable(point)) return point
-    }
-  }
-  throw new Error('Aucun endroit où bâtir')
-}
-
-function accountId(server: Server, name: string): number {
-  return server.store.findAccount(nameKey(name))!.id
-}
-
-function savedGame(server: Server, name: string): GameState {
-  return server.store.loadGame(accountId(server, name))!
+  return cityAt(place, army, { castle: WAR_CASTLE_LEVEL, hospital: 3 })
 }
 
 /**
  * Arthur (l'assaillant, à sa place), Gauvain et Morgane (les Lys, que Gauvain fonde) ; les Lys ont un fort et une
  * tour, finis. Renvoie leurs jetons, le numéro de la guilde et ceux de ses bâtiments.
  */
-async function setting(server: Server, armies: { Arthur?: Partial<Army>; Gauvain?: Partial<Army>; Morgane?: Partial<Army> } = {}) {
-  const places: Record<string, Point> = { Arthur: HOME, Gauvain: NEXT_DOOR, Morgane: FAR }
-  const tokens: Record<string, string> = {}
-  for (const name of ['Arthur', 'Gauvain', 'Morgane'] as const) {
-    tokens[name] = await server.register(name)
-    server.giveGame(name, city(places[name], armies[name] ?? { warrior: 2000, archer: 1000 }))
-  }
-  expect((await server.call('POST', '/api/guilds', { token: tokens.Gauvain, body: LYS })).status).toBe(201)
-  const guild = (await server.call('GET', '/api/guild', { token: tokens.Gauvain })).data.guild.id as number
-  expect((await server.call('POST', `/api/guilds/${guild}/join`, { token: tokens.Morgane, body: {} })).data.joined).toBe(true)
+async function setting(server: TestServer, armies: { Arthur?: Partial<Army>; Gauvain?: Partial<Army>; Morgane?: Partial<Army> } = {}) {
+  const army = (name: keyof typeof armies) => armies[name] ?? { warrior: 2000, archer: 1000 }
+  const tokens = await server.players({
+    Arthur: city(HOME, army('Arthur')),
+    Gauvain: city(NEXT_DOOR, army('Gauvain')),
+    Morgane: city(FAR, army('Morgane')),
+  })
+  const guild = await server.foundGuild({ Gauvain: tokens.Gauvain, Morgane: tokens.Morgane }, LYS)
   const fortSpot = spotNear(NEXT_DOOR, 400, 1500)
   const towerSpot = spotNear(fortSpot, 300, 500)
   const fort = server.store.guilds.addStructure(guild, 'fort', fortSpot, T0 - 6 * HOUR, T0 - 2 * HOUR)
@@ -77,13 +40,13 @@ async function setting(server: Server, armies: { Arthur?: Partial<Army>; Gauvain
 }
 
 /** Le joueur poste une armée (ces troupes, ou une armée déjà dehors) à ce poste. */
-function station(server: Server, token: string, post: object, army: Partial<Army> | number) {
+function station(server: TestServer, token: string, post: object, army: Partial<Army> | number) {
   const body = typeof army === 'number' ? { post, army } : { post, troops: army }
   return server.call('POST', '/api/garrison', { token, body })
 }
 
 /** Le joueur attaque ce poste avec ces troupes (ou une armée déjà dehors) ; renvoie la marche de son armée. */
-async function attack(server: Server, token: string, post: object, army: Partial<Army> | number) {
+async function attack(server: TestServer, token: string, post: object, army: Partial<Army> | number) {
   const body = typeof army === 'number' ? { post, army } : { post, troops: army }
   const sent = await server.call('POST', '/api/war', { token, body })
   expect(sent.status, JSON.stringify(sent.data)).toBe(200)
@@ -91,13 +54,8 @@ async function attack(server: Server, token: string, post: object, army: Partial
 }
 
 /** Ce que voit ce joueur des bâtiments des guildes, et des armées qui marchent sur les postes de sa guilde. */
-async function worldOf(server: Server, token: string) {
+async function worldOf(server: TestServer, token: string) {
   return (await server.call('GET', '/api/world', { token })).data
-}
-
-/** Les messages de la discussion de cette guilde, les plus récents à la fin. */
-function chat(server: Server, guild: number): string[] {
-  return server.store.guilds.messagesAfter(guild, 0, 1000).map((message) => message.text)
 }
 
 describe('les garnisons', () => {
@@ -130,7 +88,7 @@ describe('les garnisons', () => {
       body: { type: 'order', army: army.id, target: { type: 'city' } },
     })
     expect(recalled.data.ok).toBe(true)
-    expect(server.store.garrisons.ofAccount(accountId(server, 'Gauvain'))).toEqual([])
+    expect(server.store.garrisons.ofAccount(server.accountId('Gauvain'))).toEqual([])
   })
 
   it('une garnison compte au plus huit armées', async () => {
@@ -138,7 +96,7 @@ describe('les garnisons', () => {
     const { tokens, guild, tower } = await setting(server)
     // Huit armées la tiennent déjà (on les note dans l'index : une cité ne sort pas autant d'armées).
     for (let i = 0; i < GARRISON_MAX_ARMIES; i++) {
-      server.store.garrisons.put({ accountId: accountId(server, 'Gauvain'), armyId: 1000 + i, guildId: guild, post: `structure:${tower}`, arriveAt: T0, troops: 10 })
+      server.store.garrisons.put({ accountId: server.accountId('Gauvain'), armyId: 1000 + i, guildId: guild, post: `structure:${tower}`, arriveAt: T0, troops: 10 })
     }
     expect((await station(server, tokens.Morgane, { structure: tower }, { warrior: 10 })).data.error).toBe(
       `La garnison est au complet : ${GARRISON_MAX_ARMIES} armées au plus.`,
@@ -150,12 +108,12 @@ describe('les garnisons', () => {
     const { tokens, guild, tower } = await setting(server)
     const war = await attack(server, tokens.Arthur, { structure: tower }, { warrior: 500 })
     expect(war).toMatchObject({ target: null, post: { post: { type: 'structure', id: tower, kind: 'tower' } } })
-    expect(chat(server, guild).at(-1)).toMatch(/^⚔️ Arthur marche sur une de nos tours : arrivée dans \d+ min\.$/)
+    expect(server.chat(guild).at(-1)).toMatch(/^⚔️ Arthur marche sur une de nos tours : arrivée dans \d+ min\.$/)
     const marches = (await worldOf(server, tokens.Morgane)).marches
     expect(marches).toEqual([
       {
         id: war.id,
-        attacker: { account: accountId(server, 'Arthur'), name: 'Arthur', tag: null },
+        attacker: { account: server.accountId('Arthur'), name: 'Arthur', tag: null },
         post: `structure:${tower}`,
         route: war.route,
         departAt: war.departAt,
@@ -169,7 +127,7 @@ describe('les garnisons', () => {
     expect(arthur.reports[0]).toMatchObject({ foe: { type: 'post' }, outcome: 'victory', rounds: [], fate: { fell: true } })
     expect(arthur.armies[0]).toMatchObject({ war: null, status: 'idle' })
     expect(server.store.guilds.findStructure(tower)).toBeNull()
-    expect(chat(server, guild).at(-1)).toBe('⚔️ Arthur a abattu une de nos tours, et sa terre avec elle.')
+    expect(server.chat(guild).at(-1)).toBe('⚔️ Arthur a abattu une de nos tours, et sa terre avec elle.')
     expect((await worldOf(server, tokens.Morgane)).marches).toEqual([])
   })
 
@@ -211,7 +169,7 @@ describe('les garnisons', () => {
     server.wait(war.arriveAt - T0 - HOUR + 2000)
     await server.call('GET', '/api/game', { token: tokens.Arthur })
     expect(server.store.guilds.findStructure(tower)).not.toBeNull()
-    expect(chat(server, guild).at(-1)).toBe('🛡️ Une de nos tours a repoussé Arthur.')
+    expect(server.chat(guild).at(-1)).toBe('🛡️ Une de nos tours a repoussé Arthur.')
     const seen = await server.call('GET', '/api/game', { token: tokens.Gauvain })
     const game = advance(seen.data.game as GameState, seen.data.now)
     expect(game.reports[0]).toMatchObject({ outcome: 'victory', post: { post: { id: tower } } })
@@ -228,14 +186,14 @@ describe('les garnisons', () => {
     // La tour abattue, le fort est à portée : l'armée, restée devant, l'attaque d'où elle est.
     let war = await attack(server, tokens.Arthur, { structure: tower }, { warrior: 100 })
     server.wait(war.arriveAt - T0 + 2000)
-    const armyId = savedGame(server, 'Arthur').armies[0].id
+    const armyId = server.savedGame('Arthur').armies[0].id
     for (let hit = 1; hit <= FORT_HITS; hit++) {
       war = await attack(server, tokens.Arthur, { structure: fort }, armyId)
       server.wait(war.arriveAt - war.departAt + 2000)
       await server.call('GET', '/api/game', { token: tokens.Arthur })
       if (hit < FORT_HITS) {
         expect(server.store.guilds.findStructure(fort)).toMatchObject({ hits: hit })
-        expect(chat(server, guild).at(-1)).toBe(`⚔️ Arthur a entamé notre fort : ${hit} victoire${hit > 1 ? 's' : ''} sur ${FORT_HITS}.`)
+        expect(server.chat(guild).at(-1)).toBe(`⚔️ Arthur a entamé notre fort : ${hit} victoire${hit > 1 ? 's' : ''} sur ${FORT_HITS}.`)
         // Une autre victoire trop tôt ne l'entame pas davantage.
         if (hit === 1) {
           war = await attack(server, tokens.Arthur, { structure: fort }, armyId)
@@ -247,8 +205,8 @@ describe('les garnisons', () => {
       }
     }
     expect(server.store.guilds.structuresOf(guild)).toEqual([])
-    expect(chat(server, guild).at(-1)).toBe('⚔️ Arthur a abattu notre fort : tout le territoire est tombé avec lui.')
-    const arthur = savedGame(server, 'Arthur')
+    expect(server.chat(guild).at(-1)).toBe('⚔️ Arthur a abattu notre fort : tout le territoire est tombé avec lui.')
+    const arthur = server.savedGame('Arthur')
     expect(arthur.reports[0].fate).toEqual({ fell: true, hits: FORT_HITS, counted: true })
   })
 
@@ -262,7 +220,7 @@ describe('les garnisons', () => {
     server.wait(1000)
     let seen = await server.call('GET', '/api/game', { token: tokens.Morgane })
     expect(advance(seen.data.game as GameState, seen.data.now).armies[0]).toMatchObject({ post: null, order: { type: 'city' } })
-    expect(server.store.garrisons.ofAccount(accountId(server, 'Morgane'))).toEqual([])
+    expect(server.store.garrisons.ofAccount(server.accountId('Morgane'))).toEqual([])
     // Gauvain, Suzerain, démolit la tour : son armée rentre aussi.
     expect((await server.call('DELETE', `/api/guild/structures/${tower}`, { token: tokens.Gauvain })).status).toBe(200)
     server.wait(1000)
@@ -276,10 +234,9 @@ describe('les garnisons', () => {
     const shrine = GEOGRAPHY.places.find((place) => place.kind === 'shrine')!.id
     server.store.holy.take(shrine, guild, T0)
     // Arthur fonde la Table, qui veut ce lieu.
-    expect((await server.call('POST', '/api/guilds', { token: tokens.Arthur, body: TABLE })).status).toBe(201)
-    const table = (await server.call('GET', '/api/guild', { token: tokens.Arthur })).data.guild.id as number
+    const table = await server.foundGuild({ Arthur: tokens.Arthur }, TABLE)
     const wins = async (count: number) => {
-      const game = savedGame(server, 'Arthur')
+      const game = server.savedGame('Arthur')
       const before = game.stats.placeVictories[shrine] ?? 0
       server.giveGame('Arthur', { ...game, stats: { ...game.stats, placeVictories: { [shrine]: before + count } } })
       await server.call('GET', '/api/game', { token: tokens.Arthur })
@@ -299,7 +256,7 @@ describe('les garnisons', () => {
     server.wait(war.arriveAt - war.departAt + 2000)
     await server.call('GET', '/api/game', { token: tokens.Arthur })
     expect(server.store.garrisons.atPost(`place:${shrine}`)).toEqual([])
-    expect(chat(server, guild).some((text) => text.startsWith(`⚔️ Arthur [TBL] a vaincu notre garnison de ${getPlace(shrine)!.name}`))).toBe(true)
+    expect(server.chat(guild).some((text) => text.startsWith(`⚔️ Arthur [TBL] a vaincu notre garnison de ${getPlace(shrine)!.name}`))).toBe(true)
     await wins(2)
     expect(progress()).toBe(2)
     // Un lieu que personne ne tient n'a pas de garnison à attaquer.

@@ -5,9 +5,9 @@ import { describe, expect, it } from 'vitest'
 import { RAID_SPEED, type Point } from '../src/game/config.ts'
 import { GEOGRAPHY, freeStart, levelOf, placeKey, raidGatesAround } from '../src/game/geography.ts'
 import {
+  armyOf,
   armySize,
   distance,
-  emptyArmy,
   getBuilding,
   newGame,
   startMarch,
@@ -16,7 +16,7 @@ import {
   type GameState,
 } from '../src/game/rules.ts'
 import { LOGIN_LOCK_MS, LOGIN_MAX_FAILURES, SESSION_IDLE_MS } from './app.ts'
-import { richGame, T0, testServer } from './testServer.ts'
+import { ABC, richGame, T0, testServer } from './testServer.ts'
 
 /** Le camp le plus proche de la cité d'une nouvelle partie (ses camps sont tirés de sa graine du hasard). */
 const DEN = (() => {
@@ -210,7 +210,7 @@ describe('la partie', () => {
   it('envoie une armée attaquer une bande de monstres', async () => {
     const server = testServer()
     const token = await server.register()
-    const game = { ...richGame(), troops: { ...emptyArmy(), warrior: 50 } }
+    const game = { ...richGame(), troops: armyOf({ warrior: 50 }) }
     const band = game.bands[0]
     server.giveGame('Arthur', game)
     const attack = { type: 'march', target: { type: 'band', band: band.id }, troops: { warrior: 20 } }
@@ -236,7 +236,7 @@ describe('la partie', () => {
     const game = richGame({ castle: 5 })
     // Deux armées possibles : la seconde est refusée à cause du héros, pas faute de place.
     const techs = { ...game.techs, command: 1 }
-    server.giveGame('Arthur', { ...game, techs, troops: { ...emptyArmy(), warrior: 30 } })
+    server.giveGame('Arthur', { ...game, techs, troops: armyOf({ warrior: 30 }) })
     const act = (body: unknown) => server.call('POST', '/api/game/actions', { token, body })
 
     expect((await act({ type: 'recruit', hero: 'ysolde' })).data.game.heroes).toEqual([
@@ -289,7 +289,7 @@ describe('la partie', () => {
       growth: 1,
     }
     // Des archers avec les guerriers : au corps à corps, seul le premier rang se bat, mais tous les archers tirent.
-    server.giveGame('Arthur', { ...game, bands: [raid], nextBandAt: null, troops: { ...emptyArmy(), warrior: 500, archer: 500 } })
+    server.giveGame('Arthur', { ...game, bands: [raid], nextBandAt: null, troops: armyOf({ warrior: 500, archer: 500 }) })
     const march = { type: 'march', target: { type: 'camp', camp: DEN }, troops: { warrior: 10 } }
 
     server.wait(5000)
@@ -401,8 +401,8 @@ describe('le monde partagé', () => {
     const arthur = await server.register('Arthur')
     const merlin = await server.register('Merlin')
     // Deux parties d'avant le monde partagé, à la même place ; celle de Merlin a une armée dehors.
-    const game = { ...richGame({ castle: 3 }), troops: { ...emptyArmy(), warrior: 50 } }
-    const out = startMarch(game, { type: 'point', x: game.city.x + 200, y: game.city.y }, { ...emptyArmy(), warrior: 30 }, T0)
+    const game = { ...richGame({ castle: 3 }), troops: armyOf({ warrior: 50 }) }
+    const out = startMarch(game, { type: 'point', x: game.city.x + 200, y: game.city.y }, armyOf({ warrior: 30 }), T0)
     server.giveGame('Arthur', game)
     server.giveGame('Merlin', out)
     const kept = (await server.call('GET', '/api/game', { token: arthur })).data.game as GameState
@@ -429,8 +429,7 @@ describe('le monde partagé', () => {
     // Merlin agrandit son Château et fonde une guilde.
     const merlin = (await server.call('GET', '/api/game', { token: tokens.Merlin })).data.game as GameState
     server.giveGame('Merlin', { ...merlin, resources: { ...merlin.resources, gold: 1e6 }, levels: { ...merlin.levels, castle: 5 } })
-    const guild = { name: 'Les Compagnons', tag: 'ABC', emblem: '🦁', description: '', open: true }
-    expect((await server.call('POST', '/api/guilds', { token: tokens.Merlin, body: guild })).status).toBe(201)
+    await server.foundGuild({ Merlin: tokens.Merlin }, ABC)
 
     const seen = await server.call('GET', '/api/world', { token: tokens.Arthur })
     expect(seen.status).toBe(200)

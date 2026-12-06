@@ -10,57 +10,14 @@ import {
 } from '../src/game/config.ts'
 import { placeKey } from '../src/game/geography.ts'
 import { guildTechCost, guildTechDuration, helpCut } from '../src/game/guilds.ts'
-import {
-  advance,
-  buildingOutput,
-  emptyArmy,
-  getBuilding,
-  getRace,
-  startMarch,
-  startUpgrade,
-  type GameState,
-} from '../src/game/rules.ts'
-import { buildable, getStructure, territoryPlace } from '../src/game/territory.ts'
+import { advance, armyOf, buildingOutput, getBuilding, getRace, startMarch, startUpgrade } from '../src/game/rules.ts'
+import { getStructure, territoryPlace } from '../src/game/territory.ts'
 import { getPlace, placeKind } from '../src/game/holy.ts'
-import { nameKey } from './auth.ts'
-import { richGame, T0, testServer } from './testServer.ts'
-
-const HOUR = 60 * 60 * 1000
-const ABC = { name: 'Les Compagnons', tag: 'ABC', emblem: '🦁', description: 'Pour la gloire.', open: true }
-
-type Server = ReturnType<typeof testServer>
+import { ABC, HOUR, T0, richGame, spotNear, testServer, type TestServer } from './testServer.ts'
 
 /** Des joueurs inscrits, chacun avec une cité aux ressources illimitées (Château niveau 10). */
-async function players(server: Server, ...names: string[]): Promise<Record<string, string>> {
-  const tokens: Record<string, string> = {}
-  for (const name of names) {
-    tokens[name] = await server.register(name)
-    server.giveGame(name, richGame({ castle: 10, farm: 9 }))
-  }
-  return tokens
-}
-
-/** Une guilde ouverte fondée par le premier joueur, que les autres rejoignent. Renvoie son numéro. */
-async function guildOf(server: Server, tokens: Record<string, string>, guild: object = ABC): Promise<number> {
-  const [founder, ...others] = Object.keys(tokens)
-  expect((await server.call('POST', '/api/guilds', { token: tokens[founder], body: guild })).status).toBe(201)
-  const id = (await server.call('GET', '/api/guild', { token: tokens[founder] })).data.guild.id as number
-  for (const name of others) {
-    const joined = await server.call('POST', `/api/guilds/${id}/join`, { token: tokens[name], body: {} })
-    expect(joined.data.joined).toBe(true)
-  }
-  return id
-}
-
-/** La partie d'un joueur, telle que le serveur l'a enregistrée. */
-function savedGame(server: Server, name: string): GameState {
-  const account = server.store.findAccount(nameKey(name))
-  return server.store.loadGame(account!.id)!
-}
-
-/** Le numéro de compte d'un joueur. */
-function accountId(server: Server, name: string): number {
-  return server.store.findAccount(nameKey(name))!.id
+function players(server: TestServer, ...names: string[]): Promise<Record<string, string>> {
+  return server.players(Object.fromEntries(names.map((name) => [name, richGame({ castle: 10, farm: 9 })])))
 }
 
 describe('fonder une guilde', () => {
@@ -83,7 +40,7 @@ describe('fonder une guilde', () => {
     const founded = await server.call('POST', '/api/guilds', { token: tokens.Arthur, body: { ...ABC, tag: 'abc' } })
     expect(founded.status).toBe(201)
     expect(founded.data.game.resources.gold).toBeCloseTo(1e9 - (GUILD_COST.gold ?? 0), 3)
-    expect(savedGame(server, 'Arthur').guildChanges).toEqual([{ at: T0, guild: { techs: {} } }])
+    expect(server.savedGame('Arthur').guildChanges).toEqual([{ at: T0, guild: { techs: {} } }])
 
     const page = (await server.call('GET', '/api/guild', { token: tokens.Arthur })).data
     expect(page.guild).toMatchObject({ name: 'Les Compagnons', tag: 'ABC', emblem: '🦁', open: true, members: 1 })
@@ -143,17 +100,17 @@ describe('rejoindre une guilde', () => {
     const merlin = (await server.call('GET', '/api/guild', { token: tokens.Merlin })).data
     expect(merlin.me.rank).toBe('recruit')
     expect(merlin.messages.at(-1).text).toBe('Arthur accueille Merlin dans la guilde.')
-    expect(savedGame(server, 'Merlin').guildChanges).toEqual([{ at: T0 + 1000, guild: { techs: {} } }])
+    expect(server.savedGame('Merlin').guildChanges).toEqual([{ at: T0 + 1000, guild: { techs: {} } }])
 
     // Une demande refusée disparaît.
     await server.call('POST', `/api/guilds/${id}/join`, { token: tokens.Morgane, body: {} })
-    const morgane = accountId(server, 'Morgane')
+    const morgane = server.accountId('Morgane')
     expect((await server.call('POST', `/api/guild/requests/${morgane}`, { token: tokens.Arthur, body: { accept: false } })).status).toBe(200)
     expect((await server.call('GET', '/api/guild', { token: tokens.Morgane })).data.requests).toEqual([])
 
     // Une Recrue ne répond pas aux demandes.
     await server.call('POST', `/api/guilds/${id}/join`, { token: tokens.Viviane, body: {} })
-    const viviane = accountId(server, 'Viviane')
+    const viviane = server.accountId('Viviane')
     expect((await server.call('POST', `/api/guild/requests/${viviane}`, { token: tokens.Merlin, body: { accept: true } })).status).toBe(403)
 
     // Ouverte, la guilde accueille sans attendre.
@@ -167,8 +124,8 @@ describe('les rangs', () => {
   it('chacun ses pouvoirs : Recrues, Chevaliers, Sénéchaux (deux au plus) et Suzerain', async () => {
     const server = testServer()
     const tokens = await players(server, 'Arthur', 'Merlin', 'Viviane', 'Lancelot', 'Gauvain')
-    await guildOf(server, tokens)
-    const id = (name: string) => accountId(server, name)
+    await server.foundGuild(tokens, ABC)
+    const id = (name: string) => server.accountId(name)
     const promote = (by: string, name: string, rank: string) =>
       server.call('POST', `/api/guild/members/${id(name)}`, { token: tokens[by], body: { rank } })
 
@@ -186,7 +143,7 @@ describe('les rangs', () => {
     expect((await server.call('DELETE', `/api/guild/members/${id('Gauvain')}`, { token: tokens.Lancelot })).status).toBe(403)
     expect((await server.call('DELETE', `/api/guild/members/${id('Gauvain')}`, { token: tokens.Merlin })).status).toBe(200)
     expect((await server.call('GET', '/api/guild', { token: tokens.Gauvain })).data.guild).toBeNull()
-    expect(savedGame(server, 'Gauvain').guildChanges.at(-1)).toEqual({ at: T0, guild: null })
+    expect(server.savedGame('Gauvain').guildChanges.at(-1)).toEqual({ at: T0, guild: null })
 
     // La description : un Sénéchal ; le nom : le Suzerain seul.
     expect((await server.call('POST', '/api/guild/settings', { token: tokens.Merlin, body: { description: 'Unis.' } })).status).toBe(200)
@@ -211,13 +168,13 @@ describe('les rangs', () => {
   it('dissoudre la guilde la retire de la cité de chacun', async () => {
     const server = testServer()
     const tokens = await players(server, 'Arthur', 'Merlin')
-    await guildOf(server, tokens)
+    await server.foundGuild(tokens, ABC)
     server.wait(HOUR)
     expect((await server.call('DELETE', '/api/guild', { token: tokens.Merlin })).status).toBe(403)
     expect((await server.call('DELETE', '/api/guild', { token: tokens.Arthur })).status).toBe(200)
     for (const name of ['Arthur', 'Merlin']) {
       expect((await server.call('GET', '/api/guild', { token: tokens[name] })).data.guild).toBeNull()
-      expect(savedGame(server, name).guildChanges.at(-1)).toEqual({ at: T0 + HOUR, guild: null })
+      expect(server.savedGame(name).guildChanges.at(-1)).toEqual({ at: T0 + HOUR, guild: null })
     }
     expect((await server.call('GET', '/api/guilds', { token: tokens.Arthur })).data.guilds).toEqual([])
   })
@@ -227,7 +184,7 @@ describe('la discussion', () => {
   it('garde les messages des membres, les nettoie et les limite', async () => {
     const server = testServer()
     const tokens = await players(server, 'Arthur', 'Merlin', 'Morgane')
-    await guildOf(server, { Arthur: tokens.Arthur, Merlin: tokens.Merlin })
+    await server.foundGuild({ Arthur: tokens.Arthur, Merlin: tokens.Merlin }, ABC)
     const before = (await server.call('GET', '/api/guild', { token: tokens.Merlin })).data.messages.at(-1).id
 
     const sent = await server.call('POST', '/api/guild/messages', { token: tokens.Merlin, body: { text: '  Bonjour\n‮tout le   monde ' } })
@@ -246,9 +203,9 @@ describe('la discussion', () => {
       server.wait(1000)
       await server.call('POST', '/api/guild/messages', { token: tokens.Arthur, body: { text: `Message ${i}` } })
     }
-    const all = server.store.guilds.messagesAfter((await server.call('GET', '/api/guild', { token: tokens.Arthur })).data.guild.id, 0, 1000)
+    const all = server.chat((await server.call('GET', '/api/guild', { token: tokens.Arthur })).data.guild.id)
     expect(all).toHaveLength(GUILD_MESSAGES_KEPT)
-    expect(all.at(-1)?.text).toBe(`Message ${GUILD_MESSAGES_KEPT + 4}`)
+    expect(all.at(-1)).toBe(`Message ${GUILD_MESSAGES_KEPT + 4}`)
   })
 })
 
@@ -257,9 +214,9 @@ describe('l’entraide', () => {
     const server = testServer()
     const names = ['Arthur', 'Merlin', 'Viviane', ...Array.from({ length: HELPS_PER_REQUEST }, (_, i) => `Chevalier${i + 1}`)]
     const tokens = await players(server, ...names)
-    await guildOf(server, tokens)
-    server.giveGame('Arthur', startUpgrade(savedGame(server, 'Arthur'), 'farm', T0))
-    const works = savedGame(server, 'Arthur').constructions[0]
+    await server.foundGuild(tokens, ABC)
+    server.giveGame('Arthur', startUpgrade(server.savedGame('Arthur'), 'farm', T0))
+    const works = server.savedGame('Arthur').constructions[0]
     const work = { kind: 'construction', building: 'farm' }
 
     expect((await server.call('POST', '/api/guild/helps', { token: tokens.Arthur, body: { work: { kind: 'research' } } })).status).toBe(409)
@@ -271,7 +228,7 @@ describe('l’entraide', () => {
     expect((await server.call('POST', `/api/guild/helps/${help.id}`, { token: tokens.Arthur, body: {} })).status).toBe(409)
     server.wait(1000)
     expect((await server.call('POST', `/api/guild/helps/${help.id}`, { token: tokens.Merlin, body: {} })).status).toBe(200)
-    expect(savedGame(server, 'Arthur').constructions[0].endsAt).toBe(works.endsAt - helpCut(works.endsAt - works.startedAt))
+    expect(server.savedGame('Arthur').constructions[0].endsAt).toBe(works.endsAt - helpCut(works.endsAt - works.startedAt))
     expect((await server.call('POST', `/api/guild/helps/${help.id}`, { token: tokens.Merlin, body: {} })).status).toBe(409)
     const merlin = (await server.call('GET', '/api/guild', { token: tokens.Merlin })).data
     expect(merlin.members.find((m: { name: string }) => m.name === 'Merlin').contribution).toBe(1)
@@ -283,14 +240,14 @@ describe('l’entraide', () => {
       await server.call('POST', `/api/guild/helps/${help.id}`, { token: tokens[`Chevalier${i}`], body: {} })
     }
     expect((await server.call('GET', '/api/guild', { token: tokens.Arthur })).data.helps).toEqual([])
-    expect(savedGame(server, 'Arthur').constructions[0].endsAt).toBe(works.endsAt - HELPS_PER_REQUEST * helpCut(works.endsAt - works.startedAt))
+    expect(server.savedGame('Arthur').constructions[0].endsAt).toBe(works.endsAt - HELPS_PER_REQUEST * helpCut(works.endsAt - works.startedAt))
   })
 
   it('la Maison de la guilde de celui qui demande lui vaut des aides de plus', async () => {
     const server = testServer()
     const tokens = await players(server, 'Arthur', 'Merlin')
-    await guildOf(server, tokens)
-    const arthur = savedGame(server, 'Arthur')
+    await server.foundGuild(tokens, ABC)
+    const arthur = server.savedGame('Arthur')
     server.giveGame('Arthur', startUpgrade({ ...arthur, levels: { ...arthur.levels, guildHall: 4 } }, 'farm', T0))
     await server.call('POST', '/api/guild/helps', { token: tokens.Arthur, body: { work: { kind: 'construction', building: 'farm' } } })
     const help = (await server.call('GET', '/api/guild', { token: tokens.Merlin })).data.helps[0]
@@ -300,9 +257,9 @@ describe('l’entraide', () => {
   it('un travail déjà fini ne s’aide plus', async () => {
     const server = testServer()
     const tokens = await players(server, 'Arthur', 'Merlin')
-    await guildOf(server, tokens)
-    server.giveGame('Arthur', startUpgrade(savedGame(server, 'Arthur'), 'farm', T0))
-    const works = savedGame(server, 'Arthur').constructions[0]
+    await server.foundGuild(tokens, ABC)
+    server.giveGame('Arthur', startUpgrade(server.savedGame('Arthur'), 'farm', T0))
+    const works = server.savedGame('Arthur').constructions[0]
     await server.call('POST', '/api/guild/helps', { token: tokens.Arthur, body: { work: { kind: 'construction', building: 'farm' } } })
     const help = (await server.call('GET', '/api/guild', { token: tokens.Merlin })).data.helps[0]
     // Le chantier se termine pendant que la demande attend : l'aide arrive trop tard, et la demande disparaît.
@@ -319,7 +276,7 @@ describe('le trésor et les recherches de guilde', () => {
   it('les membres donnent ; une recherche compte dans chaque cité à son heure, et pas pour qui est parti', async () => {
     const server = testServer()
     const tokens = await players(server, 'Arthur', 'Merlin', 'Viviane', 'Morgane')
-    const id = await guildOf(server, { Arthur: tokens.Arthur, Merlin: tokens.Merlin, Viviane: tokens.Viviane })
+    const id = await server.foundGuild({ Arthur: tokens.Arthur, Merlin: tokens.Merlin, Viviane: tokens.Viviane }, ABC)
 
     const given = await server.call('POST', '/api/guild/treasury', { token: tokens.Merlin, body: { resources: { food: 1000 } } })
     expect(given.status).toBe(200)
@@ -355,7 +312,7 @@ describe('le trésor et les recherches de guilde', () => {
     const bonus = granaries.effect.kind === 'production' ? granaries.effect.perLevel : 0
     const race = getRace('humans').productionBonus.food ?? 0
     for (const name of ['Merlin', 'Morgane', 'Viviane']) {
-      const saved = savedGame(server, name)
+      const saved = server.savedGame(name)
       const before = advance(saved, endsAt - 1)
       const after = advance(saved, endsAt + 1)
       const ratio = buildingOutput(after, farm, 9) / buildingOutput(before, farm, 9)
@@ -374,7 +331,7 @@ describe('le trésor et les recherches de guilde', () => {
   it('un membre qui recommence sa partie garde sa guilde', async () => {
     const server = testServer()
     const tokens = await players(server, 'Arthur')
-    await guildOf(server, tokens)
+    await server.foundGuild(tokens, ABC)
     expect((await server.call('DELETE', '/api/game', { token: tokens.Arthur })).status).toBe(204)
     const started = await server.call('POST', '/api/game', { token: tokens.Arthur, body: { race: 'elves' } })
     expect(started.data.game.guildChanges).toEqual([{ at: T0, guild: { techs: {} } }])
@@ -388,34 +345,22 @@ describe('le territoire de la guilde', () => {
 
   const gap = (a: Point, b: Point) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2)
 
-  /** Le premier endroit où bâtir autour de `center`, entre ces distances (en cercles de plus en plus grands). */
-  function spotNear(center: Point, from: number, to: number): Point {
-    for (let radius = from; radius <= to; radius += 20) {
-      for (let i = 0; i < 32; i++) {
-        const angle = (i / 32) * 2 * Math.PI
-        const point = { x: Math.round(center.x + radius * Math.cos(angle)), y: Math.round(center.y + radius * Math.sin(angle)) }
-        if (buildable(point)) return point
-      }
-    }
-    throw new Error('Aucun endroit où bâtir')
-  }
-
   /** Une guilde dont le trésor a de quoi bâtir (son premier joueur est Suzerain, les autres Recrues). */
-  async function richGuild(server: Server, tokens: Record<string, string>, guild: object = ABC): Promise<number> {
-    const id = await guildOf(server, tokens, guild)
+  async function richGuild(server: TestServer, tokens: Record<string, string>, guild: object = ABC): Promise<number> {
+    const id = await server.foundGuild(tokens, guild)
     const [founder] = Object.keys(tokens)
     expect((await server.call('POST', '/api/guild/treasury', { token: tokens[founder], body: { resources: PLENTY } })).status).toBe(200)
     return id
   }
 
-  const build = (server: Server, token: string, kind: string, place: Point) =>
+  const build = (server: TestServer, token: string, kind: string, place: Point) =>
     server.call('POST', '/api/guild/structures', { token, body: { kind, x: place.x, y: place.y } })
 
   it('les Sénéchaux et le Suzerain bâtissent le fort, puis des tours sur sa terre, avec le trésor', async () => {
     const server = testServer()
     const tokens = await players(server, 'Arthur', 'Merlin')
     await richGuild(server, tokens)
-    const fortSpot = spotNear(savedGame(server, 'Arthur').city, 300, 1500)
+    const fortSpot = spotNear(server.savedGame('Arthur').city, 300, 1500)
     // Une recrue ne bâtit pas ; une tour ne vient qu'après le fort ; un endroit hors de la carte n'est pas valable.
     expect((await build(server, tokens.Merlin, 'fort', fortSpot)).status).toBe(403)
     expect(await build(server, tokens.Arthur, 'tower', fortSpot)).toMatchObject({ status: 409, data: { error: 'Bâtis d’abord le fort de la guilde.' } })
@@ -454,7 +399,7 @@ describe('le territoire de la guilde', () => {
     const tokens = await players(server, 'Arthur', 'Merlin')
     const outsider = await players(server, 'Gauvain')
     await richGuild(server, tokens)
-    const far = spotNear(savedGame(server, 'Arthur').city, NEIGHBOURS_RADIUS + FORT.radius + 400, NEIGHBOURS_RADIUS + 4000)
+    const far = spotNear(server.savedGame('Arthur').city, NEIGHBOURS_RADIUS + FORT.radius + 400, NEIGHBOURS_RADIUS + 4000)
     expect((await build(server, tokens.Arthur, 'fort', far)).status).toBe(201)
     const seen = (token: string) => server.call('GET', '/api/world', { token }).then((answer) => answer.data.structures)
     expect(await seen(tokens.Merlin)).toMatchObject([{ kind: 'fort', x: far.x, y: far.y, tag: 'ABC', guildName: 'Les Compagnons' }])
@@ -467,7 +412,7 @@ describe('le territoire de la guilde', () => {
     const theirs = await players(server, 'Gauvain')
     const abc = await richGuild(server, ours)
     await richGuild(server, theirs, { ...ABC, name: 'La Table', tag: 'TBL' })
-    const fortSpot = spotNear(savedGame(server, 'Arthur').city, 300, 1500)
+    const fortSpot = spotNear(server.savedGame('Arthur').city, 300, 1500)
     expect((await build(server, ours.Arthur, 'fort', fortSpot)).status).toBe(201)
     // L'autre guilde ne bâtit pas sur la terre de la première, ni assez près pour que les leurs se touchent.
     const close = spotNear(fortSpot, FORT.radius + 100, FORT.radius * 2 - 60)
@@ -488,7 +433,7 @@ describe('le territoire de la guilde', () => {
     const page = (await server.call('GET', '/api/guild', { token: ours.Arthur })).data
     expect(page.messages.at(-1).text).toBe('Arthur démolit le fort, et tout le territoire avec lui.')
     // Une guilde dissoute perd son territoire.
-    const tbl = server.store.guilds.memberOf(accountId(server, 'Gauvain'))!.guildId
+    const tbl = server.store.guilds.memberOf(server.accountId('Gauvain'))!.guildId
     expect(server.store.guilds.structuresOf(tbl)).toHaveLength(1)
     expect((await server.call('DELETE', '/api/guild', { token: theirs.Gauvain })).status).toBe(200)
     expect(server.store.guilds.structuresOf(tbl)).toEqual([])
@@ -498,7 +443,7 @@ describe('le territoire de la guilde', () => {
     const server = testServer()
     const tokens = await players(server, 'Arthur', 'Merlin', 'Viviane')
     await richGuild(server, tokens)
-    const fortSpot = spotNear(savedGame(server, 'Arthur').city, 1200, 3000)
+    const fortSpot = spotNear(server.savedGame('Arthur').city, 1200, 3000)
     expect((await build(server, tokens.Arthur, 'fort', fortSpot)).status).toBe(201)
     const teleport = (token: string, place: Point = fortSpot) =>
       server.call('POST', '/api/guild/teleport', { token, body: { x: place.x, y: place.y } })
@@ -510,25 +455,25 @@ describe('le territoire de la guilde', () => {
     server.wait(FORT.buildSeconds * 1000)
 
     // Une armée dehors doit d'abord rentrer (aucune bande ne vient la déranger pendant qu'elle attend).
-    const armed = { ...savedGame(server, 'Merlin'), troops: { ...emptyArmy(), warrior: 5 } }
-    const out = startMarch(armed, { type: 'point', x: fortSpot.x, y: fortSpot.y }, { ...emptyArmy(), warrior: 1 }, armed.updatedAt)
+    const armed = { ...server.savedGame('Merlin'), troops: armyOf({ warrior: 5 }) }
+    const out = startMarch(armed, { type: 'point', x: fortSpot.x, y: fortSpot.y }, armyOf({ warrior: 1 }), armed.updatedAt)
     server.giveGame('Merlin', { ...out, bands: [], nextBandAt: null, nextNodeAt: null, nextCampAt: null })
     expect(await teleport(tokens.Merlin)).toMatchObject({ status: 409, data: { error: 'Tes armées doivent d’abord rentrer à la cité.' } })
     server.giveGame('Merlin', { ...richGame({ castle: 10 }), travelStones: 1 })
 
     const moved = await teleport(tokens.Merlin)
     expect(moved.status).toBe(200)
-    const merlin = savedGame(server, 'Merlin')
+    const merlin = server.savedGame('Merlin')
     expect(moved.data.game.city).toEqual(merlin.city)
     expect(merlin.travelStones).toBe(0)
     expect(gap(merlin.city, fortSpot)).toBeLessThanOrEqual(FORT.radius)
     // La place la plus proche du fort, parmi celles qui sont libres.
-    const own = server.store.guilds.structuresOf(server.store.guilds.memberOf(accountId(server, 'Merlin'))!.guildId)
-    const taken = new Set([placeKey(savedGame(server, 'Arthur').city)])
+    const own = server.store.guilds.structuresOf(server.store.guilds.memberOf(server.accountId('Merlin'))!.guildId)
+    const taken = new Set([placeKey(server.savedGame('Arthur').city)])
     expect(merlin.city).toEqual(territoryPlace(fortSpot, own, taken, T0 + FORT.buildSeconds * 1000))
     // Viviane prend la place libre suivante : deux cités ne partagent jamais une place.
     expect((await teleport(tokens.Viviane)).status).toBe(200)
-    const viviane = savedGame(server, 'Viviane')
+    const viviane = server.savedGame('Viviane')
     expect(placeKey(viviane.city)).not.toBe(placeKey(merlin.city))
     expect(gap(viviane.city, fortSpot)).toBeLessThanOrEqual(FORT.radius)
     const page = (await server.call('GET', '/api/guild', { token: tokens.Arthur })).data
@@ -545,27 +490,27 @@ describe('les lieux saints', () => {
   const COMPANIES = placeKind(PLACE).companies
 
   /** Le joueur a vaincu `count` compagnies de gardiens de plus à ce lieu ; il revient : elles comptent. */
-  async function wins(server: Server, tokens: Record<string, string>, name: string, count: number, place = SHRINE) {
-    const game = savedGame(server, name)
+  async function wins(server: TestServer, tokens: Record<string, string>, name: string, count: number, place = SHRINE) {
+    const game = server.savedGame(name)
     const before = game.stats.placeVictories[place] ?? 0
     server.giveGame(name, { ...game, stats: { ...game.stats, placeVictories: { ...game.stats.placeVictories, [place]: before + count } } })
     expect((await server.call('GET', '/api/game', { token: tokens[name] })).status).toBe(200)
   }
 
   /** Ce que voit ce joueur des lieux saints. */
-  async function holyOf(server: Server, token: string) {
+  async function holyOf(server: TestServer, token: string) {
     return (await server.call('GET', '/api/world', { token })).data.holy
   }
 
   /** La guilde de la partie du joueur, telle qu'elle compte un peu plus tard. */
-  function linkOf(server: Server, name: string, at: number) {
-    return advance(savedGame(server, name), at + 1).guild
+  function linkOf(server: TestServer, name: string, at: number) {
+    return advance(server.savedGame(name), at + 1).guild
   }
 
   it('les victoires des membres s’additionnent : la première guilde qui en vainc assez prend le lieu', async () => {
     const server = testServer()
     const tokens = await players(server, 'Arthur', 'Merlin')
-    const abc = await guildOf(server, tokens)
+    const abc = await server.foundGuild(tokens, ABC)
     const badge = { id: abc, name: ABC.name, tag: ABC.tag, emblem: ABC.emblem }
     // Personne n'a encore combattu ses gardiens : rien à montrer.
     expect(await holyOf(server, tokens.Merlin)).toEqual([])
@@ -604,8 +549,8 @@ describe('les lieux saints', () => {
     const server = testServer()
     const ours = await players(server, 'Arthur', 'Merlin')
     const theirs = await players(server, 'Gauvain')
-    const abc = await guildOf(server, ours)
-    const tbl = await guildOf(server, theirs, { ...ABC, name: 'La Table', tag: 'TBL' })
+    const abc = await server.foundGuild(ours, ABC)
+    const tbl = await server.foundGuild(theirs, { ...ABC, name: 'La Table', tag: 'TBL' })
     await wins(server, ours, 'Arthur', COMPANIES)
     // Chaque victoire des Compagnons, qui tiennent le lieu, ajoute une compagnie à vaincre pour les autres.
     await wins(server, ours, 'Merlin', 12)
@@ -641,7 +586,7 @@ describe('les lieux saints', () => {
     await wins(server, tokens, 'Viviane', 5)
     expect(await holyOf(server, tokens.Viviane)).toEqual([])
     // Viviane rejoint la guilde d'Arthur : ses victoires d'avant ne comptent pas pour elle.
-    const abc = await guildOf(server, { Arthur: tokens.Arthur })
+    const abc = await server.foundGuild({ Arthur: tokens.Arthur }, ABC)
     expect((await server.call('POST', `/api/guilds/${abc}/join`, { token: tokens.Viviane, body: {} })).data.joined).toBe(true)
     await wins(server, tokens, 'Viviane', 2)
     expect((await holyOf(server, tokens.Viviane))[0].progress).toMatchObject([{ guild: { id: abc }, victories: 2 }])
@@ -655,7 +600,7 @@ describe('les lieux saints', () => {
   it('qui rejoint la guilde en profite ; une guilde dissoute rend ses lieux aux gardiens', async () => {
     const server = testServer()
     const tokens = await players(server, 'Arthur', 'Perceval')
-    const abc = await guildOf(server, { Arthur: tokens.Arthur })
+    const abc = await server.foundGuild({ Arthur: tokens.Arthur }, ABC)
     await wins(server, tokens, 'Arthur', COMPANIES)
     // Perceval rejoint la guilde : sa cité profite du sanctuaire dès son arrivée.
     server.wait(HOUR)
