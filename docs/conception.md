@@ -457,6 +457,7 @@ Faites le 5 décembre 2026, en ligne seulement. Les questions qui restaient (la 
 ## 11. Les comptes et le serveur
 
 - **[Décidé]** Le serveur garde les parties et applique lui-même les règles du jeu. Le navigateur n'envoie que des ordres (« améliorer la Ferme », « entraîner 20 archers »…) : impossible de tricher en modifiant le jeu dans son navigateur.
+- **[Décidé]** **Une absence ne fait jamais perdre sa partie**, même de plusieurs mois : à son retour, le joueur retrouve tout, avec ce qui s'est passé entre-temps (une armée anéantie le reste). Une mise à jour du jeu ne rend jamais une partie illisible : le serveur sait relire les parties enregistrées par toutes les versions précédentes. Pour retirer un jour ces vieilles conversions, il faudra d'abord réécrire toutes les parties dans leur forme actuelle, celles des absents comprises (le 7 décembre 2026).
 - **[Proposition]** Un compte, c'est un nom de joueur (unique, et visible des autres joueurs) et un mot de passe. Pas d'adresse e-mail pour l'instant : le serveur ne garde rien de personnel, mais un mot de passe oublié ne peut pas être récupéré.
 - **[Proposition]** On peut toujours jouer sans compte : la partie reste sur l'appareil. Elle ne peut pas passer en ligne ensuite, sinon on pourrait la modifier avant de l'envoyer.
 - **[Décidé]** Pour l'instant, le jeu se développe avec un serveur local, sur l'ordinateur. La mise en ligne chez un hébergeur (payant) viendra plus tard.
