@@ -391,10 +391,4 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
 .choice-list {
   margin-top: 0.35rem;
 }
-
-.btn-small {
-  flex: none;
-  padding: 0.3rem 0.6rem;
-  font-size: 0.85rem;
-}
 </style>

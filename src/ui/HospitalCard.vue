@@ -132,10 +132,4 @@ function heal() {
   margin: 0.2rem 0 0;
   font: 700 1rem/1.3 var(--font-body);
 }
-
-.pick {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
 </style>

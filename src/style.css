@@ -208,6 +208,13 @@ p {
   color: var(--parchment);
 }
 
+/* Un petit bouton, au bout d'une ligne (équiper, retirer ou fondre un objet). */
+.btn-small {
+  flex: none;
+  padding: 0.3rem 0.6rem;
+  font-size: 0.85rem;
+}
+
 button:focus-visible {
   outline: 2px solid var(--parchment);
   outline-offset: 2px;
@@ -376,6 +383,13 @@ button:focus-visible {
   background: var(--gilt);
 }
 
+/* Les onglets d'une fiche (un fort, une tour, un lieu saint) : sous son en-tête, dans le cours du texte. */
+.tabs.card-tabs {
+  position: static;
+  margin: 0;
+  border-radius: 6px;
+}
+
 /* La barre d'action d'un panneau : ce que coûte l'action principale, et son bouton, toujours visibles en bas du
    panneau, même quand il défile. Elle se pose au bas du panneau quand il ne défile pas. */
 .action-bar {
@@ -422,6 +436,13 @@ button:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
+}
+
+/* Le choix d'une troupe (pour une nouvelle armée, à renvoyer, à soigner) : son nom, puis son curseur (CountPicker). */
+.pick {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
 }
 
 .field input {

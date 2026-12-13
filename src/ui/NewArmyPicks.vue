@@ -101,12 +101,6 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
   color: var(--faded);
 }
 
-.pick {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-
 .dragon-pick {
   display: flex;
   flex-wrap: wrap;

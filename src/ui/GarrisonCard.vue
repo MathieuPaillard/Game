@@ -158,12 +158,6 @@ function confirmDismiss() {
   gap: 0.6rem;
 }
 
-.pick {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-
 .actions {
   display: flex;
   flex-wrap: wrap;

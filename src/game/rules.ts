@@ -4009,7 +4009,7 @@ function settleRound(state: GameState, battleId: number, at: number): GameState 
   let next = state
   for (const foe of fallen) next = foeFalls(next, battleId, foe.ref, at)
   if (fallen.length === battle.foes.length) {
-    next = { ...next, stats: { ...next.stats, victories: next.stats.victories + 1 } }
+    next = countVictory(next)
     for (const ally of battle.allies) next = leave(next, battleId, ally.ref, at, 'victory')
     return removeBattle(next, battleId)
   }
@@ -5830,7 +5830,8 @@ export function assaultPost(
 /**
  * Une armée sort d'une bataille entre joueurs (l'assaillant, ou une armée d'une garnison) : ses morts et ses blessés
  * (à l'Hôpital de sa cité), l'expérience de son héros et de son dragon (blessés, ils se reposent), et son rapport, qui
- * nomme `foe`. Renvoie la partie, et ses survivants (bornés à ses troupes) avec ce qu'ont gagné son dragon.
+ * nomme `foe`. Renvoie la partie, et l'armée avec ses survivants (bornés à ses troupes), leur mana et son dragon s'il
+ * n'est pas blessé, que l'appelant place ensuite ; ou null quand personne n'en revient (elle a quitté la partie).
  */
 function afterWarBattle(
   state: GameState,
@@ -5839,7 +5840,7 @@ function afterWarBattle(
   at: number,
   report: Pick<BattleReport, 'foe' | 'loot' | 'war' | 'post' | 'fate'>,
   missed: boolean,
-): { state: GameState; survivors: Army; dragonGain: DragonGain | null } {
+): { state: GameState; army: FieldArmy | null } {
   const survivors = emptyArmy()
   const lost = emptyArmy()
   for (const id of UNIT_IDS) {
@@ -5888,7 +5889,30 @@ function afterWarBattle(
     ...(report.fate ? { fate: report.fate } : {}),
   }
   next = { ...next, reports: [written, ...next.reports].slice(0, MAX_REPORTS) }
-  return { state: next, survivors, dragonGain }
+  // Personne n'en revient : ses clefs retournent à leurs gardiens.
+  if (armySize(survivors) === 0) return { state: returnKeys(removeArmy(next, army.id), army.keys, at), army: null }
+  return {
+    state: next,
+    army: {
+      ...army,
+      troops: survivors,
+      // Blessé, le dragon quitte l'armée pour regagner son aire.
+      dragon: army.dragon && !dragonGain?.wounded,
+      mana: { points: keepMana(result.mana, castersIn(survivors)), at },
+    },
+  }
+}
+
+/** Une victoire de plus : contre des monstres, ou contre un autre joueur (qui compte aussi à part, `counter`). */
+function countVictory(state: GameState, counter: 'citiesPlundered' | 'attacksRepelled' | null = null): GameState {
+  const stats = { ...state.stats, victories: state.stats.victories + 1 }
+  if (counter) stats[counter] += 1
+  return { ...state, stats }
+}
+
+/** L'armée rentre à la cité depuis cette place : de retour dans le monde, les bandes la voient de nouveau. */
+function homeFrom(state: GameState, army: FieldArmy, place: Point, at: number): GameState {
+  return wakeSpawns(updateArmy(state, { ...army, position: { ...place }, order: { type: 'city' }, status: 'marching' }), at)
 }
 
 /**
@@ -5901,37 +5925,24 @@ function endWar(state: GameState, armyId: number, at: number): GameState {
   const result = war?.result
   if (!army || !war || !result) return state
   const foe: Foe = war.post ? { type: 'post', ...copyPost(war.post) } : { type: 'player', ...war.target! }
+  const fate = result.fate ? { fate: result.fate } : {}
   const after = afterWarBattle(
     state,
     army,
     result,
     at,
-    { foe, loot: result.plunder, war: result.defenders, ...(result.fate ? { fate: result.fate } : {}) },
+    { foe, loot: result.plunder, war: result.defenders, ...fate },
     result.missed === true,
   )
   let next = after.state
-  const survivors = after.survivors
-  if (result.outcome === 'victory' && !result.missed) {
-    const stats = next.stats
-    next = { ...next, stats: { ...stats, victories: stats.victories + 1, citiesPlundered: stats.citiesPlundered + (war.post ? 0 : 1) } }
-  }
-  // Personne n'en revient : ses clefs retournent à leurs gardiens.
-  if (armySize(survivors) === 0) return returnKeys(removeArmy(next, army.id), army.keys, at)
+  if (result.outcome === 'victory' && !result.missed) next = countVictory(next, war.post ? null : 'citiesPlundered')
+  if (!after.army) return next
+  const back: FieldArmy = { ...after.army, load: mergeLoot(army.load, result.plunder), war: null }
   // Contre un poste, l'armée reste sur place (pour combattre ensuite les gardiens d'un lieu saint, par exemple).
-  const stays = war.post !== null && result.outcome !== 'retreat'
-  const back = updateArmy(next, {
-    ...army,
-    troops: survivors,
-    load: mergeLoot(army.load, result.plunder),
-    // Blessé, le dragon quitte l'armée pour regagner son aire.
-    dragon: army.dragon && !after.dragonGain?.wounded,
-    mana: { points: keepMana(result.mana, castersIn(survivors)), at },
-    position: { ...war.place },
-    order: stays ? null : { type: 'city' },
-    status: stays ? 'idle' : 'marching',
-    war: null,
-  })
-  return wakeSpawns(back, at)
+  if (war.post !== null && result.outcome !== 'retreat') {
+    return wakeSpawns(updateArmy(next, { ...back, position: { ...war.place }, order: null, status: 'idle' }), at)
+  }
+  return homeFrom(next, back, war.place, at)
 }
 
 /**
@@ -6004,9 +6015,7 @@ function defendWar(state: GameState, attackId: number, at: number): GameState {
     war: result.attackers,
   }
   next = { ...next, reports: [report, ...next.reports].slice(0, MAX_REPORTS) }
-  if (result.outcome === 'victory') {
-    next = { ...next, stats: { ...next.stats, victories: next.stats.victories + 1, attacksRepelled: next.stats.attacksRepelled + 1 } }
-  }
+  if (result.outcome === 'victory') next = countVictory(next, 'attacksRepelled')
   // Pillée, la cité est à l'abri des autres joueurs un moment.
   if (result.outcome === 'defeat') next = { ...next, shieldUntil: Math.max(next.shieldUntil, at + WAR_RESPITE_SECONDS * SECOND) }
   return next
@@ -6022,42 +6031,22 @@ function defendPost(state: GameState, armyId: number, attackId: number, at: numb
   const defense = posting?.defenses.find((entry) => entry.id === attackId)
   if (!army || !posting || !defense) return state
   const result = defense.result
-  const after = afterWarBattle(
-    state,
-    army,
-    result,
-    at,
-    { foe: { type: 'player', ...defense.attacker }, loot: {}, war: result.attackers, post: copyPost(posting) },
-    false,
-  )
+  const foe: Foe = { type: 'player', ...defense.attacker }
+  const after = afterWarBattle(state, army, result, at, { foe, loot: {}, war: result.attackers, post: copyPost(posting) }, false)
   let next = after.state
-  const survivors = after.survivors
-  if (result.outcome === 'victory') {
-    const stats = next.stats
-    next = { ...next, stats: { ...stats, victories: stats.victories + 1, attacksRepelled: stats.attacksRepelled + 1 } }
-  }
-  if (armySize(survivors) === 0) return returnKeys(removeArmy(next, army.id), army.keys, at)
-  const kept: FieldArmy = {
-    ...army,
-    troops: survivors,
-    dragon: army.dragon && !after.dragonGain?.wounded,
-    mana: { points: keepMana(result.mana, castersIn(survivors)), at },
-    post: { ...posting, defenses: posting.defenses.filter((entry) => entry.id !== attackId) },
-  }
+  if (result.outcome === 'victory') next = countVictory(next, 'attacksRepelled')
+  if (!after.army) return next
+  const kept: FieldArmy = { ...after.army, post: { ...posting, defenses: posting.defenses.filter((entry) => entry.id !== attackId) } }
   if (result.outcome !== 'retreat') return updateArmy(next, kept)
   // En fuite, elle quitte son poste et rentre.
-  return wakeSpawns(
-    updateArmy(next, { ...kept, post: null, position: { ...posting.place }, order: { type: 'city' }, status: 'marching' }),
-    at,
-  )
+  return homeFrom(next, { ...kept, post: null }, posting.place, at)
 }
 
 /** Le poste est perdu pour cette armée (tombé, démoli, repris, ou sa guilde quittée) : elle rentre, d'où elle est. */
 function leavePost(state: GameState, armyId: number, at: number): GameState {
   const army = getArmy(state, armyId)
   if (!army?.post) return state
-  const position = armyPosition(army, at)
-  return wakeSpawns(updateArmy(state, { ...army, post: null, position, order: { type: 'city' }, status: 'marching' }), at)
+  return homeFrom(state, { ...army, post: null }, armyPosition(army, at), at)
 }
 
 /**

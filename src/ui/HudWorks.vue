@@ -214,6 +214,12 @@ const canFinish = computed(() => checkFinish(props.state).ok)
   border: 1px dashed var(--gilt);
 }
 
+/* « Tout terminer », en mode d'essai : une étiquette dorée. */
+.hud-chip.trial-finish {
+  color: var(--gilt);
+  border-color: var(--gilt);
+}
+
 .activities {
   list-style: none;
   margin: 0;

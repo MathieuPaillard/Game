@@ -604,13 +604,6 @@ const fieldArmies = computed(() =>
 </template>
 
 <style scoped>
-/* Les onglets d'une fiche : sous son en-tête, dans le cours du texte. */
-.card-tabs {
-  position: static;
-  margin: 0;
-  border-radius: 6px;
-}
-
 /* La fiche remplit le panneau : la barre d'action se pose en bas, et y reste quand il défile. */
 .target-card {
   flex: 1 0 auto;
