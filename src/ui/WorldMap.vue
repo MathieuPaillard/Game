@@ -16,8 +16,6 @@ import {
   distance,
   encircled,
   exploredAt,
-  fighterOf,
-  fighterPosition,
   getArmy,
   getCampKind,
   foeLevel,
@@ -37,19 +35,26 @@ import {
   warWalked,
   watchtowers,
   type Band,
-  type Battle,
   type FieldArmy,
   type GameState,
   type Target,
   type WarMarch,
 } from '../game/rules'
-import { of, playerName, plural } from '../game/words'
+import { of, playerName } from '../game/words'
 import { getStructure, standing } from '../game/territory'
 import type { HolyView, MapStructure, Neighbour, PostMarch } from './api'
-import HealthBar from './HealthBar.vue'
+import ArmySpot, { type ArmyMark } from './ArmySpot.vue'
+import BandSpot, { type BandMark } from './BandSpot.vue'
+import CampSpot, { type CampMark } from './CampSpot.vue'
+import CitySpot, { CITY_TARGET } from './CitySpot.vue'
 import MapEmoji from './MapEmoji'
 import MapGround from './MapGround.vue'
 import MapViewport from './MapViewport.vue'
+import NeighbourSpot, { type NeighbourMark } from './NeighbourSpot.vue'
+import NodeSpot, { type NodeMark } from './NodeSpot.vue'
+import PlaceSpot, { type PlaceMark } from './PlaceSpot.vue'
+import ShotFlight from './ShotFlight.vue'
+import StructureSpot, { type StructureMark } from './StructureSpot.vue'
 import { FOG_SIZE, fogImage, fogRuns } from './fog'
 import { formatClock, formatDuration, formatShort } from './format'
 import {
@@ -64,9 +69,11 @@ import {
   mountainPoints,
   overlaps,
   type Area,
+  type Lod,
   type Point,
 } from './maps'
-import { STATUS_ICONS, aim as aimAt, fightFx, monstersIcon, shot, strikerFamily, type Selection } from './world'
+import { battleMarks, battlePlaces, clashesOf, fightFx, shotsOf } from './melee'
+import { STATUS_ICONS, monstersIcon, type Selection } from './world'
 
 // Les alentours de la cité : les camps, les gisements, les bandes qui patrouillent (avec la zone où
 // elles voient venir une armée, et leur poursuite), les raids qui marchent sur la cité, tes armées et
@@ -175,7 +182,6 @@ function shown(x: number, y: number, reach = SPOT_REACH): boolean {
  * les régions et leurs noms, les montagnes, les grands campements, les lieux saints, les camps en
  * points, et ce qui bouge : la cité, tes armées, les raids, les bandes qui poursuivent ou se battent.
  */
-type Lod = 'near' | 'mid' | 'far'
 const NEAR_WIDTH = 2600
 const FAR_WIDTH = 7500
 const lod = computed<Lod>(() => {
@@ -260,7 +266,7 @@ const decor = computed(() => {
  * Les lieux saints que montre la carte : toucher l'un d'eux ouvre sa fiche, où l'on attaque ses gardiens. Celui
  * que tient une guilde porte son blason, et se cerne de sa couleur (verte pour la sienne).
  */
-const places = computed(() =>
+const places = computed<PlaceMark[]>(() =>
   GEOGRAPHY.places
     .filter((place) => shown(place.position.x, place.position.y))
     .flatMap((place) => {
@@ -295,7 +301,6 @@ function placeFlames(id: string): number | null {
   return null
 }
 
-const CITY_TARGET: Target = { type: 'city' }
 const viewport = ref<InstanceType<typeof MapViewport> | null>(null)
 
 /** Un raid tout près de la cité (ou qui l'assiège) se dessine à cette distance, pour ne pas la cacher. */
@@ -314,54 +319,8 @@ function drawnPosition(band: Band, at: number): Point {
   }
 }
 
-/**
- * Pendant une mêlée, chacun se tient à sa place autour de sa cible (l'une des huit directions), à
- * cette distance : un peu plus loin en hauteur, pour que les noms (dessous) et les barres de vie
- * (dessus) ne se chevauchent pas. Autour de la cité, les raids se tiennent devant ses murs.
- */
-function slotOffsets(width: number, height: number): Point[] {
-  return [0, 1, 2, 3, 4, 5, 6, 7].map((slot) => ({
-    x: Math.round(Math.cos((slot * Math.PI) / 4) * width),
-    y: Math.round(Math.sin((slot * Math.PI) / 4) * height),
-  }))
-}
-const SLOT_OFFSETS = slotOffsets(130, 160)
-const CITY_SLOT_OFFSETS = slotOffsets(150, 150)
-
-/**
- * Où dessiner chaque combattant d'une mêlée : chacun autour de sa cible, à sa place. Restent où ils
- * sont : la cité, ceux qui attendent une place, et le monstre qui riposte contre une de tes armées
- * (c'est elle qui se tient autour de lui).
- */
-function battleLayout(battle: Battle): Map<string, Point> {
-  const layout = new Map<string, Point>()
-  const place = (ref: string, visiting: Set<string>): Point => {
-    const known = layout.get(ref)
-    if (known) return known
-    const fighter = fighterOf(battle, ref)
-    const target = fighter && fighterOf(battle, fighter.target)
-    let point = fighterPosition(props.state, ref, props.now)
-    const stays =
-      !fighter || !target || ref === 'city' || visiting.has(ref) || (target.target === ref && target.ref !== 'city' && 'foe' in fighter)
-    if (!stays) {
-      visiting.add(ref)
-      const center = place(target.ref, visiting)
-      const offset = (target.ref === 'city' ? CITY_SLOT_OFFSETS : SLOT_OFFSETS)[fighter.slot]
-      point = { x: center.x + offset.x, y: center.y + offset.y }
-    }
-    layout.set(ref, point)
-    return point
-  }
-  for (const fighter of [...battle.allies, ...battle.foes]) place(fighter.ref, new Set())
-  return layout
-}
-
 /** La place de chaque combattant de chaque mêlée, par son nom (`army:12`, `band:34`, `camp:wolfDen`, `city`). */
-const placed = computed(() => {
-  const all = new Map<string, Point>()
-  for (const battle of props.state.battles) for (const [ref, point] of battleLayout(battle)) all.set(ref, point)
-  return all
-})
+const placed = computed(() => battlePlaces(props.state, props.now))
 
 /**
  * Où dessiner une armée : là où elle est (sur son chemin, si elle marche sur une autre cité ou vers sa garnison), ou à
@@ -528,7 +487,7 @@ const dangers = computed(() => {
   return new Set(bandsNearPath(props.state, path.from, path.to, path.target ?? undefined).map((band) => band.id))
 })
 
-const camps = computed(() =>
+const camps = computed<CampMark[]>(() =>
   (lod.value === 'far' ? [] : props.state.camps.filter((camp) => shown(camp.position.x, camp.position.y) && explored(camp.position))).map(
     (camp) => {
       const target: Target = { type: 'camp', camp: camp.id }
@@ -605,7 +564,7 @@ const territories = computed(() => {
 })
 
 /** Les forts et les tours que montre la carte (de près et d'assez loin). */
-const structureSpots = computed(() =>
+const structureSpots = computed<StructureMark[]>(() =>
   lod.value === 'far'
     ? []
     : props.structures
@@ -641,7 +600,7 @@ function allied(city: Neighbour): boolean {
 }
 
 /** Les cités des autres joueurs que montre la carte, de près et d'assez loin. */
-const neighbourCities = computed(() =>
+const neighbourCities = computed<NeighbourMark[]>(() =>
   lod.value === 'far'
     ? []
     : props.neighbours
@@ -673,7 +632,7 @@ function campFlames(camp: CampId): number | null {
   return null
 }
 
-const nodes = computed(() =>
+const nodes = computed<NodeMark[]>(() =>
   props.state.nodes
     .filter((node) => lod.value !== 'far' && shown(node.position.x, node.position.y) && explored(node.position))
     .map((node) => {
@@ -692,7 +651,7 @@ const nodes = computed(() =>
     }),
 )
 
-const bands = computed(() => {
+const bands = computed<BandMark[]>(() => {
   const siege = siegeOf(props.state)
   return props.state.bands.flatMap((band) => {
     const position = placed.value.get(`band:${band.id}`) ?? drawnPosition(band, props.now)
@@ -783,7 +742,7 @@ const chases = computed(() =>
 const patrols = computed(() => bands.value.filter((band) => !band.raid && !band.still))
 const raids = computed(() => bands.value.filter((band) => band.raid))
 
-const armies = computed(() =>
+const armies = computed<ArmyMark[]>(() =>
   props.state.armies.map((army) => {
     const fighting = armyBattle(props.state, army.id)
     return {
@@ -880,72 +839,11 @@ const cityFight = computed(() => {
   return siege && city ? fightFx(siege, city) : null
 })
 
-/**
- * Les coups de chaque mêlée : une ligne entre chaque combattant et sa cible (une seule pour deux
- * combattants qui se font face), où volent les étincelles. Les coups y volent dans les deux sens :
- * la cible riposte contre chacun de ceux qui la frappent.
- */
-const clashes = computed(() =>
-  props.state.battles.flatMap((battle) =>
-    [...battle.allies, ...battle.foes].flatMap((fighter) => {
-      const target = fighterOf(battle, fighter.target)
-      if (!target) return []
-      // Deux combattants qui se font face : une seule ligne, tracée depuis le tien.
-      if (target.target === fighter.ref && 'foe' in fighter) return []
-      const from = placed.value.get(fighter.ref)
-      const to = placed.value.get(target.ref)
-      if (!from || !to) return []
-      return [
-        {
-          key: `${battle.id}-${fighter.ref}`,
-          from,
-          to,
-          round: battle.round,
-          // L'allure des coups de chacun : celle de la famille qui domine chez lui.
-          side: ('rounds' in fighter ? 'ally' : 'foe') as 'ally' | 'foe',
-          family: strikerFamily(fighter),
-          back: strikerFamily(target),
-        },
-      ]
-    }),
-  ),
-)
-
-/**
- * Les coups qui volent à chaque manche, de chaque combattant vers sa cible, et de la cible qui riposte :
- * des flèches pour les archers, des traînées pour une charge de cavaliers, un éclair pour les mages,
- * des étincelles pour les guerriers ; dorés pour les tiens, rouges pour les monstres.
- */
-const shots = computed(() =>
-  clashes.value
-    .filter((clash) => clash.round > 0)
-    .flatMap((clash) => {
-      const first = {
-        key: `${clash.key}-aller`,
-        round: clash.round,
-        from: clash.from,
-        to: clash.to,
-        side: clash.side,
-        family: clash.family,
-      }
-      const side = clash.side === 'ally' ? ('foe' as const) : ('ally' as const)
-      return [first, { key: `${clash.key}-retour`, round: clash.round, from: clash.to, to: clash.from, side, family: clash.back }]
-    })
-    .map((one) => ({ ...one, angle: aimAt(one.from, one.to) })),
-)
-
-// Les épées croisées de chaque mêlée, avec le numéro de la manche : entre ta première troupe et sa
-// cible (pendant un siège, le raid dit déjà où en est le siège).
-const battles = computed(() =>
-  props.state.battles.flatMap((battle) => {
-    const first = battle.allies[0]
-    const target = first && fighterOf(battle, first.target)
-    const from = first && placed.value.get(first.ref)
-    const to = target && placed.value.get(target.ref)
-    if (!first || first.army === null || !from || !to) return []
-    return [{ key: battle.id, x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, round: battle.round }]
-  }),
-)
+// Les mêlées : une ligne entre chaque combattant et sa cible, les coups qui volent dans les deux sens (la cible riposte),
+// et les épées croisées avec le numéro de la manche.
+const clashes = computed(() => clashesOf(props.state.battles, placed.value))
+const shots = computed(() => shotsOf(clashes.value))
+const battles = computed(() => battleMarks(props.state.battles, placed.value))
 </script>
 
 <template>
@@ -1098,41 +996,7 @@ const battles = computed(() =>
       </g>
 
       <!-- Les lieux saints : toucher l'un d'eux ouvre sa fiche, d'où l'on attaque ses gardiens -->
-      <g
-        v-for="place in places"
-        :key="`place-${place.id}`"
-        :transform="`translate(${place.position.x} ${place.position.y})`"
-        class="spot place"
-        :class="{ selected: place.selected }"
-        role="button"
-        tabindex="0"
-        :aria-label="`${place.name} : un lieu saint${place.holder ? `, tenu par ${place.holder.name}` : ', tenu par ses gardiens'}${place.garrison ? `, gardé par ${plural(place.garrison, 'armée')}` : ''}`"
-        :aria-pressed="place.selected"
-        :data-target="JSON.stringify(place.target)"
-        @click.stop="select({ kind: 'target', target: place.target })"
-        @keydown.enter.prevent="select({ kind: 'target', target: place.target })"
-        @keydown.space.prevent="select({ kind: 'target', target: place.target })"
-      >
-        <g class="far-scale steady">
-          <ellipse class="place-base" rx="70" ry="26" cy="30" />
-          <ellipse v-if="place.colour" class="place-holder" rx="78" ry="30" cy="30" :style="{ stroke: place.colour }" />
-          <ellipse class="spot-ring" rx="88" ry="36" cy="30" />
-          <MapEmoji class="emoji" :icon="place.icon" :size="place.kind === 'shrine' ? 64 : 84" />
-          <MapEmoji v-if="place.holder" class="emoji" :icon="place.holder.emblem" :size="32" :x="54" :y="-34" />
-          <MapEmoji v-if="place.flames !== null" :key="`place-burned-${place.flames}`" class="emoji flame-burst" icon="🔥" :size="56" />
-          <!-- Sa garnison : le nombre de ses armées -->
-          <g v-if="place.garrison > 0" transform="translate(-56 -34)">
-            <circle r="17" class="badge garrison-badge" />
-            <text class="badge-text">{{ place.garrison }}</text>
-          </g>
-          <template v-if="lod === 'near'">
-            <text class="map-label" y="74">{{ place.name }}</text>
-            <text v-if="place.holder" class="map-sublabel place-holder-name" :class="{ allied: place.ours }" y="98">
-              [{{ place.holder.tag }}] {{ place.holder.name }}
-            </text>
-          </template>
-        </g>
-      </g>
+      <PlaceSpot v-for="place in places" :key="`place-${place.id}`" :place="place" :lod="lod" @select="select" />
 
       <!-- Les arbres, de près ; les bosquets d'une pièce, d'assez loin -->
       <g v-for="tree in decor.trees" :key="`tree-${tree.key}`" aria-hidden="true">
@@ -1204,73 +1068,17 @@ const battles = computed(() =>
       </g>
 
       <!-- La cité : la toucher y fait entrer, ou y fait rentrer l'armée choisie -->
-      <g
-        class="spot city"
-        :class="{ selected: isOrdered(CITY_TARGET) }"
-        :transform="`translate(${city.x} ${city.y})`"
-        role="button"
-        tabindex="0"
-        :aria-label="selectedArmy ? `${cityName} : y faire rentrer ton armée` : `${cityName} : entrer dans la cité`"
-        :data-target="JSON.stringify(CITY_TARGET)"
-        @click.stop="select({ kind: 'target', target: CITY_TARGET })"
-        @keydown.enter.prevent="select({ kind: 'target', target: CITY_TARGET })"
-        @keydown.space.prevent="select({ kind: 'target', target: CITY_TARGET })"
-      >
-        <g class="far-scale steady">
-          <ellipse class="spot-base" rx="84" ry="32" cy="46" />
-          <ellipse class="spot-ring" rx="96" ry="40" cy="46" />
-          <g :key="`city-${cityFight?.round ?? 0}`" :class="{ hit: (cityFight?.round ?? 0) > 0 }">
-            <MapEmoji class="emoji" icon="🏰" :size="104" />
-          </g>
-          <text class="map-label" y="100">{{ cityName }}</text>
-          <template v-if="cityFight">
-            <HealthBar :ratio="cityFight.ratio" :y="-78" :width="96" />
-            <text v-if="cityFight.taken > 0" :key="`city-taken-${cityFight.round}`" class="float-damage ally" y="-96">
-              −{{ formatShort(cityFight.taken) }}
-            </text>
-            <text v-if="cityFight.healed > 0" :key="`city-healed-${cityFight.round}`" class="float-damage heal" y="-120">
-              +{{ formatShort(cityFight.healed) }}
-            </text>
-            <MapEmoji
-              v-if="cityFight.spells"
-              :key="`city-spells-${cityFight.round}`"
-              class="emoji spell-burst"
-              icon="✨"
-              :size="32"
-              :x="-70"
-              :y="-40"
-            />
-          </template>
-        </g>
-      </g>
+      <CitySpot
+        :place="city"
+        :name="cityName"
+        :ordered="isOrdered(CITY_TARGET)"
+        :army-selected="selectedArmy !== undefined"
+        :fight="cityFight"
+        @select="select"
+      />
 
-      <!-- Les cités des autres joueurs : on les touche pour voir qui y vit (sans pouvoir encore les attaquer) -->
-      <g
-        v-for="other in neighbourCities"
-        :key="`neighbour-${other.key}`"
-        class="spot neighbour"
-        :class="{ selected: other.selected, allied: other.allied }"
-        :transform="`translate(${other.x} ${other.y})`"
-        role="button"
-        tabindex="0"
-        :aria-label="`Cité de ${other.name}${other.guild ? `, guilde ${other.guild.name}` : ''}, Château niveau ${other.castle}`"
-        :aria-pressed="other.selected"
-        @click.stop="select({ kind: 'neighbour', id: other.key })"
-        @keydown.enter.prevent="select({ kind: 'neighbour', id: other.key })"
-        @keydown.space.prevent="select({ kind: 'neighbour', id: other.key })"
-      >
-        <ellipse class="spot-base neighbour-base" rx="60" ry="23" cy="34" />
-        <ellipse class="spot-ring" rx="72" ry="30" cy="34" />
-        <MapEmoji class="emoji" icon="🏰" :size="76" />
-        <g transform="translate(40 -30)">
-          <circle r="15" class="badge neighbour-badge" />
-          <text class="badge-text">{{ other.castle }}</text>
-        </g>
-        <MapEmoji v-if="other.guild" class="emoji" :icon="other.guild.emblem" :size="26" :x="-40" :y="-30" />
-        <text v-if="lod === 'near'" class="map-label neighbour-name" y="74">
-          <tspan v-if="other.guild" class="neighbour-tag">[{{ other.guild.tag }}] </tspan>{{ other.name }}
-        </text>
-      </g>
+      <!-- Les cités des autres joueurs : on les touche pour voir qui y vit -->
+      <NeighbourSpot v-for="other in neighbourCities" :key="`neighbour-${other.key}`" :city="other" :lod="lod" @select="select" />
 
       <!-- L'endroit choisi, pour y bâtir ou s'y installer -->
       <g v-if="placeMark" :transform="`translate(${placeMark.x} ${placeMark.y})`" class="goal" aria-hidden="true">
@@ -1278,65 +1086,9 @@ const battles = computed(() =>
         <circle r="4" class="plan-dot" />
       </g>
 
-      <!-- Les gisements -->
-      <g
-        v-for="node in nodes"
-        :key="node.key"
-        class="spot node"
-        :class="{ selected: node.selected }"
-        :transform="`translate(${node.x} ${node.y})`"
-        role="button"
-        tabindex="0"
-        :aria-label="`${node.name}, niveau ${node.level}, ${node.remaining} à récolter`"
-        :aria-pressed="node.selected"
-        :data-target="JSON.stringify(node.target)"
-        @click.stop="select({ kind: 'target', target: node.target })"
-        @keydown.enter.prevent="select({ kind: 'target', target: node.target })"
-        @keydown.space.prevent="select({ kind: 'target', target: node.target })"
-      >
-        <ellipse class="spot-base node-base" rx="38" ry="15" cy="22" />
-        <ellipse class="spot-ring" rx="48" ry="21" cy="22" />
-        <MapEmoji class="emoji" :icon="node.icon" :size="44" />
-        <g transform="translate(28 -24)">
-          <circle r="14" class="badge" />
-          <text class="badge-text">{{ node.level }}</text>
-        </g>
-        <MapEmoji v-if="node.busy" class="emoji" icon="⛏️" :size="24" :x="-30" :y="-24" />
-        <!-- D'assez loin, plus de noms sous les camps, les gisements et les bandes : on ne les lirait plus -->
-        <template v-if="lod !== 'mid'">
-          <text class="map-label" y="52">{{ node.name }}</text>
-          <text class="map-sublabel" y="74">{{ node.remaining }}</text>
-        </template>
-      </g>
-
-      <!-- Les camps -->
-      <g
-        v-for="camp in camps"
-        :key="camp.key"
-        class="spot camp"
-        :class="{ selected: camp.selected }"
-        :transform="`translate(${camp.x} ${camp.y})`"
-        role="button"
-        tabindex="0"
-        :aria-label="`${camp.name}, camp de niveau ${camp.level}`"
-        :aria-pressed="camp.selected"
-        :data-target="JSON.stringify(camp.target)"
-        @click.stop="select({ kind: 'target', target: camp.target })"
-        @keydown.enter.prevent="select({ kind: 'target', target: camp.target })"
-        @keydown.space.prevent="select({ kind: 'target', target: camp.target })"
-      >
-        <ellipse class="spot-base camp-base" rx="66" ry="26" cy="32" />
-        <ellipse class="spot-ring" rx="78" ry="33" cy="32" />
-        <!-- Son feu de camp vacille de près ; d'assez loin, il reste immobile (on ne verrait pas la flamme bouger,
-           et animer des dizaines de feux occuperait le téléphone sans cesse) -->
-        <MapEmoji class="emoji" :class="{ campfire: lod === 'near' }" icon="🔥" :size="26" :x="-58" :y="22" aria-hidden="true" />
-        <MapEmoji class="emoji camp-icon" :icon="camp.icon" :size="70" />
-        <MapEmoji v-if="camp.flames !== null" :key="`camp-burned-${camp.flames}`" class="emoji flame-burst" icon="🔥" :size="56" />
-        <template v-if="lod !== 'mid'">
-          <text class="map-label" y="74">{{ camp.name }}</text>
-          <text class="map-sublabel" y="98">Niveau {{ camp.level }}</text>
-        </template>
-      </g>
+      <!-- Les gisements, et les camps -->
+      <NodeSpot v-for="node in nodes" :key="node.key" :node="node" :lod="lod" @select="select" />
+      <CampSpot v-for="camp in camps" :key="camp.key" :camp="camp" :lod="lod" @select="select" />
 
       <!-- Les pièges déclenchés du grand campement -->
       <g
@@ -1383,112 +1135,10 @@ const battles = computed(() =>
       />
 
       <!-- Les forts et les tours des guildes : les toucher ouvre leur fiche -->
-      <g
-        v-for="spot in structureSpots"
-        :key="`structure-${spot.key}`"
-        class="spot structure"
-        :class="{ selected: spot.selected, allied: spot.allied, building: spot.building }"
-        :transform="`translate(${spot.x} ${spot.y})`"
-        role="button"
-        tabindex="0"
-        :aria-label="`${spot.name}, de la guilde ${spot.guildName}${spot.building ? ', en chantier' : ''}${spot.garrison ? `, gardé par ${plural(spot.garrison, 'armée')}` : ''}`"
-        :aria-pressed="spot.selected"
-        @click.stop="select({ kind: 'structure', id: spot.key })"
-        @keydown.enter.prevent="select({ kind: 'structure', id: spot.key })"
-        @keydown.space.prevent="select({ kind: 'structure', id: spot.key })"
-      >
-        <ellipse class="spot-base structure-base" :rx="spot.fort ? 56 : 40" :ry="spot.fort ? 21 : 15" :cy="spot.fort ? 30 : 22" />
-        <ellipse class="spot-ring" :rx="spot.fort ? 68 : 50" :ry="spot.fort ? 28 : 21" :cy="spot.fort ? 30 : 22" />
-        <MapEmoji class="emoji structure-icon" :icon="spot.icon" :size="spot.fort ? 72 : 54" />
-        <MapEmoji class="emoji" :icon="spot.emblem" :size="24" :x="spot.fort ? 38 : 28" :y="spot.fort ? -30 : -24" />
-        <MapEmoji v-if="spot.building" class="emoji" icon="🔨" :size="24" :x="spot.fort ? -38 : -28" :y="spot.fort ? -30 : -24" />
-        <!-- Sa garnison : le nombre de ses armées -->
-        <g v-else-if="spot.garrison > 0" :transform="`translate(${spot.fort ? -40 : -30} ${spot.fort ? -30 : -24})`">
-          <circle r="17" class="badge garrison-badge" />
-          <text class="badge-text">{{ spot.garrison }}</text>
-        </g>
-        <template v-if="lod === 'near'">
-          <text class="map-label structure-name" :y="spot.fort ? 66 : 52">
-            <tspan class="structure-tag">[{{ spot.tag }}] </tspan>{{ spot.fort ? 'Fort' : 'Tour' }}
-          </text>
-          <text v-if="spot.building" class="map-sublabel" :y="spot.fort ? 88 : 74">🔨 {{ formatClock(spot.left) }}</text>
-        </template>
-      </g>
+      <StructureSpot v-for="spot in structureSpots" :key="`structure-${spot.key}`" :spot="spot" :lod="lod" @select="select" />
 
       <!-- Les bandes, en patrouille, et les raids -->
-      <g
-        v-for="band in bands"
-        :key="band.key"
-        class="mover spot band"
-        :class="{ selected: band.selected, raid: band.raid }"
-        :style="{ transform: `translate(${band.x}px, ${band.y}px)` }"
-        role="button"
-        tabindex="0"
-        :aria-label="band.label"
-        :aria-pressed="band.selected"
-        :data-target="JSON.stringify(band.target)"
-        @click.stop="select({ kind: 'target', target: band.target })"
-        @keydown.enter.prevent="select({ kind: 'target', target: band.target })"
-        @keydown.space.prevent="select({ kind: 'target', target: band.target })"
-      >
-        <!-- De loin, un raid (et tout ce qu'on voit encore de très loin) garde sa taille à l'écran -->
-        <g :class="{ 'far-scale steady': band.raid || lod === 'far' }">
-          <ellipse class="spot-base band-base" rx="34" ry="13" cy="20" />
-          <ellipse class="spot-ring" rx="44" ry="19" cy="20" />
-          <g class="walker" :class="{ walking: band.walking, hurry: band.hurry }">
-            <g :key="`band-hit-${band.fight?.round ?? 0}`" :class="{ hit: (band.fight?.round ?? 0) > 0 }">
-              <MapEmoji class="emoji" :icon="band.icon" :size="44" />
-            </g>
-          </g>
-          <g transform="translate(26 -22)">
-            <circle r="14" class="badge level" />
-            <text class="badge-text">{{ band.level }}</text>
-          </g>
-          <g v-if="band.chief" transform="translate(-28 -22)">
-            <circle r="15" class="badge key-badge" />
-            <MapEmoji class="emoji" :icon="band.chief" :size="18" />
-          </g>
-          <!-- Un envahisseur : l'insigne de son invasion -->
-          <g v-if="band.invader" transform="translate(28 20)">
-            <circle r="15" class="badge invader-badge" />
-            <MapEmoji class="emoji" :icon="band.invader" :size="18" />
-          </g>
-          <!-- Elle a repéré une de tes armées -->
-          <g v-if="band.hunting" transform="translate(-28 -22)" class="alert-badge">
-            <circle r="14" class="badge hunt-badge" />
-            <text class="badge-text">!</text>
-          </g>
-          <template v-if="lod !== 'mid'">
-            <text class="map-label" y="50">{{ band.name }}</text>
-            <text v-if="band.sublabel" class="map-sublabel raid-state" y="72">{{ band.sublabel }}</text>
-          </template>
-          <template v-if="band.fight">
-            <HealthBar :ratio="band.fight.ratio" :y="-54" foe />
-            <text
-              v-if="band.fight.taken > 0"
-              :key="`band-dealt-${band.fight.round}`"
-              class="float-damage foe"
-              :class="{ crit: band.fight.crits > 0 }"
-              y="-70"
-            >
-              {{ band.fight.crits > 0 ? '💥 ' : '' }}−{{ formatShort(band.fight.taken) }}
-            </text>
-            <text v-if="band.fight.dodged > 0" :key="`band-dodged-${band.fight.round}`" class="float-tag dodge" x="46" y="-40">
-              💨 ×{{ band.fight.dodged }}
-            </text>
-            <text v-if="band.fight.regen > 0" :key="`band-regen-${band.fight.round}`" class="float-damage regen" y="-94">
-              ♻️ +{{ formatShort(band.fight.regen) }}
-            </text>
-            <!-- Étourdie par la compétence d'un héros : elle ne frappe pas de la manche -->
-            <g v-if="band.fight.stunned" :key="`band-stun-${band.fight.round}`" class="stun" transform="translate(0 -34)">
-              <MapEmoji class="emoji" icon="💫" :size="24" />
-            </g>
-            <!-- Le cône de flammes du dragon l'a touchée ; un dragon de Givre l'affaiblit pour la manche suivante -->
-            <MapEmoji v-if="band.fight.burned" :key="`band-burned-${band.fight.round}`" class="emoji flame-burst" icon="🔥" :size="46" />
-            <MapEmoji v-if="band.fight.chilled" class="emoji" icon="❄️" :size="20" :x="30" :y="-34" />
-          </template>
-        </g>
-      </g>
+      <BandSpot v-for="band in bands" :key="band.key" :band="band" :lod="lod" @select="select" />
 
       <!-- Les armées d'autres joueurs qui marchent sur ta cité : leur nom, et quand elles arrivent -->
       <g
@@ -1528,121 +1178,10 @@ const battles = computed(() =>
       </g>
 
       <!-- Tes armées : on les touche pour les choisir, ou on les tire jusqu'à leur destination -->
-      <g
-        v-for="army in armies"
-        :key="army.key"
-        class="mover spot army"
-        :class="{ selected: army.selected, dragged: army.dragged, surrounded: army.surrounded }"
-        :style="{ transform: `translate(${army.x}px, ${army.y}px)` }"
-        role="button"
-        tabindex="0"
-        :aria-label="`Ton armée de ${army.size} troupes${army.hero ? `, menée par ${army.hero.name}` : ''}${army.dragon ? ', avec le dragon' : ''}${army.surrounded ? ', encerclée' : ''}`"
-        :aria-pressed="army.selected"
-        :data-army="army.key"
-        @pointerdown="onArmyPointerDown(army.key, $event)"
-        @click.stop="select({ kind: 'army', id: army.key })"
-        @keydown.enter.prevent="select({ kind: 'army', id: army.key })"
-        @keydown.space.prevent="select({ kind: 'army', id: army.key })"
-      >
-        <g class="far-scale steady">
-          <circle r="34" class="spot-ring army-ring" />
-          <g class="walker" :class="{ walking: army.status === 'marching' }">
-            <g :key="`army-hit-${army.fight?.round ?? 0}`" :class="{ hit: (army.fight?.round ?? 0) > 0 }">
-              <circle r="26" class="army-dot" />
-              <MapEmoji class="emoji" :class="{ swing: army.status === 'gathering' }" :icon="army.icon" :size="28" />
-            </g>
-          </g>
-          <g v-if="army.hero" transform="translate(28 -24)">
-            <circle r="17" class="badge" />
-            <MapEmoji class="emoji" :icon="army.hero.icon" :size="20" />
-          </g>
-          <g v-if="army.dragon" transform="translate(-28 -24)">
-            <circle r="17" class="badge dragon-badge" />
-            <MapEmoji class="emoji" icon="🐉" :size="20" />
-          </g>
-          <g v-if="army.hasKey" transform="translate(30 20)">
-            <circle r="15" class="badge key-badge" />
-            <MapEmoji class="emoji" icon="🗝️" :size="18" />
-          </g>
-          <text class="map-label" y="-44">{{ army.size }}</text>
-          <template v-if="army.fight">
-            <HealthBar :ratio="army.fight.ratio" :y="-74" />
-            <text
-              v-if="army.fight.taken > 0"
-              :key="`army-taken-${army.fight.round}`"
-              class="float-damage ally"
-              :class="{ crit: army.fight.crits > 0 }"
-              y="-90"
-            >
-              {{ army.fight.crits > 0 ? '💥 ' : '' }}−{{ formatShort(army.fight.taken) }}
-            </text>
-            <text v-if="army.fight.healed > 0" :key="`army-healed-${army.fight.round}`" class="float-damage heal" y="-114">
-              +{{ formatShort(army.fight.healed) }}
-            </text>
-            <g v-if="army.fight.healed > 0" :key="`army-crosses-${army.fight.round}`" class="heal-rise">
-              <text class="cross" x="-20" y="-6">✚</text>
-              <text class="cross" x="14" y="-14">✚</text>
-              <text class="cross" x="2" y="8">✚</text>
-            </g>
-            <text v-if="army.fight.dodged > 0" :key="`army-dodged-${army.fight.round}`" class="float-tag dodge" x="-54" y="-58">
-              💨 ×{{ army.fight.dodged }}
-            </text>
-            <text v-if="army.fight.poisoned > 0" :key="`army-poison-${army.fight.round}`" class="float-tag poison" x="54" y="-58">
-              ☠️ −{{ formatShort(army.fight.poisoned) }}
-            </text>
-            <text v-if="army.fight.heroFell" :key="`army-hero-fell-${army.fight.round}`" class="float-tag hurt" x="30" y="-50"> 🤕 </text>
-            <!-- La compétence de son héros : une bannière qui se déploie -->
-            <g v-if="army.fight.skill" transform="translate(0 -142)">
-              <g :key="`army-skill-${army.fight.round}`" class="skill-banner">
-                <rect x="-110" y="-17" width="220" height="34" rx="17" class="skill-ribbon" />
-                <text class="skill-text">{{ army.fight.skill.icon }} {{ army.fight.skill.name }} !</text>
-              </g>
-            </g>
-            <text v-if="army.fight.fled" :key="`army-fled-${army.fight.round}`" class="float-tag fled" y="-170"> 🏳️ Ils fuient ! </text>
-            <!-- Ses lanceurs de sorts viennent de lancer leurs sorts -->
-            <MapEmoji
-              v-if="army.fight.spells"
-              :key="`army-spells-${army.fight.round}`"
-              class="emoji spell-burst"
-              icon="✨"
-              :size="24"
-              :x="-36"
-              :y="-30"
-            />
-          </template>
-        </g>
-      </g>
+      <ArmySpot v-for="army in armies" :key="army.key" :army="army" @grab="onArmyPointerDown(army.key, $event)" @select="select" />
 
       <!-- Les mêlées en cours : les coups qui volent (selon qui frappe), et les épées croisées avec le numéro de la manche -->
-      <g v-for="one in shots" :key="`shot-${one.key}`" class="battle" aria-hidden="true">
-        <g :key="`shot-${one.round}`" :transform="`translate(${one.from.x} ${one.from.y})`" :class="one.side">
-          <!-- Des flèches -->
-          <template v-if="one.family === 'archer'">
-            <g v-for="i in 3" :key="i" class="shot-flight" :style="{ ...shot(one.from, one.to), animationDelay: `${(i - 1) * 0.12}s` }">
-              <g :transform="`rotate(${one.angle}) translate(0 ${(i - 2) * 7})`">
-                <path class="arrow" d="M-13 0 H9 M9 0 L3 -4 M9 0 L3 4" />
-              </g>
-            </g>
-          </template>
-          <!-- Une charge : des traînées qui filent vers la cible -->
-          <g v-else-if="one.family === 'rider'" class="shot-flight charge" :style="shot(one.from, one.to)">
-            <g :transform="`rotate(${one.angle})`">
-              <line class="streak" x1="-30" y1="-6" x2="0" y2="-6" />
-              <line class="streak" x1="-38" y1="5" x2="-6" y2="5" />
-            </g>
-          </g>
-          <!-- Un éclair de magie -->
-          <g v-else-if="one.family === 'mage'" class="shot-flight" :style="shot(one.from, one.to)">
-            <circle r="11" class="bolt-halo" />
-            <circle r="5" class="bolt-core" />
-          </g>
-          <!-- Des étincelles -->
-          <template v-else>
-            <circle r="6" class="spark" :style="shot(one.from, one.to)" />
-            <circle r="4" class="spark" :style="{ ...shot(one.from, one.to), animationDelay: '0.15s' }" />
-          </template>
-        </g>
-      </g>
+      <ShotFlight v-for="one in shots" :key="`shot-${one.key}`" :shot="one" />
       <g v-for="battle in battles" :key="`battle-${battle.key}`" class="battle" aria-hidden="true">
         <g :transform="`translate(${battle.x} ${battle.y})`">
           <g class="far-scale steady">
@@ -1720,15 +1259,6 @@ const battles = computed(() =>
   fill: var(--faded);
 }
 
-/*
- * Ce qui garde à peu près sa taille à l'écran quand on s'éloigne : la cité, tes armées, les raids, les
- * lieux saints (jusqu'à six fois leur taille sur la carte, pour qu'ils ne se cachent pas les uns les autres).
- * Ils portent aussi la classe `steady`, qui leur donne --inv-zoom.
- */
-.far-scale {
-  transform: scale(clamp(1, calc(var(--inv-zoom, 1) * 0.35), 6));
-}
-
 /* Les champs, et leurs sillons. */
 .crop {
   opacity: 0.85;
@@ -1787,22 +1317,6 @@ const battles = computed(() =>
   opacity: 0.7;
 }
 
-/* Les lieux saints : un parvis clair sous leur temple, cerné de la couleur de la guilde qui le tient. */
-.place-base {
-  fill: var(--map-place);
-  opacity: 0.35;
-}
-
-.place-holder {
-  fill: none;
-  stroke-width: 6;
-  opacity: 0.9;
-}
-
-.place-holder-name.allied {
-  fill: var(--heal);
-}
-
 /*
  * De très loin, un camp n'est qu'un point, plus sombre à mesure que son niveau monte, cerné de sombre : le
  * bout arrondi d'un trait de longueur nulle. Il garde sa taille à l'écran (--inv-zoom), sans dépasser une
@@ -1839,31 +1353,6 @@ const battles = computed(() =>
 
 .camp-dot.level-5 {
   stroke: #7d2f3c;
-}
-
-.camp-base {
-  fill: var(--map-camp);
-}
-
-/* Les cités des autres joueurs : un parvis bleu nuit ; celles de ta guilde, vert sombre, et leur sigle en vert. */
-.neighbour-base {
-  fill: #2f3b58;
-}
-
-.neighbour.allied .neighbour-base {
-  fill: #2c4a37;
-}
-
-.neighbour.allied .neighbour-badge {
-  stroke: var(--heal);
-}
-
-.neighbour-tag {
-  fill: #9ec0e6;
-}
-
-.neighbour.allied .neighbour-tag {
-  fill: var(--heal);
 }
 
 /*
@@ -1912,27 +1401,6 @@ const battles = computed(() =>
   opacity: 0.6;
 }
 
-/* Les forts et les tours : un parvis de pierre ; en chantier, pâles. */
-.structure-base {
-  fill: #4a4438;
-}
-
-.structure.allied .structure-base {
-  fill: #2c4a37;
-}
-
-.structure.building .structure-icon {
-  opacity: 0.55;
-}
-
-.structure-tag {
-  fill: #9ec0e6;
-}
-
-.structure.allied .structure-tag {
-  fill: var(--heal);
-}
-
 /* De très loin, une cité voisine n'est qu'un point bleu (vert pour ta guilde), comme les camps. */
 .neighbour-dot-halo,
 .neighbour-dot {
@@ -1955,42 +1423,9 @@ const battles = computed(() =>
   stroke: var(--heal);
 }
 
-.band-base,
-.node-base {
-  fill: var(--map-camp);
-  opacity: 0.85;
-}
-
-/* Un feu de camp qui vacille. */
-.campfire {
-  transform-box: fill-box;
-  transform-origin: 50% 90%;
-  animation: flicker 0.9s ease-in-out infinite alternate;
-}
-
-@keyframes flicker {
-  from {
-    transform: scale(0.88, 0.8);
-    opacity: 0.75;
-  }
-  to {
-    transform: scale(1.05, 1.12);
-    opacity: 1;
-  }
-}
-
 /* Un raid : sa zone d'aggro bat comme une alarme, en deux temps (moins coûteux à repeindre). */
 .zone.raid .aggro {
   animation: alarm 1.2s steps(2, jump-none) infinite alternate;
-}
-
-@keyframes alarm {
-  from {
-    opacity: 0.5;
-  }
-  to {
-    opacity: 1;
-  }
 }
 
 /* La ronde d'une bande, en pointillés discrets. */
@@ -2043,12 +1478,6 @@ const battles = computed(() =>
   opacity: 0.8;
 }
 
-.garrison-badge {
-  fill: var(--stone);
-  stroke: var(--heal);
-  stroke-width: 2.5;
-}
-
 /* Le chemin d'une de tes armées vers la cité d'un autre joueur, ou le poste d'une autre guilde. */
 .war-path {
   fill: none;
@@ -2092,17 +1521,6 @@ const battles = computed(() =>
   stroke-dasharray: 16 12;
   opacity: 0.75;
   pointer-events: none;
-}
-
-/* Un raid : son socle et son niveau sont rouges. */
-.band.raid .band-base {
-  fill: var(--map-aggro-badge);
-  stroke: var(--ember);
-  stroke-width: 3;
-}
-
-.raid-state {
-  fill: var(--ember);
 }
 
 /* La zone d'aggro : un cercle rouge, plus marqué si le chemin choisi passe tout près. On touche la
@@ -2170,19 +1588,6 @@ const battles = computed(() =>
   font-size: 30px;
 }
 
-.key-badge {
-  fill: var(--stone);
-  stroke: var(--gilt);
-  stroke-width: 2;
-}
-
-/* L'insigne d'un envahisseur : la couleur des alertes, pour qu'on le repère de loin. */
-.invader-badge {
-  fill: var(--stone);
-  stroke: var(--ember);
-  stroke-width: 2;
-}
-
 /* Ce que voit la tour de guet : un grand cercle discret. */
 .watch-zone {
   fill: var(--map-aggro);
@@ -2222,11 +1627,6 @@ const battles = computed(() =>
   }
 }
 
-.hunt-badge {
-  fill: var(--ember);
-  stroke: var(--map-halo);
-}
-
 /* Un piège déclenché : il reste là, désarmé, jusqu'au repeuplement. */
 .trap-base {
   fill: var(--stone);
@@ -2255,50 +1655,11 @@ const battles = computed(() =>
   fill: var(--gilt);
 }
 
-.badge.level {
-  fill: var(--map-aggro-badge);
-  stroke: var(--ember);
-}
-
-/* Les bandes et les armées glissent d'une seconde à l'autre. */
-.mover {
-  transition: transform 1s linear;
-}
-
-.army {
-  cursor: grab;
-}
-
-.army.dragged {
-  cursor: grabbing;
-}
-
-.army-dot {
-  fill: var(--gilt);
-  stroke: var(--gilt-deep);
-  stroke-width: 3;
-}
-
-.army-ring {
-  stroke-width: 6;
-}
-
 .clash {
   stroke: var(--ember);
   stroke-width: 4;
   stroke-dasharray: 8 6;
   pointer-events: none;
-}
-
-/* Une armée encerclée (attaquée d'au moins trois côtés) : son anneau rougit, et bat comme une alarme. */
-.army.surrounded .army-ring {
-  stroke: var(--ember);
-  stroke-width: 8;
-  animation: alarm 1.2s steps(2, jump-none) infinite alternate;
-}
-
-.dragon-badge {
-  stroke: var(--ember);
 }
 
 .round-number {

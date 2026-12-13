@@ -34,7 +34,8 @@ import {
   mountainSnow,
 } from './maps'
 import type { CitySelection } from './screen'
-import { fightFx, monstersIcon } from './world'
+import { fightFx } from './melee'
+import { monstersIcon } from './world'
 
 // La cité vue d'en haut : chaque bâtiment sur son emplacement, la garnison et les héros. Toucher
 // l'un d'eux le choisit ; toucher le fond de la carte ne choisit rien. L'enceinte montre le niveau

@@ -707,6 +707,52 @@ svg.map text {
   transition: width 1s linear;
 }
 
+/* --- La grande carte : ce que partagent plusieurs de ses repères (les composants *Spot, et WorldMap) --- */
+
+/*
+ * Ce qui garde à peu près sa taille à l'écran quand on s'éloigne : la cité, tes armées, les raids, les
+ * lieux saints (jusqu'à six fois leur taille sur la carte, pour qu'ils ne se cachent pas les uns les autres).
+ * Ils portent aussi la classe `steady`, qui leur donne --inv-zoom.
+ */
+svg.map .far-scale {
+  transform: scale(clamp(1, calc(var(--inv-zoom, 1) * 0.35), 6));
+}
+
+/* Les bandes et les armées glissent d'une seconde à l'autre. */
+svg.map .mover {
+  transition: transform 1s linear;
+}
+
+/* L'insigne d'un chef du grand campement, ou la clef que porte une armée. */
+svg.map .key-badge {
+  fill: var(--stone);
+  stroke: var(--gilt);
+  stroke-width: 2;
+}
+
+/* Le nombre d'armées de la garnison d'un poste : une tour, un fort, un lieu saint. */
+svg.map .garrison-badge {
+  fill: var(--stone);
+  stroke: var(--heal);
+  stroke-width: 2.5;
+}
+
+/* Le niveau d'une bande, et la manche d'une mêlée. */
+svg.map .badge.level {
+  fill: var(--map-aggro-badge);
+  stroke: var(--ember);
+}
+
+/* Ce qui bat comme une alarme, en deux temps (moins coûteux à repeindre) : la zone d'un raid, une armée encerclée. */
+@keyframes alarm {
+  from {
+    opacity: 0.5;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /* --- Les batailles, animées --- */
 
 /* La barre de vie d'un combattant : dorée pour tes troupes, rouge pour les monstres. */

@@ -1,0 +1,153 @@
+<script lang="ts">
+import type { HeroDef } from '../game/config'
+import type { FieldArmy } from '../game/rules'
+import type { FightFx } from './melee'
+
+/** Une de tes armées, telle que la grande carte la montre (voir `armies`, dans WorldMap). */
+export interface ArmyMark {
+  key: number
+  x: number
+  y: number
+  icon: string
+  hero: HeroDef | null
+  /** Ses troupes. */
+  size: number
+  selected: boolean
+  /** On la tire du doigt vers sa destination. */
+  dragged: boolean
+  status: FieldArmy['status']
+  fight: FightFx | null
+  /** Attaquée d'au moins trois côtés : son attaque baisse. */
+  surrounded: boolean
+  dragon: boolean
+  hasKey: boolean
+}
+</script>
+
+<script setup lang="ts">
+import HealthBar from './HealthBar.vue'
+import MapEmoji from './MapEmoji'
+import { formatShort } from './format'
+import type { Selection } from './world'
+
+// Une de tes armées sur la grande carte : la toucher la choisit ; on peut aussi la tirer du doigt jusqu'à sa destination
+// (`grab`, quand le doigt se pose). Pendant une mêlée, sa vie et ce qui lui arrive à chaque manche.
+defineProps<{ army: ArmyMark }>()
+const emit = defineEmits<{ select: [selection: Selection]; grab: [event: PointerEvent] }>()
+</script>
+
+<template>
+  <g
+    class="mover spot army"
+    :class="{ selected: army.selected, dragged: army.dragged, surrounded: army.surrounded }"
+    :style="{ transform: `translate(${army.x}px, ${army.y}px)` }"
+    role="button"
+    tabindex="0"
+    :aria-label="`Ton armée de ${army.size} troupes${army.hero ? `, menée par ${army.hero.name}` : ''}${army.dragon ? ', avec le dragon' : ''}${army.surrounded ? ', encerclée' : ''}`"
+    :aria-pressed="army.selected"
+    :data-army="army.key"
+    @pointerdown="emit('grab', $event)"
+    @click.stop="emit('select', { kind: 'army', id: army.key })"
+    @keydown.enter.prevent="emit('select', { kind: 'army', id: army.key })"
+    @keydown.space.prevent="emit('select', { kind: 'army', id: army.key })"
+  >
+    <g class="far-scale steady">
+      <circle r="34" class="spot-ring army-ring" />
+      <g class="walker" :class="{ walking: army.status === 'marching' }">
+        <g :key="`army-hit-${army.fight?.round ?? 0}`" :class="{ hit: (army.fight?.round ?? 0) > 0 }">
+          <circle r="26" class="army-dot" />
+          <MapEmoji class="emoji" :class="{ swing: army.status === 'gathering' }" :icon="army.icon" :size="28" />
+        </g>
+      </g>
+      <g v-if="army.hero" transform="translate(28 -24)">
+        <circle r="17" class="badge" />
+        <MapEmoji class="emoji" :icon="army.hero.icon" :size="20" />
+      </g>
+      <g v-if="army.dragon" transform="translate(-28 -24)">
+        <circle r="17" class="badge dragon-badge" />
+        <MapEmoji class="emoji" icon="🐉" :size="20" />
+      </g>
+      <g v-if="army.hasKey" transform="translate(30 20)">
+        <circle r="15" class="badge key-badge" />
+        <MapEmoji class="emoji" icon="🗝️" :size="18" />
+      </g>
+      <text class="map-label" y="-44">{{ army.size }}</text>
+      <template v-if="army.fight">
+        <HealthBar :ratio="army.fight.ratio" :y="-74" />
+        <text
+          v-if="army.fight.taken > 0"
+          :key="`army-taken-${army.fight.round}`"
+          class="float-damage ally"
+          :class="{ crit: army.fight.crits > 0 }"
+          y="-90"
+        >
+          {{ army.fight.crits > 0 ? '💥 ' : '' }}−{{ formatShort(army.fight.taken) }}
+        </text>
+        <text v-if="army.fight.healed > 0" :key="`army-healed-${army.fight.round}`" class="float-damage heal" y="-114">
+          +{{ formatShort(army.fight.healed) }}
+        </text>
+        <g v-if="army.fight.healed > 0" :key="`army-crosses-${army.fight.round}`" class="heal-rise">
+          <text class="cross" x="-20" y="-6">✚</text>
+          <text class="cross" x="14" y="-14">✚</text>
+          <text class="cross" x="2" y="8">✚</text>
+        </g>
+        <text v-if="army.fight.dodged > 0" :key="`army-dodged-${army.fight.round}`" class="float-tag dodge" x="-54" y="-58">
+          💨 ×{{ army.fight.dodged }}
+        </text>
+        <text v-if="army.fight.poisoned > 0" :key="`army-poison-${army.fight.round}`" class="float-tag poison" x="54" y="-58">
+          ☠️ −{{ formatShort(army.fight.poisoned) }}
+        </text>
+        <text v-if="army.fight.heroFell" :key="`army-hero-fell-${army.fight.round}`" class="float-tag hurt" x="30" y="-50"> 🤕 </text>
+        <!-- La compétence de son héros : une bannière qui se déploie -->
+        <g v-if="army.fight.skill" transform="translate(0 -142)">
+          <g :key="`army-skill-${army.fight.round}`" class="skill-banner">
+            <rect x="-110" y="-17" width="220" height="34" rx="17" class="skill-ribbon" />
+            <text class="skill-text">{{ army.fight.skill.icon }} {{ army.fight.skill.name }} !</text>
+          </g>
+        </g>
+        <text v-if="army.fight.fled" :key="`army-fled-${army.fight.round}`" class="float-tag fled" y="-170"> 🏳️ Ils fuient ! </text>
+        <!-- Ses lanceurs de sorts viennent de lancer leurs sorts -->
+        <MapEmoji
+          v-if="army.fight.spells"
+          :key="`army-spells-${army.fight.round}`"
+          class="emoji spell-burst"
+          icon="✨"
+          :size="24"
+          :x="-36"
+          :y="-30"
+        />
+      </template>
+    </g>
+  </g>
+</template>
+
+<style scoped>
+.army {
+  cursor: grab;
+}
+
+.army.dragged {
+  cursor: grabbing;
+}
+
+.army-dot {
+  fill: var(--gilt);
+  stroke: var(--gilt-deep);
+  stroke-width: 3;
+}
+
+.army-ring {
+  stroke-width: 6;
+}
+
+/* Une armée encerclée (attaquée d'au moins trois côtés) : son anneau rougit, et bat comme une alarme. */
+.army.surrounded .army-ring {
+  stroke: var(--ember);
+  stroke-width: 8;
+  animation: alarm 1.2s steps(2, jump-none) infinite alternate;
+}
+
+.dragon-badge {
+  stroke: var(--ember);
+}
+</style>

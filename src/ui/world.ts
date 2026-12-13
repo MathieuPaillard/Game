@@ -1,29 +1,22 @@
 // Les mots et les icônes de la carte des alentours : le nom des cibles et ce que font les armées.
 
-import { NODE_KINDS, UNIT_IDS, type Family, type MonsterId } from '../game/config'
+import { NODE_KINDS, type MonsterId } from '../game/config'
 import { getPlace } from '../game/holy'
 import { of } from '../game/words'
 import {
   armyBattle,
-  fighterHealth,
   fighterOf,
   getBand,
   getCamp,
   getCampKind,
-  getHeroDef,
   getMonster,
   getNode,
-  getUnit,
   inGarrison,
-  opponentsOf,
   postText,
   raidArrival,
   warGoalText,
-  type AllyFighter,
   type ArmyStatus,
   type Band,
-  type Battle,
-  type FoeFighter,
   type FieldArmy,
   type GameState,
   type Monsters,
@@ -77,92 +70,6 @@ export function incomingRaids(state: GameState): { band: Band; arrival: number |
     .sort((a, b) => (a.arrival ?? Infinity) - (b.arrival ?? Infinity))
 }
 
-/**
- * Ce qu'il faut pour animer un combattant d'une mêlée sur la carte : la vie qui lui reste (de 0 à 1),
- * le numéro de la dernière manche jouée, les dégâts qu'il vient de recevoir, et la vie que ses
- * soigneurs viennent de lui rendre ; et ce que racontent les chiffres : les coups critiques qu'il a
- * reçus, ceux qu'il a esquivés, le poison, la régénération, l'étourdissement, la compétence de son héros.
- */
-export interface FightFx {
-  round: number
-  ratio: number
-  taken: number
-  healed: number
-  /** Le cône du dragon vient de le toucher ; et il frappera moins fort à la prochaine manche (Givre). */
-  burned: boolean
-  chilled: boolean
-  /** Ses lanceurs de sorts viennent de lancer leurs sorts. */
-  spells: boolean
-  /** Les coups critiques qu'il vient de recevoir, et les coups qu'il a esquivés. */
-  crits: number
-  dodged: number
-  /** La vie que le poison vient de lui ôter (tes armées), ou que ses monstres ont regagnée (les trolls…). */
-  poisoned: number
-  regen: number
-  /** Étourdi par la compétence d'un héros, il n'a pas frappé de la manche. */
-  stunned: boolean
-  /** La compétence que son héros vient de lancer : son icône et son nom. */
-  skill: { icon: string; name: string } | null
-  /** Son héros vient de tomber ; des monstres qu'il combattait viennent de fuir. */
-  heroFell: boolean
-  fled: boolean
-}
-
-/** Le dernier coup d'un combattant de la mêlée : ses coups critiques à la dernière manche. */
-function critsOf(fighter: AllyFighter | FoeFighter): number {
-  return 'rounds' in fighter ? (fighter.rounds[fighter.rounds.length - 1]?.crits ?? 0) : fighter.crits
-}
-
-export function fightFx(battle: Battle, fighter: AllyFighter | FoeFighter): FightFx {
-  const health = fighterHealth(fighter)
-  const ally = 'rounds' in fighter ? fighter : null
-  const foe = 'foe' in fighter ? fighter : null
-  const last = ally?.rounds[ally.rounds.length - 1]
-  const played = battle.round > 0
-  // Les coups critiques qu'il a reçus : ceux des combattants qui le frappent, et de sa cible, qui riposte.
-  const strikers = opponentsOf(battle, fighter)
-  const hero = ally?.hero ? getHeroDef(ally.hero.id).active : null
-  return {
-    round: battle.round,
-    ratio: health.start > 0 ? health.now / health.start : 0,
-    taken: played ? fighter.taken : 0,
-    healed: played ? (last?.healed ?? 0) : 0,
-    burned: foe !== null && played && foe.burned === battle.round,
-    chilled: foe !== null && foe.chilled === battle.round + 1,
-    spells: played && (last?.spells?.length ?? 0) > 0,
-    crits: played ? strikers.reduce((sum, other) => sum + critsOf(other), 0) : 0,
-    dodged: played ? (ally ? (last?.evaded ?? 0) : (foe?.evaded ?? 0)) : 0,
-    poisoned: played ? (last?.poisoned ?? 0) : 0,
-    regen: played ? (foe?.regen ?? 0) : 0,
-    stunned: foe !== null && played && foe.stunned === battle.round,
-    skill: played && last?.skill && hero ? { icon: hero.icon, name: hero.name } : null,
-    heroFell: played && last?.heroFell === true,
-    fled: played && (last?.fled ?? 0) > 0,
-  }
-}
-
-/**
- * La famille dont les coups dominent chez ce combattant (celle qui a le plus de vie encore debout) :
- * elle choisit l'allure de ses coups sur la carte (des flèches, une charge, un éclair, des étincelles).
- */
-export function strikerFamily(fighter: AllyFighter | FoeFighter): Family {
-  const share = new Map<Family, number>()
-  const add = (family: Family, health: number) => share.set(family, (share.get(family) ?? 0) + Math.max(0, health))
-  if ('rounds' in fighter) {
-    for (const id of UNIT_IDS) add(getUnit(id).family, fighter.health[id])
-  } else {
-    for (const id of Object.keys(fighter.health) as MonsterId[]) add(getMonster(id).family, fighter.health[id] ?? 0)
-  }
-  let best: Family = 'warrior'
-  for (const [family, health] of share) if (health > (share.get(best) ?? 0)) best = family
-  return best
-}
-
-/** Une flèche lancée vers sa cible : son angle (en degrés, depuis l'est, dans le sens des aiguilles d'une montre). */
-export function aim(from: { x: number; y: number }, to: { x: number; y: number }): number {
-  return (Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI
-}
-
 /** « dragon de Braise », « dragon d’Orage » : le dragon d'une nature. */
 export function dragonOfNature(nature: { name: string }): string {
   return `dragon ${of(nature.name)}`
@@ -173,11 +80,6 @@ export function armyFoeName(state: GameState, armyId: number): string | null {
   const fighting = armyBattle(state, armyId)
   const target = fighting && fighterOf(fighting.battle, fighting.ally.target)
   return target && 'foe' in target ? foeName(target.foe) : null
-}
-
-/** Une étincelle lancée d'un combattant à l'autre : le chemin qu'elle parcourt, pour l'animation. */
-export function shot(from: { x: number; y: number }, to: { x: number; y: number }): Record<string, string> {
-  return { '--dx': `${to.x - from.x}px`, '--dy': `${to.y - from.y}px` }
 }
 
 /** L'icône d'un groupe de monstres : celle du premier monstre encore debout. */

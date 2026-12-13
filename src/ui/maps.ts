@@ -20,6 +20,12 @@ export interface Area {
   bottom: number
 }
 
+/**
+ * D'où l'on regarde la grande carte : de près (tout), d'assez loin (moins de noms et de détails) ou de très loin (les
+ * régions, et ce qui bouge). Voir `lod`, dans WorldMap.
+ */
+export type Lod = 'near' | 'mid' | 'far'
+
 /** Ce qu'on dessine autour de ce point, jusqu'à cette distance (son nom, son cercle…), touche-t-il la zone ? */
 export function inArea(area: Area, x: number, y: number, reach = 0): boolean {
   return x + reach >= area.left && x - reach <= area.right && y + reach >= area.top && y - reach <= area.bottom

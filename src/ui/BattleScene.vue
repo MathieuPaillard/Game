@@ -15,7 +15,7 @@ import {
 import { plural } from '../game/words'
 import { foeName } from './battleLog'
 import { formatShort } from './format'
-import { fightFx } from './world'
+import { fightFx } from './melee'
 
 // La scène d'une bataille, dans le panneau : tes troupes face à leur cible, groupe par groupe, avec ce
 // qui leur reste de vie ; ton héros (sa vie, sa rage) et le dragon ; le moral des deux camps ; et ce que
