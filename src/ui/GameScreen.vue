@@ -3,12 +3,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { GarrisonRequest, SpyRequest, WarRequest } from '../game/actions'
 import {
   DRAGON_EGG_ICON,
-  RESOURCES,
   TRIAL_BOOST,
-  RESOURCE_IDS,
   ASSAULT_NOTICE_HOURS,
   RAID_CASTLE_LEVEL,
-  TRAVEL_STONE,
   type Army,
   type BuildingId,
   type AttributeId,
@@ -20,23 +17,14 @@ import {
 } from '../game/config'
 import {
   armyBattle,
-  armySize,
-  checkFinish,
-  bandFighting,
   checkOrder,
   currentQuest,
   getArmy,
   getBand,
   getBuilding,
-  getHeroDef,
   getNode,
   getRace,
-  getSpell,
-  getTech,
-  getUnit,
   maxArmies,
-  maxConstructions,
-  constructionOf,
   netPerHour,
   questProgress,
   siegeOf,
@@ -48,10 +36,11 @@ import {
   type GameState,
   type Target,
 } from '../game/rules'
-import AccountLine from './AccountLine.vue'
 import type { HolyView, MapStructure, Neighbour, PostMarch } from './api'
 import ArmyCard from './ArmyCard.vue'
+import ArmyChips from './ArmyChips.vue'
 import type { AwayReport } from './away'
+import AwayDialog from './AwayDialog.vue'
 import BuildingPanel from './BuildingPanel.vue'
 import CityMap from './CityMap.vue'
 import DefenseCard from './DefenseCard.vue'
@@ -62,6 +51,8 @@ import { guildWaiting, useGuild } from './guild'
 import GarrisonCard from './GarrisonCard.vue'
 import HeroPanel from './HeroPanel.vue'
 import HospitalCard from './HospitalCard.vue'
+import HudWorks from './HudWorks.vue'
+import MenuPanel from './MenuPanel.vue'
 import NoticeBar from './NoticeBar.vue'
 import QuestBanner from './QuestBanner.vue'
 import ReportsPanel from './ReportsPanel.vue'
@@ -77,18 +68,15 @@ import TargetCard from './TargetCard.vue'
 import TrainingList from './TrainingList.vue'
 import WorldMap from './WorldMap.vue'
 import { formatAmount, formatClock, formatDuration, resourcesText } from './format'
-import { MOTIONS, chooseMotion, motion } from './motion'
+import { newsBetween } from './news'
 import { rewardTitle } from './events'
 import { festivalAt } from '../game/events'
 import { can } from '../game/guilds'
 import { getStructure, nearestBuildable } from '../game/territory'
-import { getPlace } from '../game/holy'
 import type { Point } from './maps'
 import type { CitySelection, Panel } from './screen'
-import { STATUS_ICONS, armyStatusText, chasers, incomingRaids, type Selection } from './world'
-import { foeName, reportTitle } from './battleLog'
-import { agree, of, playerName, plural } from '../game/words'
-import { foundText, scoutGoalText } from './scouting'
+import { incomingRaids, type Selection } from './world'
+import { of, playerName } from '../game/words'
 
 // L'écran de jeu, pensé pour le mode paysage : la carte (la cité, ou ses alentours) remplit l'écran.
 // Par-dessus : les ressources en haut, des boutons aux coins, et ce qui est en cours sur les côtés.
@@ -411,8 +399,6 @@ const guildInfo = computed(() => guildPage.value?.guild ?? null)
 const guildCount = computed(() => guildWaiting(guildPage.value))
 const rates = computed(() => netPerHour(props.state))
 const safe = computed(() => protectedAmount(props.state))
-// Le mode d'essai : quelque chose à achever tout de suite ?
-const canFinish = computed(() => checkFinish(props.state).ok)
 // La famine ne s'affiche sur la carte que lorsqu'elle approche : avant, le débit rouge du registre suffit.
 const FAMINE_ALERT_MS = 2 * 60 * 60 * 1000
 const famine = computed(() => {
@@ -502,219 +488,14 @@ function onQuestChip() {
   flash(`Objectif atteint : ${current.def.name}. Récompense reçue : ${reward}${gift}`, true)
 }
 
-/** Ce qui est en cours dans la cité : chaque étiquette ouvre le bâtiment concerné. */
-const activities = computed(() => {
-  const state = props.state
-  const list: { key: string; icon: string; label: string; endsAt: number; building: BuildingId }[] = []
-  for (const works of state.constructions) {
-    const building = getBuilding(works.building)
-    list.push({
-      key: `build-${building.id}`,
-      icon: `🔨${building.icon}`,
-      label: `${building.name} : niveau ${works.targetLevel} en construction`,
-      endsAt: works.endsAt,
-      building: building.id,
-    })
-  }
-  if (state.research) {
-    const tech = getTech(state.research.tech)
-    list.push({
-      key: 'research',
-      icon: `📜${tech.icon}`,
-      label: `Recherche : ${tech.name}`,
-      endsAt: state.research.endsAt,
-      building: 'academy',
-    })
-  }
-  for (const training of state.trainings) {
-    const unit = getUnit(training.unit)
-    list.push({
-      key: `train-${unit.id}`,
-      icon: `⚔️${unit.icon}`,
-      label: `Entraînement : ${unit.name} +${training.count}`,
-      endsAt: training.endsAt,
-      building: 'barracks',
-    })
-  }
-  // Les blessés en soins à l'hôpital.
-  if (state.healing) {
-    const count = armySize(state.healing.troops)
-    list.push({
-      key: 'healing',
-      icon: '🏥🩹',
-      label: `Soins : ${plural(count, 'blessé')}`,
-      endsAt: state.healing.endsAt,
-      building: 'hospital',
-    })
-  }
-  // L'œuf de dragon qui éclôt.
-  const hatchAt = state.dragon?.stage === 'hatching' ? state.dragon.hatchAt : null
-  if (hatchAt !== null && hatchAt !== undefined) {
-    list.push({
-      key: 'dragon-hatch',
-      icon: DRAGON_EGG_ICON,
-      label: 'Éclosion du dragon',
-      endsAt: hatchAt,
-      building: 'dragonRoost',
-    })
-  }
-  for (const active of state.spells) {
-    const spell = getSpell(active.spell)
-    list.push({
-      key: `spell-${spell.id}`,
-      icon: `🪄${spell.icon}`,
-      label: `Sort en cours : ${spell.name}`,
-      endsAt: active.endsAt,
-      building: 'mageTower',
-    })
-  }
-  // Les éclaireurs dehors, jusqu'à leur retour au Relais.
-  for (const scout of state.scouts) {
-    list.push({
-      key: `scout-${scout.id}`,
-      icon: scout.target.type === 'point' ? '🔭' : '🔍',
-      label: `Éclaireur : ${scoutGoalText(scout.target, scout.place)}`,
-      endsAt: scout.returnAt,
-      building: 'scoutRelay',
-    })
-  }
-  return list
-})
-
-/** Les travaux tiennent en une étiquette, qui se déplie en liste d'un toucher. */
-const worksOpen = ref(false)
-
-/**
- * Le résumé des travaux : les chantiers occupés sur ceux de la cité, les entraînements, la recherche, les soins,
- * l'éclosion et les sorts, puis la fin la plus proche.
- */
-const works = computed(() => {
-  const state = props.state
-  const parts: { icon: string; count: string; words: string }[] = []
-  const slots = maxConstructions(state)
-  if (state.constructions.length) {
-    parts.push({
-      icon: '🔨',
-      count: `${state.constructions.length}/${slots}`,
-      words: `${plural(state.constructions.length, 'chantier')} sur ${slots}`,
-    })
-  }
-  if (state.trainings.length)
-    parts.push({ icon: '⚔️', count: `${state.trainings.length}`, words: plural(state.trainings.length, 'entraînement') })
-  if (state.research) parts.push({ icon: '📜', count: '', words: 'une recherche' })
-  if (state.healing) parts.push({ icon: '🩹', count: '', words: 'des soins' })
-  if (state.dragon?.stage === 'hatching') parts.push({ icon: DRAGON_EGG_ICON, count: '', words: 'une éclosion' })
-  if (state.spells.length) parts.push({ icon: '🪄', count: `${state.spells.length}`, words: plural(state.spells.length, 'sort') })
-  if (state.scouts.length) parts.push({ icon: '🔭', count: `${state.scouts.length}`, words: plural(state.scouts.length, 'éclaireur') })
-  const soonest = Math.min(...activities.value.map((activity) => activity.endsAt))
-  return { parts, soonest, words: parts.map((part) => part.words).join(', ') }
-})
-
-/** Les chantiers libres : la cité peut lancer une construction de plus. */
-const freeSlots = computed(() => maxConstructions(props.state) - props.state.constructions.length)
-
-/** Un chantier libre, touché : le bâtiment que demande l'objectif, sinon le Château. */
-function openFreeSlot() {
-  const goal = quest.value?.def.goal
-  const id: BuildingId = goal?.kind === 'building' && !constructionOf(props.state, goal.building) ? goal.building : 'castle'
-  open({ kind: 'building', id })
-}
-
-/** Ce qui peut se terminer pendant qu'on joue, et ce qu'on en dit alors. */
-function worksOf(state: GameState): { key: string; endsAt: number; done: string }[] {
-  const list: { key: string; endsAt: number; done: string }[] = []
-  for (const works of state.constructions) {
-    const building = getBuilding(works.building)
-    list.push({
-      key: `build-${building.id}-${works.targetLevel}`,
-      endsAt: works.endsAt,
-      done: `🔨 ${building.name} : niveau ${works.targetLevel} terminé`,
-    })
-  }
-  if (state.research) {
-    const tech = getTech(state.research.tech)
-    list.push({
-      key: `research-${tech.id}-${state.research.targetLevel}`,
-      endsAt: state.research.endsAt,
-      done: `📜 ${tech.name}${tech.maxLevel > 1 ? ` : niveau ${state.research.targetLevel}` : ''} trouvé`,
-    })
-  }
-  for (const training of state.trainings) {
-    const unit = getUnit(training.unit)
-    list.push({
-      key: `train-${unit.id}-${training.endsAt}`,
-      endsAt: training.endsAt,
-      done: `⚔️ ${unit.name} : +${formatAmount(training.count)}`,
-    })
-  }
-  if (state.healing) {
-    const count = armySize(state.healing.troops)
-    list.push({
-      key: `heal-${state.healing.endsAt}`,
-      endsAt: state.healing.endsAt,
-      done: `🩹 ${plural(count, 'blessé')} ${agree(count, 'guéri')}`,
-    })
-  }
-  return list
-}
-
-// Un travail qui se termine pendant qu'on joue s'annonce : « 🔨 Ferme : niveau 3 terminé ».
+// Ce qui se passe pendant qu'on joue s'annonce en bas de la carte : un travail terminé, une bataille contre un autre
+// joueur, un rapport d'éclaireur… (voir news.ts).
 watch(
   () => props.state,
   (state, before) => {
     if (!before || state === before) return
-    const left = new Set(worksOf(state).map((work) => work.key))
-    const done = worksOf(before).filter((work) => !left.has(work.key) && work.endsAt <= state.updatedAt)
-    if (done.length) flash(done.map((work) => work.done).join(' · '), true)
-    // Une bataille contre un autre joueur, jouée par le serveur : son issue s'annonce.
-    const since = before.reports[0]?.at ?? -Infinity
-    const wars = state.reports.filter((r) => r.at > since && (r.foe.type === 'player' || r.foe.type === 'post')).slice(0, 2)
-    for (const report of wars) {
-      const name = report.foe.type === 'player' ? playerName(report.foe) : foeName(report.foe)
-      flash(`${report.post ? '🛡️' : '⚔️'} ${reportTitle(report)} : ${name.replace(/^⚔️ /, '')}`, report.outcome === 'victory')
-    }
-    // Un rapport d'éclaireur : ce qu'il a vu, ou un espion repéré dans la cité.
-    const seen = before.scoutReports[0]?.at ?? -Infinity
-    const scouting = state.scoutReports.filter((r) => r.at > seen).slice(0, 2)
-    for (const report of scouting) {
-      if (report.kind === 'spied') flash(`🔍 Un éclaireur ${of(playerName(report.spy))} a espionné ta cité.`, false)
-      else if (report.target.type !== 'point') flash(`🔍 Rapport d’éclaireur : ${scoutGoalText(report.target, report.place)}`, true)
-      else
-        flash(
-          `🔭 La brume se lève : ${scoutGoalText(report.target, report.place)}${foundText(report) ? ` · ${foundText(report)}` : ''}`,
-          true,
-        )
-    }
-    // Une pierre de passage gagnée (un objectif, un palier, un camp vaincu) s'annonce aussi.
-    const found = state.travelStones - before.travelStones
-    if (found > 0)
-      flash(
-        `${TRAVEL_STONE.icon} ${found > 1 ? `${found} ${TRAVEL_STONE.plural.toLowerCase()}` : `Une ${TRAVEL_STONE.name.toLowerCase()}`} !`,
-        true,
-      )
-    // Un lieu saint pris ou perdu par la guilde (le même membre, toujours dans la même guilde).
-    if (before.guild && state.guild) {
-      const had = before.guild.places ?? []
-      const has = state.guild.places ?? []
-      const taken = has.filter((id) => !had.includes(id)).map((id) => getPlace(id)?.name)
-      const lost = had.filter((id) => !has.includes(id)).map((id) => getPlace(id)?.name)
-      if (taken.length) flash(`🏛️ Ta guilde prend un lieu saint : ${taken.join(', ')} !`, true)
-      else if (lost.length) flash(`Ta guilde a perdu un lieu saint : ${lost.join(', ')}.`, false)
-    }
+    for (const news of newsBetween(before, state)) flash(news.text, news.good)
   },
-)
-
-const armies = computed(() =>
-  props.state.armies.map((army) => ({
-    id: army.id,
-    // En marche sur la cité d'un autre joueur : les épées croisées.
-    icon: army.war ? '⚔️' : army.post ? '🛡️' : STATUS_ICONS[army.status],
-    hero: army.hero === null ? null : getHeroDef(army.hero).icon,
-    size: armySize(army.troops),
-    status: armyStatusText(props.state, army),
-    // Une bande la poursuit (sans compter celle qu'elle combat déjà).
-    chased: chasers(props.state, army.id).some((band) => !bandFighting(props.state, band.id)),
-  })),
 )
 
 // Les points dorés des boutons : quelque chose attend le joueur.
@@ -742,14 +523,6 @@ const elsewhereBusy = computed(() =>
     : props.state.constructions.length > 0,
 )
 
-const awayGains = computed(() =>
-  RESOURCE_IDS.filter((id) => (props.awayReport?.gains[id] ?? 0) >= 1).map((id) => ({
-    id,
-    amount: props.awayReport?.gains[id] ?? 0,
-  })),
-)
-const confirmingRestart = ref(false)
-
 // --- Le mode paysage ---
 
 const HINT_KEY = 'royaume-astuce-paysage'
@@ -760,27 +533,6 @@ function dismissRotateHint() {
     localStorage.setItem(HINT_KEY, '1')
   } catch {
     // Stockage indisponible : l'astuce reviendra à la prochaine visite, tant pis.
-  }
-}
-
-const canFullscreen = document.fullscreenEnabled === true
-const fullscreen = ref(false)
-function onFullscreenChange() {
-  fullscreen.value = document.fullscreenElement !== null
-}
-
-/** Le plein écran, quand le navigateur le permet. Sur téléphone, il peut aussi bloquer l'écran en paysage. */
-async function toggleFullscreen() {
-  try {
-    if (document.fullscreenElement) {
-      await document.exitFullscreen()
-      return
-    }
-    await document.documentElement.requestFullscreen()
-    const orientation = screen.orientation as ScreenOrientation & { lock?: (kind: string) => Promise<void> }
-    await orientation.lock?.('landscape')
-  } catch {
-    // Refusé par le navigateur : on reste comme on est.
   }
 }
 
@@ -797,12 +549,10 @@ onMounted(() => {
   }
   rotateHint.value = !seen && window.matchMedia('(orientation: portrait) and (pointer: coarse)').matches
   window.addEventListener('keydown', onKeydown)
-  document.addEventListener('fullscreenchange', onFullscreenChange)
 })
 onBeforeUnmount(() => {
   window.clearTimeout(toastTimer)
   window.removeEventListener('keydown', onKeydown)
-  document.removeEventListener('fullscreenchange', onFullscreenChange)
 })
 </script>
 
@@ -891,68 +641,13 @@ onBeforeUnmount(() => {
               <span class="tag" aria-hidden="true">✕</span>
             </button>
             <!-- Les travaux : une étiquette qui les résume (dépliée, une étiquette par travail), et les chantiers libres -->
-            <div v-if="activities.length || freeSlots > 0 || (state.trial && canFinish)" class="hud-works">
-              <button
-                v-if="activities.length"
-                type="button"
-                class="hud-chip works-chip"
-                :aria-expanded="worksOpen"
-                :aria-label="`En cours : ${works.words}. Le prochain finit dans ${formatDuration(works.soonest - now)}`"
-                @click="worksOpen = !worksOpen"
-              >
-                <span v-for="part in works.parts" :key="part.icon" class="works-part" aria-hidden="true">
-                  {{ part.icon }}<span v-if="part.count" class="works-count">{{ part.count }}</span>
-                </span>
-                <span class="tag" aria-hidden="true">{{ formatClock(works.soonest - now) }}</span>
-                <span class="tag" aria-hidden="true">{{ worksOpen ? '▴' : '▾' }}</span>
-              </button>
-              <button v-if="freeSlots > 0" type="button" class="hud-chip free-slot" @click="openFreeSlot">
-                <span aria-hidden="true">＋</span>
-                <span class="text">{{ freeSlots > 1 ? `${freeSlots} chantiers sont libres` : 'Un chantier est libre' }}</span>
-              </button>
-              <!-- Le mode d'essai : achever tout de suite les chantiers, recherches, entraînements, soins et l'éclosion -->
-              <button v-if="state.trial && canFinish" type="button" class="hud-chip trial-finish" @click="emit('finish')">
-                <span aria-hidden="true">⏩</span>
-                <span class="text">Tout terminer</span>
-              </button>
-            </div>
-            <ul v-if="worksOpen && activities.length" class="activities" aria-label="En cours dans la cité">
-              <li v-for="activity in activities" :key="activity.key">
-                <button
-                  type="button"
-                  class="hud-chip"
-                  :aria-label="`${activity.label}, encore ${formatDuration(activity.endsAt - now)}`"
-                  :title="activity.label"
-                  @click="open({ kind: 'building', id: activity.building })"
-                >
-                  <span aria-hidden="true">{{ activity.icon }}</span>
-                  <span class="tag">{{ formatClock(activity.endsAt - now) }}</span>
-                </button>
-              </li>
-            </ul>
+            <HudWorks :state="state" :now="now" @open="(id) => open({ kind: 'building', id })" @finish="emit('finish')" />
           </div>
 
           <!-- En haut à droite, aux alentours : tes armées -->
           <div v-if="view === 'world'" class="hud-right">
             <p class="hud-chip static">Armées dehors : {{ state.armies.length }} / {{ maxArmies(state) }}</p>
-            <ul v-if="armies.length" class="army-list" aria-label="Tes armées dehors">
-              <li v-for="army in armies" :key="army.id">
-                <button
-                  type="button"
-                  class="hud-chip army-chip"
-                  :aria-pressed="selectedArmy?.id === army.id"
-                  @click="selectInWorld({ kind: 'army', id: army.id })"
-                >
-                  <span aria-hidden="true">{{ army.icon }}</span>
-                  <span v-if="army.hero" aria-hidden="true">{{ army.hero }}</span>
-                  <span>{{ army.size }}</span>
-                  <span class="text tag">{{ army.status }}</span>
-                  <span v-if="army.chased" class="chased" title="Une bande la poursuit">
-                    <span aria-hidden="true">❗</span><span class="sr-only">poursuivie</span>
-                  </span>
-                </button>
-              </li>
-            </ul>
+            <ArmyChips :state="state" :selected="selectedArmy?.id ?? null" @select="(id) => selectInWorld({ kind: 'army', id })" />
           </div>
 
           <!-- Les messages : connexion perdue, ordre refusé -->
@@ -1160,77 +855,21 @@ onBeforeUnmount(() => {
           @show-place="(id) => open({ kind: 'target', target: { type: 'place', place: id } })"
         />
 
-        <section v-else-if="panel.kind === 'menu'" class="menu" aria-labelledby="menu-title">
-          <h2 id="menu-title" class="section-title">{{ cityName }}</h2>
-          <p class="muted">{{ race.bonuses.join(' · ') }}</p>
-          <p>
-            {{ TRAVEL_STONE.icon }} {{ TRAVEL_STONE.plural }} : <strong>{{ state.travelStones }}</strong>
-            <span class="muted"> · chacune téléporte ta cité, une fois, sur le territoire de ta guilde.</span>
-          </p>
-          <AccountLine :player="player" @logout="emit('logout')" @go-online="emit('goOnline')" />
-          <p class="muted">
-            Le jeu est pensé pour le mode paysage : sur téléphone, tourne l’écran. Touche un bâtiment, une troupe ou un lieu sur la carte
-            pour agir.
-          </p>
-          <button v-if="canFullscreen" class="btn" type="button" @click="toggleFullscreen">
-            {{ fullscreen ? 'Quitter le plein écran' : 'Plein écran' }}
-          </button>
-          <div class="motion" role="group" aria-labelledby="motion-title">
-            <p id="motion-title" class="motion-title">Animations</p>
-            <div class="motion-choices">
-              <button
-                v-for="choice in MOTIONS"
-                :key="choice.id"
-                class="motion-choice"
-                type="button"
-                :aria-pressed="motion === choice.id"
-                @click="chooseMotion(choice.id)"
-              >
-                {{ choice.label }}
-              </button>
-            </div>
-            <p class="muted">{{ MOTIONS.find((choice) => choice.id === motion)?.hint }}</p>
-          </div>
-          <div v-if="player === null" class="trial">
-            <p class="muted">
-              Mode d’essai : tes troupes et ton dragon frappent et encaissent {{ TRIAL_BOOST }} fois plus, pour tester seul ce qui demandera
-              plusieurs joueurs. Il n’existe que dans les parties sans compte.
-            </p>
-            <button class="btn-quiet" type="button" :aria-pressed="state.trial" @click="emit('trial', !state.trial)">
-              {{ state.trial ? 'Couper le mode d’essai' : 'Activer le mode d’essai' }}
-            </button>
-          </div>
-          <div class="restart">
-            <button v-if="!confirmingRestart" class="btn-quiet" type="button" @click="confirmingRestart = true">
-              Recommencer une partie
-            </button>
-            <template v-else>
-              <p>Ta cité sera effacée pour de bon.</p>
-              <button class="btn btn-danger" type="button" @click="emit('restart')">Effacer et recommencer</button>
-              <button class="btn-quiet" type="button" @click="confirmingRestart = false">Annuler</button>
-            </template>
-          </div>
-        </section>
+        <MenuPanel
+          v-else-if="panel.kind === 'menu'"
+          :state="state"
+          :city-name="cityName"
+          :player="player"
+          @logout="emit('logout')"
+          @go-online="emit('goOnline')"
+          @trial="(on) => emit('trial', on)"
+          @restart="emit('restart')"
+        />
       </SidePanel>
     </div>
 
     <!-- Le résumé de ce qui s'est passé pendant l'absence du joueur -->
-    <div v-if="awayReport" class="modal" role="dialog" aria-modal="true" aria-labelledby="away-title">
-      <section class="modal-card">
-        <h2 id="away-title">Bon retour !</h2>
-        <p>Pendant ton absence ({{ formatDuration(awayReport.duration) }}), ton royaume a produit :</p>
-        <ul class="gains">
-          <li v-for="gain in awayGains" :key="gain.id">
-            <span aria-hidden="true">{{ RESOURCES[gain.id].icon }}</span> +{{ formatAmount(gain.amount) }}
-            <span class="sr-only">{{ RESOURCES[gain.id].name }}</span>
-          </li>
-        </ul>
-        <ul v-if="awayReport.events.length" class="away-events">
-          <li v-for="(event, i) in awayReport.events" :key="i">{{ event }}</li>
-        </ul>
-        <button class="btn" type="button" @click="emit('dismissAway')">Continuer</button>
-      </section>
-    </div>
+    <AwayDialog v-if="awayReport" :report="awayReport" @dismiss="emit('dismissAway')" />
   </div>
 </template>
 
@@ -1278,13 +917,6 @@ onBeforeUnmount(() => {
   color: var(--gilt);
   font-size: 0.8rem;
   white-space: nowrap;
-}
-
-.trial {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.4rem;
 }
 
 @media (max-width: 46rem) {
@@ -1340,7 +972,7 @@ onBeforeUnmount(() => {
 }
 
 /* Les messages qui passent (.toast) laissent passer le doigt vers la carte. */
-.hud button,
+.hud :deep(button),
 .hud :deep(.notice) {
   pointer-events: auto;
 }
@@ -1367,68 +999,11 @@ onBeforeUnmount(() => {
   max-width: min(15rem, calc(42% - 1.5rem));
 }
 
-/* Le bouton « Tout terminer » du mode d'essai, aux couleurs de son étiquette. */
-.trial-finish {
-  border-color: var(--gilt);
-  color: var(--gilt);
-}
-
-/* Les travaux : leur résumé, les chantiers libres, et « Tout terminer » en mode d'essai, l'un sous l'autre. */
-.hud-works {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.3rem;
-  max-width: 100%;
-}
-
-.works-chip {
-  gap: 0.5rem;
-}
-
-.works-part {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.15rem;
-  white-space: nowrap;
-}
-
-.works-count {
-  font-variant-numeric: tabular-nums;
-}
-
-/* Un chantier libre : une étiquette dorée en pointillés, qui invite à bâtir. */
-.hud-chip.free-slot {
-  color: var(--gilt);
-  border: 1px dashed var(--gilt);
-}
-
-.activities,
-.army-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.3rem;
-  max-width: 100%;
-}
-
-.army-list {
-  flex-direction: column;
-  align-items: flex-end;
-}
-
-.army-list li {
-  max-width: 100%;
-}
-
-/* Une bande poursuit cette armée. */
-.army-chip .chased {
-  flex: none;
-}
-
-.hud-chip {
+/*
+ * Les étiquettes posées sur la carte : l'objectif, les alertes, et celles de HudWorks (les travaux) et d'ArmyChips (tes
+ * armées dehors), qui les reçoivent par :deep().
+ */
+:deep(.hud-chip) {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
@@ -1445,43 +1020,43 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.hud-chip.static {
+:deep(.hud-chip.static) {
   cursor: default;
   font-weight: 400;
   color: var(--faded);
 }
 
-.hud-chip .text {
+:deep(.hud-chip .text) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.hud-chip .tag {
+:deep(.hud-chip .tag) {
   color: var(--faded);
   font-weight: 400;
 }
 
-.hud-chip:hover:not(.static) {
+:deep(.hud-chip:hover:not(.static)) {
   border-color: var(--faded);
 }
 
-.hud-chip.ready,
-.hud-chip[aria-pressed='true'] {
+:deep(.hud-chip.ready),
+:deep(.hud-chip[aria-pressed='true']) {
   border-color: var(--gilt);
 }
 
-.hud-chip.ready {
+:deep(.hud-chip.ready) {
   color: var(--gilt);
 }
 
-.hud-chip.alert {
+:deep(.hud-chip.alert) {
   border-color: var(--ember);
 }
 
 /* Un raid : l'alerte se voit de loin. */
-.hud-chip.raid-alert {
+:deep(.hud-chip.raid-alert) {
   color: var(--ember);
   border-width: 2px;
 }
@@ -1602,110 +1177,5 @@ onBeforeUnmount(() => {
   border-radius: 50%;
   background: var(--gilt);
   box-shadow: 0 0 0 2px var(--stone-raised);
-}
-
-/* --- Le menu --- */
-
-.menu {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.8rem;
-}
-
-.restart {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-  padding-top: 0.6rem;
-  border-top: 1px solid var(--seam);
-  width: 100%;
-}
-
-/* Le réglage des animations : trois boutons côte à côte, celui du moment en or. */
-.motion {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  width: 100%;
-}
-
-.motion-title {
-  font-weight: 700;
-}
-
-.motion-choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
-.motion-choice {
-  min-height: 44px;
-  padding: 0.4rem 0.9rem;
-  color: var(--parchment);
-  background: var(--stone-raised);
-  border: 1px solid var(--seam);
-  border-radius: 999px;
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.motion-choice[aria-pressed='true'] {
-  color: var(--gilt-deep);
-  background: var(--gilt);
-  border-color: var(--gilt);
-}
-
-/* --- « Bon retour » --- */
-
-.modal {
-  position: absolute;
-  inset: 0;
-  z-index: 20;
-  display: grid;
-  place-items: center;
-  padding: 1rem;
-  padding-left: max(16px, env(safe-area-inset-left, 0px));
-  padding-right: max(16px, env(safe-area-inset-right, 0px));
-  background: rgba(8, 10, 16, 0.72);
-}
-
-.modal-card {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.6rem;
-  width: min(30rem, 100%);
-  max-height: 100%;
-  overflow-y: auto;
-  padding: 1.1rem;
-  background: var(--stone);
-  border: 1px solid var(--gilt);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-}
-
-.modal-card h2 {
-  font: 700 1.7rem/1.1 var(--font-display);
-  color: var(--gilt);
-}
-
-.gains {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.away-events {
-  margin: 0;
-  padding-left: 1.1rem;
 }
 </style>
