@@ -23,7 +23,7 @@ import {
 import { clear, findRoute, insideAny, routeLength, walk, type Polygon } from './terrain.ts'
 import { getPlace, guardianCamp, placeEffects, placeKind, type PlaceId } from './holy.ts'
 import { emptyFog, isExplored, reveal, revealRoute } from './fog.ts'
-import { ofResource } from './words.ts'
+import { of, ofResource } from './words.ts'
 import type {
   Construction,
   Training,
@@ -5153,7 +5153,7 @@ export function warGoalText(war: Pick<WarMarch, 'target' | 'post'>): string {
   if (war.post) {
     return war.post.post.type === 'place' ? `la garnison de [${war.post.guild.tag}] (${postText(war.post)})` : postText(war.post)
   }
-  return `la cité de ${war.target?.name ?? 'un autre joueur'}`
+  return `la cité ${of(war.target?.name ?? 'un autre joueur')}`
 }
 
 /** Peut-on attaquer d'autres joueurs ? Il faut le Château du premier palier : avant, on n'attaque pas, et on n'est pas attaqué. */

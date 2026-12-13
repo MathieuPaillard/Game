@@ -2,9 +2,12 @@
 
 import { RESOURCES, type ResourceId } from './config.ts'
 
-/** « de Morgane », « d’Arthur », « d’or » : le complément d'un nom, élidé devant une voyelle ou un h. */
+/**
+ * « de Morgane », « d’Arthur », « d’or » : le complément d'un nom, élidé devant une voyelle ou un h. Les accents
+ * sont détachés de leur lettre (normalize) : « É » se lit « E », et toute voyelle accentuée élide.
+ */
 export function of(name: string): string {
-  return /^[aeiouyhàâéèêëîïôöûü]/i.test(name) ? `d’${name}` : `de ${name}`
+  return /^[aeiouyhæœ]/i.test(name.normalize('NFD')) ? `d’${name}` : `de ${name}`
 }
 
 /** « de pierre », « d’or » : le nom d'une ressource, après « de ». */

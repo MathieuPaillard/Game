@@ -33,7 +33,7 @@ import {
   type Hero,
   type Item,
 } from '../game/rules'
-import { plural } from '../game/words'
+import { of, plural } from '../game/words'
 import ItemLine from './ItemLine.vue'
 import { formatAmount, formatDuration } from './format'
 import { heroWords, statLines } from './stats'
@@ -207,7 +207,7 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
             v-if="item.canRaise"
             class="btn learn"
             type="button"
-            :aria-label="`Ajouter un point de ${item.attribute.name}`"
+            :aria-label="`Ajouter un point ${of(item.attribute.name)}`"
             @click="emit('raise', item.attribute.id)"
           >
             +1

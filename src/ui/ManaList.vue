@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { MANA_MAX } from '../game/config'
+import { of } from '../game/words'
 import { formatDuration } from './format'
 import type { CasterMana } from './mana'
 
@@ -19,7 +20,7 @@ defineProps<{ casters: CasterMana[]; label?: string }>()
         :aria-valuenow="Math.floor(caster.points)"
         aria-valuemin="0"
         :aria-valuemax="MANA_MAX"
-        :aria-label="`Mana de ${caster.name}`"
+        :aria-label="`Mana ${of(caster.name)}`"
       >
         <span class="mana-fill" :style="{ width: `${(caster.points / MANA_MAX) * 100}%` }"></span>
       </span>

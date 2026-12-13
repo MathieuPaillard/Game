@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { FORT_HITS, HERO_REST_SECONDS, STARVATION_ATTACK_MALUS, UNIT_IDS, type Army } from '../game/config'
 import { armySize, foeLoot, getHeroDef, loadSize, postText, type BattleReport, type GameState, type HeroGain } from '../game/rules'
 import { describeBattle, foesName, postTitle, reportTitle } from './battleLog'
-import { agree, playerName, plural } from '../game/words'
+import { agree, of, playerName, plural } from '../game/words'
 import { formatAgo, formatAmount, formatArmy, formatDuration, formatMonsters, resourcesText } from './format'
 import { heroWords } from './stats'
 import ItemLine from './ItemLine.vue'
@@ -172,7 +172,7 @@ function opponentLosses(report: BattleReport): string {
               Personne ne défendait la cité : ni troupes, ni gardes sur les Remparts.
             </p>
             <p v-else-if="report.foe.type === 'player'" class="muted">
-              {{ report.siege ? 'Aux portes de la cité' : `Aux portes de la cité de ${playerName(report.foe)}` }} :
+              {{ report.siege ? 'Aux portes de la cité' : `Aux portes de la cité ${of(playerName(report.foe))}` }} :
               {{ plural(report.rounds.length, 'manche') }}, {{ agree(report.rounds.length, 'jouée') }}
               d’un coup à l’arrivée de l’armée.
             </p>

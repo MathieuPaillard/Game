@@ -3,6 +3,7 @@
 
 import { CHALLENGE_THEMES, CONTRACT_GOALS, FESTIVALS, type ActivityId } from '../game/config'
 import type { EventReward } from '../game/rules'
+import { of } from '../game/words'
 
 /** Le nom et l'icône d'un défi, d'après son identifiant (« defi-112 », « fete-pumpkins-2026 »). */
 export function challengeName(id: string): { name: string; icon: string } {
@@ -25,11 +26,21 @@ export const CONTRACT_TEXTS: Record<ActivityId, { icon: string; text: string }> 
   research: { icon: '📜', text: `Termine ${CONTRACT_GOALS.research} minutes de recherche` },
 }
 
+/**
+ * « de La Grande Chasse », « des Récoltes » : le complément du nom d'un événement. Son article se contracte (« de
+ * Les » devient « des », « de Le » devient « du »), comme pour le titre d'une œuvre ; pas celui du nom d'un joueur.
+ */
+export function ofEvent(name: string): string {
+  if (name.startsWith('Les ')) return `des ${name.slice(4)}`
+  if (name.startsWith('Le ')) return `du ${name.slice(3)}`
+  return of(name)
+}
+
 /** D'où vient une récompense d'événement : « Palier 2 de La Grande Chasse », un contrat, le grand assaut. */
 export function rewardTitle(reward: EventReward): string {
   if (reward.kind === 'tier') {
     const { name, icon } = challengeName(reward.challenge)
-    return `${icon} Palier ${reward.tier} de ${name}`
+    return `${icon} Palier ${reward.tier} ${ofEvent(name)}`
   }
   if (reward.kind === 'contract') return `${CONTRACT_TEXTS[reward.contract].icon} Contrat du jour rempli`
   return '⚔️ Un raid du grand assaut repoussé'

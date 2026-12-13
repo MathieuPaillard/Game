@@ -206,7 +206,7 @@ function postEnding(report: BattleReport, name: string, count: number, length: s
     won =
       count === 0
         ? `Personne ne gardait ${post} : ton armée attend devant.`
-        : `Victoire en ${length} : la garnison de [${foe.guild.tag}] est chassée de ${post}.`
+        : `Victoire en ${length} : la garnison de [${foe.guild.tag}] est chassée ${of(post)}.`
   else {
     const fallen =
       foe.post.kind === 'fort' ? 'Le fort est tombé, et tout le territoire de sa guilde avec lui.' : 'La tour est tombée, avec sa terre.'

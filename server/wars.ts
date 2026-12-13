@@ -45,7 +45,7 @@ import {
   type WarPlayer,
 } from '../src/game/rules.ts'
 import { fortSheltered, fortStrike } from '../src/game/territory.ts'
-import { playerName, plural } from '../src/game/words.ts'
+import { of, playerName, plural } from '../src/game/words.ts'
 import type { Account, Store } from './db.ts'
 import type { Garrisons, KnownPost } from './garrisons.ts'
 import { readJson, type Env, type GameRoutes, type Refusal } from './http.ts'
@@ -54,7 +54,7 @@ import type { War } from './warStore.ts'
 /** Le poste d'une guilde, vu de ses membres : « notre tour », « notre fort », « notre garnison de … ». */
 export function ours(target: GuildPost): string {
   const post = target.post
-  if (post.type === 'place') return `notre garnison de ${getPlace(post.place)?.name ?? 'ce lieu saint'}`
+  if (post.type === 'place') return `notre garnison ${of(getPlace(post.place)?.name ?? 'ce lieu saint')}`
   return post.kind === 'fort' ? 'notre fort' : 'une de nos tours'
 }
 

@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { GUILD_DESCRIPTION_MAX, GUILD_EMBLEMS, GUILD_MAX_MEMBERS, GUILD_NAME_MAX, type GuildRankId } from '../game/config'
 import { can, checkExclusion, getRank, outranks, rankIndex } from '../game/guilds'
+import { of } from '../game/words'
 import { guildServer, type GuildMember, type GuildPage } from './api'
 import { rankChoices, rankLabel, seenText, useGuild } from './guild'
 import { formatDuration } from './format'
@@ -131,7 +132,7 @@ async function saveSettings() {
             <select
               v-model="chosenRank[member.id]"
               class="text-input rank-select"
-              :aria-label="`Changer le rang de ${member.name}`"
+              :aria-label="`Changer le rang ${of(member.name)}`"
               @change="applyRank(member)"
             >
               <option value="">Changer de rang…</option>

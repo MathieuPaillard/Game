@@ -17,6 +17,7 @@ export interface NeighbourMark {
 </script>
 
 <script setup lang="ts">
+import { of } from '../game/words'
 import MapEmoji from './MapEmoji'
 import type { Lod } from './maps'
 import type { Selection } from './world'
@@ -34,7 +35,7 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
     :transform="`translate(${city.x} ${city.y})`"
     role="button"
     tabindex="0"
-    :aria-label="`Cité de ${city.name}${city.guild ? `, guilde ${city.guild.name}` : ''}, Château niveau ${city.castle}`"
+    :aria-label="`Cité ${of(city.name)}${city.guild ? `, guilde ${city.guild.name}` : ''}, Château niveau ${city.castle}`"
     :aria-pressed="city.selected"
     @click.stop="emit('select', { kind: 'neighbour', id: city.key })"
     @keydown.enter.prevent="emit('select', { kind: 'neighbour', id: city.key })"

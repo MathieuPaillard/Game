@@ -9,9 +9,16 @@ export function formatAmount(value: number): string {
   return exact.format(Math.floor(value))
 }
 
-/** Comme formatAmount, mais abrégé au-delà de 100 000 (« 123,4 k ») pour tenir dans la barre. */
+/**
+ * Comme formatAmount, mais abrégé au-delà de 100 000 (« 123,4 k ») pour tenir dans la barre. Arrondi vers le bas lui
+ * aussi, au dixième de ce qu'il montre (de millier, de million…) : 123 456 s'écrit « 123,4 k », pas « 123,5 k ».
+ */
 export function formatShort(value: number): string {
-  return value < 100_000 ? formatAmount(value) : compact.format(Math.floor(value))
+  if (value < 100_000) return formatAmount(value)
+  // Le dixième de l'unité montrée : 100 pour les milliers (« k »), 100 000 pour les millions (« M »)…
+  let step = 100
+  while (value >= step * 10_000) step *= 1000
+  return compact.format(Math.floor(value / step) * step)
 }
 
 /** Un débit par heure, avec son signe : « +1 800/h » ou « −120/h ». */

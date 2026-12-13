@@ -230,21 +230,22 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
 
 /** Une bataille contre un autre joueur, en une phrase : vue de ton armée qui attaquait, ou de ta cité attaquée. */
 function warText(report: BattleReport, name: string): string {
-  if (report.war?.missed) return `⚔️ Ton armée n’a pas trouvé la cité de ${name} : elle rentre sans combattre.`
+  const city = `la cité ${of(name)}`
+  if (report.war?.missed) return `⚔️ Ton armée n’a pas trouvé ${city} : elle rentre sans combattre.`
   if (report.siege) {
     if (report.outcome === 'victory') return `⚔️ ${name} a attaqué ta cité : attaque repoussée !`
     if (report.outcome === 'defeat') {
       const plunder = resourcesText(report.siege.plunder)
-      return `⚔️ ${name} a pillé ta cité${plunder ? ` : il a emporté ${plunder}` : ''}. Elle est à l’abri des attaques un moment.`
+      return `⚔️ ${name} a pillé ta cité${plunder ? ` : son armée a emporté ${plunder}` : ''}. Elle est à l’abri des attaques un moment.`
     }
     return `⚔️ ${name} a attaqué ta cité, sans vainqueur.`
   }
   if (report.outcome === 'victory') {
     const plunder = resourcesText(report.loot)
-    return `⚔️ Victoire contre la cité de ${name}${plunder ? ` : ton armée rapporte ${plunder}` : ''}.`
+    return `⚔️ Victoire contre ${city}${plunder ? ` : ton armée rapporte ${plunder}` : ''}.`
   }
-  if (report.routed) return `⚔️ Déroute devant la cité de ${name} : à bout de moral, ton armée a fui.`
-  return `⚔️ ${OUTCOME_NAMES[report.outcome]} devant la cité de ${name}.`
+  if (report.routed) return `⚔️ Déroute devant ${city} : à bout de moral, ton armée a fui.`
+  return `⚔️ ${OUTCOME_NAMES[report.outcome]} devant ${city}.`
 }
 
 /** Une bataille pour un poste, en une phrase : vue de ton armée qui attaquait sa garnison, ou de ta garnison attaquée. */
@@ -253,7 +254,7 @@ function postWarText(report: BattleReport): string {
   if (foe.type === 'player') {
     const name = playerName(foe)
     const post = report.post ? postText(report.post) : 'ton poste'
-    if (report.outcome === 'victory') return `🛡️ ${name} a attaqué ${post} : ta garnison l’a repoussé !`
+    if (report.outcome === 'victory') return `🛡️ ${name} a attaqué ${post} : ta garnison a repoussé son armée !`
     if (report.routed || report.outcome === 'retreat') return `🛡️ ${name} a attaqué ${post} : à bout de moral, ta garnison a fui.`
     if (report.outcome === 'defeat') return `🛡️ ${name} a vaincu ta garnison : ${post}.`
     return `🛡️ ${name} a attaqué ${post}, sans vainqueur.`
