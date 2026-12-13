@@ -1,0 +1,313 @@
+// Les monstres : le niveau et la taille des bandes, des camps et des raids, la ronde des patrouilles, et ce que vaut
+// chaque adversaire (ses défenseurs, son butin).
+
+import {
+  BAND_AGGRO_MAX_LEVEL,
+  BAND_AGGRO_PER_LEVEL,
+  BAND_AGGRO_RADIUS,
+  BAND_GROWTH,
+  BAND_KINDS,
+  BAND_LOOT_GROWTH,
+  BAND_SIZE,
+  BAND_TIER_LEVELS,
+  CAMP_LOOT,
+  CAMP_STRENGTH,
+  INVASION_LOOT,
+  MAX_BAND_LEVEL,
+  MONSTER_CASTLE_POWER,
+  MONSTER_COUNT_SCALE,
+  MONSTER_GROWTH_MAX_CASTLE,
+  NODE_LEVEL_SPAN,
+  PATROL_RADIUS,
+  PATROL_SPEED,
+  RAID_CASTLE_LEVEL,
+  RAID_LEVEL_EVERY,
+  RAID_SIZE,
+  RAID_SPEED,
+  RANK_STEP,
+  RESOURCE_IDS,
+  TERRAIN_NODE_SHARE,
+  TERRAINS,
+  type BandKindId,
+  type CampKindId,
+  type Point,
+  type ResourceId,
+  type Resources,
+} from './config.ts'
+import { levelOf, levelRange, regionAt, type Place } from './geography.ts'
+import { getPlace, guardianCamp, placeKind } from './holy.ts'
+import type { Band, Camp, Foe, GameState, Monsters } from './state.ts'
+import { along, distance, distanceToSegment, getBandKind, getCampKind, SECOND } from './basics.ts'
+import { levelScale, rankOfLevel } from './city.ts'
+
+// --- Ce que vaut un adversaire : ses défenseurs, son butin ---
+
+/** Tout le butin que laisse un adversaire vaincu : un camp, une bande ou un raid (un piège n'en laisse aucun). */
+export function foeLoot(foe: Foe): Partial<Resources> {
+  // (Ce qu'on gagne contre un autre joueur est son pillage : voir warPlunder.)
+  if (foe.type === 'trap' || foe.type === 'player' || foe.type === 'post') return {}
+  if (foe.type === 'camp') return campLoot(foe.kind, foe.growth)
+  if (foe.type === 'place') {
+    const place = getPlace(foe.place)
+    return place ? campLoot(guardianCamp(place), foe.growth) : {}
+  }
+  if (foe.raid) return raidLoot(foe.kind, foe.level)
+  // Un envahisseur porte deux fois plus de butin qu'une bande.
+  return foe.invasion ? scaled(bandLoot(foe.kind, foe.level), INVASION_LOOT) : bandLoot(foe.kind, foe.level)
+}
+
+/** Ce camp, tel qu'il apparaît dans une bataille et ses rapports. */
+export function campFoe(camp: Camp): Foe {
+  return { type: 'camp', camp: camp.id, kind: camp.kind, growth: camp.growth }
+}
+
+/**
+ * La croissance d'une compagnie de gardiens de ce lieu saint, contre cette cité : celle des bandes qui naissent autour
+ * d'elle (bandGrowth), fois la force de la sorte du lieu. Les défenseurs d'une sorte de camp valant à peu près une
+ * bande de son niveau, une compagnie d'un sanctuaire vaut une bande de niveau 4, à la mesure de chaque cité : le tiers
+ * d'un Antre du troll qui s'y installerait (CAMP_STRENGTH), qu'une bonne armée peut vaincre seule.
+ */
+export function placeGrowth(state: GameState, place: Place): number {
+  return bandGrowth(state) * placeKind(place).strength
+}
+
+/** Les défenseurs d'une compagnie de gardiens : ceux du camp du niveau du lieu, autant de fois que le veut sa croissance. */
+export function placeDefenders(place: Place, growth: number): Monsters {
+  return scaled(getCampKind(guardianCamp(place)).defenders, growth)
+}
+
+/** Une compagnie des gardiens de ce lieu saint, telle qu'elle apparaît dans une bataille contre cette cité. */
+export function placeFoe(state: GameState, place: Place): Foe {
+  return { type: 'place', place: place.id, growth: placeGrowth(state, place) }
+}
+
+// --- Les bandes de monstres ---
+
+/** Le plus haut palier des bandes. */
+const TOP_TIER = Math.max(...BAND_KINDS.map((kind) => kind.tier))
+
+/**
+ * Le palier d'une bande du niveau que voit le joueur, et son niveau dans ce palier (le contraire de
+ * `foeLevel`) : 1 à 5 au palier I, puis BAND_TIER_LEVELS de plus par palier (7 : le palier II, niveau 3).
+ */
+export function bandTierLevel(level: number): { tier: number; level: number } {
+  const tier = level <= MAX_BAND_LEVEL ? 1 : Math.min(TOP_TIER, Math.ceil((level - MAX_BAND_LEVEL) / BAND_TIER_LEVELS) + 1)
+  return { tier, level: level - BAND_TIER_LEVELS * (tier - 1) }
+}
+
+/**
+ * Le niveau (que voit le joueur) d'une bande qui s'installe à cet endroit : celui de la carte, un de
+ * plus si `up`, sans dépasser le plus fort de sa zone.
+ */
+export function bandLevelAt(point: Point, up: boolean): number {
+  return Math.min(levelRange(point)[1], levelOf(point) + (up ? 1 : 0))
+}
+
+/** Le niveau d'un gisement à cet endroit : un de plus tous les NODE_LEVEL_SPAN niveaux des monstres. */
+export function nodeLevelAt(point: Point): number {
+  return 1 + Math.floor((levelOf(point) - 1) / NODE_LEVEL_SPAN)
+}
+
+/**
+ * La ressource d'un nouveau gisement, d'après un tirage entre 0 et 1 : celle du terrain de sa région
+ * pour TERRAIN_NODE_SHARE des tirages, n'importe laquelle pour les autres.
+ */
+export function nodeResource(point: Point, draw: number): ResourceId {
+  const terrain = TERRAINS.find((def) => def.id === regionAt(point)?.region.terrain)
+  if (terrain && draw < TERRAIN_NODE_SHARE) return terrain.resource
+  const rest = terrain ? (draw - TERRAIN_NODE_SHARE) / (1 - TERRAIN_NODE_SHARE) : draw
+  return RESOURCE_IDS[Math.min(RESOURCE_IDS.length - 1, Math.floor(rest * RESOURCE_IDS.length))]
+}
+
+/**
+ * Le niveau d'une bande tel que le voit le joueur : son niveau, plus BAND_TIER_LEVELS par palier
+ * au-dessus du premier (une bande du palier II de niveau 1 se montre au niveau 5, comme une bande du
+ * palier I de niveau 5, qu'elle vaut à peu près).
+ */
+export function foeLevel(kind: BandKindId, level: number): number {
+  return level + BAND_TIER_LEVELS * (getBandKind(kind).tier - 1)
+}
+
+/** Le palier des monstres que la cité attire : celui de son Château (le palier II du Château 11 au 20…). */
+export function castleTier(state: GameState): number {
+  return rankOfLevel(state.levels.castle)
+}
+
+/** Le rayon de la zone d'aggro d'une bande, en unités de carte : il grandit avec son niveau. */
+export function aggroRadius(level: number): number {
+  return BAND_AGGRO_RADIUS + BAND_AGGRO_PER_LEVEL * (Math.min(level, BAND_AGGRO_MAX_LEVEL) - 1)
+}
+
+/** Les monstres d'une bande au complet, selon sa sorte et son niveau. */
+export function bandMonsters(kind: BandKindId, level: number): Monsters {
+  return scaled(getBandKind(kind).monsters, BAND_GROWTH ** (level - 1))
+}
+
+/**
+ * Combien de fois plus de monstres une cité de ce Château trouve autour d'elle qu'au Château 1 (MONSTER_CASTLE_POWER),
+ * jusqu'au Château MONSTER_GROWTH_MAX_CASTLE.
+ */
+export function monsterGrowth(castle: number): number {
+  return levelScale(Math.min(castle, MONSTER_GROWTH_MAX_CASTLE), MONSTER_CASTLE_POWER)
+}
+
+/**
+ * Combien de fois plus de monstres que leur sorte et leur niveau comptent les monstres qui viennent autour de
+ * cette cité : MONSTER_COUNT_SCALE, et la croissance de la cité.
+ */
+function cityMonsterGrowth(state: GameState): number {
+  return MONSTER_COUNT_SCALE * monsterGrowth(state.levels.castle)
+}
+
+/** Combien de fois plus de monstres que leur sorte et leur niveau comptent les bandes qui viennent autour de cette cité (BAND_SIZE en plus). */
+export function bandGrowth(state: GameState): number {
+  return BAND_SIZE * cityMonsterGrowth(state)
+}
+
+/**
+ * Combien de fois plus de défenseurs que sa sorte compte un camp qui s'installe autour de cette cité :
+ * CAMP_STRENGTH fois la croissance des bandes de la cité. Il la garde ensuite.
+ */
+export function campGrowth(state: GameState): number {
+  return CAMP_STRENGTH * bandGrowth(state)
+}
+
+/** La croissance d'un camp qui s'installe autour d'une cité au Château 1. */
+export const CAMP_BASE_GROWTH = CAMP_STRENGTH * BAND_SIZE * MONSTER_COUNT_SCALE
+
+/** Les défenseurs d'un camp : ceux de sa sorte, autant de fois plus que le veut sa croissance. */
+export function campDefenders(camp: { kind: CampKindId; growth: number }): Monsters {
+  return scaled(getCampKind(camp.kind).defenders, camp.growth)
+}
+
+/**
+ * Le butin d'un camp : CAMP_LOOT fois celui de sa sorte pour un camp installé autour d'une cité au Château 1,
+ * et davantage à mesure que la cité grandit, comme ses défenseurs.
+ */
+export function campLoot(kind: CampKindId, growth: number): Partial<Resources> {
+  return scaled(getCampKind(kind).loot, (CAMP_LOOT * growth) / CAMP_BASE_GROWTH)
+}
+
+/**
+ * Combien de fois plus de monstres que raidMonsters compte un raid de cette cité : il a RAID_SIZE fois les
+ * monstres d'une bande de niveau 1 de son espèce, grandie avec la cité (sans BAND_SIZE, qui ne vaut que pour
+ * les bandes qui patrouillent). Son niveau, qui suit déjà le Château, ne le fait pas grandir une seconde fois ;
+ * seuls comptent les niveaux en plus du grand assaut.
+ */
+export function raidGrowth(state: GameState): number {
+  return cityMonsterGrowth(state) / BAND_GROWTH ** (raidLevel(state) - 1)
+}
+
+/** Les monstres d'une bande au complet, telle qu'elle est arrivée (selon sa taille, Band.growth). */
+export function fullBand(band: Band): Monsters {
+  return scaled(band.raid ? raidMonsters(band.kind, band.level) : bandMonsters(band.kind, band.level), band.growth)
+}
+
+/** Ce que rapporte la victoire sur une bande. */
+export function bandLoot(kind: BandKindId, level: number): Partial<Resources> {
+  return scaled(getBandKind(kind).loot, BAND_LOOT_GROWTH ** (level - 1))
+}
+
+export function scaled<K extends string>(base: Partial<Record<K, number>>, factor: number): Partial<Record<K, number>> {
+  const result: Partial<Record<K, number>> = {}
+  for (const [key, value] of Object.entries(base) as [K, number][]) {
+    result[key] = Math.max(1, Math.round(value * factor))
+  }
+  return result
+}
+
+// La ronde d'une bande : un octogone autour de son repaire (0.7071 ≈ √2 / 2).
+const LOOP_SHAPE: [number, number][] = [
+  [0, -1],
+  [0.7071, -0.7071],
+  [1, 0],
+  [0.7071, 0.7071],
+  [0, 1],
+  [-0.7071, 0.7071],
+  [-1, 0],
+  [-0.7071, -0.7071],
+]
+
+/** Les étapes de la ronde d'une bande autour de son repaire. */
+export function patrolLoop(home: Point): Point[] {
+  return LOOP_SHAPE.map(([x, y]) => ({ x: home.x + x * PATROL_RADIUS, y: home.y + y * PATROL_RADIUS }))
+}
+
+/** Au plus près, à quelle distance de `point` passe la ronde d'une bande dont le repaire est `home` ? */
+export function patrolDistance(home: Point, point: Point): number {
+  const loop = patrolLoop(home)
+  return Math.min(...loop.map((from, i) => distanceToSegment(point, from, loop[(i + 1) % loop.length])))
+}
+
+export function loopLength(loop: Point[]): number {
+  return loop.reduce((sum, point, i) => sum + distance(point, loop[(i + 1) % loop.length]), 0)
+}
+
+/**
+ * Le chemin parcouru par une bande à l'instant `at` : sur sa ronde, entre 0 et la longueur de la
+ * ronde ; pour un raid, depuis son point de départ, jusqu'à la cité au plus.
+ */
+export function bandPhase(band: Band, at: number): number {
+  if (band.raid) {
+    const walked = band.since === null ? 0 : (RAID_SPEED * Math.max(0, at - band.since)) / SECOND
+    return Math.min(raidLength(band), band.phase + walked)
+  }
+  const length = loopLength(patrolLoop(band.home))
+  const walked = band.since === null ? 0 : (band.direction * PATROL_SPEED * Math.max(0, at - band.since)) / SECOND
+  return (((band.phase + walked) % length) + length) % length
+}
+
+/**
+ * Où se trouve une bande à l'instant `at` : elle avance sur sa ronde (ou, pour un raid, vers la
+ * cité), sauf pendant un combat ; ou bien elle a quitté sa ronde pour poursuivre une armée.
+ */
+export function bandPosition(band: Band, at: number): Point {
+  if (band.chase) return { ...band.chase.position }
+  if (band.still) return { ...band.home }
+  if (band.raid) {
+    const length = raidLength(band)
+    return along(band.home, band.goal ?? band.home, length === 0 ? 1 : bandPhase(band, at) / length)
+  }
+  const loop = patrolLoop(band.home)
+  let rest = bandPhase(band, at)
+  for (let i = 0; i < loop.length; i++) {
+    const from = loop[i]
+    const to = loop[(i + 1) % loop.length]
+    const side = distance(from, to)
+    if (rest <= side) return along(from, to, side === 0 ? 0 : rest / side)
+    rest -= side
+  }
+  return loop[0]
+}
+
+export function updateBand(state: GameState, band: Band): GameState {
+  return { ...state, bands: state.bands.map((b) => (b.id === band.id ? band : b)) }
+}
+
+// --- La taille et le butin des raids ---
+
+/**
+ * Le niveau des raids qui visent la cité, dans le palier de son Château : il grandit avec le Château,
+ * d'un niveau par niveau du Château au premier palier, puis d'un tous les RAID_LEVEL_EVERY niveaux.
+ */
+export function raidLevel(state: GameState): number {
+  const castle = state.levels.castle
+  const tier = castleTier(state)
+  const level = tier === 1 ? castle - RAID_CASTLE_LEVEL + 1 : 1 + Math.floor((castle - RANK_STEP * (tier - 1) - 1) / RAID_LEVEL_EVERY)
+  return Math.min(MAX_BAND_LEVEL, Math.max(1, level))
+}
+
+/** Les monstres d'un raid : plus nombreux que ceux d'une bande du même niveau. */
+export function raidMonsters(kind: BandKindId, level: number): Monsters {
+  return scaled(bandMonsters(kind, level), RAID_SIZE)
+}
+
+/** Ce que rapporte la victoire sur un raid : plus que sur une bande du même niveau. */
+export function raidLoot(kind: BandKindId, level: number): Partial<Resources> {
+  return scaled(bandLoot(kind, level), RAID_SIZE)
+}
+
+/** La longueur du chemin d'un raid, de son point de départ à la cité qu'il vise. */
+export function raidLength(band: Band): number {
+  return distance(band.home, band.goal ?? band.home)
+}

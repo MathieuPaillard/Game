@@ -1,5 +1,5 @@
 // La guilde dans le navigateur : ce que les écrans peuvent lui demander (en ligne seulement), et les mots
-// pour l'afficher. La partie, elle, ne garde de la guilde que ses recherches (rules.ts).
+// pour l'afficher. La partie, elle, ne garde de la guilde que ses recherches et ses lieux saints (city.ts).
 
 import { inject, type InjectionKey, type ShallowRef } from 'vue'
 import { GUILD_RANKS, type GuildRankId } from '../game/config'

@@ -3525,7 +3525,7 @@ export const MAX_EVENT_REWARDS = 20
 
 // --- Les guildes ---
 // Elles vivent sur le serveur (les comptes, les membres, la discussion, le trésor) ; la partie de chaque
-// membre ne garde que ce qui change ses règles : les niveaux des recherches de guilde (voir rules.ts).
+// membre ne garde que ce qui change ses règles : les niveaux des recherches de guilde (voir city.ts).
 
 /** Les cinq rangs d'une guilde, du plus haut au plus bas. Chacun a les pouvoirs des rangs en dessous. */
 export type GuildRankId = 'suzerain' | 'seneschal' | 'knight' | 'squire' | 'recruit'

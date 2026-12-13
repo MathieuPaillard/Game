@@ -1,0 +1,777 @@
+// La cité : ses ressources et leur production, l'entretien des troupes, les chantiers, les recherches et les rangs,
+// l'entraînement, l'hôpital, les Remparts et l'Entrepôt, les sorts, les objectifs, les événements et ce que change sa guilde.
+
+import {
+  BARRACKS_SPEED_PER_LEVEL,
+  BUILDINGS,
+  CAMP_KINDS,
+  CIRCLE_LEVEL_STEP,
+  CONTRACT_GOALS,
+  CONTRACT_REWARD_HOURS,
+  COST_POWER,
+  DRAGON_BASE_XP,
+  DRAGON_MAX_LEVEL,
+  DRAGON_UPKEEP_PER_LEVEL,
+  DRAGON_XP_GROWTH,
+  DURATION_POWER,
+  FESTIVAL_REWARD_BOOST,
+  GUILD_HALL_BOOST,
+  GUILD_TECHS,
+  HEAL_COST_SHARE,
+  HEAL_TIME_SHARE,
+  HOSPITAL_BEDS_BASE,
+  LEVEL_OFFSET,
+  MAX_EVENT_REWARDS,
+  MAX_LEVEL,
+  MAX_RANK,
+  PRODUCTION_POWER,
+  PROTECTED_BASE,
+  QUESTS,
+  RANK_NUMERALS,
+  RANK_STEP,
+  RESOURCE_IDS,
+  SECOND_CONSTRUCTION_CASTLE_LEVEL,
+  SLOTS,
+  SPELLS,
+  TECHS,
+  TIER_REWARD_HOURS,
+  TIER_STONES,
+  TRAINING_BATCH_PER_LEVEL,
+  UNIT_IDS,
+  UNITS,
+  WALL_GUARDS_PER_LEVEL,
+  WALL_HEALTH_HALF_LEVEL,
+  WALL_HEALTH_MAX,
+  WOUNDED_SHARE,
+  type ActivityId,
+  type Army,
+  type BuildingDef,
+  type BuildingId,
+  type Family,
+  type LineId,
+  type QuestDef,
+  type ResourceId,
+  type Resources,
+  type SpellDef,
+  type SpellEffect,
+  type SpellId,
+  type TechDef,
+  type TechEffect,
+  type TechId,
+  type UnitDef,
+  type UnitId,
+} from './config.ts'
+import { challengesAt, contractsOf, openContractDays, type ChallengeInstance } from './events.ts'
+import { getPlace, placeEffects } from './holy.ts'
+import type { ChallengeProgress, Check, Construction, EventReward, GameState, GuildLink, HelpWork, Training } from './state.ts'
+import { ofResource } from './words.ts'
+import {
+  addArmies,
+  apportion,
+  armySize,
+  byId,
+  emptyArmy,
+  emptyResources,
+  getBuilding,
+  getRace,
+  getTech,
+  getUnit,
+  HOUR,
+  SECOND,
+} from './basics.ts'
+
+// --- Ressources et production ---
+
+export function canAfford(resources: Resources, cost: Partial<Resources>): boolean {
+  return RESOURCE_IDS.every((id) => resources[id] >= (cost[id] ?? 0))
+}
+
+/** Peut-on payer ? Sinon, ce qui manque : « Il manque 65 de mana et 120 de pierre ». */
+export function checkCost(resources: Resources, cost: Partial<Resources>): Check {
+  const short = RESOURCE_IDS.filter((id) => resources[id] < (cost[id] ?? 0))
+  if (short.length === 0) return { ok: true }
+  const missing = short.map((id) => `${Math.ceil((cost[id] ?? 0) - resources[id])} ${ofResource(id)}`)
+  const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(', ')} et ${missing[missing.length - 1]}`
+  return { ok: false, reason: `Il manque ${list}` }
+}
+
+/** Peut-on payer ce coût avec les réserves ? */
+export function checkPay(state: GameState, cost: Partial<Resources>): Check {
+  return checkCost(state.resources, cost)
+}
+
+/** Ajoute (ou retire, avec sign = -1) des ressources. */
+export function addResources(resources: Resources, delta: Partial<Resources>, sign = 1): Resources {
+  const result = { ...resources }
+  for (const id of RESOURCE_IDS) result[id] += sign * (delta[id] ?? 0)
+  return result
+}
+
+/** Production par heure d'un bâtiment à un niveau donné, bonus de race et de recherches compris. */
+export function buildingOutput(state: GameState, building: BuildingDef, level: number): number {
+  if (!building.produces || !building.baseProductionPerHour || level <= 0) return 0
+  const raceBonus = getRace(state.race).productionBonus[building.produces] ?? 0
+  const researchBonus = techBonus(state, 'production', building.produces)
+  const magic = spellBonus(state, 'production', building.produces)
+  return building.baseProductionPerHour * levelScale(level, PRODUCTION_POWER) * (1 + raceBonus + researchBonus + magic)
+}
+
+/** Production totale de la cité, par heure et par ressource. */
+export function productionPerHour(state: GameState): Resources {
+  const total = emptyResources()
+  for (const building of BUILDINGS) {
+    if (building.produces) {
+      total[building.produces] += buildingOutput(state, building, state.levels[building.id])
+    }
+  }
+  return total
+}
+
+// --- Entretien des troupes ---
+
+/** Toutes les troupes du joueur : celles de la cité et celles qui sont dehors. */
+export function allTroops(state: GameState): Army {
+  const all = { ...state.troops }
+  for (const army of state.armies) {
+    for (const id of UNIT_IDS) all[id] += army.troops[id]
+  }
+  return all
+}
+
+function armyUpkeep(army: Army): number {
+  return UNIT_IDS.reduce((sum, id) => sum + army[id] * getUnit(id).upkeepPerHour, 0)
+}
+
+/** Nourriture mangée chaque heure par les troupes (dans la cité comme en campagne) et par le dragon. */
+export function upkeepPerHour(state: GameState): number {
+  return armyUpkeep(allTroops(state)) + DRAGON_UPKEEP_PER_LEVEL * dragonLevel(state)
+}
+
+/** Ce que la cité gagne vraiment chaque heure : la production, moins l'entretien des troupes. */
+export function netPerHour(state: GameState): Resources {
+  const rates = productionPerHour(state)
+  rates.food -= upkeepPerHour(state)
+  return rates
+}
+
+/** Dans combien de temps (en millisecondes) la nourriture sera épuisée, ou null si elle ne baisse pas. */
+export function timeUntilFamine(state: GameState): number | null {
+  const net = netPerHour(state).food
+  if (net >= 0) return null
+  return (state.resources.food / -net) * HOUR
+}
+
+/**
+ * Famine : les réserves de nourriture sont vides et les fermes ne suffisent plus.
+ * Les troupes ont faim et se battent moins bien (voir STARVATION_ATTACK_MALUS).
+ */
+export function isStarving(state: GameState): boolean {
+  return state.resources.food < 1 && netPerHour(state).food < 0
+}
+
+// --- Constructions ---
+
+/**
+ * Ce qu'un niveau vaut par rapport au niveau 1, pour une croissance de cette puissance :
+ * ((niveau + LEVEL_OFFSET) / (1 + LEVEL_OFFSET)) ^ puissance. Douce au début, elle ne s'emballe pas sur
+ * cinquante niveaux, comme le ferait une croissance exponentielle.
+ */
+export function levelScale(level: number, power: number): number {
+  return ((level + LEVEL_OFFSET) / (1 + LEVEL_OFFSET)) ** power
+}
+
+/** Combien de fois plus que le niveau 1 dure le niveau `level` : level ^ DURATION_POWER. */
+export function levelDuration(level: number): number {
+  return Math.max(1, level) ** DURATION_POWER
+}
+
+/** Le niveau le plus haut d'un bâtiment : MAX_LEVEL, ou moins quand les suivants ne changeraient rien. */
+export function maxLevelOf(building: BuildingDef): number {
+  return building.maxLevel ?? MAX_LEVEL
+}
+
+/** Coût d'un niveau : le coût de base, grandi par levelScale (COST_POWER). */
+function levelCost(baseCost: Partial<Resources>, level: number): Partial<Resources> {
+  const cost: Partial<Resources> = {}
+  for (const id of RESOURCE_IDS) {
+    const base = baseCost[id]
+    if (base) cost[id] = Math.round(base * levelScale(level, COST_POWER))
+  }
+  return cost
+}
+
+/** Coût pour amener un bâtiment au niveau `level`. */
+export function upgradeCost(building: BuildingDef, level: number): Partial<Resources> {
+  return levelCost(building.baseCost, level)
+}
+
+/** Durée (en millisecondes) pour amener un bâtiment au niveau `level`, bonus de race et Maçonnerie compris. */
+export function upgradeDuration(state: GameState, building: BuildingDef, level: number): number {
+  const seconds = building.baseDurationSeconds * levelDuration(level)
+  const speedUp = getRace(state.race).constructionSpeedBonus + techBonus(state, 'constructionSpeed')
+  return Math.round(seconds * (1 - speedUp) * SECOND)
+}
+
+/** Le nombre de chantiers possibles en même temps : un, puis deux à partir d'un niveau du Château. */
+export function maxConstructions(state: GameState): number {
+  return state.levels.castle >= SECOND_CONSTRUCTION_CASTLE_LEVEL ? 2 : 1
+}
+
+/** Le chantier en cours sur ce bâtiment, s'il y en a un. */
+export function constructionOf(state: GameState, buildingId: BuildingId): Construction | undefined {
+  return state.constructions.find((construction) => construction.building === buildingId)
+}
+
+export function checkUpgrade(state: GameState, buildingId: BuildingId): Check {
+  const building = getBuilding(buildingId)
+  const level = state.levels[buildingId]
+  const castleLevel = state.levels.castle
+
+  if (level >= maxLevelOf(building)) return { ok: false, reason: 'Niveau maximum atteint' }
+  if (level === 0 && castleLevel < building.unlockedAtCastleLevel) {
+    return { ok: false, reason: `Se débloque au Château niveau ${building.unlockedAtCastleLevel}` }
+  }
+  if (buildingId !== 'castle' && level + 1 > castleLevel) {
+    return { ok: false, reason: `Nécessite le Château niveau ${level + 1}` }
+  }
+  // Un palier du Château (les niveaux 11, 21, 31 et 41) demande la grande recherche de son rang.
+  const rank = rankOfLevel(level + 1)
+  if (buildingId === 'castle' && !rankOpen(state, rank)) {
+    return { ok: false, reason: `Nécessite la grande recherche « ${rankTech(rank)?.name} »` }
+  }
+  if (constructionOf(state, buildingId)) return { ok: false, reason: 'Ce bâtiment est déjà en chantier' }
+  const slots = maxConstructions(state)
+  if (state.constructions.length >= slots) {
+    return { ok: false, reason: slots === 1 ? 'Un chantier est déjà en cours' : `Tes ${slots} chantiers sont occupés` }
+  }
+  return checkPay(state, upgradeCost(building, level + 1))
+}
+
+// --- Recherches ---
+
+/**
+ * Bonus total apporté par les recherches pour un type d'effet : 0.15 = +15 %,
+ * ou un nombre d'armées supplémentaires. Pour la production, on précise la ressource.
+ */
+export function techBonus(state: GameState, kind: TechEffect['kind'], resource?: ResourceId): number {
+  let total = 0
+  for (const tech of TECHS) {
+    const effect = tech.effect
+    if (effect.kind !== kind || effect.kind === 'rank') continue
+    if (effect.kind === 'production' && (!resource || !effect.resources.includes(resource))) continue
+    total += effect.perLevel * state.techs[tech.id]
+  }
+  // Les recherches de la guilde comptent comme celles de l'Académie, renforcées par la Maison de la guilde.
+  const guild = state.guild
+  if (guild) {
+    const boost = guildHallBoost(state)
+    for (const tech of GUILD_TECHS) {
+      const effect = tech.effect
+      if (effect.kind !== kind || effect.kind === 'rank') continue
+      if (effect.kind === 'production' && (!resource || !effect.resources.includes(resource))) continue
+      total += effect.perLevel * (guild.techs[tech.id] ?? 0) * boost
+    }
+    // Les lieux saints que tient la guilde : leurs avantages s'additionnent.
+    for (const id of guild.places ?? []) {
+      const place = getPlace(id)
+      if (!place) continue
+      for (const effect of placeEffects(place)) {
+        if (effect.kind !== kind || effect.kind === 'rank') continue
+        if (effect.kind === 'production' && (!resource || !effect.resources.includes(resource))) continue
+        total += effect.perLevel
+      }
+    }
+  }
+  return total
+}
+
+/** Ce que la Maison de la guilde multiplie dans les recherches de la guilde : 1 hors de toute guilde, ou sans Maison. */
+export function guildHallBoost(state: GameState): number {
+  return state.guild ? 1 + GUILD_HALL_BOOST * state.levels.guildHall : 1
+}
+
+/**
+ * Le niveau d'Académie qu'il faut pour le niveau `level` d'une recherche. Au premier cercle, une
+ * recherche ne dépasse pas le niveau de l'Académie ; dans les suivants, chaque niveau demande
+ * CIRCLE_LEVEL_STEP niveaux d'Académie de plus (Forge II : 10, 12, 14, 16 puis 18).
+ */
+export function researchAcademyLevel(tech: TechDef, level: number): number {
+  if (tech.circle === 1) return Math.max(tech.unlockedAtAcademyLevel, level)
+  return tech.unlockedAtAcademyLevel + CIRCLE_LEVEL_STEP * (level - 1)
+}
+
+/** Le niveau dont une recherche prend le coût et la durée : le sien au premier cercle, puis celui de l'Académie qu'elle demande. */
+function researchStep(tech: TechDef, level: number): number {
+  return tech.circle === 1 ? level : researchAcademyLevel(tech, level)
+}
+
+export function researchCost(tech: TechDef, level: number): Partial<Resources> {
+  return levelCost(tech.baseCost, researchStep(tech, level))
+}
+
+/** Durée (en millisecondes) d'une recherche pour atteindre le niveau `level`. */
+export function researchDuration(tech: TechDef, level: number): number {
+  return Math.round(tech.baseDurationSeconds * levelDuration(researchStep(tech, level)) * SECOND)
+}
+
+export function checkResearch(state: GameState, techId: TechId): Check {
+  const tech = getTech(techId)
+  const academy = state.levels.academy
+  const level = state.techs[techId]
+  if (academy === 0) return { ok: false, reason: 'Construis d’abord l’Académie' }
+  if (academy < tech.unlockedAtAcademyLevel) {
+    return { ok: false, reason: `Nécessite l’Académie niveau ${tech.unlockedAtAcademyLevel}` }
+  }
+  if (level >= tech.maxLevel) return { ok: false, reason: 'Niveau maximum atteint' }
+  const needed = researchAcademyLevel(tech, level + 1)
+  if (academy < needed) return { ok: false, reason: `Nécessite l’Académie niveau ${needed}` }
+  if (tech.barracksLevel && state.levels.barracks < tech.barracksLevel) {
+    return { ok: false, reason: `Nécessite la Caserne niveau ${tech.barracksLevel}` }
+  }
+  if (state.research) return { ok: false, reason: 'Une recherche est déjà en cours' }
+  return checkPay(state, researchCost(tech, level + 1))
+}
+
+// --- Les rangs des troupes ---
+
+/** La grande recherche qui ouvre ce rang de troupes (le rang I n'en demande pas). */
+export function rankTech(rank: number): TechDef | null {
+  return TECHS.find((tech) => tech.effect.kind === 'rank' && tech.effect.rank === rank) ?? null
+}
+
+/** Ce rang de troupes est-il ouvert ? Le rang I l'est toujours ; les suivants, après leur grande recherche. */
+export function rankOpen(state: GameState, rank: number): boolean {
+  const tech = rankTech(rank)
+  return rank <= 1 || (tech !== null && state.techs[tech.id] > 0)
+}
+
+/**
+ * Le rang dont un niveau du Château demande la grande recherche : le rang II pour les niveaux 11 à 20,
+ * le III pour les niveaux 21 à 30… (le rang I pour les dix premiers niveaux, sans recherche). C'est
+ * aussi le palier des monstres que la cité attire à ce niveau.
+ */
+export function rankOfLevel(level: number): number {
+  return Math.min(MAX_RANK, Math.max(1, Math.floor((level - 1) / RANK_STEP) + 1))
+}
+
+/** Le chiffre romain d'un rang : « II ». */
+export function rankNumeral(rank: number): string {
+  return RANK_NUMERALS[rank - 1] ?? String(rank)
+}
+
+// --- Entraînement des troupes ---
+
+/** Nombre maximum de troupes par entraînement : il augmente avec le niveau de la Caserne. */
+export function maxTrainingBatch(state: GameState): number {
+  return TRAINING_BATCH_PER_LEVEL * state.levels.barracks
+}
+
+export function trainingCost(unit: UnitDef, count: number): Partial<Resources> {
+  const cost: Partial<Resources> = {}
+  for (const id of RESOURCE_IDS) {
+    const each = unit.cost[id]
+    if (each) cost[id] = each * count
+  }
+  return cost
+}
+
+/** Durée (en millisecondes) pour entraîner `count` troupes, bonus de race, de Caserne et d'Instruction compris. */
+export function trainingDuration(state: GameState, unit: UnitDef, count: number): number {
+  const barracksSpeedUp = 1 / (1 + BARRACKS_SPEED_PER_LEVEL * Math.max(0, state.levels.barracks - 1))
+  const speedUp = 1 - getRace(state.race).trainingSpeedBonus - techBonus(state, 'training')
+  return Math.round(unit.trainingSeconds * count * barracksSpeedUp * speedUp * SECOND)
+}
+
+/** L'entraînement en cours pour cette troupe de base, quel que soit son rang. */
+export function lineTraining(state: GameState, line: LineId): Training | undefined {
+  return state.trainings.find((training) => getUnit(training.unit).line === line)
+}
+
+export function checkTraining(state: GameState, unitId: UnitId, count: number): Check {
+  const unit = getUnit(unitId)
+  const barracks = state.levels.barracks
+  if (unit.race && unit.race !== state.race) return { ok: false, reason: `Réservés aux ${getRace(unit.race).name}` }
+  if (barracks === 0) return { ok: false, reason: 'Construis d’abord la Caserne' }
+  if (barracks < unit.barracksLevel) {
+    return { ok: false, reason: `Nécessite la Caserne niveau ${unit.barracksLevel}` }
+  }
+  if (!rankOpen(state, unit.rank)) return { ok: false, reason: `Nécessite la grande recherche « ${rankTech(unit.rank)?.name} »` }
+  if (!Number.isInteger(count) || count < 1) return { ok: false, reason: 'Choisis combien de troupes entraîner' }
+  if (count > maxTrainingBatch(state)) {
+    return { ok: false, reason: `${maxTrainingBatch(state)} troupes au maximum à la fois` }
+  }
+  // Chaque troupe de base s'entraîne de son côté, un rang à la fois : un seul entraînement à la fois par troupe.
+  const busy = lineTraining(state, unit.line)
+  if (busy) return { ok: false, reason: `Des ${getUnit(busy.unit).name} sont déjà à l’entraînement` }
+  return checkCost(state.resources, trainingCost(unit, count))
+}
+
+// --- L'hôpital ---
+
+/** Les lits de l'hôpital : aucun sans hôpital, puis autant de plus que grandit la production. */
+export function hospitalBeds(state: GameState): number {
+  const level = state.levels.hospital
+  return level > 0 ? Math.floor(HOSPITAL_BEDS_BASE * levelScale(level, PRODUCTION_POWER) * (1 + techBonus(state, 'beds'))) : 0
+}
+
+/** Les lits encore libres : sans blessé qui attend, ni blessé en soins. */
+export function freeBeds(state: GameState): number {
+  const occupied = armySize(state.wounded) + (state.healing ? armySize(state.healing.troops) : 0)
+  return Math.max(0, hospitalBeds(state) - occupied)
+}
+
+/**
+ * Des troupes sont tombées : une part n'est que blessée (WOUNDED_SHARE, arrondie au-dessus) et va à
+ * l'hôpital, dans la limite de ses lits libres ; les autres meurent. Quand les lits manquent, chaque
+ * sorte de troupe en reçoit selon son nombre de blessés. Renvoie la partie, et les blessés.
+ */
+export function woundFallen(state: GameState, fallen: Army): { state: GameState; wounded: Army } {
+  const hurt = emptyArmy()
+  for (const id of UNIT_IDS) hurt[id] = Math.max(0, Math.ceil(fallen[id] * WOUNDED_SHARE - 1e-9))
+  const free = freeBeds(state)
+  const wounded = emptyArmy()
+  if (armySize(hurt) <= free) Object.assign(wounded, hurt)
+  else
+    apportion(
+      free,
+      UNIT_IDS.map((id) => hurt[id]),
+    ).forEach((count, i) => (wounded[UNIT_IDS[i]] = count))
+  if (armySize(wounded) === 0) return { state, wounded }
+  return { state: { ...state, wounded: addArmies(state.wounded, wounded) }, wounded }
+}
+
+/** Ce que coûte la guérison de ces blessés : une part de leur entraînement (HEAL_COST_SHARE), arrondie au-dessus. */
+export function healingCost(troops: Army): Partial<Resources> {
+  const cost: Partial<Resources> = {}
+  for (const id of RESOURCE_IDS) {
+    const training = UNIT_IDS.reduce((sum, unit) => sum + troops[unit] * (getUnit(unit).cost[id] ?? 0), 0)
+    if (training > 0) cost[id] = Math.ceil(training * HEAL_COST_SHARE - 1e-9)
+  }
+  return cost
+}
+
+/** Combien de temps (en millisecondes) dure leur guérison : une part de leur entraînement (HEAL_TIME_SHARE). */
+export function healingDuration(state: GameState, troops: Army): number {
+  const training = UNIT_IDS.reduce((sum, id) => sum + trainingDuration(state, getUnit(id), troops[id]), 0)
+  return Math.round(training * HEAL_TIME_SHARE)
+}
+
+export function checkHealing(state: GameState, troops: Army): Check {
+  if (state.levels.hospital === 0) return { ok: false, reason: 'Construis d’abord l’Hôpital' }
+  if (state.healing) return { ok: false, reason: 'Des blessés sont déjà en soins' }
+  if (UNIT_IDS.some((id) => !Number.isInteger(troops[id]) || troops[id] < 0)) {
+    return { ok: false, reason: 'Nombre de blessés invalide' }
+  }
+  if (armySize(troops) === 0) return { ok: false, reason: 'Choisis les blessés à soigner' }
+  if (UNIT_IDS.some((id) => troops[id] > state.wounded[id])) return { ok: false, reason: 'Tu n’as pas autant de blessés' }
+  return checkCost(state.resources, healingCost(troops))
+}
+
+// --- Les sorts de la Tour des mages ---
+
+export function getSpell(id: SpellId): SpellDef {
+  return byId(SPELLS, id)
+}
+
+/** Ce que les sorts en cours apportent, pour un type d'effet (et une ressource, pour la production). */
+export function spellBonus(state: GameState, kind: SpellEffect['kind'], resource?: ResourceId): number {
+  let total = 0
+  for (const active of state.spells) {
+    const effect = getSpell(active.spell).effect
+    if (effect.kind !== kind) continue
+    if (effect.kind === 'production' && (!resource || !effect.resources.includes(resource))) continue
+    total += 'amount' in effect ? effect.amount : 1
+  }
+  return total
+}
+
+/** Jusqu'à quand un sort cache la cité aux raids (la Brume d'oubli), ou null s'il n'y en a pas. */
+export function raidsHeldUntil(state: GameState): number | null {
+  const veils = state.spells.filter((active) => getSpell(active.spell).effect.kind === 'noRaids').map((active) => active.endsAt)
+  return veils.length > 0 ? Math.max(...veils) : null
+}
+
+export function checkCast(state: GameState, spellId: SpellId): Check {
+  const spell = getSpell(spellId)
+  const tower = state.levels.mageTower
+  if (tower === 0) return { ok: false, reason: 'Construis d’abord la Tour des mages' }
+  if (tower < spell.towerLevel) return { ok: false, reason: `Nécessite la Tour des mages niveau ${spell.towerLevel}` }
+  if (state.spells.some((active) => active.spell === spellId)) return { ok: false, reason: 'Ce sort agit déjà' }
+  const ready = state.spellsReadyAt[spellId]
+  if (ready !== undefined && state.updatedAt < ready) return { ok: false, reason: 'Ce sort se recharge' }
+  return checkPay(state, spell.cost)
+}
+
+// --- Les quêtes : une suite d'objectifs, chacun avec sa récompense ---
+
+export function getQuest(id: string): QuestDef {
+  return byId(QUESTS, id)
+}
+
+/** Où en est un objectif : la valeur atteinte, et celle à atteindre. */
+export function questProgress(state: GameState, quest: QuestDef): { current: number; target: number } {
+  const goal = quest.goal
+  switch (goal.kind) {
+    case 'building':
+      return { current: state.levels[goal.building], target: goal.level }
+    case 'troops':
+      return { current: allTroops(state)[goal.unit], target: goal.count }
+    case 'heroes':
+      return { current: state.heroes.length, target: goal.count }
+    case 'heroLevel':
+      return { current: Math.max(0, ...state.heroes.map((hero) => hero.level)), target: goal.level }
+    case 'research':
+      return { current: Object.values(state.techs).reduce((sum, level) => sum + level, 0), target: goal.levels }
+    case 'victories':
+      return { current: state.stats.victories, target: goal.count }
+    case 'bands':
+      return { current: state.stats.bandsDefeated, target: goal.count }
+    case 'gathered':
+      // Les petites quantités récoltées à chaque seconde s'additionnent avec des arrondis (379,9999…) :
+      // on ne veut ni afficher 379 pour 380, ni bloquer l'objectif à un cheveu du but.
+      return { current: Math.floor(state.stats.gathered + 1e-6), target: goal.amount }
+    case 'raids':
+      return { current: state.stats.raidsRepelled, target: goal.count }
+    case 'camps': {
+      const won = CAMP_KINDS.filter((kind) => kind.level >= goal.level).reduce(
+        (sum, kind) => sum + (state.stats.campsDefeated[kind.id] ?? 0),
+        0,
+      )
+      return { current: won, target: goal.count }
+    }
+    case 'dragonLevel':
+      return { current: dragonLevel(state), target: goal.level }
+    case 'spells':
+      return { current: state.stats.spellsCast, target: goal.count }
+    case 'tech':
+      return { current: state.techs[goal.tech], target: goal.level }
+    case 'families': {
+      // La famille qui en a le moins : il en faut autant de chacune.
+      const fewest = Math.min(...FAMILIES.map((family) => fightersOf(state, (unit) => unit.family === family)))
+      return { current: fewest, target: goal.count }
+    }
+    case 'raceTroops':
+      return { current: fightersOf(state, (unit) => unit.race === state.race), target: goal.count }
+    case 'equipped': {
+      const worn = state.heroes.map((hero) => SLOTS.filter((slot) => hero.equipment[slot.id]).length)
+      return { current: Math.max(0, ...worn), target: goal.count }
+    }
+    case 'contracts':
+      return { current: state.stats.contractsFilled, target: goal.count }
+    case 'scouted':
+      return { current: state.stats.scouted, target: goal.count }
+  }
+}
+
+/** Les quatre familles de troupes. */
+const FAMILIES: Family[] = ['warrior', 'archer', 'rider', 'mage']
+
+/** Combien de combattants (les soigneurs à part) de ces troupes, de tous rangs, dans la cité et dehors. */
+function fightersOf(state: GameState, which: (unit: UnitDef) => boolean): number {
+  const troops = allTroops(state)
+  return UNITS.filter((unit) => unit.heal === undefined && which(unit)).reduce((sum, unit) => sum + troops[unit.id], 0)
+}
+
+export function questDone(state: GameState, quest: QuestDef): boolean {
+  const { current, target } = questProgress(state, quest)
+  return current >= target
+}
+
+/** L'objectif du moment : le premier de la liste dont la récompense n'a pas été reçue (null : tout est fait). */
+export function currentQuest(state: GameState): QuestDef | null {
+  return QUESTS.find((quest) => !state.quests.includes(quest.id)) ?? null
+}
+
+export function checkClaim(state: GameState, questId: string): Check {
+  if (state.quests.includes(questId)) return { ok: false, reason: 'Récompense déjà reçue' }
+  if (currentQuest(state)?.id !== questId) return { ok: false, reason: 'Termine d’abord l’objectif en cours' }
+  if (!questDone(state, getQuest(questId))) return { ok: false, reason: 'Objectif pas encore atteint' }
+  return { ok: true }
+}
+
+// --- Les événements : défis à paliers, contrats du jour et grand assaut (le calendrier est dans events.ts) ---
+
+/** Une récompense de `hours` heures de la production de la cité, de chaque ressource. */
+export function productionReward(state: GameState, hours: number): Partial<Resources> {
+  const production = productionPerHour(state)
+  const reward: Partial<Resources> = {}
+  for (const id of RESOURCE_IDS) {
+    const amount = Math.round(production[id] * hours)
+    if (amount > 0) reward[id] = amount
+  }
+  return reward
+}
+
+/** Une récompense d'événement rejoint les réserves (et ses pierres de passage, la cité), et la liste des dernières récompenses. */
+export function grantReward(state: GameState, reward: EventReward): GameState {
+  return {
+    ...state,
+    resources: addResources(state.resources, reward.resources),
+    travelStones: state.travelStones + (reward.stones ?? 0),
+    eventRewards: [reward, ...state.eventRewards].slice(0, MAX_EVENT_REWARDS),
+  }
+}
+
+/** Les points d'un défi, gagnés à l'heure `at` : chaque palier atteint donne aussitôt sa récompense. */
+function addChallengePoints(state: GameState, challenge: ChallengeInstance, amount: number, at: number): GameState {
+  const current = state.challenges.find((c) => c.id === challenge.id) ?? { id: challenge.id, points: 0, tiers: 0 }
+  const points = current.points + amount
+  const thresholds = challenge.theme.tiers
+  const boost = challenge.festival ? FESTIVAL_REWARD_BOOST : 1
+  let tiers = current.tiers
+  let next = state
+  while (tiers < thresholds.length && points >= thresholds[tiers] - 1e-9) {
+    const resources = productionReward(next, TIER_REWARD_HOURS[tiers] * boost)
+    // Le dernier palier donne aussi une pierre de passage.
+    const stones = TIER_STONES[tiers] ?? 0
+    tiers++
+    next = grantReward(next, { kind: 'tier', challenge: challenge.id, tier: tiers, at, resources, ...(stones > 0 ? { stones } : {}) })
+  }
+  // On ne garde que les défis encore en cours.
+  const live = new Set(challengesAt(at).map((c) => c.id))
+  const others = next.challenges.filter((c) => c.id !== challenge.id && live.has(c.id))
+  return { ...next, challenges: [...others, { id: challenge.id, points, tiers }] }
+}
+
+/**
+ * Les contrats ouverts de cette sorte avancent, un à la fois : le plus ancien d'abord, et ce qui
+ * dépasse passe au suivant. Chacun rempli donne aussitôt sa récompense.
+ */
+function advanceContracts(state: GameState, activity: ActivityId, amount: number, at: number): GameState {
+  const days = openContractDays(at)
+  const goal = CONTRACT_GOALS[activity]
+  let next = state
+  let contracts = state.contracts.filter((c) => days.includes(c.day))
+  let left = amount
+  for (const day of days) {
+    if (left <= 1e-9) break
+    if (!contractsOf(day).includes(activity)) continue
+    const current = contracts.find((c) => c.day === day && c.kind === activity) ?? { day, kind: activity, progress: 0, done: false }
+    if (current.done) continue
+    const used = Math.min(left, goal - current.progress)
+    left -= used
+    const progress = current.progress + used
+    const done = progress >= goal - 1e-9
+    contracts = [...contracts.filter((c) => c !== current), { day, kind: activity, progress, done }]
+    if (done) {
+      const resources = productionReward(next, CONTRACT_REWARD_HOURS)
+      next = grantReward(next, { kind: 'contract', day, contract: activity, at, resources })
+      next = { ...next, stats: { ...next.stats, contractsFilled: next.stats.contractsFilled + 1 } }
+    }
+  }
+  return { ...next, contracts }
+}
+
+/**
+ * Le joueur a accompli quelque chose qui compte pour les événements (`amount` points de cette sorte,
+ * à l'heure `at`) : les défis en cours de ce thème, et les contrats ouverts de cette sorte, avancent.
+ */
+export function recordActivity(state: GameState, activity: ActivityId, amount: number, at: number): GameState {
+  if (!(amount > 0)) return state
+  let next = state
+  for (const challenge of challengesAt(at)) {
+    if (challenge.theme.id === activity) next = addChallengePoints(next, challenge, amount, at)
+  }
+  return advanceContracts(next, activity, amount, at)
+}
+
+/** Les points d'un défi déjà gagnés (0 si le joueur n'y a pas encore avancé). */
+export function challengeProgress(state: GameState, challenge: ChallengeInstance): ChallengeProgress {
+  return state.challenges.find((c) => c.id === challenge.id) ?? { id: challenge.id, points: 0, tiers: 0 }
+}
+
+/** Les minutes d'un travail, sans ce qui l'accélère : ce qu'il rapporte aux défis et aux contrats. */
+export function workMinutes(seconds: number): number {
+  return seconds / 60
+}
+
+// --- La guilde : ce qui, de la guilde (tenue par le serveur), change les règles de la cité ---
+
+/**
+ * Prévoit un changement de guilde à l'heure `at` (jamais avant la dernière heure de la partie) : ce
+ * qui était prévu après est oublié. Un départ efface ainsi les niveaux de recherche qui devaient venir.
+ */
+export function scheduleGuild(state: GameState, at: number, guild: GuildLink | null): GameState {
+  const when = Math.max(at, state.updatedAt)
+  const kept = state.guildChanges.filter((change) => change.at <= when)
+  return { ...state, guildChanges: [...kept, { at: when, guild }] }
+}
+
+/**
+ * Ce travail de la cité, s'il est encore en cours à l'heure `at` : son début et sa fin. `startedAt`, s'il
+ * est donné, vérifie que c'est bien le même travail (et pas un autre, commencé depuis sur ce bâtiment).
+ */
+export function workInProgress(
+  state: GameState,
+  work: HelpWork,
+  at: number,
+  startedAt?: number,
+): { startedAt: number; endsAt: number } | null {
+  const found =
+    work.kind === 'construction' ? constructionOf(state, work.building) : work.kind === 'research' ? state.research : state.healing
+  if (!found || found.endsAt <= at) return null
+  if (startedAt !== undefined && found.startedAt !== startedAt) return null
+  return { startedAt: found.startedAt, endsAt: found.endsAt }
+}
+
+/**
+ * L'aide d'un membre de la guilde, à l'heure `at` : le travail finit `cut` millisecondes plus tôt, mais
+ * jamais avant `at`. La partie peut être restée à une heure plus ancienne (le joueur aidé est absent) :
+ * avancée plus tard, elle verra le travail finir à la bonne heure.
+ */
+export function helpWork(state: GameState, work: HelpWork, at: number, cut: number): GameState {
+  if (!workInProgress(state, work, at)) return state
+  const sooner = <T extends { endsAt: number }>(item: T): T => ({ ...item, endsAt: Math.max(at, item.endsAt - cut) })
+  if (work.kind === 'construction') {
+    return { ...state, constructions: state.constructions.map((c) => (c.building === work.building ? sooner(c) : c)) }
+  }
+  if (work.kind === 'research') return { ...state, research: state.research && sooner(state.research) }
+  return { ...state, healing: state.healing && sooner(state.healing) }
+}
+
+/** Peut-on donner ces ressources (au trésor de sa guilde) ? */
+export function checkGift(state: GameState, gift: Partial<Resources>): Check {
+  if (!RESOURCE_IDS.some((id) => (gift[id] ?? 0) > 0)) return { ok: false, reason: 'Choisis ce que tu donnes' }
+  return checkPay(state, gift)
+}
+
+// --- Le niveau du dragon (son aire le borne) ---
+
+/** L'expérience totale qu'il faut au dragon pour atteindre ce niveau. */
+export function dragonXpForLevel(level: number): number {
+  let xp = 0
+  for (let l = 1; l < level; l++) xp += DRAGON_BASE_XP * DRAGON_XP_GROWTH ** (l - 1)
+  return Math.round(xp)
+}
+
+/** Le niveau du dragon : celui que lui vaut son expérience, sans dépasser son aire (0 avant sa naissance). */
+export function dragonLevel(state: GameState): number {
+  const dragon = state.dragon
+  if (!dragon || dragon.stage !== 'grown') return 0
+  let level = 1
+  while (level < DRAGON_MAX_LEVEL && dragon.xp >= dragonXpForLevel(level + 1)) level++
+  return Math.max(1, Math.min(level, state.levels.dragonRoost))
+}
+
+// --- Les Remparts et l'Entrepôt ---
+
+/** Les gardes qui veillent sur les Remparts : ils se battent à chaque siège, toujours au complet. */
+export function wallGuards(state: GameState): number {
+  return Math.floor(WALL_GUARDS_PER_LEVEL * state.levels.walls * (1 + techBonus(state, 'guards')))
+}
+
+/**
+ * Le bonus de vie des troupes qui défendent la cité, à ce niveau des Remparts : il grandit de moins
+ * en moins vite, vers WALL_HEALTH_MAX (la moitié au niveau WALL_HEALTH_HALF_LEVEL).
+ */
+export function wallHealthBonus(level: number): number {
+  return level > 0 ? (WALL_HEALTH_MAX * level) / (level + WALL_HEALTH_HALF_LEVEL) : 0
+}
+
+/**
+ * Ce que l'Entrepôt met à l'abri des pillards, pour chaque ressource (à son niveau, ou à un autre :
+ * pour montrer ce que protégera le suivant), avec l'Intendance et les Coffres-forts.
+ */
+export function protectedAmount(state: GameState, warehouseLevel = state.levels.warehouse): number {
+  return Math.floor(PROTECTED_BASE * levelScale(warehouseLevel + 1, COST_POWER) * (1 + techBonus(state, 'protected')))
+}

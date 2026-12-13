@@ -1,6 +1,6 @@
 // Les règles des guildes, communes au serveur (qui décide) et au navigateur (qui montre ce qui est
 // possible) : les rangs et leurs pouvoirs, les noms et les sigles, l'entraide, le trésor et les recherches
-// de guilde. Les nombres sont dans config.ts ; ce qui change la cité d'un membre est dans rules.ts.
+// de guilde. Les nombres sont dans config.ts ; ce qui change la cité d'un membre est dans city.ts.
 
 import {
   BUILDINGS,

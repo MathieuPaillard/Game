@@ -1,0 +1,449 @@
+// Les ordres du joueur : chacun fait d'abord passer le temps jusqu'à maintenant (advance), vérifie qu'il est possible
+// (check…), puis s'applique.
+
+import {
+  DRAGON_HATCH_COST,
+  DRAGON_HATCH_SECONDS,
+  UNIT_IDS,
+  type Army,
+  type AttributeId,
+  type BuildingId,
+  type HeroId,
+  type Point,
+  type Resources,
+  type SlotId,
+  type SpellId,
+  type TechId,
+  type UnitId,
+} from './config.ts'
+import type { Dragon, GameState, Target } from './state.ts'
+import { getArmy, getBuilding, getTech, getUnit, SECOND, updateArmy } from './basics.ts'
+import {
+  addResources,
+  checkCast,
+  checkClaim,
+  checkGift,
+  checkHealing,
+  checkResearch,
+  checkTraining,
+  checkUpgrade,
+  getQuest,
+  getSpell,
+  healingCost,
+  healingDuration,
+  researchCost,
+  researchDuration,
+  trainingCost,
+  trainingDuration,
+  upgradeCost,
+  upgradeDuration,
+} from './city.ts'
+import {
+  checkAttribute,
+  checkEquip,
+  checkHatch,
+  checkRecruit,
+  checkSalvage,
+  checkSkill,
+  checkUnequip,
+  getHero,
+  getHeroDef,
+  getItemKind,
+  noAttributes,
+  salvageValue,
+  updateHero,
+} from './heroes.ts'
+import { afterLeave, armyBattle, leave, switchTarget, targetRef } from './melee.ts'
+import { checkDismiss, checkFinish, checkMarch, checkOrder, checkTeleport, relocateCity, wakeSpawns } from './world.ts'
+import {
+  armyPosition,
+  checkPostMarch,
+  checkPostOrder,
+  checkWarMarch,
+  checkWarOrder,
+  leaving,
+  newPosting,
+  newWar,
+  type PostOrder,
+  type WarOrder,
+} from './wars.ts'
+import { checkScout, checkSpy, copyScoutTarget, scoutLeaves, type SpyOrder } from './scouts.ts'
+import { advance, settle } from './time.ts'
+
+// --- Déplacer la cité ---
+
+/** La cité se téléporte à cette place : elle y prend sa nouvelle place (relocateCity), et use une pierre de passage. */
+export function teleportCity(state: GameState, place: Point, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkTeleport(current)
+  if (!check.ok) throw new Error(check.reason)
+  return { ...relocateCity(current, place), travelStones: current.travelStones - 1 }
+}
+
+// --- Constructions ---
+
+/** Lance l'amélioration d'un bâtiment : retire son coût et ouvre le chantier. */
+export function startUpgrade(state: GameState, buildingId: BuildingId, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkUpgrade(current, buildingId)
+  if (!check.ok) throw new Error(check.reason)
+
+  const building = getBuilding(buildingId)
+  const targetLevel = current.levels[buildingId] + 1
+  return {
+    ...current,
+    resources: addResources(current.resources, upgradeCost(building, targetLevel), -1),
+    constructions: [
+      ...current.constructions,
+      { building: buildingId, targetLevel, startedAt: now, endsAt: now + upgradeDuration(current, building, targetLevel) },
+    ],
+  }
+}
+
+// --- Recherches ---
+
+/** Lance une recherche : retire son coût, le nouveau niveau s'applique à la fin. */
+export function startResearch(state: GameState, techId: TechId, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkResearch(current, techId)
+  if (!check.ok) throw new Error(check.reason)
+
+  const tech = getTech(techId)
+  const targetLevel = current.techs[techId] + 1
+  return {
+    ...current,
+    resources: addResources(current.resources, researchCost(tech, targetLevel), -1),
+    research: { tech: techId, targetLevel, startedAt: now, endsAt: now + researchDuration(tech, targetLevel) },
+  }
+}
+
+// --- Entraînement des troupes ---
+
+/** Lance un entraînement : retire son coût, les troupes arrivent à la fin. */
+export function startTraining(state: GameState, unitId: UnitId, count: number, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkTraining(current, unitId, count)
+  if (!check.ok) throw new Error(check.reason)
+
+  const unit = getUnit(unitId)
+  return {
+    ...current,
+    resources: addResources(current.resources, trainingCost(unit, count), -1),
+    trainings: [...current.trainings, { unit: unitId, count, startedAt: now, endsAt: now + trainingDuration(current, unit, count) }],
+  }
+}
+
+// --- L'hôpital ---
+
+/** Soigne des blessés : leur guérison coûte une part de leur entraînement, et ils rejoignent la garnison à la fin. */
+export function startHealing(state: GameState, troops: Army, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkHealing(current, troops)
+  if (!check.ok) throw new Error(check.reason)
+  const wounded = { ...current.wounded }
+  for (const id of UNIT_IDS) wounded[id] -= troops[id]
+  return {
+    ...current,
+    resources: addResources(current.resources, healingCost(troops), -1),
+    wounded,
+    healing: { troops: { ...troops }, startedAt: now, endsAt: now + healingDuration(current, troops) },
+  }
+}
+
+// --- Les sorts de la Tour des mages ---
+
+/** Lance un sort : il coûte du mana, et agit tout de suite, pour sa durée. */
+export function castSpell(state: GameState, spellId: SpellId, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkCast(current, spellId)
+  if (!check.ok) throw new Error(check.reason)
+  const spell = getSpell(spellId)
+  const endsAt = now + spell.durationSeconds * SECOND
+  return {
+    ...current,
+    resources: addResources(current.resources, spell.cost, -1),
+    spells: [...current.spells, { spell: spellId, endsAt }],
+    stats: { ...current.stats, spellsCast: current.stats.spellsCast + 1 },
+    // Un sort qui se recharge ne pourra être relancé qu'un moment après sa fin.
+    spellsReadyAt: spell.rechargeSeconds
+      ? { ...current.spellsReadyAt, [spellId]: endsAt + spell.rechargeSeconds * SECOND }
+      : current.spellsReadyAt,
+  }
+}
+
+// --- Les objectifs ---
+
+/** Reçoit la récompense de l'objectif atteint : l'objectif suivant devient l'objectif du moment. */
+export function claimQuest(state: GameState, questId: string, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkClaim(current, questId)
+  if (!check.ok) throw new Error(check.reason)
+  const quest = getQuest(questId)
+  // Un œuf de dragon : il attend dans la cité qu'on le couve.
+  const egg: Dragon | null =
+    quest.gift === 'dragonEgg' && current.dragon === null
+      ? { stage: 'egg', hatchAt: null, xp: 0, restUntil: null, nature: null }
+      : current.dragon
+  return {
+    ...current,
+    resources: addResources(current.resources, quest.reward),
+    travelStones: current.travelStones + (quest.stones ?? 0),
+    quests: [...current.quests, questId],
+    dragon: egg,
+  }
+}
+
+// --- La guilde : les dons au trésor ---
+
+/** Donne ces ressources de la cité, à l'heure `now` (la partie avance d'abord jusque-là). */
+export function giveResources(state: GameState, gift: Partial<Resources>, now: number): GameState {
+  const current = advance(state, now)
+  if (!checkGift(current, gift).ok) return current
+  return { ...current, resources: addResources(current.resources, gift, -1) }
+}
+
+// --- Le dragon : faire éclore son œuf ---
+
+/** On couve l'œuf dans l'Aire du dragon : il éclora dans DRAGON_HATCH_SECONDS. */
+export function hatchEgg(state: GameState, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkHatch(current)
+  if (!check.ok) throw new Error(check.reason)
+  return {
+    ...current,
+    resources: addResources(current.resources, DRAGON_HATCH_COST, -1),
+    dragon: { stage: 'hatching', hatchAt: now + DRAGON_HATCH_SECONDS * SECOND, xp: 0, restUntil: null, nature: null },
+  }
+}
+
+// --- Les héros : leurs attributs ---
+
+/** Place un point d'attribut : il compte aussitôt (pour la prochaine bataille du héros). */
+export function raiseAttribute(state: GameState, heroId: HeroId, attribute: AttributeId, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkAttribute(current, heroId, attribute)
+  if (!check.ok) throw new Error(check.reason)
+  const hero = getHero(current, heroId)!
+  return updateHero(current, { ...hero, attributes: { ...hero.attributes, [attribute]: hero.attributes[attribute] + 1 } })
+}
+
+// --- Les héros : l'équipement, le recrutement et les compétences ---
+
+/** Un héros prend un objet du coffre ; celui qu'il portait au même emplacement y retourne. */
+export function equipItem(state: GameState, itemId: number, heroId: HeroId, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkEquip(current, itemId, heroId)
+  if (!check.ok) throw new Error(check.reason)
+  const item = current.items.find((candidate) => candidate.id === itemId)!
+  const slot = getItemKind(item.kind).slot
+  const hero = getHero(current, heroId)!
+  const previous = hero.equipment[slot]
+  const items = [...current.items.filter((candidate) => candidate.id !== itemId), ...(previous ? [previous] : [])]
+  return updateHero({ ...current, items }, { ...hero, equipment: { ...hero.equipment, [slot]: item } })
+}
+
+/** Un héros rend un objet au coffre (même plein : rien ne se perd). */
+export function unequipItem(state: GameState, heroId: HeroId, slot: SlotId, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkUnequip(current, heroId, slot)
+  if (!check.ok) throw new Error(check.reason)
+  const hero = getHero(current, heroId)!
+  const { [slot]: item, ...equipment } = hero.equipment
+  return updateHero({ ...current, items: [...current.items, item!] }, { ...hero, equipment })
+}
+
+/** Fond un objet du coffre : il disparaît, et son or rejoint les réserves. */
+export function salvageItem(state: GameState, itemId: number, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkSalvage(current, itemId)
+  if (!check.ok) throw new Error(check.reason)
+  const item = current.items.find((candidate) => candidate.id === itemId)!
+  return {
+    ...current,
+    items: current.items.filter((candidate) => candidate.id !== itemId),
+    resources: addResources(current.resources, salvageValue(item)),
+  }
+}
+
+/** Recrute un héros : il arrive au niveau 1, avec un point de compétence à placer. */
+export function recruitHero(state: GameState, heroId: HeroId, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkRecruit(current, heroId)
+  if (!check.ok) throw new Error(check.reason)
+  return {
+    ...current,
+    resources: addResources(current.resources, getHeroDef(heroId).cost, -1),
+    heroes: [...current.heroes, { id: heroId, level: 1, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {} }],
+  }
+}
+
+/** Place un point de compétence : la compétence gagne un niveau, et son effet compte aussitôt. */
+export function learnSkill(state: GameState, heroId: HeroId, skillId: string, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkSkill(current, heroId, skillId)
+  if (!check.ok) throw new Error(check.reason)
+  const hero = getHero(current, heroId)!
+  return updateHero(current, { ...hero, skills: { ...hero.skills, [skillId]: (hero.skills[skillId] ?? 0) + 1 } })
+}
+
+// --- Les armées : les envoyer, leur donner des ordres ; le mode d'essai ---
+
+/** Une armée sort de la cité, avec un premier ordre : aller quelque part, attaquer ou récolter. Un héros peut la mener. */
+export function startMarch(
+  state: GameState,
+  target: Target,
+  troops: Army,
+  now: number,
+  hero: HeroId | null = null,
+  dragon = false,
+): GameState {
+  const current = advance(state, now)
+  const check = checkMarch(current, target, troops, hero, dragon)
+  if (!check.ok) throw new Error(check.reason)
+  // L'armée peut s'éloigner : bandes, gisements et camps viendront aussi autour d'elle.
+  return wakeSpawns(leaving(current, troops, hero, dragon, now, { order: { ...target } }), now)
+}
+
+/**
+ * Un nouvel ordre pour une armée dehors. Si elle se bat, elle se tourne vers un autre adversaire de sa
+ * mêlée, ou bat en retraite pour partir ailleurs.
+ */
+export function orderArmy(state: GameState, armyId: number, target: Target, now: number): GameState {
+  const advanced = advance(state, now)
+  const check = checkOrder(advanced, armyId, target)
+  if (!check.ok) throw new Error(check.reason)
+
+  // En marche sur une autre cité, elle renonce à son attaque (le serveur l'oublie) et part d'où elle est ; en garnison
+  // (ou en chemin), elle quitte son poste.
+  const marching = getArmy(advanced, armyId)
+  const current =
+    marching?.war || marching?.post
+      ? wakeSpawns(updateArmy(advanced, { ...marching, war: null, post: null, position: armyPosition(marching, now) }), now)
+      : advanced
+  const fighting = armyBattle(current, armyId)
+  const foe = fighting?.battle.foes.find((f) => f.ref === targetRef(target))
+  if (fighting && foe) return switchTarget(current, fighting.battle, fighting.ally, foe, now)
+  const next = fighting
+    ? afterLeave(leave(current, fighting.battle.id, fighting.ally.ref, now, 'retreat'), fighting.battle.id, now)
+    : current
+  const army = getArmy(next, armyId)
+  if (!army) return next
+  return updateArmy(next, { ...army, order: { ...target }, status: 'marching' })
+}
+
+/** Active ou coupe le mode d'essai. (Le serveur refuse cet ordre : il ne sert qu'aux parties sans compte.) */
+export function setTrial(state: GameState, on: boolean, now: number): GameState {
+  return { ...advance(state, now), trial: on }
+}
+
+/**
+ * Le mode d'essai, pour tester sans attendre : les chantiers, la recherche, les entraînements, les
+ * soins et l'éclosion en cours se terminent tout de suite, comme si leur heure était venue. Les sorts,
+ * les marches et les batailles, eux, suivent leur cours.
+ */
+export function finishNow(state: GameState, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkFinish(current)
+  if (!check.ok) throw new Error(check.reason)
+  const dragon = current.dragon
+  return settle(
+    {
+      ...current,
+      constructions: current.constructions.map((works) => ({ ...works, endsAt: now })),
+      trainings: current.trainings.map((training) => ({ ...training, endsAt: now })),
+      research: current.research && { ...current.research, endsAt: now },
+      healing: current.healing && { ...current.healing, endsAt: now },
+      dragon: dragon?.stage === 'hatching' ? { ...dragon, hatchAt: now } : dragon,
+    },
+    now,
+  )
+}
+
+// --- Les attaques entre joueurs, et les garnisons ---
+
+/**
+ * Une nouvelle armée sort de la cité pour marcher sur la cité d'un autre joueur, ou sur le poste d'une autre guilde
+ * (le serveur a noté l'attaque : `order`). Attaquer met fin au répit de sa propre cité, s'il durait encore.
+ */
+export function startWar(
+  state: GameState,
+  order: WarOrder,
+  troops: Army,
+  now: number,
+  hero: HeroId | null = null,
+  dragon = false,
+): GameState {
+  const current = advance(state, now)
+  const check = checkWarMarch(current, order.place, troops, hero, dragon)
+  if (!check.ok) throw new Error(check.reason)
+  const war = newWar(current, order, current.city, hero, now)
+  return { ...leaving(current, troops, hero, dragon, now, { war }), shieldUntil: 0 }
+}
+
+/** Une armée déjà dehors marche sur la cité d'un autre joueur (ou un poste), d'où elle est : elle cesse de récolter, ou quitte sa garnison. */
+export function sendToWar(state: GameState, armyId: number, order: WarOrder, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkWarOrder(current, armyId, order.place)
+  if (!check.ok) throw new Error(check.reason)
+  const army = getArmy(current, armyId)!
+  const from = armyPosition(army, now)
+  const war = newWar(current, order, from, army.hero, now)
+  return { ...updateArmy(current, { ...army, position: from, order: null, status: 'marching', post: null, war }), shieldUntil: 0 }
+}
+
+/** Une nouvelle armée sort de la cité pour tenir garnison à un poste de sa guilde (le serveur a vérifié le poste). */
+export function startPosting(
+  state: GameState,
+  order: PostOrder,
+  troops: Army,
+  now: number,
+  hero: HeroId | null = null,
+  dragon = false,
+): GameState {
+  const current = advance(state, now)
+  const check = checkPostMarch(current, order.place, troops, hero, dragon)
+  if (!check.ok) throw new Error(check.reason)
+  return leaving(current, troops, hero, dragon, now, { post: newPosting(current, order, current.city, hero, now) })
+}
+
+/** Une armée déjà dehors va tenir garnison à un poste de sa guilde, d'où elle est (elle quitte son ancien poste). */
+export function sendToPost(state: GameState, armyId: number, order: PostOrder, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkPostOrder(current, armyId, order)
+  if (!check.ok) throw new Error(check.reason)
+  const army = getArmy(current, armyId)!
+  const from = armyPosition(army, now)
+  const post = newPosting(current, order, from, army.hero, now)
+  return updateArmy(current, { ...army, position: from, order: null, status: 'marching', post })
+}
+
+// --- Les éclaireurs ---
+
+/** Un éclaireur part explorer cet endroit. */
+export function sendScout(state: GameState, place: Point, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkScout(current, place)
+  if (!check.ok) throw new Error(check.reason)
+  return scoutLeaves(current, { type: 'point' }, null, place, now)
+}
+
+/** Un éclaireur part espionner la cité d'un autre joueur, ou le poste d'une autre guilde (le serveur a noté l'espionnage). */
+export function startSpying(state: GameState, order: SpyOrder, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkSpy(current, order.place)
+  if (!check.ok) throw new Error(check.reason)
+  return scoutLeaves(current, copyScoutTarget(order.target), order.id, order.place, now)
+}
+
+// --- Renvoi de troupes ---
+
+/** Renvoie des troupes chez elles : elles quittent l'armée et ne coûtent plus d'entretien. */
+export function dismissTroops(state: GameState, troops: Army, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkDismiss(current, troops)
+  if (!check.ok) throw new Error(check.reason)
+
+  const home = { ...current.troops }
+  for (const id of UNIT_IDS) home[id] -= troops[id]
+  return { ...current, troops: home }
+}
