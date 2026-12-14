@@ -170,6 +170,7 @@ export function newGame(race: RaceId, now: number, seed = now, city: Point = sol
     reports: [],
     stats: emptyStats(),
     quests: [],
+    questFrom: emptyStats(),
     trial: false,
     challenges: [],
     contracts: [],

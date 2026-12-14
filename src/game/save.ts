@@ -361,6 +361,9 @@ export function restoreState(saved: unknown): GameState | null {
       // Avant les lieux saints, aucune compagnie de gardiens n'était vaincue.
       stats: { ...emptyStats(), ...state.stats, placeVictories: restorePlaceVictories(state.stats?.placeVictories) },
       quests: questChain(state.quests ?? []),
+      // Avant que les objectifs ne comptent depuis leur apparition, tout comptait depuis le début de la partie : une
+      // ancienne partie garde ce qu'elle avait déjà gagné pour l'objectif du moment.
+      questFrom: restoreQuestFrom(state.questFrom),
       // Avant le mode d'essai, personne ne l'avait.
       trial: state.trial ?? false,
       // Avant les événements, personne n'avait de points ni de récompense ; le premier grand assaut vient au samedi suivant.
@@ -772,6 +775,15 @@ function finite(value: unknown): boolean {
 
 function finiteOrNull(value: unknown): boolean {
   return value === null || finite(value)
+}
+
+/** Les compteurs à l'apparition de l'objectif : un nombre abîmé, ou absent, compte depuis zéro. */
+function restoreQuestFrom(value: unknown): Stats {
+  const stats = emptyStats()
+  if (!isObject(value)) return stats
+  for (const key of ['victories', 'bandsDefeated', 'gathered', 'raidsRepelled'] as const)
+    if (finite(value[key]) && (value[key] as number) >= 0) stats[key] = value[key] as number
+  return stats
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

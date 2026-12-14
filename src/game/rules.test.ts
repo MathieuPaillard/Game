@@ -27,6 +27,7 @@ import {
 } from './geography.ts'
 import { getPlace, guardianCamp, placeEffects, placeKind, placeResource } from './holy.ts'
 import { emptyFog, isExplored, reveal } from './fog.ts'
+import { restoreState } from './save.ts'
 import {
   DRAGON_BREATH_EVERY,
   DRAGON_BREATH_TARGETS,
@@ -298,6 +299,8 @@ import {
   maxConstructions,
   maxTrainingBatch,
   newGame,
+  emptyStats,
+  QUEST_COUNTED_FROM_START,
   noAttributes,
   nodeAmount,
   orderArmy,
@@ -2611,14 +2614,15 @@ function reach(game: GameState, quest: QuestDef): GameState {
       return { ...game, heroes: [newHero('ysolde', goal.level)] }
     case 'research':
       return { ...game, techs: { ...game.techs, agriculture: goal.levels } }
+    // Ceux-là comptent depuis l'apparition de l'objectif.
     case 'victories':
-      return { ...game, stats: { ...game.stats, victories: goal.count } }
+      return { ...game, stats: { ...game.stats, victories: game.questFrom.victories + goal.count } }
     case 'bands':
-      return { ...game, stats: { ...game.stats, bandsDefeated: goal.count } }
+      return { ...game, stats: { ...game.stats, bandsDefeated: game.questFrom.bandsDefeated + goal.count } }
     case 'gathered':
-      return { ...game, stats: { ...game.stats, gathered: goal.amount } }
+      return { ...game, stats: { ...game.stats, gathered: game.questFrom.gathered + goal.amount } }
     case 'raids':
-      return { ...game, stats: { ...game.stats, raidsRepelled: goal.count } }
+      return { ...game, stats: { ...game.stats, raidsRepelled: game.questFrom.raidsRepelled + goal.count } }
     case 'camps': {
       // Autant de victoires contre la première sorte de camp de ce niveau.
       const kind = CAMP_KINDS.find((def) => def.level >= goal.level)!
@@ -2711,6 +2715,31 @@ describe('les quêtes', () => {
       expect(game.travelStones, quest.id).toBe(expected)
     }
     expect(expected).toBeGreaterThan(0)
+  })
+
+  it('les victoires, les bandes, les récoltes et les raids comptent depuis l’apparition de l’objectif', () => {
+    const victory = QUESTS.find((q) => q.goal.kind === 'victories')!
+    const raids = QUESTS.find((q) => q.goal.kind === 'raids')!
+    expect(QUEST_COUNTED_FROM_START).toEqual(['victories', 'bands', 'gathered', 'raids'])
+    // Avant l'objectif « victoire », la cité a déjà gagné 4 batailles et repoussé 2 raids.
+    let game = newGame('humans', T0)
+    for (const quest of QUESTS.slice(0, QUESTS.indexOf(victory))) {
+      game = claimQuest(reach(game, quest), quest.id, T0)
+      game = { ...game, stats: { ...game.stats, victories: 4, raidsRepelled: 2 } }
+    }
+    expect(currentQuest(game)).toEqual(victory)
+    // Les victoires gagnées avant l'objectif ne comptent pas : il en faut une nouvelle.
+    expect(questProgress(game, victory).current).toBe(0)
+    const won = { ...game, stats: { ...game.stats, victories: 5 } }
+    expect(questDone(won, victory)).toBe(true)
+    // Un objectif qui ne compte pas depuis son apparition (les bâtiments, les troupes…) garde tout.
+    const castle = QUESTS.find((q) => q.id === 'castle2')!
+    expect(questProgress({ ...won, levels: { ...won.levels, castle: 2 } }, castle).current).toBe(2)
+    // Une ancienne partie, sans ces compteurs, compte depuis le début de la partie, comme avant.
+    const { questFrom: _gone, ...old } = won
+    const restored = restoreState({ ...old, quests: [...won.quests, victory.id] })
+    expect(restored?.questFrom).toEqual(emptyStats())
+    expect(questProgress({ ...restored!, stats: { ...restored!.stats, raidsRepelled: 2 } }, raids).current).toBe(2)
   })
 
   it('les victoires, les bandes vaincues et les récoltes sont comptées', () => {
