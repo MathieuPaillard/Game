@@ -77,7 +77,7 @@ Le constat de la revue :
 | Id | Proposition | Coût |
 |---|---|---|
 | M3 | **Des raids qui menacent vraiment** : chaque monstre emporte 120 ressources au lieu de 40. (Les raids grossissent déjà avec la cité, jusqu'au Château 10, puis avec les paliers.) | petit |
-| M4 | **Le rythme.** Le bois manque bien plus que le reste (scierie un peu plus forte). Les objectifs « N victoires » et « N raids » sont souvent déjà remplis quand ils apparaissent : les compter à partir de leur apparition, ou relever les seuils. | petit |
+| M4 | **Le rythme.** Le bois manque bien plus que le reste (scierie un peu plus forte). (Les objectifs « N victoires » et « N raids » comptent désormais depuis leur apparition : *fait* le 14 décembre 2026.) | petit |
 | M7 | **La famine** n'arrive jamais : une Ferme de niveau 6 nourrit 2 000 guerriers. Elle pourrait aussi retirer de la vie, pas seulement de l'attaque. Et les bonus d'attaque ne servent plus contre un adversaire déjà écrasé. | petit |
 | M8 | **Les gisements** rapportent beaucoup (trois armées qui récoltent font 2,8 fois la cité) : les faire apparaître moins souvent. | petit |
 | M9 | **Pour le multijoueur** : défendre le grand assaut avec les alliés. (La protection des débutants est faite : voir « Les attaques entre joueurs » dans `conception.md`.) | gros |

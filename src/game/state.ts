@@ -934,6 +934,11 @@ export interface GameState {
   stats: Stats
   /** Les quêtes dont la récompense a été reçue, dans l'ordre. */
   quests: string[]
+  /**
+   * Les compteurs au moment où l'objectif du moment est apparu (quand la récompense du précédent a été reçue) :
+   * « Remporte 10 batailles » compte les victoires remportées depuis, pas celles d'avant (voir QUEST_COUNTED_FROM_START).
+   */
+  questFrom: Stats
   /** Le mode d'essai : les troupes du joueur sont bien plus fortes (parties sans compte seulement). */
   trial: boolean
   /** Les défis à paliers en cours (celui de la période, et celui d'une fête) où le joueur a gagné des points. */
