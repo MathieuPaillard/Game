@@ -100,8 +100,8 @@ La maquette `maquettes/cartes-quatre-pistes.png` montre D7 à D10.
 
 | Id | Proposition | Coût |
 |---|---|---|
-| D7 | **Qui gagne ?** Une seule barre « balance des forces » au-dessus des épées, et un badge de manche différent du badge de niveau. À la fin, une bannière « Victoire ! » ou « Repli ». | petit à moyen |
-| D8 | **Les moments forts, joués une fois** : chantier terminé (éclat doré, « Niveau 4 ! »), héros qui monte de niveau, éclosion, raid repéré, récompense qui vole vers la barre des ressources. Rien ne tourne en boucle. | moyen |
+| D7 | *(La bannière « Victoire ! » ou « Repli » est faite, le 14 décembre 2026 ; reste la balance des forces.)* **Qui gagne ?** Une seule barre « balance des forces » au-dessus des épées, et un badge de manche différent du badge de niveau. À la fin, une bannière « Victoire ! » ou « Repli ». | petit à moyen |
+| D8 | *(Fait en partie le 14 décembre 2026 : une bannière pour un niveau du Château, un héros qui grandit, l'éclosion, une bataille, un chapitre de l'histoire. Reste : la récompense qui vole vers la barre.)* **Les moments forts, joués une fois** : chantier terminé (éclat doré, « Niveau 4 ! »), héros qui monte de niveau, éclosion, raid repéré, récompense qui vole vers la barre des ressources. Rien ne tourne en boucle. | moyen |
 | D9 | **Le bâtiment grandit avec son niveau**, par paliers (1–4, 5–9, 10 et plus) : socle de terre, puis de pierre, puis terrasse et bannières aux couleurs de la race. | moyen |
 | D10 | **Le jour et la nuit, puis les saisons**, par la seule palette : la nuit, fenêtres et feux de camp s'allument. | petit à moyen |
 | D12 | **Moins de rouge en tirets** aux alentours : cinq tracés rouges ont cinq sens différents. Ronde en pointillés fins, zone d'aggro pleine et dessinée sous les repères, chemin du raid en chevrons. | petit |
