@@ -189,6 +189,8 @@ export function claimQuest(state: GameState, questId: string, now: number): Game
     resources: addResources(current.resources, quest.reward),
     travelStones: current.travelStones + (quest.stones ?? 0),
     quests: [...current.quests, questId],
+    // L'objectif suivant apparaît : ses compteurs partent d'ici.
+    questFrom: { ...current.stats, campsDefeated: { ...current.stats.campsDefeated }, placeVictories: { ...current.stats.placeVictories } },
     dragon: egg,
   }
 }

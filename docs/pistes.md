@@ -77,7 +77,7 @@ Le constat de la revue :
 | Id | Proposition | Coût |
 |---|---|---|
 | M3 | **Des raids qui menacent vraiment** : chaque monstre emporte 120 ressources au lieu de 40. (Les raids grossissent déjà avec la cité, jusqu'au Château 10, puis avec les paliers.) | petit |
-| M4 | **Le rythme.** Le bois manque bien plus que le reste (scierie un peu plus forte). Les objectifs « N victoires » et « N raids » sont souvent déjà remplis quand ils apparaissent : les compter à partir de leur apparition, ou relever les seuils. | petit |
+| M4 | **Le rythme.** Le bois manque bien plus que le reste (scierie un peu plus forte). (Les objectifs « N victoires » et « N raids » comptent désormais depuis leur apparition : *fait* le 14 décembre 2026.) | petit |
 | M7 | **La famine** n'arrive jamais : une Ferme de niveau 6 nourrit 2 000 guerriers. Elle pourrait aussi retirer de la vie, pas seulement de l'attaque. Et les bonus d'attaque ne servent plus contre un adversaire déjà écrasé. | petit |
 | M8 | **Les gisements** rapportent beaucoup (trois armées qui récoltent font 2,8 fois la cité) : les faire apparaître moins souvent. | petit |
 | M9 | **Pour le multijoueur** : défendre le grand assaut avec les alliés. (La protection des débutants est faite : voir « Les attaques entre joueurs » dans `conception.md`.) | gros |
@@ -100,8 +100,8 @@ La maquette `maquettes/cartes-quatre-pistes.png` montre D7 à D10.
 
 | Id | Proposition | Coût |
 |---|---|---|
-| D7 | **Qui gagne ?** Une seule barre « balance des forces » au-dessus des épées, et un badge de manche différent du badge de niveau. À la fin, une bannière « Victoire ! » ou « Repli ». | petit à moyen |
-| D8 | **Les moments forts, joués une fois** : chantier terminé (éclat doré, « Niveau 4 ! »), héros qui monte de niveau, éclosion, raid repéré, récompense qui vole vers la barre des ressources. Rien ne tourne en boucle. | moyen |
+| D7 | *(La bannière « Victoire ! » ou « Repli » est faite, le 14 décembre 2026 ; reste la balance des forces.)* **Qui gagne ?** Une seule barre « balance des forces » au-dessus des épées, et un badge de manche différent du badge de niveau. À la fin, une bannière « Victoire ! » ou « Repli ». | petit à moyen |
+| D8 | *(Fait en partie le 14 décembre 2026 : une bannière pour un niveau du Château, un héros qui grandit, l'éclosion, une bataille, un chapitre de l'histoire. Reste : la récompense qui vole vers la barre.)* **Les moments forts, joués une fois** : chantier terminé (éclat doré, « Niveau 4 ! »), héros qui monte de niveau, éclosion, raid repéré, récompense qui vole vers la barre des ressources. Rien ne tourne en boucle. | moyen |
 | D9 | **Le bâtiment grandit avec son niveau**, par paliers (1–4, 5–9, 10 et plus) : socle de terre, puis de pierre, puis terrasse et bannières aux couleurs de la race. | moyen |
 | D10 | **Le jour et la nuit, puis les saisons**, par la seule palette : la nuit, fenêtres et feux de camp s'allument. | petit à moyen |
 | D12 | **Moins de rouge en tirets** aux alentours : cinq tracés rouges ont cinq sens différents. Ronde en pointillés fins, zone d'aggro pleine et dessinée sous les repères, chemin du raid en chevrons. | petit |

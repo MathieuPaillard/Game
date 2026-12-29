@@ -59,6 +59,7 @@ export {
   checkUpgrade,
   constructionOf,
   currentQuest,
+  QUEST_COUNTED_FROM_START,
   dragonLevel,
   dragonXpForLevel,
   freeBeds,

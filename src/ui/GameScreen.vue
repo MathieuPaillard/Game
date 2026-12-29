@@ -53,6 +53,8 @@ import HeroPanel from './HeroPanel.vue'
 import HospitalCard from './HospitalCard.vue'
 import HudWorks from './HudWorks.vue'
 import MenuPanel from './MenuPanel.vue'
+import MomentBanner from './MomentBanner.vue'
+import { momentsBetween, type Moment } from './moments'
 import NoticeBar from './NoticeBar.vue'
 import QuestBanner from './QuestBanner.vue'
 import ReportsPanel from './ReportsPanel.vue'
@@ -495,8 +497,18 @@ watch(
   (state, before) => {
     if (!before || state === before) return
     for (const news of newsBetween(before, state)) flash(news.text, news.good)
+    // Les moments forts (un nouveau niveau du Château, une victoire, un chapitre…) ont leur bannière, une à la fois.
+    // La file reste courte : trois au plus, les autres attendent le prochain moment, ou le « Bon retour ».
+    for (const moment of momentsBetween(before, state))
+      if (moments.value.length < 3 && !moments.value.some((m) => m.key === moment.key)) moments.value = [...moments.value, moment]
   },
 )
+
+/** Les moments forts qui attendent leur bannière (voir moments.ts et MomentBanner). */
+const moments = ref<Moment[]>([])
+function momentShown(key: string) {
+  moments.value = moments.value.filter((moment) => moment.key !== key)
+}
 
 // Les points dorés des boutons : quelque chose attend le joueur.
 const heroesWaiting = computed(() => props.state.heroes.some((hero) => skillPoints(hero) > 0 || attributePoints(hero) > 0))
@@ -591,6 +603,8 @@ onBeforeUnmount(() => {
             @command="command"
           />
         </KeepAlive>
+
+        <MomentBanner :queue="moments" @shown="momentShown" />
 
         <div class="hud">
           <!-- En haut à gauche : l'objectif, les alertes, et ce qui est en cours dans la cité -->

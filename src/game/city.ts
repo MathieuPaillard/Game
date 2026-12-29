@@ -50,6 +50,7 @@ import {
   type Family,
   type LineId,
   type QuestDef,
+  type QuestGoal,
   type ResourceId,
   type Resources,
   type SpellDef,
@@ -522,16 +523,18 @@ export function questProgress(state: GameState, quest: QuestDef): { current: num
       return { current: Math.max(0, ...state.heroes.map((hero) => hero.level)), target: goal.level }
     case 'research':
       return { current: Object.values(state.techs).reduce((sum, level) => sum + level, 0), target: goal.levels }
+    // Ces quatre-là comptent depuis l'apparition de l'objectif (QUEST_COUNTED_FROM_START) : sinon, « Remporte
+    // 10 batailles » était souvent déjà rempli quand il apparaissait.
     case 'victories':
-      return { current: state.stats.victories, target: goal.count }
+      return { current: state.stats.victories - state.questFrom.victories, target: goal.count }
     case 'bands':
-      return { current: state.stats.bandsDefeated, target: goal.count }
+      return { current: state.stats.bandsDefeated - state.questFrom.bandsDefeated, target: goal.count }
     case 'gathered':
       // Les petites quantités récoltées à chaque seconde s'additionnent avec des arrondis (379,9999…) :
       // on ne veut ni afficher 379 pour 380, ni bloquer l'objectif à un cheveu du but.
-      return { current: Math.floor(state.stats.gathered + 1e-6), target: goal.amount }
+      return { current: Math.floor(state.stats.gathered - state.questFrom.gathered + 1e-6), target: goal.amount }
     case 'raids':
-      return { current: state.stats.raidsRepelled, target: goal.count }
+      return { current: state.stats.raidsRepelled - state.questFrom.raidsRepelled, target: goal.count }
     case 'camps': {
       const won = CAMP_KINDS.filter((kind) => kind.level >= goal.level).reduce(
         (sum, kind) => sum + (state.stats.campsDefeated[kind.id] ?? 0),
@@ -576,6 +579,13 @@ export function questDone(state: GameState, quest: QuestDef): boolean {
   const { current, target } = questProgress(state, quest)
   return current >= target
 }
+
+/**
+ * Les sortes d'objectifs qui ne comptent que ce que le joueur accomplit après leur apparition (voir
+ * GameState.questFrom). Les autres comptent tout depuis le début : un bâtiment, une troupe, un camp vaincu, un
+ * sort ou un contrat sont des étapes qu'on ne refait pas.
+ */
+export const QUEST_COUNTED_FROM_START: QuestGoal['kind'][] = ['victories', 'bands', 'gathered', 'raids']
 
 /** L'objectif du moment : le premier de la liste dont la récompense n'a pas été reçue (null : tout est fait). */
 export function currentQuest(state: GameState): QuestDef | null {
