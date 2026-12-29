@@ -14,6 +14,7 @@ import { checkStructure, getStructure, holds, inTerritory } from '../game/territ
 import { guildServer, type MapStructure } from './api'
 import { formatDuration } from './format'
 import { useGuild } from './guild'
+import TravelStones from './TravelStones.vue'
 import CostList from './CostList.vue'
 
 const props = defineProps<{ state: GameState; now: number; place: Point; structures: MapStructure[] }>()
@@ -68,7 +69,6 @@ async function build() {
 // --- S'installer ---
 const settleable = computed(() => page.value !== null && inTerritory(props.place, own.value, props.now))
 const teleport = computed(() => checkTeleport(props.state))
-const stones = computed(() => props.state.travelStones)
 /** La cité est-elle déjà sur le territoire de sa guilde ? Une pierre ne ferait que la déplacer. */
 const settled = computed(() => inTerritory(props.state.city, own.value, props.now))
 
@@ -117,13 +117,7 @@ async function settle() {
 
     <template v-if="settleable">
       <h3 class="sub-title">Installer ta cité ici</h3>
-      <p>
-        {{ TRAVEL_STONE.icon }}
-        <template v-if="stones > 0"
-          >{{ stones }} {{ stones > 1 ? TRAVEL_STONE.plural.toLowerCase() : TRAVEL_STONE.name.toLowerCase() }}</template
-        >
-        <template v-else>Aucune {{ TRAVEL_STONE.name.toLowerCase() }} pour l’instant.</template>
-      </p>
+      <TravelStones :count="state.travelStones" />
       <p class="muted">Ta cité prend la place libre du territoire la plus proche d’ici. Tes armées doivent être rentrées.</p>
       <p v-if="settled" class="muted">Ta cité est déjà sur ce territoire : une pierre la déplacerait vers une autre place libre.</p>
       <p v-if="!teleport.ok" class="muted">{{ teleport.reason }}.</p>

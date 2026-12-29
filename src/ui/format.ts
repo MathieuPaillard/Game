@@ -68,24 +68,29 @@ function days(total: number): string {
   return hours ? `${count} j ${hours} h` : `${count} j`
 }
 
+/** Une durée découpée en heures, minutes et secondes. */
+function clockParts(total: number) {
+  return { hours: Math.floor(total / 3600), minutes: Math.floor((total % 3600) / 60), seconds: total % 60 }
+}
+
+/** Deux chiffres au moins : 5 → « 05 ». */
+const twoDigits = (value: number) => String(value).padStart(2, '0')
+
 /** Un compte à rebours court, pour les petites étiquettes : 75 000 ms → « 1:15 », 2 heures → « 2 h 00 », 3 jours → « 3 j ». */
 export function formatClock(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000))
   if (total >= 86400) return days(total)
-  const hours = Math.floor(total / 3600)
-  const minutes = Math.floor((total % 3600) / 60)
-  if (hours > 0) return `${hours} h ${String(minutes).padStart(2, '0')}`
-  return `${minutes}:${String(total % 60).padStart(2, '0')}`
+  const { hours, minutes, seconds } = clockParts(total)
+  if (hours > 0) return `${hours} h ${twoDigits(minutes)}`
+  return `${minutes}:${twoDigits(seconds)}`
 }
 
 /** 75 000 ms → « 1 min 15 s » ; les longues durées en jours et en heures : « 9 j 3 h ». */
 export function formatDuration(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000))
   if (total >= 86400) return days(total)
-  const hours = Math.floor(total / 3600)
-  const minutes = Math.floor((total % 3600) / 60)
-  const seconds = total % 60
-  if (hours > 0) return minutes ? `${hours} h ${String(minutes).padStart(2, '0')} min` : `${hours} h`
-  if (minutes > 0) return seconds ? `${minutes} min ${String(seconds).padStart(2, '0')} s` : `${minutes} min`
+  const { hours, minutes, seconds } = clockParts(total)
+  if (hours > 0) return minutes ? `${hours} h ${twoDigits(minutes)} min` : `${hours} h`
+  if (minutes > 0) return seconds ? `${minutes} min ${twoDigits(seconds)} s` : `${minutes} min`
   return `${seconds} s`
 }

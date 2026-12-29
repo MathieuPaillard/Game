@@ -182,6 +182,7 @@ export {
   warGoalText,
 } from './armies.ts'
 export {
+  cityDefenders,
   allySurvivors,
   armyBattle,
   attackersOf,

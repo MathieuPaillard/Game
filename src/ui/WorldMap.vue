@@ -27,6 +27,7 @@ import {
   routeBetween,
   sameTarget,
   scoutPosition,
+  cityDefenders,
   siegeOf,
   sightRadius,
   targetPosition,
@@ -835,7 +836,7 @@ const enemies = computed(() => [
 // Pendant un siège, les défenseurs de la cité : leur vie, et les coups qu'ils reçoivent.
 const cityFight = computed(() => {
   const siege = siegeOf(props.state)
-  const city = siege?.allies.find((ally) => ally.army === null)
+  const city = cityDefenders(siege)
   return siege && city ? fightFx(siege, city) : null
 })
 

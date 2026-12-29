@@ -69,7 +69,7 @@ import type { GuildHelp, GuildMember, GuildPage, GuildSummary } from '../src/gam
 import type { Store } from './db.ts'
 import type { Garrisons } from './garrisons.ts'
 import type { Guild, HelpRequest, Member } from './guildStore.ts'
-import { field, idParam, pointField, readJson, textField, type Env } from './http.ts'
+import { NO_GAME, field, idParam, pointField, readJson, textField, type Env } from './http.ts'
 
 const DAY = 24 * 60 * 60 * 1000
 /** Les messages envoyés avec la page de la guilde, puis à chaque nouvelle lecture. */
@@ -152,7 +152,7 @@ export function guildRoutes(
     const research = guild.research
     if (!research || research.endsAt > now) return guild
     const settled: Guild = { ...guild, techs: { ...guild.techs, [research.tech]: research.level }, research: null }
-    guilds.saveGuild(settled, guildNameKey(settled.name))
+    guilds.saveGuild(settled)
     guilds.addMessage(
       guild.id,
       null,
@@ -183,12 +183,24 @@ export function guildRoutes(
     guilds.deleteGuild(guild.id)
   }
 
-  /** Le joueur qui demande, sa place dans sa guilde, et sa guilde (à jour de ses recherches) ; ou un refus. */
-  function myGuild(c: Context<Env>, now: number): { member: Member; guild: Guild } | Response {
-    const member = guilds.memberOf(c.get('account').id)
-    const guild = member && guilds.findGuild(member.guildId)
-    if (!member || !guild) return c.json({ error: 'Tu n’es dans aucune guilde.' }, 409)
-    return { member, guild: settle(guild, now) }
+  /**
+   * Une adresse réservée aux membres d'une guilde : elle reçoit le joueur qui demande (sa place dans sa guilde), sa
+   * guilde (à jour de ses recherches), le corps de la demande et l'heure ; les autres joueurs sont refusés.
+   * `handle` renvoie sa réponse tout de suite, sans « await » : c'est ce qui garde chaque demande d'un seul bloc.
+   */
+  function memberRoute(
+    method: 'GET' | 'POST' | 'DELETE',
+    path: string,
+    handle: (c: Context<Env>, asked: { member: Member; guild: Guild; body: unknown; now: number }) => Response,
+  ) {
+    app.on(method, path, signedIn, async (c) => {
+      const body = await readJson(c)
+      const now = clock()
+      const member = guilds.memberOf(c.get('account').id)
+      const guild = member && guilds.findGuild(member.guildId)
+      if (!member || !guild) return c.json({ error: 'Tu n’es dans aucune guilde.' }, 409)
+      return handle(c, { member, guild: settle(guild, now), body, now })
+    })
   }
 
   /** Les demandes d'entrée trop anciennes sont oubliées. */
@@ -272,7 +284,7 @@ export function guildRoutes(
     if (problem) return c.json({ error: problem }, 400)
     if (guilds.memberOf(account.id)) return c.json({ error: 'Tu es déjà dans une guilde.' }, 409)
     const saved = store.loadGame(account.id)
-    if (!saved) return c.json({ error: 'Choisis d’abord ta race.' }, 409)
+    if (!saved) return c.json({ error: NO_GAME }, 409)
     const game = advance(saved, now)
     if (game.levels.castle < GUILD_CASTLE_LEVEL) {
       return c.json({ error: `Il faut le Château niveau ${GUILD_CASTLE_LEVEL} pour fonder une guilde.` }, 409)
@@ -322,12 +334,7 @@ export function guildRoutes(
     return c.body(null, 204)
   })
 
-  app.post('/api/guild/requests/:account', signedIn, async (c) => {
-    const body = await readJson(c)
-    const now = clock()
-    const mine = myGuild(c, now)
-    if (mine instanceof Response) return mine
-    const { member, guild } = mine
+  memberRoute('POST', '/api/guild/requests/:account', (c, { member, guild, body, now }) => {
     if (!can(member.rank, 'accept'))
       return c.json({ error: 'Seuls les Chevaliers, les Sénéchaux et le Suzerain répondent aux demandes.' }, 403)
     forgetOldRequests(now)
@@ -347,11 +354,7 @@ export function guildRoutes(
     return c.json({ now })
   })
 
-  app.post('/api/guild/leave', signedIn, (c) => {
-    const now = clock()
-    const mine = myGuild(c, now)
-    if (mine instanceof Response) return mine
-    const { member, guild } = mine
+  memberRoute('POST', '/api/guild/leave', (c, { member, guild, now }) => {
     if (member.rank === 'suzerain') {
       if (guilds.countMembers(guild.id) > 1) {
         return c.json({ error: 'Transmets d’abord ton titre de Suzerain à un autre membre.' }, 409)
@@ -366,12 +369,7 @@ export function guildRoutes(
 
   // --- Les rangs, l'exclusion, les réglages ---
 
-  app.post('/api/guild/members/:account', signedIn, async (c) => {
-    const body = await readJson(c)
-    const now = clock()
-    const mine = myGuild(c, now)
-    if (mine instanceof Response) return mine
-    const { member, guild } = mine
+  memberRoute('POST', '/api/guild/members/:account', (c, { member, guild, body, now }) => {
     const rank = field(body, 'rank')
     if (!isRank(rank)) return c.json({ error: 'Ce rang n’existe pas.' }, 400)
     const target = guilds.memberOf(idParam(c.req.param('account')) ?? 0)
@@ -392,11 +390,7 @@ export function guildRoutes(
     return c.json({ now })
   })
 
-  app.delete('/api/guild/members/:account', signedIn, (c) => {
-    const now = clock()
-    const mine = myGuild(c, now)
-    if (mine instanceof Response) return mine
-    const { member, guild } = mine
+  memberRoute('DELETE', '/api/guild/members/:account', (c, { member, guild, now }) => {
     const target = guilds.memberOf(idParam(c.req.param('account')) ?? 0)
     if (!target || target.guildId !== guild.id) return c.json({ error: 'Ce joueur n’est pas dans ta guilde.' }, 404)
     const problem = checkExclusion(member.rank, target.rank)
@@ -406,12 +400,7 @@ export function guildRoutes(
     return c.json({ now })
   })
 
-  app.post('/api/guild/settings', signedIn, async (c) => {
-    const body = await readJson(c)
-    const now = clock()
-    const mine = myGuild(c, now)
-    if (mine instanceof Response) return mine
-    const { member, guild } = mine
+  memberRoute('POST', '/api/guild/settings', (c, { member, guild, body, now }) => {
     const asked = (key: string) => field(body, key) !== undefined
     if (['name', 'tag', 'emblem', 'open'].some(asked) && !can(member.rank, 'settings')) {
       return c.json({ error: 'Seul le Suzerain change le nom, le sigle, le blason et l’ouverture de la guilde.' }, 403)
@@ -451,16 +440,12 @@ export function guildRoutes(
       const problem = checkDescription(next.description)
       if (problem) return c.json({ error: problem }, 400)
     }
-    guilds.saveGuild(next, guildNameKey(next.name))
+    guilds.saveGuild(next)
     for (const text of news) guilds.addMessage(guild.id, null, `${text} (${member.name})`, now)
     return c.json({ now })
   })
 
-  app.delete('/api/guild', signedIn, (c) => {
-    const now = clock()
-    const mine = myGuild(c, now)
-    if (mine instanceof Response) return mine
-    const { member, guild } = mine
+  memberRoute('DELETE', '/api/guild', (c, { member, guild, now }) => {
     if (!can(member.rank, 'dissolve')) return c.json({ error: 'Seul le Suzerain peut dissoudre la guilde.' }, 403)
     dissolve(guild, now)
     return c.json({ ...gameOf(member.accountId), now })
@@ -470,20 +455,12 @@ export function guildRoutes(
 
   const lastMessage = new Map<number, number>()
 
-  app.get('/api/guild/messages', signedIn, (c) => {
-    const now = clock()
-    const mine = myGuild(c, now)
-    if (mine instanceof Response) return mine
+  memberRoute('GET', '/api/guild/messages', (c, { guild, now }) => {
     const after = Number(c.req.query('after') ?? 0)
-    return c.json({ messages: guilds.messagesAfter(mine.guild.id, Number.isSafeInteger(after) ? after : 0, MESSAGES_SENT), now })
+    return c.json({ messages: guilds.messagesAfter(guild.id, Number.isSafeInteger(after) ? after : 0, MESSAGES_SENT), now })
   })
 
-  app.post('/api/guild/messages', signedIn, async (c) => {
-    const body = await readJson(c)
-    const now = clock()
-    const mine = myGuild(c, now)
-    if (mine instanceof Response) return mine
-    const { member, guild } = mine
+  memberRoute('POST', '/api/guild/messages', (c, { member, guild, body, now }) => {
     const text = cleanText(textField(body, 'text'))
     const problem = checkMessage(text)
     if (problem) return c.json({ error: problem }, 400)
@@ -498,12 +475,7 @@ export function guildRoutes(
 
   // --- L'entraide ---
 
-  app.post('/api/guild/helps', signedIn, async (c) => {
-    const body = await readJson(c)
-    const now = clock()
-    const mine = myGuild(c, now)
-    if (mine instanceof Response) return mine
-    const { member, guild } = mine
+  memberRoute('POST', '/api/guild/helps', (c, { member, guild, body, now }) => {
     const work = parseHelpWork(field(body, 'work'))
     if (!work) return c.json({ error: 'Ce travail n’existe pas.' }, 400)
     const game = store.loadGame(member.accountId)
@@ -519,11 +491,7 @@ export function guildRoutes(
     return c.json({ id, now }, 201)
   })
 
-  app.post('/api/guild/helps/:id', signedIn, (c) => {
-    const now = clock()
-    const mine = myGuild(c, now)
-    if (mine instanceof Response) return mine
-    const { member, guild } = mine
+  memberRoute('POST', '/api/guild/helps/:id', (c, { member, guild, now }) => {
     const help = guilds.findHelp(idParam(c.req.param('id')) ?? 0)
     if (!help || help.guildId !== guild.id) return c.json({ error: 'Cette demande d’aide n’existe plus.' }, 404)
     const problem = giveHelp(help, member.accountId, maxHelps(guild.techs, help.hallHelps), now)
@@ -532,11 +500,7 @@ export function guildRoutes(
   })
 
   /** Aider toutes les demandes qu'on peut encore aider, d'un coup. */
-  app.post('/api/guild/help-all', signedIn, (c) => {
-    const now = clock()
-    const mine = myGuild(c, now)
-    if (mine instanceof Response) return mine
-    const { member, guild } = mine
+  memberRoute('POST', '/api/guild/help-all', (c, { member, guild, now }) => {
     let helped = 0
     for (const help of guilds.helpsFor(guild.id, now)) {
       const max = maxHelps(guild.techs, help.hallHelps)
@@ -548,32 +512,22 @@ export function guildRoutes(
 
   // --- Le trésor et les recherches de guilde ---
 
-  app.post('/api/guild/treasury', signedIn, async (c) => {
-    const body = await readJson(c)
-    const now = clock()
-    const mine = myGuild(c, now)
-    if (mine instanceof Response) return mine
-    const { member, guild } = mine
+  memberRoute('POST', '/api/guild/treasury', (c, { member, guild, body, now }) => {
     const gift = parseGift(field(body, 'resources'))
     if (!gift) return c.json({ error: 'Ce don n’est pas valable.' }, 400)
     const saved = store.loadGame(member.accountId)
-    if (!saved) return c.json({ error: 'Choisis d’abord ta race.' }, 409)
+    if (!saved) return c.json({ error: NO_GAME }, 409)
     const game = advance(saved, now)
     const check = checkGift(game, gift)
     if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
     const next = giveResources(game, gift, now)
     store.saveGame(member.accountId, next, now)
-    guilds.saveGuild({ ...guild, treasury: addResources(guild.treasury, gift) }, guildNameKey(guild.name))
+    guilds.saveGuild({ ...guild, treasury: addResources(guild.treasury, gift) })
     guilds.addDonated(member.accountId, giftTotal(gift))
     return c.json({ game: next, now })
   })
 
-  app.post('/api/guild/research', signedIn, async (c) => {
-    const body = await readJson(c)
-    const now = clock()
-    const mine = myGuild(c, now)
-    if (mine instanceof Response) return mine
-    const { member, guild } = mine
+  memberRoute('POST', '/api/guild/research', (c, { member, guild, body, now }) => {
     if (!can(member.rank, 'research')) {
       return c.json({ error: 'Seuls les Sénéchaux et le Suzerain lancent les recherches de guilde.' }, 403)
     }
@@ -583,7 +537,7 @@ export function guildRoutes(
     if (problem) return c.json({ error: problem }, 409)
     const level = (guild.techs[tech] ?? 0) + 1
     const research = { tech, level, startedAt: now, endsAt: now + guildTechDuration(level) }
-    guilds.saveGuild({ ...guild, treasury: addResources(guild.treasury, guildTechCost(level), -1), research }, guildNameKey(guild.name))
+    guilds.saveGuild({ ...guild, treasury: addResources(guild.treasury, guildTechCost(level), -1), research })
     // Chaque cité de la guilde saura, dès maintenant, à quelle heure ce niveau comptera pour elle.
     const link = guildLink({ ...guild.techs, [tech]: level }, store.holy.placesOf(guild.id))
     for (const other of guilds.members(guild.id)) {
@@ -595,12 +549,7 @@ export function guildRoutes(
 
   // --- Le territoire : le fort, les tours, et la téléportation des cités ---
 
-  app.post('/api/guild/structures', signedIn, async (c) => {
-    const body = await readJson(c)
-    const now = clock()
-    const mine = myGuild(c, now)
-    if (mine instanceof Response) return mine
-    const { member, guild } = mine
+  memberRoute('POST', '/api/guild/structures', (c, { member, guild, body, now }) => {
     if (!can(member.rank, 'build')) return c.json({ error: 'Seuls les Sénéchaux et le Suzerain bâtissent le territoire.' }, 403)
     const kind = field(body, 'kind')
     const place = pointField(body, MAP_SIZE)
@@ -614,17 +563,13 @@ export function guildRoutes(
     const others = guilds.structuresNear(place, def.radius + MAX_STRUCTURE_RADIUS).filter((other) => other.guild !== guild.id)
     const problem = checkStructure(kind, place, guilds.structuresOf(guild.id), others, guild.treasury, now)
     if (problem) return c.json({ error: problem }, 409)
-    guilds.saveGuild({ ...guild, treasury: addResources(guild.treasury, def.cost, -1) }, guildNameKey(guild.name))
+    guilds.saveGuild({ ...guild, treasury: addResources(guild.treasury, def.cost, -1) })
     const id = guilds.addStructure(guild.id, kind, place, now, now + def.buildSeconds * 1000)
     guilds.addMessage(guild.id, null, `${member.name} met en chantier : ${def.name}.`, now)
     return c.json({ id, now }, 201)
   })
 
-  app.delete('/api/guild/structures/:id', signedIn, (c) => {
-    const now = clock()
-    const mine = myGuild(c, now)
-    if (mine instanceof Response) return mine
-    const { member, guild } = mine
+  memberRoute('DELETE', '/api/guild/structures/:id', (c, { member, guild, now }) => {
     if (!can(member.rank, 'build')) return c.json({ error: 'Seuls les Sénéchaux et le Suzerain démolissent le territoire.' }, 403)
     const structure = guilds.findStructure(idParam(c.req.param('id')) ?? 0)
     if (!structure || structure.guild !== guild.id) return c.json({ error: 'Ce bâtiment n’existe plus.' }, 404)
@@ -641,16 +586,11 @@ export function guildRoutes(
     return c.json({ now })
   })
 
-  app.post('/api/guild/teleport', signedIn, async (c) => {
-    const body = await readJson(c)
-    const now = clock()
-    const mine = myGuild(c, now)
-    if (mine instanceof Response) return mine
-    const { member, guild } = mine
+  memberRoute('POST', '/api/guild/teleport', (c, { member, guild, body, now }) => {
     const target = pointField(body, MAP_SIZE)
     if (!target) return c.json({ error: 'Cet endroit n’est pas sur la carte.' }, 400)
     const saved = store.loadGame(member.accountId)
-    if (!saved) return c.json({ error: 'Choisis d’abord ta race.' }, 409)
+    if (!saved) return c.json({ error: NO_GAME }, 409)
     const game = advance(saved, now)
     const check = checkTeleport(game)
     if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)

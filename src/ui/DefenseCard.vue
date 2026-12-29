@@ -7,6 +7,7 @@ import {
   foeSurvivors,
   protectedAmount,
   raidsHeldUntil,
+  cityDefenders,
   siegeOf,
   spellBonus,
   wallGuards,
@@ -36,7 +37,7 @@ const woundedPercent = Math.round(WOUNDED_SHARE * 100)
 // venues aider la cité, qui se battent aussi).
 const siege = computed(() => {
   const battle = siegeOf(props.state)
-  const city = battle?.allies.find((ally) => ally.army === null)
+  const city = cityDefenders(battle)
   if (!battle || !city) return null
   const { troops, guards: guardsLeft } = allySurvivors(city)
   return {

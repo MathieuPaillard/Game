@@ -48,7 +48,7 @@ import { fortSheltered, fortStrike } from '../src/game/territory.ts'
 import { of, playerName, plural } from '../src/game/words.ts'
 import type { Account, Store } from './db.ts'
 import type { Garrisons, KnownPost } from './garrisons.ts'
-import { readJson, type Env, type GameRoutes, type Refusal } from './http.ts'
+import { NO_GAME, readJson, type Env, type GameRoutes, type Refusal } from './http.ts'
 import type { War } from './warStore.ts'
 
 /** Le poste d'une guilde, vu de ses membres : « notre tour », « notre fort », « notre garnison de … ». */
@@ -328,7 +328,7 @@ export function warRoutes(
     // Lire les parties, envoyer l'armée et tout enregistrer se fait d'un seul bloc, sans « await ».
     const now = tick()
     const game = loadGame(account)
-    if (!game) return c.json({ error: 'Choisis d’abord ta race.' }, 409)
+    if (!game) return c.json({ error: NO_GAME }, 409)
     const current = advance(game, now)
     const aim = 'post' in request ? postAim(account, request.post, now) : cityAim(account, request.target, now)
     if ('error' in aim) return c.json({ error: aim.error }, aim.status)

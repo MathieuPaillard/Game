@@ -82,11 +82,11 @@ import {
   bandPosition,
   bandTierLevel,
   campGrowth,
-  loopLength,
   nodeLevelAt,
   nodeResource,
   patrolDistance,
   patrolLoop,
+  patrolOf,
   updateBand,
 } from './monsters.ts'
 import { checkDragon, getHero, getHeroDef, heroArmy } from './heroes.ts'
@@ -966,7 +966,7 @@ export function spawnBand(state: GameState, at: number): GameState {
     }
     const band: Band = {
       ...newBand(current.nextId, kind, level, home, bandMonsters(kind, level), bandGrowth(current), at),
-      phase: values[3] * loopLength(patrolLoop(home)),
+      phase: values[3] * patrolOf(home).length,
       direction: values[4] < 0.5 ? 1 : -1,
       invasion: invader,
     }

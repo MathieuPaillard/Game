@@ -1667,6 +1667,11 @@ export function siegeOf(state: GameState): Battle | undefined {
   return state.battles.find((battle) => battle.allies.some((ally) => ally.ref === CITY_REF))
 }
 
+/** Les défenseurs de la cité dans cette bataille (les autres alliés sont des armées venues les aider), s'il y en a. */
+export function cityDefenders(battle: Battle | undefined): AllyFighter | undefined {
+  return battle?.allies.find((ally) => ally.army === null)
+}
+
 /** Ce qu'un raid victorieux emporte : une part de ce que le Château ne protège pas, dans la limite de ce que portent les monstres. */
 export function plunderOf(state: GameState, monsters: Monsters): Partial<Resources> {
   const safe = protectedAmount(state)

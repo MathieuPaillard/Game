@@ -16,7 +16,6 @@ import {
   type Resources,
 } from '../game/config'
 import {
-  armySize,
   bandBattle,
   bandFoe,
   bandFighting,
@@ -39,7 +38,6 @@ import {
   fullBand,
   getCamp,
   getCampKind,
-  getHeroDef,
   getMonster,
   getNode,
   getUnit,
@@ -64,6 +62,7 @@ import type { HolyView } from './api'
 import ArmySender from './ArmySender.vue'
 import PostedArmies from './PostedArmies.vue'
 import SpySection from './SpySection.vue'
+import FieldArmies from './FieldArmies.vue'
 import NewArmyPicks from './NewArmyPicks.vue'
 import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration } from './format'
@@ -71,7 +70,7 @@ import { holyOf, ownProgress, placeBonusText } from './holy'
 import { useNewArmy } from './newArmy'
 import { monsterMana, tired } from './mana'
 import { statLines, traitLines } from './stats'
-import { STATUS_ICONS, armyStatusText, bandName } from './world'
+import { bandName } from './world'
 
 // La fiche d'une cible : un camp, une bande de monstres (ou un raid en marche vers la cité), un gisement, ou
 // les gardiens d'un lieu saint. On y compose une nouvelle armée, qui part aussitôt de la cité, ou on y envoie
@@ -316,17 +315,7 @@ function assaultGarrison(request: ArmyRequest) {
 
 // --- Les armées déjà dehors : un geste suffit pour les envoyer ici ---
 
-const fieldArmies = computed(() =>
-  props.state.armies
-    .filter((army) => army.status !== 'fighting')
-    .map((army) => ({
-      id: army.id,
-      icon: STATUS_ICONS[army.status],
-      hero: army.hero === null ? null : getHeroDef(army.hero).icon,
-      size: armySize(army.troops),
-      status: armyStatusText(props.state, army),
-    })),
-)
+const fieldArmies = computed(() => props.state.armies.filter((army) => army.status !== 'fighting'))
 </script>
 
 <template>
@@ -514,19 +503,7 @@ const fieldArmies = computed(() =>
         passer.
       </p>
 
-      <section v-if="fieldArmies.length" class="field-armies" aria-labelledby="field-title">
-        <h3 id="field-title" class="sub-title">Envoyer une armée déjà dehors</h3>
-        <ul class="chips">
-          <li v-for="army in fieldArmies" :key="army.id">
-            <button type="button" class="chip" @click="emit('order', army.id)">
-              <span aria-hidden="true">{{ army.icon }}</span>
-              <span v-if="army.hero" aria-hidden="true">{{ army.hero }}</span>
-              {{ army.size }}
-              <span class="chip-tag">{{ army.status }}</span>
-            </button>
-          </li>
-        </ul>
-      </section>
+      <FieldArmies :state="state" :armies="fieldArmies" title-id="field-title" @send="emit('order', $event)" />
 
       <form v-if="!blocked" :id="`send-${info.key}`" class="send" @submit.prevent="send">
         <h3 class="sub-title">Nouvelle armée, depuis la cité</h3>
@@ -664,7 +641,6 @@ const fieldArmies = computed(() =>
   font: 700 1rem/1.2 var(--font-body);
 }
 
-.field-armies,
 .send {
   display: flex;
   flex-direction: column;

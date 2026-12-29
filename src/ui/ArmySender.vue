@@ -6,12 +6,12 @@
 import { computed } from 'vue'
 import type { ArmyRequest } from '../game/actions'
 import type { Army, HeroId, Point } from '../game/config'
-import { armySize, getHeroDef, marchDuration, type Check, type GameState } from '../game/rules'
+import { marchDuration, type Check, type GameState } from '../game/rules'
 import { agree } from '../game/words'
+import FieldArmies from './FieldArmies.vue'
 import NewArmyPicks from './NewArmyPicks.vue'
 import { formatAmount, formatDuration } from './format'
 import { useNewArmy } from './newArmy'
-import { STATUS_ICONS, armyStatusText } from './world'
 
 const props = defineProps<{
   state: GameState
@@ -30,18 +30,7 @@ const emit = defineEmits<{ send: [request: ArmyRequest] }>()
 
 // --- Les armées déjà dehors : un geste suffit pour les y envoyer ---
 
-const fieldArmies = computed(() =>
-  props.state.armies
-    .filter((army) => army.war === null && army.status !== 'fighting')
-    .map((army) => ({
-      id: army.id,
-      icon: army.post ? '🛡️' : STATUS_ICONS[army.status],
-      hero: army.hero === null ? null : getHeroDef(army.hero).icon,
-      size: armySize(army.troops),
-      status: armyStatusText(props.state, army),
-      ok: props.checkArmy(army.id).ok,
-    })),
-)
+const fieldArmies = computed(() => props.state.armies.filter((army) => army.war === null && army.status !== 'fighting'))
 
 // --- La nouvelle armée : toutes les troupes de la cité, et un héros libre à sa tête ---
 
@@ -57,19 +46,13 @@ function send() {
 </script>
 
 <template>
-  <section v-if="fieldArmies.length" class="field-armies" :aria-labelledby="`${formId}-field`">
-    <h3 :id="`${formId}-field`" class="sub-title">Envoyer une armée déjà dehors</h3>
-    <ul class="chips">
-      <li v-for="army in fieldArmies" :key="army.id">
-        <button type="button" class="chip" :disabled="!army.ok" @click="emit('send', { army: army.id })">
-          <span aria-hidden="true">{{ army.icon }}</span>
-          <span v-if="army.hero" aria-hidden="true">{{ army.hero }}</span>
-          {{ army.size }}
-          <span class="chip-tag">{{ army.status }}</span>
-        </button>
-      </li>
-    </ul>
-  </section>
+  <FieldArmies
+    :state="state"
+    :armies="fieldArmies"
+    :title-id="`${formId}-field`"
+    :allowed="(army) => checkArmy(army).ok"
+    @send="emit('send', { army: $event })"
+  />
 
   <form v-if="newArmy.available.length" :id="formId" class="send" @submit.prevent="send">
     <h3 class="sub-title">Nouvelle armée, depuis la cité · {{ formatDuration(march) }} de marche</h3>
@@ -91,7 +74,6 @@ function send() {
   font: 700 1rem/1.2 var(--font-body);
 }
 
-.field-armies,
 .send {
   display: flex;
   flex-direction: column;

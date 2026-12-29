@@ -23,6 +23,7 @@ export interface StructureMark {
 
 <script setup lang="ts">
 import { plural } from '../game/words'
+import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import { formatClock } from './format'
 import type { Lod } from './maps'
@@ -35,17 +36,13 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
 </script>
 
 <template>
-  <g
+  <MapButton
     class="spot structure"
     :class="{ selected: spot.selected, allied: spot.allied, building: spot.building }"
     :transform="`translate(${spot.x} ${spot.y})`"
-    role="button"
-    tabindex="0"
     :aria-label="`${spot.name}, de la guilde ${spot.guildName}${spot.building ? ', en chantier' : ''}${spot.garrison ? `, gardé par ${plural(spot.garrison, 'armée')}` : ''}`"
     :aria-pressed="spot.selected"
-    @click.stop="emit('select', { kind: 'structure', id: spot.key })"
-    @keydown.enter.prevent="emit('select', { kind: 'structure', id: spot.key })"
-    @keydown.space.prevent="emit('select', { kind: 'structure', id: spot.key })"
+    @press="emit('select', { kind: 'structure', id: spot.key })"
   >
     <ellipse class="spot-base structure-base" :rx="spot.fort ? 56 : 40" :ry="spot.fort ? 21 : 15" :cy="spot.fort ? 30 : 22" />
     <ellipse class="spot-ring" :rx="spot.fort ? 68 : 50" :ry="spot.fort ? 28 : 21" :cy="spot.fort ? 30 : 22" />
@@ -63,7 +60,7 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
       </text>
       <text v-if="spot.building" class="map-sublabel" :y="spot.fort ? 88 : 74">🔨 {{ formatClock(spot.left) }}</text>
     </template>
-  </g>
+  </MapButton>
 </template>
 
 <style scoped>

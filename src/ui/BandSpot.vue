@@ -44,6 +44,7 @@ export interface BandMark {
 
 <script setup lang="ts">
 import HealthBar from './HealthBar.vue'
+import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import { formatShort } from './format'
 import type { Lod } from './maps'
@@ -56,18 +57,14 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
 </script>
 
 <template>
-  <g
+  <MapButton
     class="mover spot band"
     :class="{ selected: band.selected, raid: band.raid }"
     :style="{ transform: `translate(${band.x}px, ${band.y}px)` }"
-    role="button"
-    tabindex="0"
     :aria-label="band.label"
     :aria-pressed="band.selected"
     :data-target="JSON.stringify(band.target)"
-    @click.stop="emit('select', { kind: 'target', target: band.target })"
-    @keydown.enter.prevent="emit('select', { kind: 'target', target: band.target })"
-    @keydown.space.prevent="emit('select', { kind: 'target', target: band.target })"
+    @press="emit('select', { kind: 'target', target: band.target })"
   >
     <!-- De loin, un raid (et tout ce qu'on voit encore de très loin) garde sa taille à l'écran -->
     <g :class="{ 'far-scale steady': band.raid || lod === 'far' }">
@@ -127,7 +124,7 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
         <MapEmoji v-if="band.fight.chilled" class="emoji" icon="❄️" :size="20" :x="30" :y="-34" />
       </template>
     </g>
-  </g>
+  </MapButton>
 </template>
 
 <style scoped>

@@ -28,7 +28,7 @@ import {
 } from '../src/game/rules.ts'
 import type { Account, Store } from './db.ts'
 import type { GarrisonRow } from './garrisonStore.ts'
-import { readJson, type Env, type GameRoutes } from './http.ts'
+import { NO_GAME, readJson, type Env, type GameRoutes } from './http.ts'
 
 /** Un poste tel que le serveur le connaît maintenant : le poste, sa place, et la guilde qui le tient (null : personne). */
 export interface KnownPost {
@@ -170,7 +170,7 @@ export function garrisonRoutes(app: Hono<Env>, { store, garrisons, tick, signedI
     // Lire la partie, envoyer l'armée et tout enregistrer se fait d'un seul bloc, sans « await ».
     const now = tick()
     const game = loadGame(account)
-    if (!game) return c.json({ error: 'Choisis d’abord ta race.' }, 409)
+    if (!game) return c.json({ error: NO_GAME }, 409)
     const member = store.guilds.memberOf(account.id)
     if (!member) return c.json({ error: 'Rejoins d’abord une guilde : on ne tient garnison qu’à ses postes.' }, 409)
     const known = garrisons.resolve(request.post)

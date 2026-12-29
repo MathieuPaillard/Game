@@ -48,6 +48,7 @@ import {
   type BuildingDef,
   type BuildingId,
   type Family,
+  type GuildTechDef,
   type LineId,
   type QuestDef,
   type QuestGoal,
@@ -133,19 +134,19 @@ export function productionPerHour(state: GameState): Resources {
 /** Toutes les troupes du joueur : celles de la cité et celles qui sont dehors. */
 export function allTroops(state: GameState): Army {
   const all = { ...state.troops }
-  for (const army of state.armies) {
-    for (const id of UNIT_IDS) all[id] += army.troops[id]
-  }
+  for (const id of UNIT_IDS) all[id] = troopCount(state, id)
   return all
 }
 
-function armyUpkeep(army: Army): number {
-  return UNIT_IDS.reduce((sum, id) => sum + army[id] * getUnit(id).upkeepPerHour, 0)
+/** Combien de troupes de cette sorte a le joueur, dans la cité et dehors. */
+function troopCount(state: GameState, id: UnitId): number {
+  return state.armies.reduce((sum, army) => sum + army.troops[id], state.troops[id])
 }
 
 /** Nourriture mangée chaque heure par les troupes (dans la cité comme en campagne) et par le dragon. */
 export function upkeepPerHour(state: GameState): number {
-  return armyUpkeep(allTroops(state)) + DRAGON_UPKEEP_PER_LEVEL * dragonLevel(state)
+  const troops = UNITS.reduce((sum, unit) => sum + troopCount(state, unit.id) * unit.upkeepPerHour, 0)
+  return troops + DRAGON_UPKEEP_PER_LEVEL * dragonLevel(state)
 }
 
 /** Ce que la cité gagne vraiment chaque heure : la production, moins l'entretien des troupes. */
@@ -250,6 +251,18 @@ export function checkUpgrade(state: GameState, buildingId: BuildingId): Check {
 
 // --- Recherches ---
 
+/** Un effet d'une recherche de l'Académie ou de la guilde, ou d'un lieu saint. */
+type AnyEffect = TechEffect | GuildTechDef['effect']
+
+/** Un effet qui s'additionne : tous, sauf l'ouverture d'un rang. */
+type BonusEffect = Exclude<AnyEffect, { kind: 'rank' }>
+
+/** Cet effet est-il du genre demandé ? Pour la production, il faut aussi qu'il porte sur cette ressource. */
+function gives(effect: AnyEffect, kind: TechEffect['kind'], resource?: ResourceId): effect is BonusEffect {
+  if (effect.kind !== kind || effect.kind === 'rank') return false
+  return effect.kind !== 'production' || (resource !== undefined && effect.resources.includes(resource))
+}
+
 /**
  * Bonus total apporté par les recherches pour un type d'effet : 0.15 = +15 %,
  * ou un nombre d'armées supplémentaires. Pour la production, on précise la ressource.
@@ -257,30 +270,20 @@ export function checkUpgrade(state: GameState, buildingId: BuildingId): Check {
 export function techBonus(state: GameState, kind: TechEffect['kind'], resource?: ResourceId): number {
   let total = 0
   for (const tech of TECHS) {
-    const effect = tech.effect
-    if (effect.kind !== kind || effect.kind === 'rank') continue
-    if (effect.kind === 'production' && (!resource || !effect.resources.includes(resource))) continue
-    total += effect.perLevel * state.techs[tech.id]
+    if (gives(tech.effect, kind, resource)) total += tech.effect.perLevel * state.techs[tech.id]
   }
   // Les recherches de la guilde comptent comme celles de l'Académie, renforcées par la Maison de la guilde.
   const guild = state.guild
   if (guild) {
     const boost = guildHallBoost(state)
     for (const tech of GUILD_TECHS) {
-      const effect = tech.effect
-      if (effect.kind !== kind || effect.kind === 'rank') continue
-      if (effect.kind === 'production' && (!resource || !effect.resources.includes(resource))) continue
-      total += effect.perLevel * (guild.techs[tech.id] ?? 0) * boost
+      if (gives(tech.effect, kind, resource)) total += tech.effect.perLevel * (guild.techs[tech.id] ?? 0) * boost
     }
     // Les lieux saints que tient la guilde : leurs avantages s'additionnent.
     for (const id of guild.places ?? []) {
       const place = getPlace(id)
       if (!place) continue
-      for (const effect of placeEffects(place)) {
-        if (effect.kind !== kind || effect.kind === 'rank') continue
-        if (effect.kind === 'production' && (!resource || !effect.resources.includes(resource))) continue
-        total += effect.perLevel
-      }
+      for (const effect of placeEffects(place)) if (gives(effect, kind, resource)) total += effect.perLevel
     }
   }
   return total
@@ -516,7 +519,7 @@ export function questProgress(state: GameState, quest: QuestDef): { current: num
     case 'building':
       return { current: state.levels[goal.building], target: goal.level }
     case 'troops':
-      return { current: allTroops(state)[goal.unit], target: goal.count }
+      return { current: troopCount(state, goal.unit), target: goal.count }
     case 'heroes':
       return { current: state.heroes.length, target: goal.count }
     case 'heroLevel':
@@ -747,11 +750,15 @@ export function checkGift(state: GameState, gift: Partial<Resources>): Check {
 
 // --- Le niveau du dragon (son aire le borne) ---
 
-/** L'expérience totale qu'il faut au dragon pour atteindre ce niveau. */
+// L'expérience totale de chaque niveau du dragon (la place 1 pour le niveau 1), un de plus que le dernier : la suite s'arrête là.
+const DRAGON_XP_TOTALS = [0, 0]
+for (let level = 2; level <= DRAGON_MAX_LEVEL + 1; level++) {
+  DRAGON_XP_TOTALS.push(DRAGON_XP_TOTALS[level - 1] + DRAGON_BASE_XP * DRAGON_XP_GROWTH ** (level - 2))
+}
+
+/** L'expérience totale qu'il faut au dragon pour atteindre ce niveau (jusqu'à DRAGON_MAX_LEVEL + 1). */
 export function dragonXpForLevel(level: number): number {
-  let xp = 0
-  for (let l = 1; l < level; l++) xp += DRAGON_BASE_XP * DRAGON_XP_GROWTH ** (l - 1)
-  return Math.round(xp)
+  return Math.round(DRAGON_XP_TOTALS[level])
 }
 
 /** Le niveau du dragon : celui que lui vaut son expérience, sans dépasser son aire (0 avant sa naissance). */
