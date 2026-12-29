@@ -111,9 +111,7 @@ La maquette `maquettes/cartes-quatre-pistes.png` montre D7 à D10.
 
 | Id | Proposition | Coût |
 |---|---|---|
-| S1 | **Limiter le débit par adresse IP** (inscriptions, connexions, ordres). Aujourd'hui, n'importe qui peut bloquer la connexion d'un joueur en tapant 10 mauvais mots de passe pour son nom : le verrou devrait porter sur le nom et l'adresse ensemble. | petit |
-| S2 | **Des noms propres** : refuser les caractères invisibles, les mélanges d'alphabets (« Аrthur » avec un A cyrillique) et le « zalgo ». Traiter « ’ » comme « ' ». Refuser les mots de passe trop simples (8 espaces). | petit |
-| S3 | **Une politique de sécurité du contenu (CSP)** et les polices hébergées sur le serveur (aujourd'hui, l'adresse de chaque visiteur part chez Google). | petit |
+| S2 | **Des noms propres** (la suite) : les caractères invisibles, les mélanges d'alphabets et le « zalgo » sont déjà refusés. Reste à traiter « ’ » comme « ' », et à refuser les mots de passe trop simples (8 espaces). | petit |
 | S4 | **Pour l'hébergement** : un journal des requêtes, une sauvegarde chaque nuit de la base (`VACUUM INTO`), le HTTPS (par exemple avec Caddy) et la compression, CORS pour l'appli Android, un seul processus Node, et une purge des vieilles sessions. | petit |
 | S5 | **Le compte** : changer son mot de passe, « se déconnecter partout », supprimer son compte (un droit garanti par le RGPD). | moyen |
 
