@@ -169,44 +169,48 @@ export function garrisonRoutes(app: Hono<Env>, { store, garrisons, tick, signedI
 
     // Lire la partie, envoyer l'armée et tout enregistrer se fait d'un seul bloc, sans « await ».
     const now = tick()
-    const game = loadGame(account)
-    if (!game) return c.json({ error: NO_GAME }, 409)
-    const member = store.guilds.memberOf(account.id)
-    if (!member) return c.json({ error: 'Rejoins d’abord une guilde : on ne tient garnison qu’à ses postes.' }, 409)
-    const known = garrisons.resolve(request.post)
-    if (!known) return c.json({ error: 'Ce poste n’existe plus.' }, 404)
-    if (known.guild?.id !== member.guildId) {
-      const error = known.post.type === 'place' ? 'Ta guilde ne tient pas ce lieu saint.' : 'Ce bâtiment n’est pas à ta guilde.'
-      return c.json({ error }, 409)
-    }
-    const key = postKey(known.post)
-    const moving = 'army' in request ? request.army : null
-    const others = store.garrisons.atPost(key).filter((row) => !(row.accountId === account.id && row.armyId === moving))
-    if (others.length >= GARRISON_MAX_ARMIES) {
-      return c.json({ error: `La garnison est au complet : ${GARRISON_MAX_ARMIES} armées au plus.` }, 409)
-    }
-    const current = advance(game, now)
-    const order: PostOrder = { post: known.post, guild: known.guild, place: known.place }
-    const check =
-      'army' in request
-        ? checkPostOrder(current, request.army, order)
-        : checkPostMarch(current, order.place, request.troops, request.hero, request.dragon)
-    if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
+    return store.transaction(() => {
+      const game = loadGame(account)
+      if (!game) return c.json({ error: NO_GAME }, 409)
+      const member = store.guilds.memberOf(account.id)
+      if (!member) return c.json({ error: 'Rejoins d’abord une guilde : on ne tient garnison qu’à ses postes.' }, 409)
+      const known = garrisons.resolve(request.post)
+      if (!known) return c.json({ error: 'Ce poste n’existe plus.' }, 404)
+      if (known.guild?.id !== member.guildId) {
+        const error = known.post.type === 'place' ? 'Ta guilde ne tient pas ce lieu saint.' : 'Ce bâtiment n’est pas à ta guilde.'
+        return c.json({ error }, 409)
+      }
+      const key = postKey(known.post)
+      const moving = 'army' in request ? request.army : null
+      const others = store.garrisons.atPost(key).filter((row) => !(row.accountId === account.id && row.armyId === moving))
+      if (others.length >= GARRISON_MAX_ARMIES) {
+        return c.json({ error: `La garnison est au complet : ${GARRISON_MAX_ARMIES} armées au plus.` }, 409)
+      }
+      const current = advance(game, now)
+      // Gardée dès maintenant : si la demande est refusée, la suivante n'aura pas à refaire ce calcul.
+      store.saveGame(account.id, current, now)
+      const order: PostOrder = { post: known.post, guild: known.guild, place: known.place }
+      const check =
+        'army' in request
+          ? checkPostOrder(current, request.army, order)
+          : checkPostMarch(current, order.place, request.troops, request.hero, request.dragon)
+      if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
 
-    const next =
-      'army' in request
-        ? sendToPost(current, request.army, order, now)
-        : startPosting(current, order, request.troops, now, request.hero, request.dragon)
-    const army = 'army' in request ? next.armies.find((candidate) => candidate.id === request.army)! : next.armies[next.armies.length - 1]
-    store.garrisons.put({
-      accountId: account.id,
-      armyId: army.id,
-      guildId: member.guildId,
-      post: key,
-      arriveAt: army.post!.arriveAt,
-      troops: armySize(army.troops),
+      const next =
+        'army' in request
+          ? sendToPost(current, request.army, order, now)
+          : startPosting(current, order, request.troops, now, request.hero, request.dragon)
+      const army = 'army' in request ? next.armies.find((candidate) => candidate.id === request.army)! : next.armies[next.armies.length - 1]
+      store.garrisons.put({
+        accountId: account.id,
+        armyId: army.id,
+        guildId: member.guildId,
+        post: key,
+        arriveAt: army.post!.arriveAt,
+        troops: armySize(army.troops),
+      })
+      store.saveGame(account.id, next, now)
+      return c.json({ game: next, now })
     })
-    store.saveGame(account.id, next, now)
-    return c.json({ game: next, now })
   })
 }

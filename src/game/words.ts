@@ -29,3 +29,15 @@ export function plural(count: number, word: string): string {
 export function playerName(player: { name: string; tag: string | null }): string {
   return player.tag ? `${player.name} [${player.tag}]` : player.name
 }
+
+/** Les alphabets dont les lettres se ressemblent : un A cyrillique ne se distingue pas d'un A latin. */
+const LOOKALIKE_SCRIPTS = [/\p{Script=Latin}/u, /\p{Script=Cyrillic}/u, /\p{Script=Greek}/u]
+
+/**
+ * Un nom (d'un joueur, d'une guilde) qui se lit comme il s'écrit ? Il est trompeur avec des caractères invisibles, un
+ * mélange d'alphabets qui se ressemblent (« Аrthur » avec un A cyrillique), ou des accents empilés.
+ */
+export function isPlainName(name: string): boolean {
+  if (/\p{Default_Ignorable_Code_Point}|\p{M}{2}/u.test(name)) return false
+  return LOOKALIKE_SCRIPTS.filter((script) => script.test(name)).length <= 1
+}

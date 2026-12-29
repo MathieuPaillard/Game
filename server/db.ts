@@ -62,6 +62,8 @@ const MIGRATIONS = [
   GARRISON_TABLES,
   // Les éclaireurs partis espionner la cité d'un autre joueur, ou le poste d'une autre guilde.
   SPY_TABLES,
+  // Quand un joueur a effacé sa partie pour la dernière fois (null : jamais) : il attend avant de donner au trésor.
+  'ALTER TABLE accounts ADD COLUMN restarted_at INTEGER;',
 ]
 
 export interface Account {
@@ -112,9 +114,29 @@ export function openStore(file: string) {
        WHERE games.account_id != ? AND games.city_x BETWEEN ? AND ? AND games.city_y BETWEEN ? AND ?`,
     ),
     deleteGame: db.prepare('DELETE FROM games WHERE account_id = ?'),
+    hasGame: db.prepare('SELECT 1 FROM games WHERE account_id = ?'),
+    setRestarted: db.prepare('UPDATE accounts SET restarted_at = ? WHERE id = ?'),
+    restartedAt: db.prepare('SELECT restarted_at FROM accounts WHERE id = ?'),
   }
 
   return {
+    /**
+     * Tout ce que `run` écrit est enregistré ensemble, ou pas du tout s'il échoue (ou si le serveur s'arrête au milieu).
+     * `run` ne doit rien attendre (pas d'« await ») : une autre demande s'y mêlerait. Une transaction n'en contient pas
+     * une autre.
+     */
+    transaction<T>(run: () => T extends Promise<unknown> ? never : T): T {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const result = run()
+        db.exec('COMMIT')
+        return result
+      } catch (error) {
+        if (db.isTransaction) db.exec('ROLLBACK')
+        throw error
+      }
+    },
+
     /** Crée un compte, ou renvoie null si le nom est déjà pris. */
     createAccount(name: string, nameKey: string, passwordHash: string, now: number): Account | null {
       const row = sql.createAccount.get(name, nameKey, passwordHash, now)
@@ -158,8 +180,17 @@ export function openStore(file: string) {
     /** La partie enregistrée d'un joueur, relue par `restoreState` : null s'il n'en a pas, ou si elle est abîmée. */
     loadGame(accountId: number): GameState | null {
       const row = sql.loadGame.get(accountId)
-      return row ? restoreState(JSON.parse(String(row.state))) : null
+      if (!row) return null
+      try {
+        return restoreState(JSON.parse(String(row.state)))
+      } catch {
+        // Ce n'est même pas du JSON.
+        return null
+      }
     },
+
+    /** Ce joueur a-t-il une partie enregistrée, même abîmée ? */
+    hasGame: (accountId: number) => sql.hasGame.get(accountId) !== undefined,
 
     saveGame(accountId: number, state: GameState, now: number) {
       sql.saveGame.run(accountId, JSON.stringify(state), now, state.city.x, state.city.y, state.levels.castle)
@@ -209,8 +240,16 @@ export function openStore(file: string) {
       return near.map(({ distance: _distance, ...city }) => city)
     },
 
-    deleteGame(accountId: number) {
+    /** Efface la partie d'un joueur, et retient quand. */
+    deleteGame(accountId: number, now: number) {
       sql.deleteGame.run(accountId)
+      sql.setRestarted.run(now, accountId)
+    },
+
+    /** Quand ce joueur a effacé sa partie pour la dernière fois (null : jamais). */
+    restartedAt(accountId: number): number | null {
+      const at = sql.restartedAt.get(accountId)?.restarted_at ?? null
+      return at === null ? null : Number(at)
     },
 
     /** Les guildes. */

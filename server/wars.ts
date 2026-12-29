@@ -36,6 +36,7 @@ import {
   withIncoming,
   withPostDefense,
   withWarResult,
+  type Check,
   type GameState,
   type GuildName,
   type GuildPost,
@@ -204,6 +205,26 @@ export function wars(store: Store, garrisons: Garrisons) {
     },
 
     /**
+     * Une attaque que les règles n'ont pas su jouer : elle est oubliée, l'armée rentre sans avoir combattu, et la cité
+     * visée ne la voit plus venir. Chacun à part : la partie qui a causé l'erreur ne retient pas les autres.
+     */
+    abandon(war: War, now: number) {
+      store.wars.remove(war.id)
+      const home = () => {
+        const attacker = store.loadGame(war.attackerId)
+        const army = attacker?.armies.find((candidate) => candidate.war?.id === war.id)
+        if (attacker && army) store.saveGame(war.attackerId, withWarResult(attacker, war.id, missedWar(army)), now)
+      }
+      for (const step of [home, () => forget(war, now)]) {
+        try {
+          store.transaction(step)
+        } catch (error) {
+          console.error(`L’attaque ${war.id} n’a pas pu être rangée dans une partie.`, error)
+        }
+      }
+    },
+
+    /**
      * Après un ordre (ou une partie effacée, `game` null) : les attaques de ce joueur dont l'armée a renoncé (rappelée,
      * rentrée avec sa cité qui change de place) sont oubliées, et la cité visée ne la voit plus venir.
      */
@@ -258,6 +279,8 @@ export function enemyPost(
  * numéro) et qui prévenir quand l'armée part (`announce`).
  */
 interface Aim {
+  /** Peut-on l'attaquer en ce moment ? Demandé après l'exploration : on n'apprend rien d'une cité qu'on n'a pas explorée. */
+  open: () => Check
   place: Point
   target: WarPlayer | null
   post: GuildPost | null
@@ -279,10 +302,9 @@ export function warRoutes(
   function cityAim(account: Account, targetId: number, now: number): Aim | Refusal {
     const city = enemyCity(store, account, targetId)
     if ('error' in city) return city
-    // La cité visée, telle qu'elle est maintenant : encore à l'abri (son Château, un pillage récent), ou non.
-    const open = checkWarTarget(advance(city.game, now), now)
-    if (!open.ok) return { error: `${open.reason}.`, status: 409 }
     return {
+      // Encore à l'abri (son Château, un pillage récent), ou non.
+      open: () => checkWarTarget(city.game, now),
       place: city.game.city,
       target: wars.player(city.enemy),
       post: null,
@@ -307,6 +329,7 @@ export function warRoutes(
     }
     const target: GuildPost = { post, guild: known.guild }
     return {
+      open: () => ({ ok: true }),
       place: known.place,
       target: null,
       post: target,
@@ -327,33 +350,39 @@ export function warRoutes(
 
     // Lire les parties, envoyer l'armée et tout enregistrer se fait d'un seul bloc, sans « await ».
     const now = tick()
-    const game = loadGame(account)
-    if (!game) return c.json({ error: NO_GAME }, 409)
-    const current = advance(game, now)
-    const aim = 'post' in request ? postAim(account, request.post, now) : cityAim(account, request.target, now)
-    if ('error' in aim) return c.json({ error: aim.error }, aim.status)
-    // On n'attaque que ce qu'on a vu : une place encore sous la brume, il faut d'abord l'explorer.
-    const seen = checkExplored(current, aim.place, now)
-    if (!seen.ok) return c.json({ error: `${seen.reason}.` }, 409)
-    const check =
-      'army' in request
-        ? checkWarOrder(current, request.army, aim.place)
-        : checkWarMarch(current, aim.place, request.troops, request.hero, request.dragon)
-    if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
+    return store.transaction(() => {
+      const game = loadGame(account)
+      if (!game) return c.json({ error: NO_GAME }, 409)
+      const current = advance(game, now)
+      // Gardée dès maintenant : si la demande est refusée, la suivante n'aura pas à refaire ce calcul.
+      store.saveGame(account.id, current, now)
+      const aim = 'post' in request ? postAim(account, request.post, now) : cityAim(account, request.target, now)
+      if ('error' in aim) return c.json({ error: aim.error }, aim.status)
+      // On n'attaque que ce qu'on a vu : une place encore sous la brume, il faut d'abord l'explorer.
+      const seen = checkExplored(current, aim.place, now)
+      if (!seen.ok) return c.json({ error: `${seen.reason}.` }, 409)
+      const open = aim.open()
+      if (!open.ok) return c.json({ error: `${open.reason}.` }, 409)
+      const check =
+        'army' in request
+          ? checkWarOrder(current, request.army, aim.place)
+          : checkWarMarch(current, aim.place, request.troops, request.hero, request.dragon)
+      if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
 
-    // L'attaque est notée, puis l'armée part ; on sait alors quand elle arrivera (et, sur un poste, par où elle passe).
-    const id = aim.note()
-    const order: WarOrder = { id, target: aim.target, post: aim.post, place: aim.place }
-    const next =
-      'army' in request
-        ? sendToWar(current, request.army, order, now)
-        : startWar(current, order, request.troops, now, request.hero, request.dragon)
-    const march = next.armies.find((army) => army.war?.id === id)!.war!
-    store.wars.setArrival(id, march.arriveAt, aim.post ? march.route : null)
-    store.saveGame(account.id, next, now)
-    aim.announce(id, march)
-    // Une armée qui tenait garnison l'a quittée.
-    garrisons.reconcile(account.id, next)
-    return c.json({ game: next, now })
+      // L'attaque est notée, puis l'armée part ; on sait alors quand elle arrivera (et, sur un poste, par où elle passe).
+      const id = aim.note()
+      const order: WarOrder = { id, target: aim.target, post: aim.post, place: aim.place }
+      const next =
+        'army' in request
+          ? sendToWar(current, request.army, order, now)
+          : startWar(current, order, request.troops, now, request.hero, request.dragon)
+      const march = next.armies.find((army) => army.war?.id === id)!.war!
+      store.wars.setArrival(id, march.arriveAt, aim.post ? march.route : null)
+      store.saveGame(account.id, next, now)
+      aim.announce(id, march)
+      // Une armée qui tenait garnison l'a quittée.
+      garrisons.reconcile(account.id, next)
+      return c.json({ game: next, now })
+    })
   })
 }

@@ -8,7 +8,7 @@
 // jeu (`npm run dev`) : se connecter en Arthur, et en Morgane dans une fenêtre de navigation privée (chaque fenêtre garde
 // sa session). Arthur touche la cité de Morgane, sur la grande carte, pour l'espionner ou l'attaquer ; ou la tour des
 // Lys (puis leur fort, une fois la tour abattue). Toucher le sol, même sous la brume, y envoie un éclaireur.
-// Réglages : SERVER_URL (http://localhost:3000 par défaut) et DATABASE_FILE (data/royaume.db), comme le serveur.
+// Réglages : SERVER_URL (http://127.0.0.1:3000 par défaut) et DATABASE_FILE (data/royaume.db), comme le serveur.
 //
 // Un compte qui existe déjà garde sa partie si son mot de passe n'est pas celui-ci : le script s'arrête sans rien changer.
 
@@ -17,7 +17,7 @@ import { nameKey } from '../server/auth.ts'
 import { dragonXpForLevel, marchDuration, type GameState } from '../src/game/rules.ts'
 import { nearestBuildable } from '../src/game/territory.ts'
 
-const SERVER = process.env.SERVER_URL || 'http://localhost:3000'
+const SERVER = process.env.SERVER_URL || 'http://127.0.0.1:3000'
 const DATABASE = process.env.DATABASE_FILE || 'data/royaume.db'
 const PASSWORD = 'motdepasse-royal'
 

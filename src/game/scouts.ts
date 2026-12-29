@@ -17,7 +17,7 @@ import type { PlaceId } from './holy.ts'
 import type { Check, CitySpy, GameState, PostSpy, Scout, ScoutReport, ScoutTarget, SpiedArmy, SpyNotice, SpyResult } from './state.ts'
 import { routeLength, walk } from './terrain.ts'
 import { armySize, distance, getArmy, SECOND } from './basics.ts'
-import { dragonLevel, wallGuards } from './city.ts'
+import { castleAt, dragonLevel, wallGuards } from './city.ts'
 import { dragonAtHome } from './heroes.ts'
 import { routeBetween } from './armies.ts'
 import { checkGround } from './world.ts'
@@ -110,9 +110,9 @@ export function checkSpy(state: GameState, place: Point): Check {
   return checkWarRoute(state, state.city, place)
 }
 
-/** Cette cité peut-elle être espionnée ? Comme pour les attaques, son Château doit avoir atteint SPY_CASTLE_LEVEL. */
-export function checkSpyTarget(state: GameState): Check {
-  if (state.levels.castle < SPY_CASTLE_LEVEL) {
+/** Cette cité peut-elle être espionnée à l'instant `at` (même si sa partie est restée à une heure plus ancienne) ? Comme pour les attaques, son Château doit avoir atteint SPY_CASTLE_LEVEL. */
+export function checkSpyTarget(state: GameState, at: number): Check {
+  if (castleAt(state, at) < SPY_CASTLE_LEVEL) {
     return { ok: false, reason: `Cette cité est encore à l’abri : son Château n’a pas atteint le niveau ${SPY_CASTLE_LEVEL}` }
   }
   return { ok: true }

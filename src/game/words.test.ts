@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agree, of, ofResource, playerName, plural } from './words.ts'
+import { agree, isPlainName, of, ofResource, playerName, plural } from './words.ts'
 
 describe('les petites règles de français', () => {
   it('« de » s’élide devant une voyelle ou un h, accentués ou non, en majuscule ou non', () => {
@@ -24,6 +24,13 @@ describe('les petites règles de français', () => {
     expect(agree(2, 'jouée')).toBe('jouées')
     expect(plural(1, 'armée')).toBe('1 armée')
     expect(plural(3, 'armée')).toBe('3 armées')
+  })
+
+  it('un nom se lit comme il s’écrit', () => {
+    for (const name of ['Éléonore d’Avalon', 'Jean-Paul 2', 'Артур', 'Αρθούρος', 'アーサー']) expect(isPlainName(name), name).toBe(true)
+    // Un A cyrillique parmi des lettres latines, un nom invisible, un caractère caché, des accents empilés.
+    for (const name of ['\u0410rthur', '\u3164\u3164\u3164', 'Ar\u200bthur', 'A\u0336\u0335rthur'])
+      expect(isPlainName(name), name).toBe(false)
   })
 
   it('un joueur porte le sigle de sa guilde, s’il en a une', () => {

@@ -2,6 +2,7 @@
 // Le serveur n'enregistre jamais un mot de passe : seulement son empreinte, impossible à inverser.
 
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { isPlainName } from '../src/game/words.ts'
 
 export const NAME_MIN = 3
 export const NAME_MAX = 20
@@ -30,6 +31,7 @@ export function checkName(name: string): string | null {
   if (!NAME_PATTERN.test(name)) {
     return 'Le nom ne peut contenir que des lettres, des chiffres, des espaces, des tirets et des apostrophes.'
   }
+  if (!isPlainName(name)) return 'Ce nom pourrait tromper les autres joueurs : pas de caractère invisible, ni d’alphabets mélangés.'
   return null
 }
 

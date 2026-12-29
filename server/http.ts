@@ -8,6 +8,9 @@ import type { Account, Store } from './db.ts'
 /** Le refus d'un joueur qui n'a pas encore de partie. */
 export const NO_GAME = 'Choisis d’abord ta race.'
 
+/** La partie du joueur est enregistrée, mais illisible : on n'y touche plus, pour pouvoir la réparer. */
+export class DamagedGame extends Error {}
+
 /** Ce que retient une requête d'un joueur connecté : son compte, et l'empreinte de son jeton. */
 export type Env = { Variables: { account: Account; tokenHash: string } }
 

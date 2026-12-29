@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
-import { GIFT_PER_CONTRIBUTION, GUILD_TECHS, GUILD_TECH_MAX_LEVEL, RESOURCES, RESOURCE_IDS, type GuildTechId } from '../game/config'
+import {
+  GIFT_CASTLE_LEVEL,
+  GIFT_PER_CONTRIBUTION,
+  GUILD_TECHS,
+  GUILD_TECH_MAX_LEVEL,
+  RESOURCES,
+  RESOURCE_IDS,
+  type GuildTechId,
+} from '../game/config'
 import { can, checkGuildResearch, getGuildTech, guildTechCost, guildTechDuration } from '../game/guilds'
 import type { GameState } from '../game/rules'
 import { guildServer, type GuildPage } from './api'
@@ -20,6 +28,9 @@ const canResearch = computed(() => can(props.page.me.rank, 'research'))
 // --- Donner ---
 const gift = reactive<Record<string, number>>(Object.fromEntries(RESOURCE_IDS.map((id) => [id, 0])))
 const giftTotal = computed(() => RESOURCE_IDS.reduce((sum, id) => sum + (gift[id] || 0), 0))
+
+/** Un trop petit Château ne donne pas encore (le serveur le vérifie aussi). */
+const tooSmall = computed(() => props.state.levels.castle < GIFT_CASTLE_LEVEL)
 
 function owned(id: (typeof RESOURCE_IDS)[number]): number {
   return Math.floor(props.state.resources[id])
@@ -81,7 +92,8 @@ function start(tech: GuildTechId) {
     <section aria-labelledby="give-title">
       <h3 id="give-title" class="sub-title">Donner au trésor</h3>
       <p class="muted">Chaque centaine de ressources données rapporte un point de contribution.</p>
-      <form class="give" @submit.prevent="give">
+      <p v-if="tooSmall" class="muted">Tu pourras donner à partir du Château niveau {{ GIFT_CASTLE_LEVEL }}.</p>
+      <form v-else class="give" @submit.prevent="give">
         <label v-for="id in RESOURCE_IDS" :key="id" class="field">
           <span
             ><span aria-hidden="true">{{ RESOURCES[id].icon }}</span> {{ RESOURCES[id].name }}

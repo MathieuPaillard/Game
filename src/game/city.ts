@@ -15,6 +15,7 @@ import {
   DRAGON_XP_GROWTH,
   DURATION_POWER,
   FESTIVAL_REWARD_BOOST,
+  GIFT_CASTLE_LEVEL,
   GUILD_HALL_BOOST,
   GUILD_TECHS,
   HEAL_COST_SHARE,
@@ -742,9 +743,17 @@ export function helpWork(state: GameState, work: HelpWork, at: number, cut: numb
   return { ...state, healing: state.healing && sooner(state.healing) }
 }
 
+/** Le niveau du Château à l'instant `at`, un chantier fini entre-temps compris : sans rejouer toute l'absence du joueur. */
+export function castleAt(state: GameState, at: number): number {
+  const work = state.constructions.find((construction) => construction.building === 'castle')
+  return work && work.endsAt <= at ? work.targetLevel : state.levels.castle
+}
+
 /** Peut-on donner ces ressources (au trésor de sa guilde) ? */
 export function checkGift(state: GameState, gift: Partial<Resources>): Check {
   if (!RESOURCE_IDS.some((id) => (gift[id] ?? 0) > 0)) return { ok: false, reason: 'Choisis ce que tu donnes' }
+  if (state.levels.castle < GIFT_CASTLE_LEVEL)
+    return { ok: false, reason: `Il faut le Château niveau ${GIFT_CASTLE_LEVEL} pour donner au trésor` }
   return checkPay(state, gift)
 }
 

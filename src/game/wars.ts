@@ -54,7 +54,7 @@ import type {
 import { routeLength, walk } from './terrain.ts'
 import { addArmies, apportion, armySize, distance, emptyArmy, getArmy, getUnit, removeArmy, SECOND, TICK, updateArmy } from './basics.ts'
 import { castersIn, keepMana, manaNow } from './mana.ts'
-import { protectedAmount, woundFallen } from './city.ts'
+import { castleAt, protectedAmount, woundFallen } from './city.ts'
 import { bandGrowth } from './monsters.ts'
 import { checkDragon, dragonGains, dragonNature, getHero, getHeroDef, heroGains, skillPower } from './heroes.ts'
 import { carryCapacity, fitLoad, loadSize, marchSpeed, maxArmies, mergeLoot, routeBetween, warGoalText } from './armies.ts'
@@ -177,13 +177,26 @@ export function checkWarReady(state: GameState): Check {
   return { ok: true }
 }
 
-/** Cette cité peut-elle être attaquée à l'instant `at` ? (Le serveur la regarde avancée jusque-là.) */
+/** Jusqu'à quand une cité pillée à cet instant est à l'abri. */
+const respiteAfter = (at: number) => at + WAR_RESPITE_SECONDS * SECOND
+
+/** Jusqu'à quand la cité est à l'abri, vue à l'instant `at` : un pillage déjà arrivé, que sa partie n'a pas encore appliqué, compte. */
+function shieldAt(state: GameState, at: number): number {
+  const plunders = state.incoming.filter((attack) => attack.result?.outcome === 'defeat' && attack.arriveAt <= at)
+  return Math.max(state.shieldUntil, ...plunders.map((attack) => respiteAfter(attack.arriveAt)))
+}
+
+/**
+ * Cette cité peut-elle être attaquée à l'instant `at` ? Sa partie peut être restée à une heure plus ancienne : la faire
+ * avancer coûte cher quand son joueur est absent depuis longtemps, et ce qui compte ici se lit sans cela.
+ */
 export function checkWarTarget(state: GameState, at: number): Check {
-  if (state.levels.castle < WAR_CASTLE_LEVEL) {
+  if (castleAt(state, at) < WAR_CASTLE_LEVEL) {
     return { ok: false, reason: `Cette cité est encore à l’abri : son Château n’a pas atteint le niveau ${WAR_CASTLE_LEVEL}` }
   }
-  if (state.shieldUntil > at) {
-    const minutes = Math.ceil((state.shieldUntil - at) / (60 * SECOND))
+  const shieldUntil = shieldAt(state, at)
+  if (shieldUntil > at) {
+    const minutes = Math.ceil((shieldUntil - at) / (60 * SECOND))
     return { ok: false, reason: `Cette cité vient d’être pillée : elle est à l’abri des attaques encore ${minutes} min` }
   }
   return { ok: true }
@@ -974,7 +987,7 @@ export function defendWar(state: GameState, attackId: number, at: number): GameS
   next = { ...next, reports: [report, ...next.reports].slice(0, MAX_REPORTS) }
   if (result.outcome === 'victory') next = countVictory(next, 'attacksRepelled')
   // Pillée, la cité est à l'abri des autres joueurs un moment.
-  if (result.outcome === 'defeat') next = { ...next, shieldUntil: Math.max(next.shieldUntil, at + WAR_RESPITE_SECONDS * SECOND) }
+  if (result.outcome === 'defeat') next = { ...next, shieldUntil: Math.max(next.shieldUntil, respiteAfter(at)) }
   return next
 }
 
