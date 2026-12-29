@@ -24,6 +24,8 @@
     "essai-guerre": "node --disable-warning=ExperimentalWarning scripts/essai-guerre.ts"
   },
   "dependencies": {
+    "@fontsource/alegreya-sans": "6.0.1",
+    "@fontsource/grenze-gotisch": "6.0.1",
     "@hono/node-server": "2.2.0",
     "hono": "4.13.28",
     "vue": "^3.5.44"
