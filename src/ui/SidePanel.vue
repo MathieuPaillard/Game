@@ -71,8 +71,8 @@ const emit = defineEmits<{ close: [] }>()
 
 .panel-close {
   flex: none;
-  width: 2.5rem;
-  height: 2.5rem;
+  width: var(--touch);
+  height: var(--touch);
   border: 0;
   border-radius: 50%;
   background: none;

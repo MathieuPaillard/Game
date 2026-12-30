@@ -30,7 +30,7 @@ withDefaults(defineProps<{ id: string; max: number; min?: number; label: string 
 .range {
   flex: 1;
   min-width: 0;
-  height: 2rem;
+  height: var(--touch);
   accent-color: var(--gilt);
   cursor: pointer;
 }
@@ -38,6 +38,7 @@ withDefaults(defineProps<{ id: string; max: number; min?: number; label: string 
 .number {
   flex: none;
   width: 4.6rem;
+  min-height: var(--touch);
   padding: 0.4rem 0.5rem;
   border: 1px solid var(--seam);
   border-radius: 6px;

@@ -71,7 +71,7 @@ function sheltered(id: ResourceId): number {
 }
 
 .res-rate {
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   color: var(--faded);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

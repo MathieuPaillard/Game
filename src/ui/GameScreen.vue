@@ -57,6 +57,7 @@ import MomentBanner from './MomentBanner.vue'
 import { momentsBetween, type Moment } from './moments'
 import NoticeBar from './NoticeBar.vue'
 import QuestBanner from './QuestBanner.vue'
+import { questPlace } from './questPlace'
 import ReportsPanel from './ReportsPanel.vue'
 import ResearchPanel from './ResearchPanel.vue'
 import ResourceBar from './ResourceBar.vue'
@@ -477,6 +478,20 @@ const quest = computed(() => {
   return { def, done: current >= goal, current: Math.min(current, goal), goal }
 })
 
+/** « Y aller » : ouvre ce que demande l'objectif, ou montre les alentours et dit pourquoi il n'y a rien à y viser. */
+function goToQuest() {
+  const def = currentQuest(props.state)
+  if (!def) return
+  const place = questPlace(props.state, def.goal, props.now)
+  if ('panel' in place) {
+    open(place.panel)
+    return
+  }
+  open(null)
+  view.value = 'world'
+  flash(place.nothing)
+}
+
 /** L'étiquette de l'objectif : atteint, un toucher suffit pour recevoir la récompense ; sinon, elle ouvre sa page. */
 function onQuestChip() {
   const current = quest.value
@@ -612,13 +627,13 @@ onBeforeUnmount(() => {
             <button
               v-if="quest"
               type="button"
-              class="hud-chip"
+              class="hud-chip quest-chip"
               :class="{ ready: quest.done }"
               :aria-pressed="panel?.kind === 'quest'"
               @click="onQuestChip"
             >
               <span aria-hidden="true">{{ quest.done ? '🎁' : '🎯' }}</span>
-              <span class="text">{{ quest.done ? 'Recevoir la récompense' : quest.def.name }}</span>
+              <span class="text">{{ quest.done ? 'Recevoir la récompense' : quest.def.action }}</span>
               <span v-if="!quest.done" class="tag">{{ formatAmount(quest.current) }}/{{ formatAmount(quest.goal) }}</span>
             </button>
             <button v-if="raidAlert" type="button" class="hud-chip alert raid-alert" :aria-label="raidAlert.label" @click="onRaidAlert">
@@ -752,6 +767,7 @@ onBeforeUnmount(() => {
           :now="now"
           :task="BUILDING_TASKS[buildingId]"
           :task-at-zero="buildingId === 'walls' || buildingId === 'dragonRoost'"
+          :upgrade-first="panel.kind === 'building' && panel.upgrade"
           @upgrade="emit('upgrade', buildingId)"
         >
           <TrainingList v-if="buildingId === 'barracks'" :state="state" :now="now" @train="(unit, count) => emit('train', unit, count)" />
@@ -854,7 +870,7 @@ onBeforeUnmount(() => {
         />
 
         <template v-else-if="panel.kind === 'quest'">
-          <QuestBanner :state="state" @claim="(id) => emit('claim', id)" />
+          <QuestBanner :state="state" @claim="(id) => emit('claim', id)" @go="goToQuest" />
           <p v-if="!quest">Tous les objectifs sont atteints. Bravo, ton royaume est bien lancé !</p>
         </template>
 
@@ -1003,6 +1019,10 @@ onBeforeUnmount(() => {
 /* Les deux colonnes se partagent la largeur, marges comprises : elles ne se chevauchent jamais. */
 .hud-left {
   left: max(16px, env(safe-area-inset-left, 0px));
+  /* Elle s'arrête au-dessus du grand bouton rond : les étiquettes de trop passent dans une seconde colonne. */
+  bottom: 5.2rem;
+  flex-wrap: wrap;
+  align-content: flex-start;
   align-items: flex-start;
   max-width: min(18rem, calc(58% - 1.5rem));
 }
@@ -1022,7 +1042,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 0.35rem;
   max-width: 100%;
-  min-height: 2.1rem;
+  min-height: var(--touch);
   padding: 0.25rem 0.7rem;
   border: 1px solid var(--seam);
   border-radius: 999px;
@@ -1045,6 +1065,13 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* L'objectif dit quoi faire : plutôt que de couper sa phrase, il la passe sur deux lignes. */
+.quest-chip .text {
+  white-space: normal;
+  text-align: left;
+  text-wrap: balance;
 }
 
 :deep(.hud-chip .tag) {
@@ -1134,13 +1161,13 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 0.1rem;
-  width: 3.4rem;
+  width: 4.5rem;
   height: 3.4rem;
   border: 1px solid var(--seam);
   border-radius: 12px;
   background: var(--hud);
   color: var(--parchment);
-  font: 700 0.64rem/1 var(--font-body);
+  font: 700 0.75rem/1 var(--font-body);
   box-shadow: var(--shadow);
   cursor: pointer;
 }
@@ -1163,7 +1190,6 @@ onBeforeUnmount(() => {
   height: 4.4rem;
   border-color: var(--gilt);
   border-radius: 50%;
-  font-size: 0.7rem;
 }
 
 .hud-btn.big .icon {
@@ -1171,7 +1197,7 @@ onBeforeUnmount(() => {
 }
 
 /* Quand le panneau laisse peu de place à la carte, les boutons des pages se font plus petits. */
-@container stage (max-width: 33rem) {
+@container stage (max-width: 40rem) {
   .hud-br .hud-btn {
     width: 2.9rem;
     height: 2.9rem;
@@ -1179,6 +1205,19 @@ onBeforeUnmount(() => {
 
   .hud-br .hud-btn > span:not(.icon):not(.dot) {
     display: none;
+  }
+}
+
+/* Téléphone tenu en hauteur : les cinq pages du jeu en ligne prennent la largeur, « Recentrer » monte au-dessus du grand
+   bouton rond, et la colonne des étiquettes s'arrête plus haut. */
+@container stage (max-width: 28rem) {
+  .stage :deep(.map-controls) {
+    left: max(16px, env(safe-area-inset-left, 0px));
+    bottom: 5.4rem;
+  }
+
+  .hud-left {
+    bottom: 8.5rem;
   }
 }
 

@@ -224,7 +224,6 @@ const homeMana = computed(() =>
 }
 
 .counts .chip {
-  min-height: 2.4rem;
   min-width: 3rem;
   justify-content: center;
 }
@@ -245,7 +244,7 @@ const homeMana = computed(() =>
 }
 
 .ranks .chip {
-  min-width: 2.6rem;
+  min-width: var(--touch);
   justify-content: center;
   font-family: var(--font-display);
 }

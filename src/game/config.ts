@@ -2988,7 +2988,9 @@ export type QuestGoal =
 export interface QuestDef {
   id: string
   name: string
-  /** Ce qu'il faut faire, tel qu'il est affiché au joueur. */
+  /** Ce qu'il faut faire, en quelques mots : l'étiquette de l'objectif, sur l'écran de jeu. */
+  action: string
+  /** Ce qu'il faut faire, en entier : la page de l'objectif. */
   description: string
   goal: QuestGoal
   reward: Partial<Resources>
@@ -3002,6 +3004,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'goldMine',
     name: 'De l’or sous la colline',
+    action: 'Construis la Mine d’or',
     description: 'Construis la Mine d’or.',
     goal: { kind: 'building', building: 'goldMine', level: 1 },
     reward: { food: 150, wood: 150, gold: 60 },
@@ -3009,6 +3012,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'castle2',
     name: 'Un château qui grandit',
+    action: 'Château au niveau 2',
     description: 'Améliore le Château au niveau 2.',
     goal: { kind: 'building', building: 'castle', level: 2 },
     reward: { food: 250, wood: 250, stone: 150 },
@@ -3016,6 +3020,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'farm2',
     name: 'Des greniers pleins',
+    action: 'Ferme au niveau 2',
     description: 'Améliore la Ferme au niveau 2.',
     goal: { kind: 'building', building: 'farm', level: 2 },
     reward: { wood: 200, stone: 150 },
@@ -3023,6 +3028,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'warehouse',
     name: 'Un entrepôt pour tes réserves',
+    action: 'Construis l’Entrepôt',
     description: 'Construis l’Entrepôt : il met une part de tes réserves à l’abri des pillards.',
     goal: { kind: 'building', building: 'warehouse', level: 1 },
     reward: { wood: 200, stone: 200 },
@@ -3030,6 +3036,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'barracks',
     name: 'Une caserne pour la garde',
+    action: 'Construis la Caserne',
     description: 'Construis la Caserne.',
     goal: { kind: 'building', building: 'barracks', level: 1 },
     reward: { food: 400, wood: 200 },
@@ -3037,6 +3044,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'warriors',
     name: 'Lever une garde',
+    action: 'Rassemble 20 Guerriers',
     description: 'Rassemble 20 Guerriers.',
     goal: { kind: 'troops', unit: 'warrior', count: 20 },
     reward: { food: 500, wood: 100 },
@@ -3044,6 +3052,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'hero',
     name: 'Un chef pour tes troupes',
+    action: 'Recrute un héros',
     description: 'Recrute un héros : touche « Héros », en bas à droite.',
     goal: { kind: 'heroes', count: 1 },
     reward: { gold: 150 },
@@ -3051,6 +3060,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'victory',
     name: 'Premier sang',
+    action: 'Remporte une bataille',
     description: 'Remporte une bataille aux alentours.',
     goal: { kind: 'victories', count: 1 },
     reward: { food: 300, wood: 300, stone: 200 },
@@ -3058,6 +3068,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'gather',
     name: 'Les richesses des alentours',
+    action: 'Récolte 500 ressources',
     description: 'Récolte 500 ressources sur les gisements.',
     goal: { kind: 'gathered', amount: 500 },
     reward: { gold: 200 },
@@ -3065,6 +3076,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'manaWell',
     name: 'La source des mages',
+    action: 'Construis le Puits de mana',
     description: 'Construis le Puits de mana : le Château niveau 3 demande du mana.',
     goal: { kind: 'building', building: 'manaWell', level: 1 },
     reward: { food: 200, wood: 200, mana: 40 },
@@ -3072,6 +3084,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'castle3',
     name: 'La cité s’étend',
+    action: 'Château au niveau 3',
     description: 'Améliore le Château au niveau 3.',
     goal: { kind: 'building', building: 'castle', level: 3 },
     reward: { stone: 500, gold: 200 },
@@ -3081,6 +3094,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'walls',
     name: 'Des murs pour la cité',
+    action: 'Construis les Remparts',
     description: 'Construis les Remparts : des monstres viendront bientôt piller ta cité.',
     goal: { kind: 'building', building: 'walls', level: 1 },
     reward: { wood: 300, stone: 300 },
@@ -3088,6 +3102,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'hospital',
     name: 'Un hôpital pour tes blessés',
+    action: 'Construis l’Hôpital',
     description: 'Construis l’Hôpital : une part des troupes qui tombent au combat n’y sera que blessée.',
     goal: { kind: 'building', building: 'hospital', level: 1 },
     reward: { food: 300, wood: 200 },
@@ -3095,6 +3110,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'academy',
     name: 'La maison des savants',
+    action: 'Construis l’Académie',
     description: 'Construis l’Académie.',
     goal: { kind: 'building', building: 'academy', level: 1 },
     reward: { gold: 250, mana: 50 },
@@ -3102,6 +3118,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'research',
     name: 'Première découverte',
+    action: 'Termine une recherche',
     description: 'Termine une recherche.',
     goal: { kind: 'research', levels: 1 },
     reward: { food: 500, wood: 500 },
@@ -3109,6 +3126,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'bands',
     name: 'Chasseurs de monstres',
+    action: 'Vaincs 3 bandes',
     description: 'Vaincs 3 bandes de monstres.',
     goal: { kind: 'bands', count: 3 },
     reward: { gold: 400, mana: 100 },
@@ -3116,6 +3134,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'heroLevel',
     name: 'Un héros aguerri',
+    action: 'Un héros au niveau 3',
     description: 'Fais monter un héros au niveau 3.',
     goal: { kind: 'heroLevel', level: 3 },
     reward: { gold: 500 },
@@ -3123,6 +3142,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'raid',
     name: 'La cité tient bon',
+    action: 'Repousse un raid',
     description: 'Repousse un raid de monstres : aux portes de la cité, ou en l’arrêtant en chemin.',
     goal: { kind: 'raids', count: 1 },
     reward: { food: 600, stone: 600, gold: 300 },
@@ -3130,6 +3150,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'castle5',
     name: 'Une cité florissante',
+    action: 'Château au niveau 5',
     description: 'Améliore le Château au niveau 5 : un second chantier s’ouvrira.',
     goal: { kind: 'building', building: 'castle', level: 5 },
     reward: { food: 1500, wood: 1500, stone: 1500, gold: 600, mana: 200 },
@@ -3137,6 +3158,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'victories',
     name: 'Seigneur de guerre',
+    action: 'Remporte 10 batailles',
     description: 'Remporte 10 batailles.',
     goal: { kind: 'victories', count: 10 },
     reward: { gold: 1000, mana: 300 },
@@ -3145,6 +3167,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'castle6',
     name: 'Une cité prospère',
+    action: 'Château au niveau 6',
     description: 'Améliore le Château au niveau 6 : on parle de toi jusque dans les montagnes.',
     goal: { kind: 'building', building: 'castle', level: 6 },
     reward: { wood: 2000, stone: 2000, gold: 800 },
@@ -3152,6 +3175,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'trollLair',
     name: 'Un camp de monstres',
+    action: 'Vaincs un camp',
     description:
       'Remporte une victoire contre un camp de monstres. Quand il s’installe, un camp est plus fort que toute ton armée ; mais il garde sa force, et ta cité grandit.',
     goal: { kind: 'camps', level: 1, count: 1 },
@@ -3160,6 +3184,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'walls3',
     name: 'Des murs de pierre',
+    action: 'Remparts au niveau 3',
     description: 'Améliore les Remparts au niveau 3.',
     goal: { kind: 'building', building: 'walls', level: 3 },
     reward: { stone: 1500, gold: 500 },
@@ -3167,6 +3192,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'dragonEgg',
     name: 'La légende du dragon',
+    action: 'Vaincs 3 camps',
     description:
       'Les anciens parlent d’un œuf de dragon, caché dans un camp de monstres des alentours. Remporte trois victoires contre des camps : tu le trouveras.',
     goal: { kind: 'camps', level: 1, count: 3 },
@@ -3176,6 +3202,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'dragonRoost',
     name: 'Un nid pour le dragon',
+    action: 'Construis l’Aire du dragon',
     description: 'Construis l’Aire du dragon, pour y couver l’œuf.',
     goal: { kind: 'building', building: 'dragonRoost', level: 1 },
     reward: { food: 1500, mana: 600 },
@@ -3183,6 +3210,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'dragonHatch',
     name: 'L’éclosion',
+    action: 'Couve l’œuf de dragon',
     description: 'Couve l’œuf dans l’Aire du dragon : un dragon va naître.',
     goal: { kind: 'dragonLevel', level: 1 },
     reward: { gold: 1000 },
@@ -3190,6 +3218,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'raids3',
     name: 'Les gardiens de la cité',
+    action: 'Repousse 3 raids',
     description: 'Repousse 3 raids de monstres.',
     goal: { kind: 'raids', count: 3 },
     reward: { food: 2000, stone: 2000 },
@@ -3197,6 +3226,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'dragonLevel3',
     name: 'Le dragon grandit',
+    action: 'Dragon au niveau 3',
     description: 'Le dragon grandit en combattant, mais jamais au-delà du niveau de son aire : mène-le au niveau 3.',
     goal: { kind: 'dragonLevel', level: 3 },
     reward: { wood: 3000, stone: 3000, gold: 1500, mana: 1000 },
@@ -3207,6 +3237,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'mageTower',
     name: 'La tour des mages',
+    action: 'Construis la Tour des mages',
     description: 'Construis la Tour des mages : ses sorts aident toute ta cité, ou toutes tes armées.',
     goal: { kind: 'building', building: 'mageTower', level: 1 },
     reward: { wood: 1500, stone: 2000, mana: 800 },
@@ -3214,6 +3245,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'spell',
     name: 'Premier sortilège',
+    action: 'Lance un sort',
     description: 'Lance un sort depuis la Tour des mages : la Moisson abondante, par exemple, donne plus de nourriture pendant 40 minutes.',
     goal: { kind: 'spells', count: 1 },
     reward: { food: 2500, mana: 1200 },
@@ -3221,6 +3253,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'castle7',
     name: 'Une cité qui s’élève',
+    action: 'Château au niveau 7',
     description: 'Améliore le Château au niveau 7.',
     goal: { kind: 'building', building: 'castle', level: 7 },
     reward: { food: 3000, wood: 3000, stone: 3000, gold: 1200 },
@@ -3228,6 +3261,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'command',
     name: 'Deux armées',
+    action: 'Recherche : Commandement',
     description: 'Termine la recherche Commandement, à l’Académie : une armée de plus pourra sortir de la cité.',
     goal: { kind: 'tech', tech: 'command', level: 1 },
     reward: { gold: 2000, mana: 800 },
@@ -3235,6 +3269,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'hero2',
     name: 'Un second chef',
+    action: 'Recrute un deuxième héros',
     description: 'Recrute un deuxième héros : il mènera ta seconde armée.',
     goal: { kind: 'heroes', count: 2 },
     reward: { gold: 2500 },
@@ -3242,6 +3277,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'scout',
     name: 'Par-delà la brume',
+    action: 'Envoie un éclaireur',
     description:
       'Construis le Relais des éclaireurs, puis envoie un éclaireur explorer la grande carte : touche un endroit encore sous la brume. Lieux saints, grands campements et cités des autres joueurs s’y cachent.',
     goal: { kind: 'scouted', count: 1 },
@@ -3250,6 +3286,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'families',
     name: 'Toutes les armes',
+    action: '50 troupes par famille',
     description:
       'Rassemble au moins 50 troupes de chaque famille : guerriers, archers, cavaliers et mages (les troupes de ta race comptent dans leur famille). Chacune a ses proies : les cavaliers dominent les archers, les archers les mages, les mages les guerriers, et les guerriers les cavaliers.',
     goal: { kind: 'families', count: 50 },
@@ -3258,6 +3295,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'raceTroops',
     name: 'Les troupes de ton peuple',
+    action: '50 soldats de ta race',
     description: 'Rassemble 50 soldats de la troupe propre à ta race : elle s’entraîne à la Caserne niveau 4.',
     goal: { kind: 'raceTroops', count: 50 },
     reward: { food: 4000, gold: 2000, mana: 1000 },
@@ -3265,6 +3303,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'castle8',
     name: 'Une cité puissante',
+    action: 'Château au niveau 8',
     description: 'Améliore le Château au niveau 8.',
     goal: { kind: 'building', building: 'castle', level: 8 },
     reward: { food: 4000, wood: 4000, stone: 4000, gold: 1600, mana: 800 },
@@ -3272,6 +3311,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'camp3',
     name: 'Un camp redoutable',
+    action: 'Vaincs un camp de niveau 3',
     description:
       'Remporte une victoire contre un camp de niveau 3 ou plus : Ruines hantées, Antre du troll ou Nid de la vouivre. Les plus forts s’installent loin de ta cité, vers le cœur des Marches : une armée qui s’arrête au loin en fait venir un près d’elle. Deux armées qui l’entourent y apportent chacune leur premier rang.',
     goal: { kind: 'camps', level: 3, count: 1 },
@@ -3280,6 +3320,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'equipped',
     name: 'Une panoplie',
+    action: 'Équipe un héros de 3 objets',
     description:
       'Équipe un héros d’une arme, d’une armure et d’un bijou : les monstres en laissent parfois en tombant. Un héros change d’équipement à la cité.',
     goal: { kind: 'equipped', count: 3 },
@@ -3288,6 +3329,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'contracts',
     name: 'Les contrats du jour',
+    action: 'Remplis 6 contrats du jour',
     description: 'Remplis 6 contrats du jour : chaque jour en apporte trois nouveaux (touche « Événements »).',
     goal: { kind: 'contracts', count: 6 },
     reward: { food: 4000, wood: 4000, stone: 4000 },
@@ -3295,6 +3337,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'castle9',
     name: 'Une cité renommée',
+    action: 'Château au niveau 9',
     description: 'Améliore le Château au niveau 9.',
     goal: { kind: 'building', building: 'castle', level: 9 },
     reward: { food: 5000, wood: 5000, stone: 5000, gold: 2000, mana: 1000 },
@@ -3302,6 +3345,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'dragonLevel5',
     name: 'Le dragon adulte',
+    action: 'Dragon au niveau 5',
     description: 'Mène le dragon au niveau 5 : agrandis son aire, et emmène-le au combat.',
     goal: { kind: 'dragonLevel', level: 5 },
     reward: { wood: 6000, stone: 8000, gold: 3000, mana: 2000 },
@@ -3309,6 +3353,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'heroLevel10',
     name: 'Un héros de légende',
+    action: 'Un héros au niveau 10',
     description: 'Fais monter un héros au niveau 10.',
     goal: { kind: 'heroLevel', level: 10 },
     reward: { gold: 3500, mana: 1500 },
@@ -3316,6 +3361,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'research15',
     name: 'Le savoir des anciens',
+    action: '15 niveaux de recherche',
     description: 'Termine 15 niveaux de recherche, toutes recherches confondues.',
     goal: { kind: 'research', levels: 15 },
     reward: { food: 6000, gold: 3000, mana: 1000 },
@@ -3323,6 +3369,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'castle10',
     name: 'Au seuil du palier',
+    action: 'Château au niveau 10',
     description: 'Améliore le Château au niveau 10 : pour aller plus loin, il lui faudra la grande recherche du rang II.',
     goal: { kind: 'building', building: 'castle', level: 10 },
     reward: { food: 6000, wood: 6000, stone: 6000, gold: 3000, mana: 1500 },
@@ -3330,6 +3377,7 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'rank2',
     name: 'Le premier palier',
+    action: 'Grande recherche du rang II',
     description:
       'Termine la grande recherche du rang II, à l’Académie niveau 10, avec la Caserne au niveau 10 : elle ouvre les troupes du rang II, deux fois plus fortes, et le Château 11.',
     goal: { kind: 'tech', tech: 'rank2', level: 1 },

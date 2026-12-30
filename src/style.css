@@ -30,6 +30,8 @@
   --font-body: 'Alegreya Sans', 'Segoe UI', system-ui, sans-serif;
 
   --radius: 8px;
+  /* Ce qu'on touche du doigt fait au moins cette taille : un bouton, une étiquette, une réglette, un titre à déplier. */
+  --touch: 44px;
 
   /* Les cartes : une campagne au crépuscule, assortie au reste de l'interface. */
   --map-ground: #3b4732;
@@ -159,7 +161,7 @@ p {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 2.75rem;
+  min-height: var(--touch);
   padding: 0.55rem 1rem;
   border: 1px solid var(--gilt);
   border-radius: 6px;
@@ -194,6 +196,8 @@ p {
 }
 
 .btn-quiet {
+  min-width: var(--touch);
+  min-height: var(--touch);
   padding: 0.5rem 0.25rem;
   background: none;
   border: 0;
@@ -213,6 +217,12 @@ p {
   flex: none;
   padding: 0.3rem 0.6rem;
   font-size: 0.85rem;
+}
+
+/* Un titre à déplier : toute sa hauteur se touche. (Le triangle du navigateur reste : pas de `display: flex` ici.) */
+summary {
+  min-height: var(--touch);
+  padding-block: 0.6rem;
 }
 
 button:focus-visible {
@@ -446,6 +456,7 @@ button:focus-visible {
 }
 
 .field input {
+  min-height: var(--touch);
   width: 5.5rem;
   padding: 0.45rem 0.6rem;
   border: 1px solid var(--seam);
@@ -469,6 +480,7 @@ button:focus-visible {
 }
 
 .text-input {
+  min-height: var(--touch);
   width: 100%;
   padding: 0.5rem 0.65rem;
   border: 1px solid var(--seam);
@@ -498,6 +510,7 @@ textarea.text-input {
 }
 
 .check {
+  min-height: var(--touch);
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -1184,6 +1197,7 @@ svg.map .badge.level {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+  min-height: var(--touch);
   padding: 0.35rem 0.7rem;
   border: 1px solid var(--seam);
   border-radius: 999px;

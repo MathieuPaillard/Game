@@ -8,7 +8,15 @@ import BuildingCard from './BuildingCard.vue'
 // dans deux onglets. Le coût et le bouton de l'action principale restent collés en bas du panneau.
 // `task` nomme l'onglet de sa fonction (le contenu vient de l'emplacement) ; `taskAtZero` le montre même avant
 // que le bâtiment soit construit (les Remparts disent les raids qui viennent, l'Aire où trouver l'œuf).
-const props = defineProps<{ building: BuildingDef; state: GameState; now: number; task?: string; taskAtZero?: boolean }>()
+// `upgradeFirst` l'ouvre sur son amélioration : c'est elle que demande l'objectif.
+const props = defineProps<{
+  building: BuildingDef
+  state: GameState
+  now: number
+  task?: string
+  taskAtZero?: boolean
+  upgradeFirst?: boolean
+}>()
 const emit = defineEmits<{ upgrade: [] }>()
 const slots = useSlots()
 
@@ -16,7 +24,7 @@ const level = computed(() => props.state.levels[props.building.id])
 const maxed = computed(() => level.value >= maxLevelOf(props.building))
 const hasTask = computed(() => Boolean(props.task && slots.default && (level.value > 0 || props.taskAtZero)))
 /** Un bâtiment construit ouvre d'abord sa fonction ; un bâtiment à construire, son chantier. */
-const tab = ref<'task' | 'upgrade'>(hasTask.value && level.value > 0 ? 'task' : 'upgrade')
+const tab = ref<'task' | 'upgrade'>(hasTask.value && level.value > 0 && !props.upgradeFirst ? 'task' : 'upgrade')
 const canUpgrade = computed(() => checkUpgrade(props.state, props.building.id).ok)
 </script>
 

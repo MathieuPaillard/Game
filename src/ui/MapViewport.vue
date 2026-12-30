@@ -526,8 +526,8 @@ defineExpose({ centerOn, toWorld })
 }
 
 .map-controls button {
-  width: 2.5rem;
-  height: 2.5rem;
+  width: var(--touch);
+  height: var(--touch);
   border: 1px solid var(--seam);
   border-radius: 50%;
   background: var(--hud);
