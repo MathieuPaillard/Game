@@ -27,10 +27,12 @@ RUN mkdir /data && chown node:node /data
 USER node
 # 0.0.0.0 : écouter les demandes venues de l'extérieur du conteneur. C'est compose.yaml qui les limite à cet ordinateur.
 ENV HOST=0.0.0.0 PORT=3000 DATABASE_FILE=/data/royaume.db
+# La base de données intégrée à Node est encore « expérimentale » : on tait cet avertissement, pour toutes les commandes.
+ENV NODE_OPTIONS=--disable-warning=ExperimentalWarning
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --start-interval=1s \
   CMD ["node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 
 # Node directement, sans passer par npm : il reçoit ainsi la demande d'arrêt de Docker, et ferme proprement la base.
-CMD ["node", "--disable-warning=ExperimentalWarning", "server/main.ts"]
+CMD ["node", "server/main.ts"]

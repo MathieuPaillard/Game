@@ -3,8 +3,9 @@
 #   docker compose up -d --build    construire et démarrer (à relancer après chaque changement du code)
 #   docker compose down             arrêter ; les parties restent dans le volume
 #
-# Attention : `docker compose down -v` efface aussi le volume, donc tous les comptes et toutes les parties.
-# Le reste (reprendre une ancienne base, sauvegarder) est expliqué dans docs/docker.md.
+# Attention : `docker compose down -v` efface aussi le volume, donc tous les comptes et toutes les parties. Il ne reste alors
+# que les sauvegardes automatiques du dossier sauvegardes/.
+# Le reste (reprendre une ancienne base, restaurer une sauvegarde) est expliqué dans docs/docker.md.
 
 # Un nom fixe : sans lui, Docker prendrait celui du dossier, et le renommer ferait repartir d'un volume vide.
 name: royaume
@@ -19,9 +20,22 @@ services:
       - '127.0.0.1:${JEU_PORT:-3000}:3000'
     volumes:
       - donnees:/data
+      # Les sauvegardes automatiques vont dans un dossier de cet ordinateur, hors du volume qu'elles protègent. Il est dans
+      # le dépôt (vide) : si Docker le créait lui-même, il serait à l'administrateur, et le jeu ne pourrait pas y écrire.
+      - type: bind
+        source: ./sauvegardes
+        target: /sauvegardes
+        bind:
+          create_host_path: false
+    environment:
+      BACKUP_DIR: /sauvegardes
+      # Pour les dates affichées. Les noms des sauvegardes, eux, sont en temps universel.
+      TZ: Europe/Paris
+    # Le temps de faire une dernière sauvegarde avant de s'arrêter.
+    stop_grace_period: 30s
 
     # Si quelqu'un détournait le serveur, il ne pourrait ni gagner des droits, ni modifier le code, ni épuiser la machine :
-    # seuls le volume et /tmp (en mémoire) peuvent être écrits.
+    # seuls le volume, les sauvegardes et /tmp (en mémoire) peuvent être écrits.
     security_opt: ['no-new-privileges:true']
     cap_drop: [ALL]
     read_only: true

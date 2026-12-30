@@ -1,0 +1,4 @@
+# Les sauvegardes contiennent les comptes des joueurs : elles ne doivent jamais partir sur GitHub.
+# Seul ce fichier est suivi, pour que le dossier existe dès le `git pull`.
+*
+!.gitignore
