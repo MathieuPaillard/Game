@@ -1,0 +1,367 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import {
+  ENCIRCLED_ATTACK_MALUS,
+  MORALE_MAX,
+  MORALE_SHAKEN,
+  MORALE_SHAKEN_MALUS,
+  RAGE_MAX,
+  REAR_ATTACK_BONUS,
+  RESOURCES,
+  RESOURCE_IDS,
+  SIDE_ATTACK_BONUS,
+} from '../game/config'
+import {
+  allySurvivors,
+  armyBattle,
+  attackersOf,
+  carryCapacity,
+  encircled,
+  fighterOf,
+  flankOf,
+  frontLine,
+  foeSurvivors,
+  relativeSlot,
+  dragonLevel,
+  getEncampment,
+  getHero,
+  getHeroDef,
+  heroResting,
+  inGarrison,
+  loadSize,
+  marchDuration,
+  postText,
+  targetPosition,
+  warGoalText,
+  type FieldArmy,
+  type FoeFighter,
+  type GameState,
+  type Target,
+} from '../game/rules'
+import { plural } from '../game/words'
+import BattleScene from './BattleScene.vue'
+import ManaList from './ManaList.vue'
+import { foeName } from './battleLog'
+import { formatAmount, formatArmy, formatDuration, formatMonsters } from './format'
+import { fightingMana, restingMana, tired } from './mana'
+import { heroWords, moraleWord } from './stats'
+import { STATUS_ICONS, armyStatusText, bandName, chasers } from './world'
+
+// La fiche d'une armée dehors : où elle en est, et ce qu'elle porte. Pour lui donner un ordre, on
+// touche la carte : elle part aussitôt.
+const props = defineProps<{ state: GameState; now: number; army: FieldArmy }>()
+const emit = defineEmits<{ order: [target: Target] }>()
+
+const CITY: Target = { type: 'city' }
+
+const status = computed(() => armyStatusText(props.state, props.army))
+// Le héros qui la mène, s'il y en a un.
+const hero = computed(() => {
+  const id = props.army.hero
+  const recruited = id === null ? undefined : getHero(props.state, id)
+  if (!recruited) return null
+  const resting = heroResting(props.state, recruited.id, props.now) && recruited.restUntil !== null
+  const def = getHeroDef(recruited.id)
+  return { def, words: heroWords(def), level: recruited.level, rest: resting ? recruited.restUntil! - props.now : null }
+})
+const fighting = computed(() => armyBattle(props.state, props.army.id))
+// Les clefs qu'elle porte : celles des grands campements dont elle a vaincu le gardien.
+const keys = computed(() => props.army.keys.map(getEncampment))
+// Les bandes qui la poursuivent (sans celles de sa mêlée).
+const hunters = computed(() =>
+  chasers(props.state, props.army.id)
+    .filter((band) => !fighting.value?.battle.foes.some((foe) => foe.band === band.id))
+    .map(bandName),
+)
+
+// En marche sur la cité d'un autre joueur (ou le poste d'une autre guilde) : quoi, et quand elle arrivera (null : elle
+// est arrivée, la bataille se joue).
+const war = computed(() => {
+  const march = props.army.war
+  if (!march) return null
+  return { goal: warGoalText(march), post: march.post !== null, left: march.arriveAt > props.now ? march.arriveAt - props.now : null }
+})
+
+// En garnison à un poste de sa guilde, ou en chemin (`left` : le temps qu'il lui reste à marcher).
+const posting = computed(() => {
+  const post = props.army.post
+  if (!post) return null
+  return { name: postText(post), left: inGarrison(props.army, props.now) ? null : Math.max(0, post.arriveAt - props.now) }
+})
+
+// Le temps qu'il lui reste à marcher.
+const eta = computed(() => {
+  if (props.army.war || props.army.post) return null
+  const order = props.army.order
+  if (props.army.status !== 'marching' || !order) return null
+  const to = targetPosition(props.state, order, props.now)
+  return to ? marchDuration(props.state, props.army.position, to, props.army.hero) : null
+})
+
+const FLANK_TEXTS = { front: 'de face', side: 'de côté', rear: 'de dos' }
+const sidePercent = Math.round(SIDE_ATTACK_BONUS * 100)
+const rearPercent = Math.round(REAR_ATTACK_BONUS * 100)
+const malusPercent = Math.round(ENCIRCLED_ATTACK_MALUS * 100)
+const shakenPercent = Math.round(MORALE_SHAKEN_MALUS * 100)
+
+// Au combat : sa cible (et d'où elle la frappe), ceux qui la frappent (et d'où), et si elle est encerclée.
+const fight = computed(() => {
+  const current = fighting.value
+  if (!current) return null
+  const { battle, ally } = current
+  const target = fighterOf(battle, ally.target) as FoeFighter | undefined
+  const flank = target ? flankOf(relativeSlot(battle, ally)) : 'front'
+  const attackers = (attackersOf(battle, ally.ref) as FoeFighter[]).map((foe) => ({
+    key: foe.ref,
+    name: foeName(foe.foe),
+    from: FLANK_TEXTS[flankOf(relativeSlot(battle, foe))],
+  }))
+  return {
+    round: battle.round,
+    troops: formatArmy(allySurvivors(ally).troops),
+    // Son moral, et le poison qui la ronge.
+    morale: Math.round(ally.morale),
+    shaken: ally.morale < MORALE_SHAKEN,
+    poison: ally.poison ? { damage: Math.round(ally.poison.damage), rounds: ally.poison.rounds } : null,
+    // Son héros, qui se bat en personne : sa vie, et sa rage.
+    hero: ally.hero
+      ? {
+          health: Math.round(ally.hero.health),
+          start: Math.round(ally.hero.start),
+          rage: Math.round(ally.hero.rage),
+          skill: getHeroDef(ally.hero.id).active,
+        }
+      : null,
+    inspired: ally.inspired !== null && ally.inspired.until > battle.round ? Math.round(ally.inspired.attack * 100) : 0,
+    target: target
+      ? { name: foeName(target.foe), monsters: formatMonsters(foeSurvivors(target)), morale: moraleWord(target.morale) }
+      : null,
+    flank,
+    attackers,
+    // Ceux qui la frappent, sa cible mise à part : elle riposte contre eux aussi.
+    riposte: attackers.some((attacker) => attacker.key !== ally.target),
+    // Son premier rang : ceux de ses soldats au corps à corps qui se battent, sur chaque pan au contact.
+    front: frontLine(props.state, battle, ally),
+    encircled: encircled(battle, ally.ref),
+    // D'autres adversaires dans la mêlée : on peut s'y tourner.
+    others: battle.foes.length > 1,
+  }
+})
+
+// Le mana de ses lanceurs de sorts : en bataille, celui qui leur reste ; sinon, celui qui remonte.
+const mana = computed(() => {
+  const current = fighting.value
+  if (current) return fightingMana(allySurvivors(current.ally).troops, current.ally.mana)
+  return restingMana(props.army.troops, props.army.mana, props.now)
+})
+const tiredCasters = computed(() => tired(mana.value))
+
+const capacity = computed(() => carryCapacity(props.state, props.army.troops, props.army.hero))
+const carried = computed(() => loadSize(props.army.load))
+const load = computed(() =>
+  RESOURCE_IDS.filter((id) => (props.army.load[id] ?? 0) >= 1).map((id) => ({
+    id,
+    amount: props.army.load[id] ?? 0,
+  })),
+)
+</script>
+
+<template>
+  <article class="plaque" aria-labelledby="army-title">
+    <header class="plaque-head">
+      <span class="plaque-icon" aria-hidden="true">{{ army.war ? '⚔️' : army.post ? '🛡️' : STATUS_ICONS[army.status] }}</span>
+      <div>
+        <h2 id="army-title" class="plaque-name">Ton armée</h2>
+        <p class="plaque-level">{{ status }}</p>
+      </div>
+    </header>
+
+    <p v-if="hero">
+      Menée par <span aria-hidden="true">{{ hero.def.icon }}</span> <strong>{{ hero.def.name }}</strong> (niveau {{ hero.level }})
+    </p>
+    <p v-if="hero?.rest != null && !fight" class="muted">
+      <span aria-hidden="true">🤕</span> Blessé{{ hero.words.e }}, {{ hero.def.name }} commande sans se battre en personne :
+      {{ hero.words.il }} se remet encore {{ formatDuration(hero.rest) }}.
+    </p>
+    <p v-if="army.dragon"><span aria-hidden="true">🐉</span> Le dragon l’accompagne (niveau {{ dragonLevel(state) }}).</p>
+    <p v-for="key in keys" :key="key.id" class="hint">
+      <span aria-hidden="true">🗝️</span> Ton armée porte la clef de « {{ key.name }} » : mène-la au seuil de sa porte (<span
+        aria-hidden="true"
+        >🔒</span
+      >
+      sur la carte) pour l’ouvrir. Si elle tombe ou rentre à la cité, la clef retourne à son gardien.
+    </p>
+    <p v-if="hunters.length" class="warning" role="status">
+      Poursuivie par : {{ hunters.join(', ') }}.
+      {{
+        hunters.length > 1
+          ? 'Plus rapides que ton armée, ces bandes ne renonceront qu’en s’éloignant trop de leur repaire.'
+          : 'Plus rapide que ton armée, cette bande ne renoncera qu’en s’éloignant trop de son repaire.'
+      }}
+    </p>
+    <p v-if="eta !== null">Arrivée dans {{ formatDuration(eta) }}.</p>
+    <template v-if="war">
+      <p v-if="war.left !== null" class="warning" role="status">
+        ⚔️ Elle marche sur <strong>{{ war.goal }}</strong> : arrivée dans <strong>{{ formatDuration(war.left) }}</strong>. Les bandes la
+        laissent passer.
+      </p>
+      <p v-else class="warning" role="status">
+        ⚔️ Elle est arrivée : <strong>{{ war.goal }}</strong>. La bataille se joue sur le serveur, son rapport arrive.
+      </p>
+      <p v-if="war.post" class="muted">
+        À son arrivée, la bataille se joue d’un coup, contre toute la garnison du poste. Victorieuse, elle reste devant. D’ici là, tu peux
+        la rappeler : elle renonce à son attaque.
+      </p>
+      <p v-else class="muted">
+        À son arrivée, la bataille se joue d’un coup, contre les troupes de la cité, les gardes de ses Remparts et son dragon. Victorieuse,
+        elle pille la cité, puis rentre avec son butin. D’ici là, tu peux la rappeler : elle renonce à son attaque.
+      </p>
+    </template>
+    <template v-if="posting">
+      <p v-if="posting.left !== null" class="hint" role="status">
+        🛡️ Elle rejoint la garnison : <strong>{{ posting.name }}</strong>, arrivée dans <strong>{{ formatDuration(posting.left) }}</strong>.
+        Les bandes la laissent passer.
+      </p>
+      <p v-else class="hint" role="status">
+        🛡️ Elle tient garnison : <strong>{{ posting.name }}</strong>.
+      </p>
+      <p class="muted">
+        Quand un autre joueur attaque ce poste, elle le défend avec toute la garnison. Elle y reste jusqu’à ce que tu la rappelles ; elle
+        rentre aussi si le poste tombe, ou si tu quittes ta guilde.
+      </p>
+    </template>
+    <BattleScene v-if="fighting" :battle="fighting.battle" :ally="fighting.ally" />
+    <div v-if="fight" class="fight">
+      <p>
+        <strong>Manche {{ fight.round + 1 }}</strong> : une manche toutes les quelques secondes, jusqu’à ce qu’un camp tombe.
+      </p>
+      <p>Tes troupes : {{ fight.troops || 'aucune' }}</p>
+      <p :class="{ warning: fight.shaken }">
+        Moral : <strong>{{ fight.morale }}</strong> / {{ MORALE_MAX }} ({{ moraleWord(fight.morale) }})<template v-if="fight.shaken">
+          : elle perd {{ shakenPercent }} % de son attaque, et fuira s’il tombe à zéro</template
+        >.
+      </p>
+      <p v-if="fight.hero">
+        <span aria-hidden="true">{{ hero?.def.icon }}</span> {{ hero?.def.name }} se bat en personne :
+        <template v-if="fight.hero.health > 0">
+          {{ formatAmount(fight.hero.health) }} / {{ formatAmount(fight.hero.start) }} de vie, rage <strong>{{ fight.hero.rage }}</strong> /
+          {{ RAGE_MAX
+          }}<template v-if="fight.hero.rage >= RAGE_MAX">
+            : {{ fight.hero.skill.icon }} {{ fight.hero.skill.name }} au début de la prochaine manche</template
+          >.
+        </template>
+        <template v-else>tombé{{ hero?.words.e }}, {{ hero?.words.il }} ne se bat plus.</template>
+      </p>
+      <p v-else-if="hero" class="muted">{{ hero.def.name }} commande sans se battre en personne.</p>
+      <p v-if="fight.inspired > 0" class="hint">
+        <span aria-hidden="true">{{ hero?.def.active.icon }}</span> Inspirée : elle frappe {{ fight.inspired }} % plus fort.
+      </p>
+      <p v-if="fight.poison" class="warning" role="status">
+        <span aria-hidden="true">☠️</span> Empoisonnée : elle perd {{ fight.poison.damage }} points de vie par manche, encore
+        {{ plural(fight.poison.rounds, 'manche') }}.
+      </p>
+      <p v-if="fight.target">
+        Elle frappe {{ fight.target.name }}, {{ FLANK_TEXTS[fight.flank]
+        }}<template v-if="fight.flank === 'side'"> (+{{ sidePercent }} % d’attaque)</template
+        ><template v-else-if="fight.flank === 'rear'"> (+{{ rearPercent }} % d’attaque)</template> :
+        {{ fight.target.monsters || 'plus personne' }} (moral : {{ fight.target.morale }})
+      </p>
+      <p v-else class="muted">Elle attend une place : huit troupes entourent déjà chaque adversaire.</p>
+      <p v-if="fight.attackers.length">
+        La frappent :
+        <template v-for="(attacker, i) in fight.attackers" :key="attacker.key"
+          >{{ i > 0 ? ', ' : '' }}{{ attacker.name }} ({{ attacker.from }})</template
+        >.<template v-if="fight.riposte">
+          Elle riposte contre chacun : chaque pan au contact frappe l’ennemi qui lui fait face, et ses archers et ses mages partagent leurs
+          coups entre tous, selon leur nombre.</template
+        >
+      </p>
+      <p v-if="fight.front.melee > 0">
+        <span aria-hidden="true">🛡️</span> Premier rang :
+        <template v-if="fight.front.engaged < fight.front.melee">
+          {{ formatAmount(fight.front.engaged) }} de ses {{ formatAmount(fight.front.melee) }} soldats au corps à corps se battent ({{
+            formatAmount(fight.front.width)
+          }}
+          au plus par pan au contact) ; les autres attendent leur tour, et remplacent ceux qui tombent.</template
+        ><template v-else>
+          tous ses soldats au corps à corps se battent ({{ formatAmount(fight.front.width) }} au plus par pan au contact).</template
+        >
+        Les archers, les mages et le héros frappent tous ; tant que le premier rang tient, le corps à corps ennemi épargne ceux qui sont
+        derrière lui.
+      </p>
+      <p v-if="fight.encircled" class="warning" role="status">
+        Encerclée : frappée d’au moins trois côtés, elle perd {{ malusPercent }} % de son attaque.
+      </p>
+      <p v-if="fight.others" class="hint">Touche un autre adversaire de la mêlée : ton armée se tourne vers lui, sans quitter le combat.</p>
+    </div>
+    <p v-else>Troupes : {{ formatArmy(army.troops) }}</p>
+    <template v-if="mana.length">
+      <p v-if="fighting" class="muted">Le mana de ses lanceurs de sorts (+ un peu à chaque manche) :</p>
+      <p v-else-if="tiredCasters.length" class="muted">
+        Ses lanceurs de sorts reprennent leur souffle : leur mana remonte hors combat. Une bataille tout de suite les trouverait épuisés.
+      </p>
+      <ManaList v-if="fighting || tiredCasters.length" :casters="fighting ? mana : tiredCasters" />
+    </template>
+    <p>
+      Charge : {{ formatAmount(carried) }} / {{ formatAmount(capacity) }}
+      <template v-if="load.length">
+        —
+        <span v-for="item in load" :key="item.id" class="load-item">
+          <span aria-hidden="true">{{ RESOURCES[item.id].icon }}</span> {{ formatAmount(item.amount) }}
+          <span class="sr-only">{{ RESOURCES[item.id].name }}</span>
+        </span>
+      </template>
+    </p>
+
+    <p v-if="army.status === 'fighting'" class="muted">
+      Pendant la bataille, ton armée ne reçoit qu’un ordre : battre en retraite. Elle quitte alors le combat, sans butin.
+    </p>
+    <p v-else-if="!war && !posting" class="hint">
+      Touche la carte : ton armée y va aussitôt. Touche un camp, une bande ou un gisement pour l’attaquer ou y récolter. Tu peux aussi la
+      faire glisser du doigt jusqu’à sa destination.
+    </p>
+
+    <div class="plaque-foot actions">
+      <button v-if="army.status === 'fighting'" class="btn btn-danger" type="button" @click="emit('order', CITY)">
+        Battre en retraite
+      </button>
+      <button v-else-if="army.order?.type !== 'city' && (!war || war.left !== null)" class="btn" type="button" @click="emit('order', CITY)">
+        {{ war ? 'Renoncer et rentrer' : posting ? 'Quitter la garnison' : 'Rentrer à la cité' }}
+      </button>
+    </div>
+  </article>
+</template>
+
+<style scoped>
+.fight {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--ember);
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.load-item {
+  margin-right: 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.warning {
+  font-size: 0.9rem;
+  color: var(--ember);
+}
+
+.hint {
+  color: var(--gilt);
+}
+
+.actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+</style>

@@ -1,0 +1,496 @@
+// Fait le lien entre les règles du jeu et l'écran. La partie vit à l'un de ces deux endroits :
+// - en ligne, sur le serveur : le joueur a un compte, et c'est le serveur qui décide ;
+// - sur l'appareil, sans compte : la partie est gardée dans ce navigateur.
+// Dans les deux cas, l'écran fait avancer le temps chaque seconde, avec les règles du jeu.
+
+import { onMounted, onUnmounted, shallowRef } from 'vue'
+import { performAction, type Action, type GarrisonRequest, type SpyRequest, type WarRequest } from '../game/actions'
+import type { Army, AttributeId, BuildingId, HeroId, RaceId, SlotId, SpellId, TechId, UnitId } from '../game/config'
+import { advance, newGame, type GameState, type Target } from '../game/rules'
+import {
+  guildServer,
+  ONLINE_AVAILABLE,
+  server,
+  ServerError,
+  serverNow,
+  type GuildPage,
+  type HolyView,
+  type PostMarch,
+  type MapStructure,
+  type Neighbour,
+  type Session,
+} from './api'
+import { makeAwayReport, type AwayReport } from './away'
+import type { GuildApi } from './guild'
+import { loadLocalGame, loadSession, saveLocalGame, saveSession, setAsideLocalGame } from './storage'
+
+/** Ce que montre l'écran : la connexion au compte, l'attente du serveur, ou le jeu. */
+export type Screen = 'account' | 'connecting' | 'game'
+
+/** En ligne, l'écran se recale sur le serveur toutes les minutes… */
+const SYNC_INTERVAL_MS = 60 * 1000
+/** … et réessaie plus souvent quand le serveur ne répond plus. */
+const RETRY_INTERVAL_MS = 10 * 1000
+/** La page de la guilde est relue toutes les 30 secondes (plus souvent quand elle est ouverte). */
+const GUILD_INTERVAL_MS = 30 * 1000
+/** Les cités voisines, toutes les minutes : elles changent peu (une nouvelle venue, un Château qui grandit). */
+const WORLD_INTERVAL_MS = 60 * 1000
+
+const DAMAGED_SAVE =
+  'Ta partie enregistrée sur cet appareil n’a pas pu être reprise : elle est abîmée, ou vient d’une version trop ' +
+  'ancienne du jeu. Une copie en est gardée ; tu peux commencer une nouvelle partie.'
+const STORAGE_REFUSED = 'Ce navigateur refuse de garder ta partie (stockage plein ou interdit) : elle sera perdue si tu fermes la page.'
+
+/**
+ * La partie sans compte, avancée jusqu'à `at`, avec le résumé de ce qui s'est passé depuis la dernière
+ * visite. Une partie qu'on ne peut pas reprendre est mise de côté (`damaged`) : mieux vaut en commencer
+ * une autre qu'une page qui reste blanche.
+ */
+function openLocalGame(at: number): { state: GameState | null; away: AwayReport | null; damaged: boolean } {
+  const saved = loadLocalGame()
+  if (saved === null || saved === 'damaged') return { state: null, away: null, damaged: saved === 'damaged' }
+  try {
+    const state = advance(saved, at)
+    return { state, away: makeAwayReport(saved, state), damaged: false }
+  } catch (error) {
+    console.error(error)
+    setAsideLocalGame()
+    return { state: null, away: null, damaged: true }
+  }
+}
+
+export function useGame() {
+  let session: Session | null = loadSession()
+  const local = session ? null : openLocalGame(Date.now())
+
+  const screen = shallowRef<Screen>(session ? 'connecting' : local?.state || local?.damaged || !ONLINE_AVAILABLE ? 'game' : 'account')
+  /** Le nom du joueur connecté, ou null pour une partie sans compte. */
+  const player = shallowRef(session?.player.name ?? null)
+  const now = shallowRef(Date.now())
+  const state = shallowRef<GameState | null>(local?.state ?? null)
+  const awayReport = shallowRef<AwayReport | null>(local?.away ?? null)
+  /** Un message pour le joueur : un ordre refusé par le serveur, un mot de passe faux… */
+  const notice = shallowRef<string | null>(local?.damaged ? DAMAGED_SAVE : null)
+  /** Sans compte, la même partie joue dans un autre onglet : celui-ci attend, sans rien enregistrer. */
+  const elsewhere = shallowRef(false)
+  let storageWarned = false
+  /** La dernière demande n'a pas atteint le serveur. */
+  const offline = shallowRef(false)
+  /** Une demande attend sa réponse : connexion, création de compte, choix de la race. */
+  const busy = shallowRef(false)
+
+  /** L'heure qui fait foi : celle du serveur en ligne, celle de l'appareil sinon. */
+  const clock = () => (session ? serverNow() : Date.now())
+
+  /** Montre la partie ; sans compte, elle est aussi gardée dans le navigateur. */
+  function show(next: GameState | null) {
+    state.value = next
+    if (session || elsewhere.value || saveLocalGame(next) || storageWarned) return
+    storageWarned = true
+    notice.value = STORAGE_REFUSED
+  }
+
+  function tick() {
+    now.value = clock()
+    if (state.value && !elsewhere.value) show(advance(state.value, now.value))
+    if (session && state.value) syncAfterWars(state.value)
+  }
+
+  // Une bataille entre joueurs se joue sur le serveur, à l'arrivée de l'armée : une seconde après, on lui demande
+  // l'issue, pour la montrer aussitôt (une fois par attaque) : celle de ses armées, de sa cité, des postes de sa guilde
+  // (où l'une de ses armées tient peut-être garnison). Un poste a pu tomber : on relit aussi la carte. De même, un
+  // éclaireur arrivé là où il espionne : le serveur a écrit ce qu'il a vu.
+  const warsAsked = new Set<number>()
+  const spiesAsked = new Set<number>()
+  function syncAfterWars(game: GameState) {
+    const due = [
+      ...game.armies.flatMap((army) => (army.war && army.war.result === null ? [army.war] : [])),
+      ...game.incoming.filter((attack) => attack.result === null),
+      ...marches.value,
+    ].filter((war) => now.value >= war.arriveAt + 1000 && !warsAsked.has(war.id))
+    const spies = game.scouts.flatMap((scout) =>
+      scout.spy !== null && scout.result === null && now.value >= scout.arriveAt + 1000 && !spiesAsked.has(scout.spy) ? [scout.spy] : [],
+    )
+    if (due.length === 0 && spies.length === 0) return
+    for (const war of due) warsAsked.add(war.id)
+    for (const spy of spies) spiesAsked.add(spy)
+    void sync().then(() => refreshWorld())
+  }
+
+  // Deux onglets qui joueraient la même partie sans compte l'écraseraient chacun leur tour, à chaque
+  // seconde. L'onglet qui ouvre la partie prend donc la main : il prévient les autres, qui se mettent
+  // en pause sans plus rien enregistrer, jusqu'à ce que le joueur la leur rende (« Jouer ici »).
+  const tabs = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('royaume-partie-sans-compte')
+  if (tabs) {
+    tabs.onmessage = () => {
+      if (!session && screen.value === 'game') elsewhere.value = true
+    }
+  }
+
+  /** Montre la partie sans compte, telle qu'elle est gardée sur l'appareil, et la reprend aux autres onglets. */
+  function showLocalGame() {
+    const opened = openLocalGame(Date.now())
+    now.value = Date.now()
+    state.value = opened.state
+    awayReport.value = opened.away
+    notice.value = opened.damaged ? DAMAGED_SAVE : null
+    elsewhere.value = false
+    screen.value = 'game'
+    tabs?.postMessage('à moi')
+  }
+
+  // --- Les demandes au serveur ---
+
+  // Elles partent l'une après l'autre, dans l'ordre où le joueur les a faites : la réponse à la
+  // dernière montre donc toujours la partie la plus à jour.
+  let queue: Promise<void> = Promise.resolve()
+  let waiting = 0
+  let lastSync = 0
+
+  function enqueue(request: () => Promise<void>): Promise<void> {
+    waiting++
+    queue = queue
+      .then(request)
+      .then(() => {
+        offline.value = false
+      }, handleError)
+      .finally(() => {
+        waiting--
+      })
+    return queue
+  }
+
+  /** Personne d'autre dans la file : la réponse reçue est la plus récente. */
+  const lastInLine = () => waiting === 1
+
+  function handleError(error: unknown) {
+    if (!(error instanceof ServerError)) {
+      notice.value = 'Quelque chose s’est mal passé. Réessaie.'
+      console.error(error)
+    } else if (error.status === 401 && session) {
+      // La session a expiré, ou a été fermée sur un autre appareil.
+      leave('Ta session a expiré : reconnecte-toi.')
+    } else if (error.status === 0 || error.status >= 500) {
+      offline.value = true
+    } else {
+      notice.value = error.message
+    }
+  }
+
+  /** Reçoit la partie du serveur, et la fait avancer jusqu'à maintenant. */
+  function receive(game: GameState | null) {
+    now.value = serverNow()
+    state.value = game && advance(game, now.value)
+  }
+
+  /** Recharge la partie depuis le serveur. Au retour du joueur, résume ce qui s'est passé depuis sa dernière visite. */
+  function sync(welcome = false) {
+    return enqueue(async () => {
+      if (!session) return
+      const response = await server.game(session.token)
+      lastSync = Date.now()
+      player.value = response.player.name
+      if (lastInLine()) {
+        receive(response.game)
+        if (welcome && response.game && state.value) awayReport.value = makeAwayReport(response.game, state.value)
+      }
+      screen.value = 'game'
+    })
+  }
+
+  // --- La guilde (en ligne) ---
+
+  const guildPage = shallowRef<GuildPage | null>(null)
+  let guildReadAt = 0
+
+  /** Une lecture qui ne change pas la partie : hors de la file, pour ne pas retarder les ordres. */
+  async function readServer<T>(request: (token: string) => Promise<T>): Promise<T | null> {
+    if (!session) return null
+    try {
+      return await request(session.token)
+    } catch (error) {
+      // Une session expirée ramène à la connexion ; le reste attendra la prochaine lecture.
+      if (error instanceof ServerError && error.status === 401) handleError(error)
+      return null
+    }
+  }
+
+  async function refreshGuild() {
+    guildReadAt = Date.now()
+    const page = await readServer((token) => guildServer.page(token))
+    if (page && session) guildPage.value = page
+  }
+
+  /** Une demande qui change la guilde (ou la partie) : dans la file, comme un ordre. */
+  async function sendGuild<T>(request: (token: string) => Promise<T>): Promise<T | null> {
+    if (!session) return null
+    if (offline.value) {
+      notice.value = 'Le serveur ne répond pas : ta demande n’est pas partie. Réessaie quand la connexion sera revenue.'
+      return null
+    }
+    const answer: { value: T | null } = { value: null }
+    await enqueue(async () => {
+      if (!session) return
+      const response = await request(session.token)
+      answer.value = response
+      const game = (response as { game?: GameState } | undefined)?.game
+      if (game && lastInLine()) receive(game)
+    })
+    await refreshGuild()
+    // Un fort bâti ou démoli, une cité téléportée : la carte change aussi.
+    void refreshWorld()
+    return answer.value
+  }
+
+  const guild: GuildApi = { page: guildPage, refresh: refreshGuild, send: sendGuild, read: readServer }
+
+  // --- Les cités voisines (en ligne) ---
+
+  /** Les cités des autres joueurs autour de la sienne, sur la grande carte (aucune sans compte). */
+  const neighbours = shallowRef<Neighbour[]>([])
+  /** Les forts et les tours des guildes alentour, et la terre qu'ils tiennent. */
+  const structures = shallowRef<MapStructure[]>([])
+  /** Les lieux saints tenus par des guildes, ou que des guildes veulent prendre. */
+  const holy = shallowRef<HolyView[]>([])
+  /** Les armées d'autres joueurs en marche sur les postes de sa guilde. */
+  const marches = shallowRef<PostMarch[]>([])
+  let worldReadAt = 0
+
+  async function refreshWorld() {
+    worldReadAt = Date.now()
+    const answer = await readServer((token) => server.world(token))
+    if (!answer || !session) return
+    neighbours.value = answer.cities
+    structures.value = answer.structures ?? []
+    holy.value = answer.holy ?? []
+    marches.value = answer.marches ?? []
+  }
+
+  /**
+   * Une armée (ou un éclaireur) part vers un endroit que seul le serveur connaît (une autre cité, un poste) : la partie
+   * change à sa réponse.
+   */
+  async function sendArmy(request: (token: string) => Promise<{ game: GameState }>) {
+    if (!session || !state.value) return
+    if (offline.value) {
+      notice.value = 'Le serveur ne répond pas : rien n’est parti. Réessaie quand la connexion sera revenue.'
+      return
+    }
+    await enqueue(async () => {
+      if (!session) return
+      const response = await request(session.token)
+      if (lastInLine()) receive(response.game)
+    })
+    // Une garnison, une marche sur un poste : la carte le montre aussitôt.
+    void refreshWorld()
+  }
+
+  /** Applique un ordre du joueur, s'il est possible à cet instant. */
+  function perform(action: Action) {
+    if (!state.value || elsewhere.value) return
+    // Hors connexion, l'ordre ne pourrait pas partir : au retour du réseau, le serveur l'effacerait sans un mot.
+    if (session && offline.value) {
+      notice.value = 'Le serveur ne répond pas : ton ordre n’est pas parti. Réessaie quand la connexion sera revenue.'
+      return
+    }
+    const result = performAction(state.value, action, clock())
+    // Un ordre impossible ne part pas : l'écran montre déjà pourquoi.
+    if (!result.ok) return
+    // La partie change tout de suite à l'écran, sans attendre le serveur…
+    show(result.state)
+    if (!session) return
+    // … puis le serveur applique l'ordre à son tour, et c'est sa réponse qui fait foi.
+    void enqueue(async () => {
+      if (!session) return
+      const response = await server.act(session.token, action)
+      if (!response.ok) notice.value = `Le serveur a refusé cet ordre : ${response.reason}.`
+      if (lastInLine()) receive(response.game)
+    })
+  }
+
+  // --- Le compte ---
+
+  /** Connexion ou création de compte : le serveur ouvre une session, puis on charge la partie. */
+  async function enter(open: () => Promise<Session>) {
+    busy.value = true
+    notice.value = null
+    await enqueue(async () => {
+      const opened = await open()
+      session = opened
+      saveSession(opened)
+      player.value = opened.player.name
+      state.value = null
+      awayReport.value = null
+      screen.value = 'connecting'
+    })
+    if (session) {
+      // La place de la cité se décide en chargeant la partie : les voisines viennent après.
+      await sync(true)
+      void refreshGuild()
+      void refreshWorld()
+    }
+    busy.value = false
+  }
+
+  /** Quitte le compte et revient à l'écran de connexion. La partie sans compte, elle, reste sur l'appareil. */
+  function leave(message: string | null) {
+    session = null
+    saveSession(null)
+    player.value = null
+    state.value = null
+    awayReport.value = null
+    guildPage.value = null
+    neighbours.value = []
+    structures.value = []
+    holy.value = []
+    marches.value = []
+    notice.value = message
+    offline.value = false
+    screen.value = 'account'
+  }
+
+  async function logout() {
+    await enqueue(async () => {
+      // Même si le serveur ne répond pas, la session est oubliée sur cet appareil.
+      if (session) await server.logout(session.token).catch(() => undefined)
+    })
+    leave(null)
+  }
+
+  // --- Le temps qui passe, et les retours sur le jeu ---
+
+  function onVisibilityChange() {
+    tick()
+    if (document.visibilityState === 'visible' && session && screen.value === 'game') void sync()
+  }
+
+  let timers: number[] = []
+  onMounted(() => {
+    timers = [
+      window.setInterval(tick, 1000),
+      window.setInterval(() => {
+        if (!session || screen.value === 'account' || waiting > 0 || document.visibilityState !== 'visible') return
+        if (offline.value || Date.now() - lastSync >= SYNC_INTERVAL_MS) void sync(screen.value === 'connecting')
+      }, RETRY_INTERVAL_MS),
+      window.setInterval(() => {
+        if (!session || screen.value !== 'game' || offline.value || document.visibilityState !== 'visible') return
+        if (Date.now() - guildReadAt >= GUILD_INTERVAL_MS) void refreshGuild()
+        if (state.value && Date.now() - worldReadAt >= WORLD_INTERVAL_MS) void refreshWorld()
+      }, RETRY_INTERVAL_MS),
+    ]
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    if (session) {
+      void sync(true).then(refreshWorld)
+      void refreshGuild()
+    } else if (screen.value === 'game') tabs?.postMessage('à moi')
+  })
+  onUnmounted(() => {
+    timers.forEach((timer) => window.clearInterval(timer))
+    document.removeEventListener('visibilitychange', onVisibilityChange)
+    tabs?.close()
+  })
+
+  return {
+    screen,
+    player,
+    state,
+    now,
+    awayReport,
+    notice,
+    offline,
+    elsewhere,
+    busy,
+    /** La guilde : seulement en ligne (sans compte, ses demandes ne font rien). */
+    guild,
+    neighbours,
+    structures,
+    holy,
+    marches,
+    login: (name: string, password: string) => enter(() => server.login(name, password)),
+    register: (name: string, password: string) => enter(() => server.register(name, password)),
+    logout,
+    retry: () => sync(true),
+    /** Jouer sans compte : la partie est gardée sur cet appareil. */
+    playLocally: showLocalGame,
+    /** La partie sans compte jouait dans un autre onglet : la reprendre ici (l'autre se met en pause). */
+    playHere: showLocalGame,
+    /** Depuis une partie sans compte : aller se connecter. */
+    showAccount() {
+      state.value = null
+      awayReport.value = null
+      notice.value = null
+      screen.value = 'account'
+    },
+    async chooseRace(race: RaceId) {
+      if (!session) {
+        show(newGame(race, Date.now()))
+        return
+      }
+      busy.value = true
+      await enqueue(async () => {
+        if (!session) return
+        receive((await server.start(session.token, race)).game)
+      })
+      // Refusé (une partie existe déjà, peut-être commencée sur un autre appareil) : on la charge.
+      if (!state.value && session) await sync()
+      // La nouvelle cité a sa place : on regarde qui vit autour.
+      void refreshWorld()
+      busy.value = false
+    },
+    upgrade: (building: BuildingId) => perform({ type: 'upgrade', building }),
+    research: (tech: TechId) => perform({ type: 'research', tech }),
+    train: (unit: UnitId, count: number) => perform({ type: 'train', unit, count }),
+    recruit: (hero: HeroId) => perform({ type: 'recruit', hero }),
+    learn: (hero: HeroId, skill: string) => perform({ type: 'skill', hero, skill }),
+    raise: (hero: HeroId, attribute: AttributeId) => perform({ type: 'attribute', hero, attribute }),
+    equip: (hero: HeroId, item: number) => perform({ type: 'equip', item, hero }),
+    unequip: (hero: HeroId, slot: SlotId) => perform({ type: 'unequip', hero, slot }),
+    salvage: (item: number) => perform({ type: 'salvage', item }),
+    claim: (quest: string) => perform({ type: 'claim', quest }),
+    cast: (spell: SpellId) => perform({ type: 'cast', spell }),
+    hatch: () => perform({ type: 'hatch' }),
+    /** Une armée sort de la cité ; sans héros ni dragon, l'ordre n'en parle pas. */
+    march: (target: Target, troops: Army, hero: HeroId | null, dragon = false) =>
+      perform({ type: 'march', target, troops, ...(hero ? { hero } : {}), ...(dragon ? { dragon: true } : {}) }),
+    order: (army: number, target: Target) => perform({ type: 'order', army, target }),
+    /**
+     * Attaquer la cité d'un autre joueur, ou le poste d'une autre guilde : seul le serveur connaît les autres cités et
+     * les postes, la partie change à sa réponse.
+     */
+    attack: (request: WarRequest) => sendArmy((token) => server.war(token, request)),
+    /** Tenir garnison à un poste de sa guilde : le serveur vérifie le poste, la partie change à sa réponse. */
+    garrison: (request: GarrisonRequest) => sendArmy((token) => server.garrison(token, request)),
+    /** Un éclaireur part explorer un endroit de la grande carte (les règles suffisent). */
+    scout: (x: number, y: number) => perform({ type: 'scout', x, y }),
+    /** Un éclaireur part espionner la cité d'un autre joueur, ou le poste d'une autre guilde : le serveur seul les connaît. */
+    spy: (request: SpyRequest) => sendArmy((token) => server.spy(token, request)),
+    dismiss: (troops: Army) => perform({ type: 'dismiss', troops }),
+    heal: (troops: Army) => perform({ type: 'heal', troops }),
+    /** Le mode d'essai, pour tester seul : seulement sans compte (le serveur refuse cet ordre). */
+    setTrial: (on: boolean) => {
+      if (!session) perform({ type: 'trial', on })
+    },
+    /** Le bouton « Terminer » du mode d'essai : seulement sans compte, lui aussi. */
+    finishNow: () => {
+      if (!session) perform({ type: 'finish' })
+    },
+    async restart() {
+      awayReport.value = null
+      if (!session) {
+        show(null)
+        return
+      }
+      await enqueue(async () => {
+        if (!session) return
+        await server.restart(session.token)
+        state.value = null
+      })
+    },
+    dismissAwayReport() {
+      awayReport.value = null
+    },
+    dismissNotice() {
+      notice.value = null
+    },
+  }
+}

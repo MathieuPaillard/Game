@@ -1,0 +1,103 @@
+// Les nouvelles qui s'annoncent pendant qu'on joue, en bas de la carte : un travail terminé, une bataille contre un autre
+// joueur, un rapport d'éclaireur, une pierre de passage gagnée, un lieu saint que la guilde prend ou perd.
+
+import { TRAVEL_STONE } from '../game/config'
+import { getPlace } from '../game/holy'
+import { armySize, getBuilding, getTech, getUnit, type GameState } from '../game/rules'
+import { agree, of, playerName, plural } from '../game/words'
+import { foeName, reportTitle } from './battleLog'
+import { formatAmount } from './format'
+import { foundText, scoutGoalText } from './scouting'
+
+/** Une nouvelle : ce qu'elle dit, et si elle est bonne (le message se cerne d'or, sinon de rouge). */
+export interface News {
+  text: string
+  good: boolean
+}
+
+/** Ce qui peut se terminer pendant qu'on joue, et ce qu'on en dit alors. */
+function worksOf(state: GameState): { key: string; endsAt: number; done: string }[] {
+  const list: { key: string; endsAt: number; done: string }[] = []
+  for (const works of state.constructions) {
+    const building = getBuilding(works.building)
+    list.push({
+      key: `build-${building.id}-${works.targetLevel}`,
+      endsAt: works.endsAt,
+      done: `🔨 ${building.name} : niveau ${works.targetLevel} terminé`,
+    })
+  }
+  if (state.research) {
+    const tech = getTech(state.research.tech)
+    list.push({
+      key: `research-${tech.id}-${state.research.targetLevel}`,
+      endsAt: state.research.endsAt,
+      done: `📜 ${tech.name}${tech.maxLevel > 1 ? ` : niveau ${state.research.targetLevel}` : ''} trouvé`,
+    })
+  }
+  for (const training of state.trainings) {
+    const unit = getUnit(training.unit)
+    list.push({
+      key: `train-${unit.id}-${training.endsAt}`,
+      endsAt: training.endsAt,
+      done: `⚔️ ${unit.name} : +${formatAmount(training.count)}`,
+    })
+  }
+  if (state.healing) {
+    const count = armySize(state.healing.troops)
+    list.push({
+      key: `heal-${state.healing.endsAt}`,
+      endsAt: state.healing.endsAt,
+      done: `🩹 ${plural(count, 'blessé')} ${agree(count, 'guéri')}`,
+    })
+  }
+  return list
+}
+
+/** Ce qui s'est passé d'un état de la partie au suivant, dans l'ordre où on l'annonce. */
+export function newsBetween(before: GameState, state: GameState): News[] {
+  const news: News[] = []
+  // Un travail qui se termine pendant qu'on joue s'annonce : « 🔨 Ferme : niveau 3 terminé ».
+  const left = new Set(worksOf(state).map((work) => work.key))
+  const done = worksOf(before).filter((work) => !left.has(work.key) && work.endsAt <= state.updatedAt)
+  if (done.length) news.push({ text: done.map((work) => work.done).join(' · '), good: true })
+  // Une bataille contre un autre joueur, jouée par le serveur : son issue s'annonce.
+  const since = before.reports[0]?.at ?? -Infinity
+  const wars = state.reports.filter((r) => r.at > since && (r.foe.type === 'player' || r.foe.type === 'post')).slice(0, 2)
+  for (const report of wars) {
+    const name = report.foe.type === 'player' ? playerName(report.foe) : foeName(report.foe)
+    news.push({
+      text: `${report.post ? '🛡️' : '⚔️'} ${reportTitle(report)} : ${name.replace(/^⚔️ /, '')}`,
+      good: report.outcome === 'victory',
+    })
+  }
+  // Un rapport d'éclaireur : ce qu'il a vu, ou un espion repéré dans la cité.
+  const seen = before.scoutReports[0]?.at ?? -Infinity
+  const scouting = state.scoutReports.filter((r) => r.at > seen).slice(0, 2)
+  for (const report of scouting) {
+    if (report.kind === 'spied') news.push({ text: `🔍 Un éclaireur ${of(playerName(report.spy))} a espionné ta cité.`, good: false })
+    else if (report.target.type !== 'point')
+      news.push({ text: `🔍 Rapport d’éclaireur : ${scoutGoalText(report.target, report.place)}`, good: true })
+    else
+      news.push({
+        text: `🔭 La brume se lève : ${scoutGoalText(report.target, report.place)}${foundText(report) ? ` · ${foundText(report)}` : ''}`,
+        good: true,
+      })
+  }
+  // Une pierre de passage gagnée (un objectif, un palier, un camp vaincu) s'annonce aussi.
+  const found = state.travelStones - before.travelStones
+  if (found > 0)
+    news.push({
+      text: `${TRAVEL_STONE.icon} ${found > 1 ? `${found} ${TRAVEL_STONE.plural.toLowerCase()}` : `Une ${TRAVEL_STONE.name.toLowerCase()}`} !`,
+      good: true,
+    })
+  // Un lieu saint pris ou perdu par la guilde (le même membre, toujours dans la même guilde).
+  if (before.guild && state.guild) {
+    const had = before.guild.places ?? []
+    const has = state.guild.places ?? []
+    const taken = has.filter((id) => !had.includes(id)).map((id) => getPlace(id)?.name)
+    const lost = had.filter((id) => !has.includes(id)).map((id) => getPlace(id)?.name)
+    if (taken.length) news.push({ text: `🏛️ Ta guilde prend un lieu saint : ${taken.join(', ')} !`, good: true })
+    else if (lost.length) news.push({ text: `Ta guilde a perdu un lieu saint : ${lost.join(', ')}.`, good: false })
+  }
+  return news
+}

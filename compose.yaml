@@ -1,0 +1,40 @@
+# Le jeu dans Docker, sur ton ordinateur : http://localhost:3000
+#
+#   docker compose up -d --build    construire et démarrer (à relancer après chaque changement du code)
+#   docker compose down             arrêter ; les parties restent dans le volume
+#
+# Attention : `docker compose down -v` efface aussi le volume, donc tous les comptes et toutes les parties.
+# Le reste (reprendre une ancienne base, sauvegarder) est expliqué dans docs/docker.md.
+
+# Un nom fixe : sans lui, Docker prendrait celui du dossier, et le renommer ferait repartir d'un volume vide.
+name: royaume
+
+services:
+  jeu:
+    build: .
+    # Redémarre après une panne et avec Docker, sauf si tu l'as arrêté toi-même.
+    restart: unless-stopped
+    ports:
+      # 127.0.0.1 : seul cet ordinateur peut ouvrir le jeu. Sans cette adresse, Docker l'ouvrirait à tout le réseau.
+      - '127.0.0.1:${JEU_PORT:-3000}:3000'
+    volumes:
+      - donnees:/data
+
+    # Si quelqu'un détournait le serveur, il ne pourrait ni gagner des droits, ni modifier le code, ni épuiser la machine :
+    # seuls le volume et /tmp (en mémoire) peuvent être écrits.
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    pids_limit: 200
+    mem_limit: 512m
+
+    # Des journaux limités, pour ne pas remplir le disque.
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+volumes:
+  donnees:

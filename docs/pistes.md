@@ -1,0 +1,135 @@
+# Pistes d'amélioration
+
+En novembre 2026, une équipe de six agents a testé le jeu et proposé des améliorations. Leurs rôles :
+- vérifier les règles ;
+- vérifier le serveur ;
+- jouer dans le navigateur ;
+- juger l'interface ;
+- étudier les mécaniques et l'équilibrage ;
+- juger le design et les animations.
+
+Ce document garde les **propositions qui restent à décider ou à faire**. Les bugs qu'ils ont trouvés sont déjà corrigés (voir la fin).
+
+Chaque piste a un identifiant. Pour en lancer une, il suffit de dire par exemple « fais I4 et D7 ». Quand une piste est décidée, elle passe dans `conception.md` (Décidé ou Proposition) et sort d'ici.
+
+Coût : **petit** (une séance), **moyen** (quelques séances), **gros** (un chantier). Les chiffres d'équilibrage viennent de simulations (`npm run simulation` et des scripts de l'agent des mécaniques).
+
+## Tranché le 27 novembre 2026
+
+Le propriétaire a répondu aux six questions. Les décisions sont dans `conception.md`, avec l'ordre des prochaines étapes (§ 12) :
+1. Les camps se repeuplent : toutes les 2 heures pendant les essais, toutes les 8 heures en ligne. De grands campements, à l'échelle d'une partie de la carte, barreront le chemin : c'est une épreuve pour les alliances.
+2. Le dragon fait partie de l'armée. Il lance un cône de flammes, et sa nature lui donne des bonus ou des malus.
+3. La progression se compte en mois, voire en années, sans limite de puissance.
+4. Les réserves ont une limite, qui dépend des bâtiments et des recherches.
+5. Les sorts durent plusieurs dizaines de minutes, et des sorts de défense protègent la cité pendant les absences.
+6. Le jeu ne prédit pas les combats. À la place, des éclaireurs et un brouillard de guerre. *Fait* (le 6 décembre 2026).
+
+Il a aussi demandé un hôpital, des soigneurs pour chaque race, et un mode d'essai pour tester seul.
+
+## Tranché le 2 décembre 2026
+
+Le propriétaire a choisi, dans une nouvelle liste de suggestions :
+- **M1** (que chaque troupe serve) et **M5** (une deuxième série d'objectifs) ;
+- **D4** (le réglage des animations), **I9** (une seule étiquette pour les travaux), **I7** et **I1** (la fiche sans défiler) ;
+- le monde partagé, et ce rangement des pistes.
+
+Il a écarté le départ des camps : un camp reste jusqu'à ce qu'on le détruise. Il a ajouté :
+- le combat au premier rang : une armée a huit pans, et tous ses soldats ne se battent pas en même temps ;
+- la téléportation de la cité vers le territoire de sa guilde, avec un objet de voyage à gagner ;
+- des bâtiments d'alliance, sur la carte (tours et forts) et dans la cité (une Maison de la guilde).
+
+Ces décisions, et leur ordre, sont dans `conception.md` (§ 12). Sont aussi faits depuis la revue : le combat au premier rang, M1 (chaque troupe utile) et M5 (la deuxième série d'objectifs), D4 (le réglage des animations), I9 (l'étiquette des travaux), I7 et I1 (la fiche sans défiler), M2 (les traits des monstres), M6 (les contrats du jour), le grand assaut de M9, D1 et D2 (le zoom et le glisser des cartes), D6 (les étiquettes qui gardent leur taille), le monde partagé (une place pour chaque joueur en ligne, et les cités des autres sur la carte) le territoire des guildes (le fort et les tours, la Maison de la guilde, les pierres de passage et la téléportation), les lieux saints (pris et défendus ensemble par les membres d'une guilde), les nouveaux joueurs qui arrivent près des derniers venus, et les attaques entre joueurs contre les cités, avec la protection des débutants de M9 (le 5 décembre 2026), puis les garnisons et les attaques des tours, des forts et des lieux saints, et le brouillard de guerre et les éclaireurs (le 6 décembre 2026), puis I2 (l'objectif qui dit où aller) et I3 (des cibles pour le doigt), le 30 décembre 2026.
+
+## Interface (I)
+
+Les deux défauts principaux :
+- en paysage, le panneau cachait l'action principale sous plusieurs écrans de défilement (la Caserne faisait 7,5 écrans) ; c'est fait (I1 et I7) ;
+- le jeu disait quoi faire, mais pas où ; c'est fait (I2, le 30 décembre 2026).
+
+La maquette `maquettes/interface-panneau-caserne.png` montre I1, I2, I7 et I9 (tous sont faits).
+
+### Gains rapides
+
+| Id | Proposition | Coût |
+|---|---|---|
+| I4 | **L'écran de compte en paysage.** « Jouer sans compte » devient un vrai bouton, visible sans défiler. Aujourd'hui, c'est un petit lien deux écrans plus bas. | petit |
+| I5 | **Des armées qui ont un nom.** « Armée d'Ysolde », « Armée 2 », plutôt que trois « Ton armée ». Le combat se résume en une ligne (« Manche 3 · tes troupes 82 % · loups 40 % »). | petit |
+| I6 | **Clavier et grand écran.** Le HUD vient avant la carte dans l'ordre de tabulation, avec des raccourcis (C cité/alentours, H héros, R rapports). Sur ordinateur, le panneau s'élargit (il plafonne aujourd'hui à 24rem, et la grille à deux colonnes ne s'active jamais). | petit |
+
+### Chantiers
+
+| Id | Proposition | Coût |
+|---|---|---|
+| I10 | **Le doigt de l'objectif.** Pour les dix premiers objectifs, un repère doré « Ici » montre l'élément à toucher, puis le bouton. | moyen |
+| I11 | **La carte des alentours suit l'armée choisie.** Une flèche au bord de l'écran montre une bataille hors du cadre. | moyen |
+| I12 | **Des rapports compacts.** Une ligne par rapport, à déplier. « Bon retour » gagne des liens « Voir le rapport », « Voir le raid ». | moyen |
+| I13 | **Des notifications sur le téléphone** (avec l'appli Android) : chantier terminé, raid dans 5 minutes, siège. | gros |
+
+## Mécaniques et équilibrage (M)
+
+Le constat de la revue :
+- les 26 objectifs se terminaient en 3 heures environ, avec des **guerriers seulement** (M1 et M5, faits, y répondent) ;
+- ni les contres entre familles, ni les unités de race, ni la Tour des mages ne servaient (M1 a réglé les contres et les troupes : voir `conception.md`) ;
+- au-delà de 3 h 30, il restait peu à faire.
+
+| Id | Proposition | Coût |
+|---|---|---|
+| M3 | **Des raids qui menacent vraiment** : chaque monstre emporte 120 ressources au lieu de 40. (Les raids grossissent déjà avec la cité, jusqu'au Château 10, puis avec les paliers.) | petit |
+| M4 | **Le rythme.** Le bois manque bien plus que le reste (scierie un peu plus forte). (Les objectifs « N victoires » et « N raids » comptent désormais depuis leur apparition : *fait* le 14 décembre 2026.) | petit |
+| M7 | **La famine** n'arrive jamais : une Ferme de niveau 6 nourrit 2 000 guerriers. Elle pourrait aussi retirer de la vie, pas seulement de l'attaque. Et les bonus d'attaque ne servent plus contre un adversaire déjà écrasé. | petit |
+| M8 | **Les gisements** rapportent beaucoup (trois armées qui récoltent font 2,8 fois la cité) : les faire apparaître moins souvent. | petit |
+| M9 | **Pour le multijoueur** : défendre le grand assaut avec les alliés. (La protection des débutants est faite : voir « Les attaques entre joueurs » dans `conception.md`.) | gros |
+
+## Design et animations (D)
+
+Les mesures ont été faites sur un téléphone d'entrée de gamme simulé (processeur ralenti 4 à 6 fois). Le zoom et le glisser des cartes sont réglés (décembre 2026).
+
+La maquette `maquettes/cartes-quatre-pistes.png` montre D7 à D10.
+
+### Technique
+
+| Id | Proposition | Coût |
+|---|---|---|
+| D3 | **Animer moins souvent** : une seule bouffée de ressource à la fois dans la cité (−54 % de travail), et des flammes en quelques pas. | petit |
+| D5 | **Deux calques** : le décor fixe dessous, ce qui vit par-dessus. Les animations ne repeignent plus le décor. | moyen |
+| D11 | **Avant l'appli Android.** Héberger les polices dans le projet : sans réseau, elles disparaissent. Les émojis 🪵 🪨 🪙 🪄 🪖 n'existent pas avant Android 11 et s'y afficheraient en carrés vides, ce qui pousse à passer vite aux images. Prévoir des images assez grandes (512 px pour les bâtiments). | petit |
+
+### Artistique
+
+| Id | Proposition | Coût |
+|---|---|---|
+| D7 | *(La bannière « Victoire ! » ou « Repli » est faite, le 14 décembre 2026 ; reste la balance des forces.)* **Qui gagne ?** Une seule barre « balance des forces » au-dessus des épées, et un badge de manche différent du badge de niveau. À la fin, une bannière « Victoire ! » ou « Repli ». | petit à moyen |
+| D8 | *(Fait en partie le 14 décembre 2026 : une bannière pour un niveau du Château, un héros qui grandit, l'éclosion, une bataille, un chapitre de l'histoire. Reste : la récompense qui vole vers la barre.)* **Les moments forts, joués une fois** : chantier terminé (éclat doré, « Niveau 4 ! »), héros qui monte de niveau, éclosion, raid repéré, récompense qui vole vers la barre des ressources. Rien ne tourne en boucle. | moyen |
+| D9 | **Le bâtiment grandit avec son niveau**, par paliers (1–4, 5–9, 10 et plus) : socle de terre, puis de pierre, puis terrasse et bannières aux couleurs de la race. | moyen |
+| D10 | **Le jour et la nuit, puis les saisons**, par la seule palette : la nuit, fenêtres et feux de camp s'allument. | petit à moyen |
+| D12 | **Moins de rouge en tirets** aux alentours : cinq tracés rouges ont cinq sens différents. Ronde en pointillés fins, zone d'aggro pleine et dessinée sous les repères, chemin du raid en chevrons. | petit |
+| D13 | **Une cité moins schématique** : routes courbes vers une place, tours sur l'enceinte selon le niveau des Remparts, et plus tard une météo. | moyen |
+
+## Serveur, avant la mise en ligne (S)
+
+| Id | Proposition | Coût |
+|---|---|---|
+| S2 | **Des noms propres** (la suite) : les caractères invisibles, les mélanges d'alphabets et le « zalgo » sont déjà refusés. Reste à traiter « ’ » comme « ' », et à refuser les mots de passe trop simples (8 espaces). | petit |
+| S4 | **Pour l'hébergement** : un journal des requêtes, une sauvegarde chaque nuit de la base (`VACUUM INTO`), le HTTPS (par exemple avec Caddy) et la compression, CORS pour l'appli Android, un seul processus Node, et une purge des vieilles sessions. | petit |
+| S5 | **Le compte** : changer son mot de passe, « se déconnecter partout », supprimer son compte (un droit garanti par le RGPD). | moyen |
+
+## Règles : ce qui reste
+
+| Id | Proposition | Coût |
+|---|---|---|
+| R1 | Une armée ne peut plus reprendre aussitôt le combat qu'elle mène. Mais « retraite vers un point, puis attaque » reste possible en deux ordres. Un script pourrait ainsi retenir un raid indéfiniment : il faudrait un court délai avant de réattaquer la même bande. | petit |
+| R2 | Une armée qui rentre pendant un siège entre dans la cité sans défendre, et une armée envoyée contre l'assiégeant attend à côté. Faut-il qu'elle rejoigne la défense ? (à trancher) | moyen |
+| R3 | Les troupes tombées mangent encore, et comptent pour l'objectif « troupes », jusqu'à la fin de la bataille : il faudrait mettre l'armée à jour à chaque manche. | petit |
+| R4 | Ajouter aux tests le « joueur aléatoire » de l'agent des règles, en version courte (2 parties, quelques secondes). Il vérifie d'un coup les invariants, la conservation des troupes et la relecture identique. | moyen |
+
+## Déjà corrigé pendant la revue
+
+- **Combats.** La bataille où les deux camps tombent ensemble est une victoire (plus de bande vide sur la carte). Le dragon ne se bat plus seul : il ne fait plus disparaître l'armée et son butin. Le butin respecte la charge. On ne peut plus remettre ses blessés sur pied en réattaquant aussitôt.
+- **Parties abîmées.** Une partie abîmée n'est plus reprise : on évite une page blanche ou un jeu qui tourne sans fin, et elle est mise de côté. Deux onglets ne s'écrasent plus l'un l'autre. Un stockage plein est signalé. En ligne, un ordre donné pendant une coupure est refusé, au lieu d'être effacé sans un mot.
+- **Serveur.** Le verrou des mots de passe ne se contourne plus en envoyant les essais en même temps. Des noms inventés ne remplissent plus la mémoire. Un nom pris est refusé sans calcul coûteux. Seul le JSON est accepté.
+- **Interface.**
+  - Un objectif mène au Puits de mana avant le Château 3, et le jeu dit ce qui manque.
+  - Les messages se posent en bas de la carte, sans plus cacher l'objectif.
+  - L'œuf de dragon est annoncé, et le siège est cadré.
+  - « Réduire les animations » garde les dégâts à l'écran, les 💤 du dragon se voient, et les pulsations sont allégées.
+  - Quelques textes sont corrigés.

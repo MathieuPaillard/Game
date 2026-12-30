@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest'
+import { TRAVEL_STONE } from '../game/config'
+import { getBuilding, newGame, type GameState } from '../game/rules'
+import { newsBetween } from './news'
+
+const T0 = Date.UTC(2026, 0, 1)
+const MINUTE = 60_000
+
+/** Une partie neuve, avec un chantier en cours sur la Ferme, qui finit dans une minute. */
+function building(): GameState {
+  const game = newGame('humans', T0)
+  return { ...game, constructions: [{ building: 'farm', targetLevel: 2, startedAt: T0, endsAt: T0 + MINUTE }] }
+}
+
+describe('les nouvelles qui s’annoncent pendant qu’on joue', () => {
+  it('rien de neuf : rien à annoncer', () => {
+    const game = building()
+    expect(newsBetween(game, { ...game, updatedAt: T0 + 1000 })).toEqual([])
+  })
+
+  it('un chantier terminé s’annonce, en bonne nouvelle', () => {
+    const before = building()
+    const after = { ...before, constructions: [], updatedAt: T0 + MINUTE }
+    expect(newsBetween(before, after)).toEqual([{ text: `🔨 ${getBuilding('farm').name} : niveau 2 terminé`, good: true }])
+  })
+
+  it('un chantier qui disparaît avant sa fin (annulé, recommencé) ne s’annonce pas', () => {
+    const before = building()
+    expect(newsBetween(before, { ...before, constructions: [], updatedAt: T0 + 1000 })).toEqual([])
+  })
+
+  it('une pierre de passage gagnée s’annonce ; plusieurs, avec leur nombre', () => {
+    const before = building()
+    expect(newsBetween(before, { ...before, travelStones: before.travelStones + 1 })).toEqual([
+      { text: `${TRAVEL_STONE.icon} Une ${TRAVEL_STONE.name.toLowerCase()} !`, good: true },
+    ])
+    expect(newsBetween(before, { ...before, travelStones: before.travelStones + 2 })[0].text).toBe(
+      `${TRAVEL_STONE.icon} 2 ${TRAVEL_STONE.plural.toLowerCase()} !`,
+    )
+  })
+
+  it('un lieu saint pris par la guilde s’annonce ; perdu, en mauvaise nouvelle', () => {
+    const before = { ...building(), guild: { techs: {} } }
+    const holding = { ...before, guild: { techs: {}, places: ['altar'] } }
+    const [taken] = newsBetween(before, holding)
+    expect(taken.good).toBe(true)
+    expect(taken.text).toContain('Ta guilde prend un lieu saint')
+    const [lost] = newsBetween(holding, before)
+    expect(lost.good).toBe(false)
+    expect(lost.text).toContain('Ta guilde a perdu un lieu saint')
+  })
+})
