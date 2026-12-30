@@ -12,7 +12,7 @@ Les choix de conception sont détaillés dans [docs/conception.md](docs/concepti
 
 ### Avec Docker, pour jouer
 
-`docker compose up -d --build`, puis ouvrir http://localhost:3000. Le serveur redémarre tout seul et les parties sont gardées dans un volume : tout est expliqué dans [docs/docker.md](docs/docker.md), avec la façon de reprendre les comptes déjà créés.
+`docker compose up -d --build`, puis ouvrir http://localhost:3000. Le serveur redémarre tout seul et les parties sont gardées dans un volume : tout est expliqué dans [docs/docker.md](docs/docker.md), avec la façon de reprendre les comptes déjà créés et de restaurer une des sauvegardes automatiques (dossier `sauvegardes/`).
 
 ### Sans Docker, pour développer
 

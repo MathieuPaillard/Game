@@ -110,7 +110,7 @@ La maquette `maquettes/cartes-quatre-pistes.png` montre D7 à D10.
 | Id | Proposition | Coût |
 |---|---|---|
 | S2 | **Des noms propres** (la suite) : les caractères invisibles, les mélanges d'alphabets et le « zalgo » sont déjà refusés. Reste à traiter « ’ » comme « ' », et à refuser les mots de passe trop simples (8 espaces). | petit |
-| S4 | **Pour l'hébergement** : un journal des requêtes, une sauvegarde chaque nuit de la base (`VACUUM INTO`), le HTTPS (par exemple avec Caddy) et la compression, CORS pour l'appli Android, un seul processus Node, et une purge des vieilles sessions. | petit |
+| S4 | **Pour l'hébergement** : un journal des requêtes, une copie des sauvegardes sur une autre machine (les sauvegardes automatiques existent, sur la même : voir `docs/docker.md`), le HTTPS (par exemple avec Caddy) et la compression, CORS pour l'appli Android, un seul processus Node, et une purge des vieilles sessions. | petit |
 | S5 | **Le compte** : changer son mot de passe, « se déconnecter partout », supprimer son compte (un droit garanti par le RGPD). | moyen |
 
 ## Règles : ce qui reste
