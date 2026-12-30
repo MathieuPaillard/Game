@@ -359,7 +359,7 @@ const percent = (ratio: number) => `${Math.max(0, Math.min(1, ratio)) * 100}%`
   display: flex;
   align-items: center;
   gap: 0.35rem;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   color: var(--faded);
 }
 
@@ -380,7 +380,7 @@ const percent = (ratio: number) => `${Math.max(0, Math.min(1, ratio)) * 100}%`
   right: 0;
   top: -0.95rem;
   font-weight: 700;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   color: var(--ember);
   text-shadow: 0 0 3px var(--night);
   pointer-events: none;

@@ -10,7 +10,7 @@ En novembre 2026, une équipe de six agents a testé le jeu et proposé des amé
 
 Ce document garde les **propositions qui restent à décider ou à faire**. Les bugs qu'ils ont trouvés sont déjà corrigés (voir la fin).
 
-Chaque piste a un identifiant. Pour en lancer une, il suffit de dire par exemple « fais I3 et D7 ». Quand une piste est décidée, elle passe dans `conception.md` (Décidé ou Proposition) et sort d'ici.
+Chaque piste a un identifiant. Pour en lancer une, il suffit de dire par exemple « fais I4 et D7 ». Quand une piste est décidée, elle passe dans `conception.md` (Décidé ou Proposition) et sort d'ici.
 
 Coût : **petit** (une séance), **moyen** (quelques séances), **gros** (un chantier). Les chiffres d'équilibrage viennent de simulations (`npm run simulation` et des scripts de l'agent des mécaniques).
 
@@ -38,22 +38,20 @@ Il a écarté le départ des camps : un camp reste jusqu'à ce qu'on le détruis
 - la téléportation de la cité vers le territoire de sa guilde, avec un objet de voyage à gagner ;
 - des bâtiments d'alliance, sur la carte (tours et forts) et dans la cité (une Maison de la guilde).
 
-Ces décisions, et leur ordre, sont dans `conception.md` (§ 12). Sont aussi faits depuis la revue : le combat au premier rang, M1 (chaque troupe utile) et M5 (la deuxième série d'objectifs), D4 (le réglage des animations), I9 (l'étiquette des travaux), I7 et I1 (la fiche sans défiler), M2 (les traits des monstres), M6 (les contrats du jour), le grand assaut de M9, D1 et D2 (le zoom et le glisser des cartes), D6 (les étiquettes qui gardent leur taille), le monde partagé (une place pour chaque joueur en ligne, et les cités des autres sur la carte) le territoire des guildes (le fort et les tours, la Maison de la guilde, les pierres de passage et la téléportation), les lieux saints (pris et défendus ensemble par les membres d'une guilde), les nouveaux joueurs qui arrivent près des derniers venus, et les attaques entre joueurs contre les cités, avec la protection des débutants de M9 (le 5 décembre 2026), puis les garnisons et les attaques des tours, des forts et des lieux saints, et le brouillard de guerre et les éclaireurs (le 6 décembre 2026).
+Ces décisions, et leur ordre, sont dans `conception.md` (§ 12). Sont aussi faits depuis la revue : le combat au premier rang, M1 (chaque troupe utile) et M5 (la deuxième série d'objectifs), D4 (le réglage des animations), I9 (l'étiquette des travaux), I7 et I1 (la fiche sans défiler), M2 (les traits des monstres), M6 (les contrats du jour), le grand assaut de M9, D1 et D2 (le zoom et le glisser des cartes), D6 (les étiquettes qui gardent leur taille), le monde partagé (une place pour chaque joueur en ligne, et les cités des autres sur la carte) le territoire des guildes (le fort et les tours, la Maison de la guilde, les pierres de passage et la téléportation), les lieux saints (pris et défendus ensemble par les membres d'une guilde), les nouveaux joueurs qui arrivent près des derniers venus, et les attaques entre joueurs contre les cités, avec la protection des débutants de M9 (le 5 décembre 2026), puis les garnisons et les attaques des tours, des forts et des lieux saints, et le brouillard de guerre et les éclaireurs (le 6 décembre 2026), puis I2 (l'objectif qui dit où aller) et I3 (des cibles pour le doigt), le 30 décembre 2026.
 
 ## Interface (I)
 
 Les deux défauts principaux :
 - en paysage, le panneau cachait l'action principale sous plusieurs écrans de défilement (la Caserne faisait 7,5 écrans) ; c'est fait (I1 et I7) ;
-- le jeu dit quoi faire, mais pas où.
+- le jeu disait quoi faire, mais pas où ; c'est fait (I2, le 30 décembre 2026).
 
-La maquette `maquettes/interface-panneau-caserne.png` montre I1, I2, I7 et I9 (I1, I7 et I9 sont faits).
+La maquette `maquettes/interface-panneau-caserne.png` montre I1, I2, I7 et I9 (tous sont faits).
 
 ### Gains rapides
 
 | Id | Proposition | Coût |
 |---|---|---|
-| I2 | **Un objectif qui dit où aller.** L'étiquette montre l'action (« Construis la Mine d'or »), et la page de l'objectif gagne un bouton « Y aller » qui ouvre le bon bâtiment ou la bonne cible. | petit à moyen |
-| I3 | **Des cibles pour le doigt.** Étiquettes du HUD, choix du héros, réglettes et boutons d'au moins 44 px de haut (beaucoup font 30 à 34 px). Textes au moins 12 px (débits des ressources et libellés des boutons à 10–11 px). | petit |
 | I4 | **L'écran de compte en paysage.** « Jouer sans compte » devient un vrai bouton, visible sans défiler. Aujourd'hui, c'est un petit lien deux écrans plus bas. | petit |
 | I5 | **Des armées qui ont un nom.** « Armée d'Ysolde », « Armée 2 », plutôt que trois « Ton armée ». Le combat se résume en une ligne (« Manche 3 · tes troupes 82 % · loups 40 % »). | petit |
 | I6 | **Clavier et grand écran.** Le HUD vient avant la carte dans l'ordre de tabulation, avec des raccourcis (C cité/alentours, H héros, R rapports). Sur ordinateur, le panneau s'élargit (il plafonne aujourd'hui à 24rem, et la grille à deux colonnes ne s'active jamais). | petit |

@@ -114,6 +114,7 @@ function submit() {
 
 .mode {
   flex: 1 1 0;
+  min-height: var(--touch);
   padding-block: 0.6rem;
   background: none;
   border: 0;
@@ -142,6 +143,7 @@ function submit() {
 
 .input input {
   width: 100%;
+  min-height: var(--touch);
   padding: 0.6rem 0.7rem;
   border: 1px solid var(--seam);
   border-radius: 6px;

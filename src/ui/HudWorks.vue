@@ -188,13 +188,10 @@ const canFinish = computed(() => checkFinish(props.state).ok)
 </template>
 
 <style scoped>
-/* Les travaux : leur résumé, les chantiers libres, et « Tout terminer » en mode d'essai, l'un sous l'autre. */
+/* Les travaux : leur résumé, les chantiers libres, et « Tout terminer » en mode d'essai se rangent dans la colonne de gauche
+   de l'écran de jeu, comme ses autres étiquettes. */
 .hud-works {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.3rem;
-  max-width: 100%;
+  display: contents;
 }
 
 .works-part {

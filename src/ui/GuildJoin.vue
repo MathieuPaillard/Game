@@ -199,8 +199,8 @@ async function found() {
 .emblem-choice span {
   display: grid;
   place-items: center;
-  width: 2.4rem;
-  height: 2.4rem;
+  width: var(--touch);
+  height: var(--touch);
   font-size: 1.4rem;
   border: 1px solid var(--seam);
   border-radius: 6px;

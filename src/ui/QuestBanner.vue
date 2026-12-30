@@ -5,9 +5,10 @@ import { QUEST_COUNTED_FROM_START, currentQuest, questDone, questProgress, type 
 import { CHARACTERS, EPILOGUE, chapterOf, chronicle, originOf, taleOf } from '../game/story'
 import { formatAmount } from './format'
 
-// L'objectif du moment : ce qu'il faut faire, où on en est, et la récompense à recevoir.
+// L'objectif du moment : ce qu'il faut faire, où on en est, et la récompense à recevoir. Son bouton, « Y aller » puis
+// « Recevoir la récompense », reste collé en bas du panneau : l'histoire est longue sur un petit écran.
 const props = defineProps<{ state: GameState }>()
-const emit = defineEmits<{ claim: [quest: string] }>()
+const emit = defineEmits<{ claim: [quest: string]; go: [] }>()
 
 const quest = computed(() => currentQuest(props.state))
 /** Les objectifs se suivent : celui du moment vient après ceux déjà récompensés. */
@@ -35,7 +36,7 @@ const reward = computed(() => {
   <section v-if="quest && progress" class="quest" :class="{ done }" aria-labelledby="quest-title">
     <p v-if="chapter" class="chapter">Chapitre {{ chapter.number }} · {{ chapter.title }}</p>
     <p v-if="opening" class="opening">
-      <template v-if="opening.number === 1">{{ origin }} </template>{{ opening.intro }}
+      {{ opening.number === 1 ? `${origin} ${opening.intro}` : opening.intro }}
     </p>
     <p class="eyebrow">Objectif {{ number }} sur {{ QUESTS.length }}</p>
     <h2 id="quest-title" class="quest-name">{{ quest.name }}</h2>
@@ -80,7 +81,6 @@ const reward = computed(() => {
           {{ quest.stones > 1 ? `${quest.stones} ${TRAVEL_STONE.plural.toLowerCase()}` : `une ${TRAVEL_STONE.name.toLowerCase()}` }}
         </span>
       </p>
-      <button v-if="done" class="btn" type="button" @click="emit('claim', quest.id)">Recevoir la récompense</button>
     </div>
   </section>
   <section v-else class="quest done" aria-labelledby="quest-title">
@@ -95,7 +95,7 @@ const reward = computed(() => {
     <section v-for="part in book" :key="part.chapter.number" class="chronicle-chapter">
       <h3>Chapitre {{ part.chapter.number }} · {{ part.chapter.title }}</h3>
       <p class="opening">
-        <template v-if="part.chapter.number === 1">{{ origin }} </template>{{ part.chapter.intro }}
+        {{ part.chapter.number === 1 ? `${origin} ${part.chapter.intro}` : part.chapter.intro }}
       </p>
       <p v-for="page in part.pages" :key="page.questId" class="chronicle-page">
         <span aria-hidden="true">{{ CHARACTERS[page.tale.speaker].icon }}</span>
@@ -103,6 +103,12 @@ const reward = computed(() => {
       </p>
     </section>
   </details>
+
+  <div v-if="quest" class="action-bar">
+    <strong>{{ quest.action }}</strong>
+    <button v-if="done" class="btn" type="button" @click="emit('claim', quest.id)">Recevoir la récompense</button>
+    <button v-else class="btn" type="button" @click="emit('go')">Y aller</button>
+  </div>
 </template>
 
 <style scoped>
