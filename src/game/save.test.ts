@@ -666,8 +666,29 @@ describe('restoreState', () => {
     expect(state.heroes).toEqual([])
     // Et avant le mana, ses lanceurs de sorts étaient au plein ; avant les attaques entre joueurs, elle ne marchait sur aucune cité.
     expect(state.armies).toEqual([
-      { ...army, hero: null, dragon: false, keys: [], escaped: [], mana: { points: {}, at: T0 }, war: null, post: null },
+      { ...army, hero: null, dragon: false, keys: [], escaped: [], plan: [], mana: { points: {}, at: T0 }, war: null, post: null },
     ])
+  })
+
+  it('un plan de marche se relit, sans ses étapes abîmées, et une bande d’avant les retraites poursuivies ne se regroupe pas', () => {
+    const plan = [{ type: 'band', band: 3 }, { type: 'dragon' }, null, { type: 'city' }]
+    const game = newGame('humans', T0)
+    const army = {
+      id: 5,
+      troops: armyOf({ warrior: 4 }),
+      position: { x: 700, y: 600 },
+      order: { type: 'point', x: 1, y: 2 },
+      status: 'marching',
+    }
+    const old = {
+      ...game,
+      armies: [{ ...army, load: {}, fought: [], plan }],
+      bands: game.bands.map(({ regroupUntil: _, ...band }) => band),
+    }
+    const state = restoreState(old)!
+    expect(state.armies[0].plan).toEqual([{ type: 'band', band: 3 }, { type: 'city' }])
+    expect(state.bands.length).toBeGreaterThan(0)
+    expect(state.bands.every((band) => band.regroupUntil === null)).toBe(true)
   })
 
   it('une cité d’avant les raids attire son premier raid si son Château est assez grand', () => {

@@ -16,7 +16,7 @@ import {
   type TechId,
   type UnitId,
 } from './config.ts'
-import type { Dragon, GameState, Target } from './state.ts'
+import type { Dragon, FieldArmy, GameState, Target } from './state.ts'
 import { getArmy, getBuilding, getTech, getUnit, SECOND, updateArmy } from './basics.ts'
 import {
   addResources,
@@ -53,8 +53,9 @@ import {
   salvageValue,
   updateHero,
 } from './heroes.ts'
+import { nextStep } from './armies.ts'
 import { afterLeave, armyBattle, leave, switchTarget, targetRef } from './melee.ts'
-import { checkDismiss, checkFinish, checkMarch, checkOrder, checkTeleport, relocateCity, wakeSpawns } from './world.ts'
+import { checkDismiss, checkFinish, checkMarch, checkOrder, checkPlan, checkTeleport, relocateCity, wakeSpawns } from './world.ts'
 import {
   armyPosition,
   checkPostMarch,
@@ -308,7 +309,7 @@ export function startMarch(
 
 /**
  * Un nouvel ordre pour une armée dehors. Si elle se bat, elle se tourne vers un autre adversaire de sa
- * mêlée, ou bat en retraite pour partir ailleurs.
+ * mêlée, ou bat en retraite pour partir ailleurs. Son plan de marche est oublié (sauf si elle reste dans la mêlée).
  */
 export function orderArmy(state: GameState, armyId: number, target: Target, now: number): GameState {
   const advanced = advance(state, now)
@@ -326,11 +327,26 @@ export function orderArmy(state: GameState, armyId: number, target: Target, now:
   const foe = fighting?.battle.foes.find((f) => f.ref === targetRef(target))
   if (fighting && foe) return switchTarget(current, fighting.battle, fighting.ally, foe, now)
   const next = fighting
-    ? afterLeave(leave(current, fighting.battle.id, fighting.ally.ref, now, 'retreat'), fighting.battle.id, now)
+    ? afterLeave(leave(current, fighting.battle.id, fighting.ally.ref, now, 'retreat'), fighting.battle.id, armyId, now)
     : current
   const army = getArmy(next, armyId)
   if (!army) return next
-  return updateArmy(next, { ...army, order: { ...target }, status: 'marching' })
+  return updateArmy(next, { ...army, order: { ...target }, plan: [], status: 'marching' })
+}
+
+/**
+ * Le plan de marche d'une armée dehors : ces étapes suivront son ordre en cours, l'une après l'autre (elles remplacent
+ * son ancien plan ; aucune étape : elle n'en a plus). Une armée qui attend, ou qui rentrait, part aussitôt pour la première.
+ */
+export function setPlan(state: GameState, armyId: number, steps: Target[], now: number): GameState {
+  const current = advance(state, now)
+  const check = checkPlan(current, armyId, steps)
+  if (!check.ok) throw new Error(check.reason)
+  const army: FieldArmy = { ...getArmy(current, armyId)!, plan: steps.map((step) => ({ ...step })) }
+  if (steps.length === 0 || (army.order && army.order.type !== 'city')) return updateArmy(current, army)
+  // En pleine bataille, elle partira une fois le combat fini.
+  const next = nextStep(current, army)
+  return updateArmy(current, army.status === 'fighting' ? { ...next, status: 'fighting' } : next)
 }
 
 /** Active ou coupe le mode d'essai. (Le serveur refuse cet ordre : il ne sert qu'aux parties sans compte.) */
@@ -390,7 +406,7 @@ export function sendToWar(state: GameState, armyId: number, order: WarOrder, now
   const army = getArmy(current, armyId)!
   const from = armyPosition(army, now)
   const war = newWar(current, order, from, army.hero, now)
-  return { ...updateArmy(current, { ...army, position: from, order: null, status: 'marching', post: null, war }), shieldUntil: 0 }
+  return { ...updateArmy(current, { ...army, position: from, order: null, plan: [], status: 'marching', post: null, war }), shieldUntil: 0 }
 }
 
 /** Une nouvelle armée sort de la cité pour tenir garnison à un poste de sa guilde (le serveur a vérifié le poste). */
@@ -416,7 +432,7 @@ export function sendToPost(state: GameState, armyId: number, order: PostOrder, n
   const army = getArmy(current, armyId)!
   const from = armyPosition(army, now)
   const post = newPosting(current, order, from, army.hero, now)
-  return updateArmy(current, { ...army, position: from, order: null, status: 'marching', post })
+  return updateArmy(current, { ...army, position: from, order: null, plan: [], status: 'marching', post })
 }
 
 // --- Les éclaireurs ---

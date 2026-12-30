@@ -8,6 +8,7 @@ import {
   CITY_SIGHT,
   DRAGON_NATURES,
   HEROES,
+  PLAN_MAX_STEPS,
   GUILD_TECHS,
   ITEM_KINDS,
   RARITIES,
@@ -79,6 +80,7 @@ import {
   type SpyNotice,
   type SpyResult,
   type Stats,
+  type Target,
   type Training,
   type WarMarch,
 } from './rules.ts'
@@ -336,6 +338,8 @@ export function restoreState(saved: unknown): GameState | null {
         // portait ou non celle du seul. Et avant les poursuites, aucune bande n'avait été semée.
         keys: (army.keys ?? (key ? [OLD_ENCAMPMENT] : [])).filter(isEncampment),
         escaped: army.escaped ?? [],
+        // Avant les plans de marche, une armée n'avait qu'un ordre ; une étape abîmée est retirée.
+        plan: Array.isArray(army.plan) ? army.plan.filter(isTarget).slice(0, PLAN_MAX_STEPS) : [],
         mana: restoreMana(army.mana, state.updatedAt),
         // Avant les attaques entre joueurs, aucune armée ne marchait sur une autre cité ; une marche abîmée est oubliée.
         // Avant les garnisons, une armée ne marchait que sur une cité, et n'en tenait aucune.
@@ -524,6 +528,7 @@ function isSound(state: GameState): boolean {
         finite(band.phase) &&
         finiteOrNull(band.since) &&
         (band.chase === null || (isObject(band.chase) && isPoint(band.chase.position) && finiteOrNull(band.chase.army))) &&
+        finiteOrNull(band.regroupUntil) &&
         (band.goal === null || isPoint(band.goal)) &&
         isPool(band.mana) &&
         finite(band.growth) &&
@@ -800,7 +805,7 @@ function isCounts(value: unknown): boolean {
 }
 
 /** Un ordre d'armée complet : un endroit, un camp, une bande, un gisement ou la cité. */
-function isTarget(value: unknown): boolean {
+function isTarget(value: unknown): value is Target {
   if (!isObject(value)) return false
   switch (value.type) {
     case 'point':
@@ -872,6 +877,8 @@ function upgradeBand(band: SavedBand, updatedAt: number, city: Point): Band {
       encampment: encampment === true ? OLD_ENCAMPMENT : typeof encampment === 'string' ? encampment : null,
       still: band.still ?? false,
       chase: band.chase ?? null,
+      // Avant qu'une bande ne poursuive l'armée qui fuit le combat, elle ne se regroupait pas.
+      regroupUntil: band.regroupUntil ?? null,
       goal: band.goal ?? (band.raid ? { ...city } : null),
       mana: restoreMana(band.mana, updatedAt),
       // Avant les événements, aucune bande n'était un envahisseur, ni un raid du grand assaut.
@@ -894,6 +901,7 @@ function upgradeBand(band: SavedBand, updatedAt: number, city: Point): Band {
     encampment: null,
     still: false,
     chase: null,
+    regroupUntil: null,
     goal: null,
     mana: { points: {}, at: updatedAt },
     invasion: null,

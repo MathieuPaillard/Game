@@ -43,6 +43,7 @@ const {
   hatch,
   march,
   order,
+  plan,
   attack,
   garrison,
   scout,
@@ -126,6 +127,7 @@ watch(
     @hatch="hatch"
     @march="march"
     @order="order"
+    @plan="plan"
     @attack="attack"
     @garrison="garrison"
     @scout="scout"

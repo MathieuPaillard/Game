@@ -138,6 +138,16 @@ export function aggroRadius(level: number): number {
   return BAND_AGGRO_RADIUS + BAND_AGGRO_PER_LEVEL * (Math.min(level, BAND_AGGRO_MAX_LEVEL) - 1)
 }
 
+/** Cette bande prend-elle en chasse les armées qu'elle voit ? Les chefs gardent leur place, et les raids leur route. */
+export function canChase(band: Band): boolean {
+  return !band.raid && !band.still
+}
+
+/** Sortie d'une bataille, cette bande se regroupe-t-elle encore ? (Elle n'attaque ni ne poursuit personne.) */
+export function regrouping(band: Band, at: number): boolean {
+  return band.regroupUntil !== null && at < band.regroupUntil
+}
+
 /** Les monstres d'une bande au complet, selon sa sorte et son niveau. */
 export function bandMonsters(kind: BandKindId, level: number): Monsters {
   return scaled(getBandKind(kind).monsters, BAND_GROWTH ** (level - 1))

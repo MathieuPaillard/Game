@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { armySize, bandFighting, getHeroDef, type GameState } from '../game/rules'
+import { plural } from '../game/words'
 import { STATUS_ICONS, armyStatusText, chasers } from './world'
 
 // Tes armées dehors, en haut à droite de l'écran, aux alentours : une étiquette chacune (ce qu'elle fait, ses troupes, son
@@ -21,6 +22,7 @@ const armies = computed(() =>
     hero: army.hero === null ? null : getHeroDef(army.hero).icon,
     size: armySize(army.troops),
     status: armyStatusText(props.state, army),
+    steps: army.plan.length,
     // Une bande la poursuit (sans compter celle qu'elle combat déjà).
     chased: chasers(props.state, army.id).some((band) => !bandFighting(props.state, band.id)),
   })),
@@ -35,6 +37,10 @@ const armies = computed(() =>
         <span v-if="army.hero" aria-hidden="true">{{ army.hero }}</span>
         <span>{{ army.size }}</span>
         <span class="text tag">{{ army.status }}</span>
+        <span v-if="army.steps" :title="`Encore ${plural(army.steps, 'étape')} dans son plan`">
+          <span aria-hidden="true">+{{ army.steps }}</span
+          ><span class="sr-only">, encore {{ plural(army.steps, 'étape') }}</span>
+        </span>
         <span v-if="army.chased" class="chased" title="Une bande la poursuit">
           <span aria-hidden="true">❗</span><span class="sr-only">poursuivie</span>
         </span>

@@ -266,6 +266,7 @@ function band(game: GameState, kind: BandKindId, level: number, raid: boolean): 
     encampment: null,
     still: !raid,
     chase: null,
+    regroupUntil: null,
     goal: raid ? { ...game.city } : null,
     mana: fullMana(T0),
     invasion: null,

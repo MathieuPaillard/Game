@@ -5,6 +5,7 @@ import {
   ATTRIBUTE_IDS,
   BUILDINGS,
   HEROES,
+  PLAN_MAX_STEPS,
   SLOTS,
   QUESTS,
   SPELLS,
@@ -36,6 +37,7 @@ import {
   checkHealing,
   checkMarch,
   checkOrder,
+  checkPlan,
   checkRecruit,
   checkResearch,
   checkScout,
@@ -55,6 +57,7 @@ import {
   recruitHero,
   salvageItem,
   sendScout,
+  setPlan,
   setTrial,
   startMarch,
   startHealing,
@@ -95,6 +98,8 @@ export type Action =
   | MarchAction
   /** Un nouvel ordre pour une armée déjà dehors : aller ailleurs, attaquer, récolter, rentrer. */
   | { type: 'order'; army: number; target: Target }
+  /** Le plan de marche d'une armée dehors : ses étapes après l'ordre en cours (elles remplacent l'ancien plan). */
+  | { type: 'plan'; army: number; steps: Target[] }
   /** Un éclaireur part explorer cet endroit de la grande carte. */
   | { type: 'scout'; x: number; y: number }
   /** Activer ou couper le mode d'essai (parties sans compte : le serveur refuse cet ordre). */
@@ -169,6 +174,8 @@ export function checkAction(state: GameState, action: Action): Check {
       return checkMarch(state, action.target, action.troops, action.hero ?? null, action.dragon ?? false)
     case 'order':
       return checkOrder(state, action.army, action.target)
+    case 'plan':
+      return checkPlan(state, action.army, action.steps)
     case 'scout':
       return checkScout(state, { x: action.x, y: action.y })
     case 'trial':
@@ -220,6 +227,8 @@ function run(state: GameState, action: Action, now: number): GameState {
       return startMarch(state, action.target, action.troops, now, action.hero ?? null, action.dragon ?? false)
     case 'order':
       return orderArmy(state, action.army, action.target, now)
+    case 'plan':
+      return setPlan(state, action.army, action.steps, now)
     case 'scout':
       return sendScout(state, { x: action.x, y: action.y }, now)
     case 'trial':
@@ -308,6 +317,11 @@ export function parseAction(input: unknown): Action | null {
     case 'order': {
       const target = parseTarget(input.target)
       return isCount(input.army) && target ? { type: 'order', army: input.army, target } : null
+    }
+    case 'plan': {
+      if (!isCount(input.army) || !Array.isArray(input.steps) || input.steps.length > PLAN_MAX_STEPS) return null
+      const steps = input.steps.map(parseTarget)
+      return steps.every((step) => step !== null) ? { type: 'plan', army: input.army, steps } : null
     }
     case 'scout':
       return isCoordinate(input.x, WORLD.width) && isCoordinate(input.y, WORLD.height) ? { type: 'scout', x: input.x, y: input.y } : null

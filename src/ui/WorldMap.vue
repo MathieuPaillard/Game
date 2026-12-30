@@ -474,6 +474,23 @@ const routeLine = computed(() => {
   return { points: (points ?? [path.from, path.to]).map((p) => `${p.x},${p.y}`).join(' '), blocked: points === null }
 })
 
+// Le plan de marche de l'armée choisie : son chemin d'étape en étape (en rouge là où rien ne mène pour l'instant), et le
+// numéro de chacune, comme dans sa fiche. Une cible disparue sera sautée : elle n'est pas dessinée.
+const planSteps = computed(() => {
+  const army = selectedArmy.value
+  if (!army?.plan.length || aim.value) return []
+  const first = army.order && targetPosition(props.state, army.order, props.now)
+  let from = first ?? army.position
+  return army.plan.flatMap((step, i) => {
+    const to = targetPosition(props.state, step, props.now)
+    if (!to) return []
+    const path = routeBetween(props.state, from, to)
+    const points = (path ?? [from, to]).map((p) => `${p.x},${p.y}`).join(' ')
+    from = to
+    return [{ key: i, number: i + (army.order ? 2 : 1), x: to.x, y: to.y, points, blocked: path === null, spot: step.type === 'point' }]
+  })
+})
+
 // Le but d'une marche vers un simple endroit de la carte : un repère doré.
 const goal = computed(() => {
   if (aim.value) return aim.value.to
@@ -1063,6 +1080,13 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
 
       <!-- Le chemin : de l'armée vers son but, ou de la cité vers la cible choisie -->
       <polyline v-if="routeLine" :points="routeLine.points" class="route" :class="{ aiming: aim, blocked: routeLine.blocked }" />
+      <polyline
+        v-for="step in planSteps"
+        :key="`plan-path-${step.key}`"
+        :points="step.points"
+        class="route planned"
+        :class="{ blocked: step.blocked }"
+      />
       <g v-if="goal" :transform="`translate(${goal.x} ${goal.y})`" class="goal" aria-hidden="true">
         <circle r="14" class="plan-mark" />
         <circle r="4" class="plan-dot" />
@@ -1180,6 +1204,17 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
 
       <!-- Tes armées : on les touche pour les choisir, ou on les tire jusqu'à leur destination -->
       <ArmySpot v-for="army in armies" :key="army.key" :army="army" @grab="onArmyPointerDown(army.key, $event)" @select="select" />
+
+      <!-- Les numéros des étapes du plan de marche, au-dessus de leur cible -->
+      <g v-for="step in planSteps" :key="`plan-${step.key}`" class="plan-step" aria-hidden="true">
+        <circle v-if="step.spot" :cx="step.x" :cy="step.y" r="6" class="plan-dot" />
+        <g :transform="`translate(${step.x} ${step.y})`">
+          <g class="far-scale steady">
+            <circle cx="-26" cy="-30" r="15" class="plan-number" />
+            <text x="-26" y="-30" class="badge-text plan-digit">{{ step.number }}</text>
+          </g>
+        </g>
+      </g>
 
       <!-- Les mêlées en cours : les coups qui volent (selon qui frappe), et les épées croisées avec le numéro de la manche -->
       <ShotFlight v-for="one in shots" :key="`shot-${one.key}`" :shot="one" />
@@ -1557,6 +1592,25 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
 
 /* Pendant qu'on tire une armée, le trait est plein. */
 /* Aucun chemin n'y mène : le trait reste droit, et rouge. */
+.route.planned {
+  opacity: 0.6;
+}
+
+.plan-step {
+  pointer-events: none;
+}
+
+/* En or plein, à gauche de la cible : on ne le confond pas avec son niveau. */
+.plan-number {
+  fill: var(--gilt);
+  stroke: var(--stone);
+  stroke-width: 2;
+}
+
+.plan-digit {
+  fill: var(--gilt-deep);
+}
+
 .route.blocked {
   stroke: var(--ember);
 }

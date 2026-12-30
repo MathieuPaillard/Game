@@ -28,6 +28,7 @@ import {
   POISON_ROUNDS,
   RAGE_MAX,
   RAGE_PER_ROUND,
+  REGROUP_SECONDS,
   RAID_LOAD_GROWTH,
   RAID_LOAD_PER_MONSTER,
   RAID_PLUNDER_SHARE,
@@ -117,6 +118,7 @@ import {
   bandPosition,
   campDefenders,
   campFoe,
+  canChase,
   foeLoot,
   monsterGrowth,
   placeDefenders,
@@ -140,7 +142,7 @@ import {
   stash,
   stoneDrop,
 } from './heroes.ts'
-import { armyHealthFactor, carryCapacity, fitLoad, loadSize, mergeLoot } from './armies.ts'
+import { armyHealthFactor, carryCapacity, fitLoad, loadSize, mergeLoot, nextStep } from './armies.ts'
 import { removeBand, removeCamp, returnKey, returnKeys } from './spawns.ts'
 
 // --- Les batailles : des mêlées, manche par manche ---
@@ -1392,12 +1394,18 @@ function settleRound(state: GameState, battleId: number, at: number): GameState 
     if (!getBattle(next, battleId)) return next
   }
   // Les armées à bout de moral fuient : elles rentrent à la cité avec leurs survivants.
-  for (const ally of battle.allies) {
-    if (ally.routed && !allyFallen(ally)) next = leave(next, battleId, ally.ref, at, 'retreat')
-  }
+  const routed = battle.allies.filter((ally) => ally.routed && !allyFallen(ally))
+  for (const ally of routed) next = leave(next, battleId, ally.ref, at, 'retreat')
   const current = getBattle(next, battleId)
   if (!current) return next
-  if (current.allies.length === 0) return closeBattle(next, battleId, at)
+  if (current.allies.length === 0) {
+    return closeBattle(
+      next,
+      battleId,
+      at,
+      routed.flatMap((ally) => (ally.army === null ? [] : [ally.army])),
+    )
+  }
   if (current.round >= MAX_BATTLE_ROUNDS) {
     for (const ally of current.allies) next = leave(next, battleId, ally.ref, at, 'draw')
     return closeBattle(next, battleId, at)
@@ -1529,18 +1537,22 @@ export function leave(state: GameState, battleId: number, ref: string, at: numbe
     // Personne pour porter ses clefs : elles retournent à leurs gardiens.
     return returnKeys(removeArmy(next, army.id), army.keys, at)
   }
-  // Les bandes rencontrées ne l'attaqueront plus d'elles-mêmes.
+  // Sans vainqueur, les bandes rencontrées ne l'attaqueront plus d'elles-mêmes. Mais fuir ne protège de rien : elles
+  // peuvent la poursuivre et l'attaquer de nouveau, même si elle les avait semées avant.
   const met = ally.met.flatMap((m) => (m.ref.startsWith('band:') ? [Number(m.ref.slice(5))] : []))
-  const fought = [...army.fought, ...met.filter((id) => !army.fought.includes(id))]
+  const others = army.fought.filter((id) => !met.includes(id))
+  const fought = outcome === 'retreat' ? others : [...others, ...met]
+  const escaped = outcome === 'retreat' ? army.escaped.filter((id) => !met.includes(id)) : army.escaped
   // Blessé, le dragon quitte l'armée pour regagner son aire.
   const dragon = army.dragon && !withDragon.gain?.wounded
   // Ses lanceurs de sorts gardent le mana qui leur reste : il remontera hors combat.
   const mana: ManaPool = { points: keepMana(ally.mana, castersIn(survivors)), at }
-  const after: FieldArmy = { ...army, troops: survivors, load: mergeLoot(army.load, loot), fought, dragon, mana }
+  const after: FieldArmy = { ...army, troops: survivors, load: mergeLoot(army.load, loot), fought, escaped, dragon, mana }
   // En déroute, elle rentre à la cité.
-  if (ally.routed) return updateArmy(next, { ...after, status: 'marching', order: { type: 'city' } })
-  const resume = ally.ambush && army.order !== null
-  return updateArmy(next, resume ? { ...after, status: 'marching' } : { ...after, status: 'idle', order: null })
+  if (ally.routed) return updateArmy(next, { ...after, status: 'marching', order: { type: 'city' }, plan: [] })
+  if (ally.ambush && army.order !== null) return updateArmy(next, { ...after, status: 'marching' })
+  // Victorieuse, elle passe à l'étape suivante de son plan ; sinon, elle l'abandonne et attend tes ordres.
+  return updateArmy(next, outcome === 'victory' ? nextStep(next, after) : { ...after, status: 'idle', order: null, plan: [] })
 }
 
 /** Le rapport d'un des tiens qui quitte la mêlée. */
@@ -1585,8 +1597,10 @@ function allyReport(
 /**
  * Plus personne de ton camp dans la mêlée : elle se termine. Les bandes gardent leurs survivants, et
  * reprennent leur ronde (ou la regagnent, si elles avaient poursuivi une armée), ou leur marche sur la cité.
+ * `fled` : les armées qui viennent de fuir. Une bande qui peut courir se lance derrière celle qu'elle frappait (ou la
+ * première), après s'être regroupée (REGROUP_SECONDS).
  */
-function closeBattle(state: GameState, battleId: number, at: number): GameState {
+function closeBattle(state: GameState, battleId: number, at: number, fled: number[] = []): GameState {
   const battle = getBattle(state, battleId)
   if (!battle) return state
   let next = removeBattle(state, battleId)
@@ -1596,11 +1610,13 @@ function closeBattle(state: GameState, battleId: number, at: number): GameState 
     const monsters = foeSurvivors(foe)
     // Ses lanceurs de sorts gardent le mana qui leur reste : il remontera pendant sa ronde.
     const mana: ManaPool<MonsterId> = { points: keepMana(foe.mana, monsterCastersIn(monsters)), at }
+    const prey = canChase(band) ? (fled.find((id) => foe.target === armyRef(id)) ?? fled[0]) : undefined
+    const after: Band = { ...band, monsters, mana, regroupUntil: at + REGROUP_SECONDS * SECOND }
     next = updateBand(
       next,
-      band.chase
-        ? { ...band, monsters, mana, chase: { army: null, position: band.chase.position } }
-        : { ...band, monsters, mana, since: at },
+      prey !== undefined || band.chase
+        ? { ...after, chase: { army: prey ?? null, position: bandPosition(band, at) } }
+        : { ...after, since: at },
     )
   }
   return next
@@ -1643,11 +1659,11 @@ function retarget(state: GameState, battleId: number, at: number): GameState {
   return updateBattle(state, noteMeetings(battle))
 }
 
-/** Après le départ d'un des tiens (en retraite) : la mêlée continue sans lui, ou se termine. */
-export function afterLeave(state: GameState, battleId: number, at: number): GameState {
+/** Après le départ d'une armée en retraite : la mêlée continue sans elle (les autres couvrent sa fuite), ou se termine, et on la poursuit. */
+export function afterLeave(state: GameState, battleId: number, armyId: number, at: number): GameState {
   const battle = getBattle(state, battleId)
   if (!battle) return state
-  return battle.allies.length === 0 ? closeBattle(state, battleId, at) : retarget(state, battleId, at)
+  return battle.allies.length === 0 ? closeBattle(state, battleId, at, [armyId]) : retarget(state, battleId, at)
 }
 
 /** Ton armée se tourne vers un autre adversaire de sa mêlée, sans quitter le combat. */
