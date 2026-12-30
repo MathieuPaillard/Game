@@ -16,6 +16,8 @@ Les choix de conception sont détaillés dans [docs/conception.md](docs/concepti
 
 Pour jouer avec un compte, il faut aussi le serveur du jeu : dans un second terminal, lancer `npm run server`. Les comptes et les parties sont alors gardés dans `data/royaume.db`.
 
+Le serveur ne répond qu'à ton propre ordinateur. Pour jouer depuis ton téléphone, sur le même Wi-Fi : `npm run build`, puis lancer le serveur avec la variable d'environnement `HOST=0.0.0.0` (`HOST=0.0.0.0 npm start` sur Mac et Linux ; dans PowerShell, `$env:HOST="0.0.0.0"; npm start`). À ne faire que sur un réseau de confiance.
+
 Pour lancer les tests (règles du jeu et serveur) : `npm test`.
 
 Pour voir le rythme du début de partie, par exemple après avoir changé des chiffres dans `src/game/config.ts` : `npm run simulation`. Un joueur virtuel suit les objectifs et affiche le temps qu'il lui faut pour chacun.

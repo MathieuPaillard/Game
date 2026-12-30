@@ -1,6 +1,7 @@
 // Ce que partagent les tests du serveur : un serveur complet en mémoire, des parties de test, des places sur la carte
 // et des guildes toutes prêtes.
 
+import type { Context } from 'hono'
 import { expect } from 'vitest'
 import { RESOURCE_IDS, type Army, type BuildingId, type Point } from '../src/game/config.ts'
 import { FOG_CELLS, emptyFog, revealCells } from '../src/game/fog.ts'
@@ -28,14 +29,21 @@ export const LYS = { name: 'Les Lys', tag: 'LYS', emblem: '🌹', description: '
 export function testServer(staticDir?: string) {
   const store = openStore(':memory:')
   let time = T0
+  // Chaque requête vient d'une autre adresse, sauf si le test en choisit une (`from`) : les limites ne le gênent pas.
+  let visitors = 0
+  const address = (c: Context) => c.req.header('X-Test-Address') ?? `visiteur-${++visitors}`
   // Une empreinte de mot de passe allégée : les tests vont plus vite.
-  const app = createApp({ store, clock: () => time, staticDir, hashing: { N: 1024, r: 8, p: 1 } })
+  const app = createApp({ store, address, clock: () => time, staticDir, hashing: { N: 1024, r: 8, p: 1 } })
 
-  async function call(method: string, path: string, options: { token?: string; body?: unknown } = {}) {
-    const { token, body } = options
+  async function call(method: string, path: string, options: { token?: string; body?: unknown; from?: string } = {}) {
+    const { token, body, from } = options
     const response = await app.request(path, {
       method,
-      headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token && { Authorization: `Bearer ${token}` }),
+        ...(from && { 'X-Test-Address': from }),
+      },
       body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
     })
     const text = await response.text()

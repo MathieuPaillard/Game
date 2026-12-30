@@ -21,6 +21,7 @@ import {
   startSpying,
   withSpotted,
   withSpyResult,
+  type Check,
   type GameState,
   type SpyOrder,
   type SpyResult,
@@ -75,6 +76,17 @@ export function spies(store: Store, garrisons: Garrisons, wars: Wars) {
       store.spies.remove(spy.id)
     },
 
+    /** Un espionnage que les règles n'ont pas su jouer : il est oublié, et l'éclaireur rentre sans avoir rien vu. */
+    abandon(spy: Spy, now: number) {
+      store.spies.remove(spy.id)
+      try {
+        const game = store.loadGame(spy.spyId)
+        if (game) store.saveGame(spy.spyId, withSpyResult(game, spy.id, { type: 'missed' }), now)
+      } catch (error) {
+        console.error(`L’espionnage ${spy.id} n’a pas pu être rangé dans une partie.`, error)
+      }
+    },
+
     /** Après un ordre (ou une partie effacée, `game` null) : les espionnages dont l'éclaireur n'est plus en route sont oubliés. */
     reconcile(accountId: number, game: GameState | null) {
       for (const spy of store.spies.bySpy(accountId)) {
@@ -94,17 +106,16 @@ export function spyRoutes(
   app: Hono<Env>,
   { store, garrisons, wars, tick, signedIn, loadGame }: GameRoutes & { garrisons: Garrisons; wars: Wars },
 ) {
-  /** Ce que vise un espionnage : la cité ou le poste, sa place, et comment le noter (qui renvoie son numéro). */
-  type Aim = { target: SpyOrder['target']; place: Point; note: () => number }
+  /** Ce que vise un espionnage : la cité ou le poste, sa place, si l'on peut l'espionner (demandé après l'exploration), et comment le noter (qui renvoie son numéro). */
+  type Aim = { target: SpyOrder['target']; place: Point; open: () => Check; note: () => number }
 
   /** La cité d'un autre joueur, hors de sa guilde, que son Château n'abrite plus. */
   function cityAim(account: Account, targetId: number, now: number): Aim | Refusal {
     const city = enemyCity(store, account, targetId)
     if ('error' in city) return city
-    // La cité visée, telle qu'elle est maintenant : encore à l'abri des autres joueurs (son Château), ou non.
-    const open = checkSpyTarget(advance(city.game, now))
-    if (!open.ok) return { error: `${open.reason}.`, status: 409 }
     return {
+      // Encore à l'abri des autres joueurs (son Château), ou non.
+      open: () => checkSpyTarget(city.game, now),
       target: { type: 'player', ...wars.player(city.enemy) },
       place: { ...city.game.city },
       note: () => store.spies.add(account.id, { targetId: city.enemy.id }, now),
@@ -117,6 +128,7 @@ export function spyRoutes(
     const known = enemyPost(store, garrisons, account, request, unheld)
     if ('error' in known) return known
     return {
+      open: () => ({ ok: true }),
       target: { type: 'post', post: known.post, guild: known.guild },
       place: known.place,
       note: () => store.spies.add(account.id, { post: postKey(known.post), guildId: known.guild.id }, now),
@@ -130,22 +142,26 @@ export function spyRoutes(
 
     // Lire les parties, envoyer l'éclaireur et tout enregistrer se fait d'un seul bloc, sans « await ».
     const now = tick()
-    const game = loadGame(account)
-    if (!game) return c.json({ error: NO_GAME }, 409)
-    const current = advance(game, now)
-    const aim = 'post' in request ? postAim(account, request.post, now) : cityAim(account, request.target, now)
-    if ('error' in aim) return c.json({ error: aim.error }, aim.status)
-    // L'espionnage est-il possible, vers cette place encore sous la brume ou non ?
-    for (const check of [checkExplored(current, aim.place, now), checkSpy(current, aim.place)]) {
-      if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
-    }
+    return store.transaction(() => {
+      const game = loadGame(account)
+      if (!game) return c.json({ error: NO_GAME }, 409)
+      const current = advance(game, now)
+      // Gardée dès maintenant : si la demande est refusée, la suivante n'aura pas à refaire ce calcul.
+      store.saveGame(account.id, current, now)
+      const aim = 'post' in request ? postAim(account, request.post, now) : cityAim(account, request.target, now)
+      if ('error' in aim) return c.json({ error: aim.error }, aim.status)
+      // L'espionnage est-il possible, vers cette place encore sous la brume ou non ?
+      for (const check of [checkExplored(current, aim.place, now), aim.open(), checkSpy(current, aim.place)]) {
+        if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
+      }
 
-    // L'espionnage est noté, puis l'éclaireur part ; on sait alors quand il arrivera.
-    const order: SpyOrder = { id: aim.note(), target: aim.target, place: aim.place }
-    const next = startSpying(current, order, now)
-    const scout = next.scouts.find((entry) => entry.spy === order.id)!
-    store.spies.setArrival(order.id, scout.arriveAt)
-    store.saveGame(account.id, next, now)
-    return c.json({ game: next, now })
+      // L'espionnage est noté, puis l'éclaireur part ; on sait alors quand il arrivera.
+      const order: SpyOrder = { id: aim.note(), target: aim.target, place: aim.place }
+      const next = startSpying(current, order, now)
+      const scout = next.scouts.find((entry) => entry.spy === order.id)!
+      store.spies.setArrival(order.id, scout.arriveAt)
+      store.saveGame(account.id, next, now)
+      return c.json({ game: next, now })
+    })
   })
 }

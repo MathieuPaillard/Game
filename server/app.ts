@@ -22,7 +22,7 @@
 // « Authorization: Bearer <jeton> ». `now` est l'heure du serveur : c'est elle qui fait foi.
 
 import { serveStatic } from '@hono/node-server/serve-static'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { createMiddleware } from 'hono/factory'
 import { secureHeaders } from 'hono/secure-headers'
@@ -50,7 +50,8 @@ import {
 } from './auth.ts'
 import type { Account, Store } from './db.ts'
 import { guildRoutes, withGuild } from './guilds.ts'
-import { NO_GAME, readJson, textField, type Env } from './http.ts'
+import { DamagedGame, NO_GAME, readJson, textField, type Env } from './http.ts'
+import { TooBusy, rateLimit, visitorKey, workQueue } from './limits.ts'
 import { spies, spyRoutes } from './spies.ts'
 import { warRoutes, wars } from './wars.ts'
 
@@ -58,12 +59,27 @@ const MINUTE = 60 * 1000
 const DAY = 24 * 60 * MINUTE
 /** Une session qui n'a pas servi pendant 30 jours expire : il faut se reconnecter. */
 export const SESSION_IDLE_MS = 30 * DAY
-/** Après 10 mots de passe faux pour un même nom, il faut attendre un quart d'heure. */
+/**
+ * Après 10 mots de passe faux pour un même nom, il faut attendre un quart d'heure. Le compte se fait par nom et par
+ * visiteur : un inconnu qui se trompe exprès n'empêche pas le vrai joueur de se connecter.
+ */
 export const LOGIN_MAX_FAILURES = 10
 export const LOGIN_LOCK_MS = 15 * MINUTE
+/** Tous noms confondus, un visiteur a droit à 50 erreurs par quart d'heure. */
+export const VISITOR_MAX_FAILURES = 50
+/** Un visiteur crée au plus 10 comptes par heure (une famille ou une classe partagent souvent la même adresse). */
+export const VISITOR_MAX_ACCOUNTS = 10
+export const ACCOUNTS_WINDOW_MS = 60 * MINUTE
+/** Bien plus que ce qu'envoie le jeu, même quand on enchaîne les ordres : 300 demandes par minute et par compte. */
+export const ACCOUNT_MAX_REQUESTS = 300
+/** Les empreintes de mots de passe calculées à la fois, et celles qui peuvent attendre leur tour. */
+const HASHES_AT_ONCE = 2
+const HASHES_WAITING = 40
 
 export interface AppOptions {
   store: Store
+  /** L'adresse IP de qui envoie cette requête, pour limiter ce que chacun peut faire (voir main.ts). */
+  address: (c: Context) => string
   /** L'horloge du serveur. Les tests en fournissent une qu'ils avancent eux-mêmes. */
   clock?: () => number
   /** Le dossier du jeu construit par `npm run build`, envoyé aux navigateurs. */
@@ -72,7 +88,7 @@ export interface AppOptions {
   hashing?: ScryptParams
 }
 
-export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWORD_HASHING }: AppOptions) {
+export function createApp({ store, address, clock = Date.now, staticDir, hashing = PASSWORD_HASHING }: AppOptions) {
   const app = new Hono<Env>()
   const posts = garrisons(store)
   const holy = holyPlaces(store, posts)
@@ -89,13 +105,52 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
     for (;;) {
       const war = store.wars.nextDue(now)
       const spy = store.spies.nextDue(now)
-      if (war && (!spy || war.arriveAt <= spy.arriveAt)) attacks.play(war, now)
-      else if (spy) scouting.play(spy, now)
-      else return now
+      if (war && (!spy || war.arriveAt <= spy.arriveAt)) {
+        playOrAbandon(
+          `L’attaque ${war.id}`,
+          () => attacks.play(war, now),
+          () => attacks.abandon(war, now),
+        )
+      } else if (spy) {
+        playOrAbandon(
+          `L’espionnage ${spy.id}`,
+          () => scouting.play(spy, now),
+          () => scouting.abandon(spy, now),
+        )
+      } else return now
     }
   }
 
-  app.use(secureHeaders())
+  /**
+   * Joue une attaque ou un espionnage arrivé, en entier ou pas du tout. S'il échoue (une erreur dans les règles), il est
+   * abandonné et noté dans le journal : resté en tête de la file, il ferait échouer les demandes de tous les joueurs.
+   * Une panne de la base elle-même (occupée, disque plein) n'est pas sa faute : il attendra la prochaine demande.
+   */
+  function playOrAbandon(name: string, play: () => void, abandon: () => void) {
+    try {
+      store.transaction(play)
+    } catch (error) {
+      if ((error as { code?: string }).code === 'ERR_SQLITE_ERROR') throw error
+      console.error(`${name} a échoué : abandon.`, error)
+      abandon()
+    }
+  }
+
+  app.use(
+    secureHeaders({
+      // Ce que la page a le droit de charger : rien que ce qui vient du serveur du jeu. Un script glissé dans un texte ne
+      // s'exécuterait pas. (Les cartes écrivent des styles dans la page, et leurs emoji sont des images « data: ».)
+      contentSecurityPolicy: {
+        defaultSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:'],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'self'"],
+      },
+    }),
+  )
   app.use('/api/*', bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: 'Requête trop grosse.' }, 413) }))
   // Ce qu'on envoie au serveur part en JSON. Un autre site ne peut pas faire envoyer du JSON par ses
   // visiteurs sans l'accord du serveur : il ne pourra donc ni créer de comptes, ni essayer des mots de
@@ -119,6 +174,10 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
     return { token, player: { name: account.name } }
   }
 
+  // Calculer une empreinte est long exprès : quelques-unes à la fois, pour qu'une foule ne fige pas le serveur.
+  const hashQueue = workQueue(HASHES_AT_ONCE, HASHES_WAITING)
+  const newAccounts = rateLimit(VISITOR_MAX_ACCOUNTS, ACCOUNTS_WINDOW_MS)
+
   app.post('/api/accounts', async (c) => {
     const body = await readJson(c)
     const name = cleanName(textField(body, 'name'))
@@ -128,57 +187,59 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
     // Un nom déjà pris est refusé tout de suite, avant de calculer l'empreinte du mot de passe, qui coûte cher.
     if (store.findAccount(nameKey(name))) return c.json({ error: 'Ce nom est déjà pris.' }, 409)
 
-    const passwordHash = await hashPassword(password, hashing)
+    const visitor = visitorKey(address(c))
+    if (newAccounts.reached(visitor, clock())) {
+      return c.json({ error: 'Trop de comptes créés d’ici : réessaie dans une heure.' }, 429)
+    }
+    newAccounts.count(visitor, clock())
+    const passwordHash = await hashQueue(() => hashPassword(password, hashing))
     const account = store.createAccount(name, nameKey(name), passwordHash, clock())
     // (Quelqu'un a pu prendre ce nom pendant le calcul.)
     if (!account) return c.json({ error: 'Ce nom est déjà pris.' }, 409)
     return c.json(openSession(account), 201)
   })
 
-  // Les essais de connexion, par compte : de quoi freiner qui voudrait deviner un mot de passe. Seuls les
-  // comptes qui existent sont comptés, pour que des noms inventés ne remplissent pas la mémoire.
-  const failures = new Map<string, { count: number; since: number }>()
-
-  function isLocked(key: string, now: number): boolean {
-    const failed = failures.get(key)
-    return failed !== undefined && failed.count >= LOGIN_MAX_FAILURES && now - failed.since < LOGIN_LOCK_MS
-  }
-
-  function recordFailure(key: string, now: number) {
-    const failed = failures.get(key)
-    if (failed && now - failed.since < LOGIN_LOCK_MS) failed.count++
-    else failures.set(key, { count: 1, since: now })
-    // On oublie les essais trop anciens, pour ne pas remplir la mémoire.
-    if (failures.size > 10_000) {
-      for (const [other, entry] of failures) if (now - entry.since >= LOGIN_LOCK_MS) failures.delete(other)
-    }
-  }
+  // Les essais de connexion : de quoi freiner qui voudrait deviner un mot de passe. Pour un nom, seuls les comptes qui
+  // existent sont comptés, pour que des noms inventés ne remplissent pas la mémoire.
+  const nameFailures = rateLimit(LOGIN_MAX_FAILURES, LOGIN_LOCK_MS)
+  const visitorFailures = rateLimit(VISITOR_MAX_FAILURES, LOGIN_LOCK_MS)
 
   app.post('/api/sessions', async (c) => {
     const body = await readJson(c)
     const key = nameKey(textField(body, 'name'))
     const now = clock()
-    if (isLocked(key, now)) return c.json({ error: 'Trop d’essais : réessaie dans un quart d’heure.' }, 429)
+    const visitor = visitorKey(address(c))
+    const attempt = `${key}\n${visitor}`
+    if (nameFailures.reached(attempt, now) || visitorFailures.reached(visitor, now))
+      return c.json({ error: 'Trop d’essais : réessaie dans un quart d’heure.' }, 429)
 
     const account = store.findAccount(key)
-    if (!account) return c.json({ error: 'Nom ou mot de passe incorrect.' }, 401)
-    // L'essai compte avant la vérification, qui prend du temps : des essais envoyés tous en même temps
-    // passeraient sinon sous le verrou. Un essai réussi efface le compte des essais.
-    recordFailure(key, now)
-    if (!(await verifyPassword(textField(body, 'password'), account.passwordHash))) {
+    if (!account) {
+      visitorFailures.count(visitor, now)
       return c.json({ error: 'Nom ou mot de passe incorrect.' }, 401)
     }
-    failures.delete(key)
+    // L'essai compte avant la vérification, qui prend du temps : des essais envoyés tous en même temps
+    // passeraient sinon sous le verrou. Un essai réussi efface le compte des essais.
+    nameFailures.count(attempt, now)
+    if (!(await hashQueue(() => verifyPassword(textField(body, 'password'), account.passwordHash)))) {
+      visitorFailures.count(visitor, now)
+      return c.json({ error: 'Nom ou mot de passe incorrect.' }, 401)
+    }
+    nameFailures.forget(attempt)
     return c.json(openSession(account))
   })
 
   /** Pour les adresses réservées aux joueurs connectés : retrouve le compte grâce au jeton. */
+  const requests = rateLimit(ACCOUNT_MAX_REQUESTS, MINUTE)
   const signedIn = createMiddleware<Env>(async (c, next) => {
     const token = /^Bearer (\S+)$/.exec(c.req.header('Authorization') ?? '')?.[1]
     const tokenHash = token ? hashToken(token) : ''
     const now = clock()
     const account = token ? store.findSession(tokenHash, now - SESSION_IDLE_MS) : null
     if (!account) return c.json({ error: 'Connecte-toi pour jouer.' }, 401)
+    const requester = String(account.id)
+    if (requests.reached(requester, now)) return c.json({ error: 'Doucement : trop de demandes. Réessaie dans une minute.' }, 429)
+    requests.count(requester, now)
     store.touchSession(tokenHash, now)
     c.set('account', account)
     c.set('tokenHash', tokenHash)
@@ -192,9 +253,10 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
 
   // --- La partie ---
 
-  /** La partie du joueur, ou null s'il n'a pas encore choisi sa race. */
+  /** La partie du joueur, ou null s'il n'a pas encore choisi sa race. Une partie illisible arrête la demande : rien ne l'écrase. */
   function loadGame(account: Account): GameState | null {
     const game = store.loadGame(account.id)
+    if (!game && store.hasGame(account.id)) throw new DamagedGame()
     return game && ownPlace(account, game)
   }
 
@@ -211,21 +273,23 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
   app.get('/api/game', signedIn, (c) => {
     const account = c.get('account')
     const now = tick()
-    const game = loadGame(account)
-    // La partie part telle qu'elle était à la dernière visite : le navigateur la fait avancer lui-même
-    // jusqu'à maintenant, avec les mêmes règles, et résume au joueur ce qui s'est passé entre les deux.
-    // Le serveur, lui, enregistre la partie à jour : c'est la nouvelle « dernière visite ». Les gardiens des lieux
-    // saints vaincus depuis comptent pour sa guilde.
-    if (game) {
-      const current = advance(game, now)
-      store.saveGame(account.id, current, now)
-      holy.credit(account.id, current, now)
-      // Une cité qui a dû changer de place a fait rentrer ses armées : leurs attaques sont oubliées, leurs garnisons quittées.
-      attacks.reconcile(account.id, current, now)
-      posts.reconcile(account.id, current)
-      scouting.reconcile(account.id, current)
-    }
-    return c.json({ player: { name: account.name }, game, now })
+    return store.transaction(() => {
+      const game = loadGame(account)
+      // La partie part telle qu'elle était à la dernière visite : le navigateur la fait avancer lui-même
+      // jusqu'à maintenant, avec les mêmes règles, et résume au joueur ce qui s'est passé entre les deux.
+      // Le serveur, lui, enregistre la partie à jour : c'est la nouvelle « dernière visite ». Les gardiens des lieux
+      // saints vaincus depuis comptent pour sa guilde.
+      if (game) {
+        const current = advance(game, now)
+        store.saveGame(account.id, current, now)
+        holy.credit(account.id, current, now)
+        // Une cité qui a dû changer de place a fait rentrer ses armées : leurs attaques sont oubliées, leurs garnisons quittées.
+        attacks.reconcile(account.id, current, now)
+        posts.reconcile(account.id, current)
+        scouting.reconcile(account.id, current)
+      }
+      return c.json({ player: { name: account.name }, game, now })
+    })
   })
 
   app.post('/api/game', signedIn, async (c) => {
@@ -234,17 +298,19 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
     if (!race) return c.json({ error: 'Cette race n’existe pas.' }, 400)
     const account = c.get('account')
     const now = tick()
-    if (loadGame(account)) return c.json({ error: 'Tu as déjà une partie en cours.' }, 409)
+    return store.transaction(() => {
+      if (loadGame(account)) return c.json({ error: 'Tu as déjà une partie en cours.' }, 409)
 
-    // Le monde partagé : la cité prend une place que personne n'a, là où les monstres sont les plus faibles, au plus
-    // près du dernier arrivé : les débutants ont des voisins de leur niveau.
-    const place = freeStart(store.takenPlaces(), now, store.latestPlace()) ?? soloStart(now)
-    // Un membre d'une guilde qui recommence garde sa guilde : sa nouvelle cité profite de ses recherches.
-    const game = withGuild(store, account.id, newGame(race.id, now, now, place), now)
-    store.saveGame(account.id, game, now)
-    // Une partie qui recommence repart de zéro : ses anciennes victoires ne comptent pas une seconde fois.
-    holy.credit(account.id, game, now)
-    return c.json({ game, now }, 201)
+      // Le monde partagé : la cité prend une place que personne n'a, là où les monstres sont les plus faibles, au plus
+      // près du dernier arrivé : les débutants ont des voisins de leur niveau.
+      const place = freeStart(store.takenPlaces(), now, store.latestPlace()) ?? soloStart(now)
+      // Un membre d'une guilde qui recommence garde sa guilde : sa nouvelle cité profite de ses recherches.
+      const game = withGuild(store, account.id, newGame(race.id, now, now, place), now)
+      store.saveGame(account.id, game, now)
+      // Une partie qui recommence repart de zéro : ses anciennes victoires ne comptent pas une seconde fois.
+      holy.credit(account.id, game, now)
+      return c.json({ game, now }, 201)
+    })
   })
 
   app.post('/api/game/actions', signedIn, async (c) => {
@@ -255,28 +321,34 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
     // Lire la partie, appliquer l'ordre et l'enregistrer se fait d'un seul bloc, sans « await » :
     // deux ordres arrivés en même temps passent donc l'un après l'autre, sans se mélanger.
     const now = tick()
-    const game = loadGame(account)
-    if (!game) return c.json({ error: NO_GAME }, 409)
-    const result = performAction(game, action, now)
-    store.saveGame(account.id, result.state, now)
-    holy.credit(account.id, result.state, now)
-    // Une armée rappelée renonce à son attaque : la cité qu'elle visait ne la voit plus venir. Ou elle quitte sa garnison.
-    attacks.reconcile(account.id, result.state, now)
-    posts.reconcile(account.id, result.state)
-    scouting.reconcile(account.id, result.state)
-    if (!result.ok) return c.json({ ok: false, reason: result.reason, game: result.state, now })
-    return c.json({ ok: true, game: result.state, now })
+    return store.transaction(() => {
+      const game = loadGame(account)
+      if (!game) return c.json({ error: NO_GAME }, 409)
+      const result = performAction(game, action, now)
+      store.saveGame(account.id, result.state, now)
+      holy.credit(account.id, result.state, now)
+      // Une armée rappelée renonce à son attaque : la cité qu'elle visait ne la voit plus venir. Ou elle quitte sa garnison.
+      attacks.reconcile(account.id, result.state, now)
+      posts.reconcile(account.id, result.state)
+      scouting.reconcile(account.id, result.state)
+      if (!result.ok) return c.json({ ok: false, reason: result.reason, game: result.state, now })
+      return c.json({ ok: true, game: result.state, now })
+    })
   })
 
   app.delete('/api/game', signedIn, (c) => {
     const account = c.get('account')
     // Les attaques arrivées se jouent d'abord ; celles qui marchent encore sont oubliées avec la partie.
     const now = tick()
-    store.deleteGame(account.id)
-    attacks.reconcile(account.id, null, now)
-    posts.reconcile(account.id, null)
-    scouting.reconcile(account.id, null)
-    return c.body(null, 204)
+    return store.transaction(() => {
+      // (Une partie illisible ne s'efface pas : loadGame refuse.)
+      loadGame(account)
+      store.deleteGame(account.id, now)
+      attacks.reconcile(account.id, null, now)
+      posts.reconcile(account.id, null)
+      scouting.reconcile(account.id, null)
+      return c.body(null, 204)
+    })
   })
 
   // --- Le monde partagé ---
@@ -369,6 +441,10 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
   }
 
   app.onError((error, c) => {
+    if (error instanceof TooBusy) return c.json({ error: 'Trop de monde à la porte : réessaie dans quelques secondes.' }, 429)
+    if (error instanceof DamagedGame) {
+      return c.json({ error: 'Ta partie est illisible. Elle est gardée telle quelle, le temps d’être réparée : rien n’est perdu.' }, 409)
+    }
     console.error(error)
     return c.json({ error: 'Le serveur a rencontré un problème.' }, 500)
   })

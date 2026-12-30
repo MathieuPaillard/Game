@@ -8,6 +8,7 @@
 
 import type { Context, Hono, MiddlewareHandler } from 'hono'
 import {
+  GIFT_RESTART_HOURS,
   GUILD_CASTLE_LEVEL,
   GUILD_COST,
   GUILD_MAX_MEMBERS,
@@ -69,13 +70,18 @@ import type { GuildHelp, GuildMember, GuildPage, GuildSummary } from '../src/gam
 import type { Store } from './db.ts'
 import type { Garrisons } from './garrisons.ts'
 import type { Guild, HelpRequest, Member } from './guildStore.ts'
+import { rateLimit } from './limits.ts'
 import { NO_GAME, field, idParam, pointField, readJson, textField, type Env } from './http.ts'
 
-const DAY = 24 * 60 * 60 * 1000
+const HOUR = 60 * 60 * 1000
+const DAY = 24 * HOUR
 /** Les messages envoyés avec la page de la guilde, puis à chaque nouvelle lecture. */
 const MESSAGES_SENT = 50
 /** Un message par seconde au plus, par joueur. */
 const MESSAGE_GAP_MS = 1000
+/** On n'entre dans une guilde que 5 fois par heure : chaque passage s'écrit dans la discussion, et en chasserait les messages. */
+const JOINS_MAX = 5
+const JOINS_WINDOW_MS = 60 * 60 * 1000
 
 /** Une nouvelle partie d'un membre (qui recommence) : elle est reliée à sa guilde, et à ses lieux saints. */
 export function withGuild(store: Store, accountId: number, game: GameState, now: number): GameState {
@@ -196,10 +202,12 @@ export function guildRoutes(
     app.on(method, path, signedIn, async (c) => {
       const body = await readJson(c)
       const now = clock()
-      const member = guilds.memberOf(c.get('account').id)
-      const guild = member && guilds.findGuild(member.guildId)
-      if (!member || !guild) return c.json({ error: 'Tu n’es dans aucune guilde.' }, 409)
-      return handle(c, { member, guild: settle(guild, now), body, now })
+      return store.transaction(() => {
+        const member = guilds.memberOf(c.get('account').id)
+        const guild = member && guilds.findGuild(member.guildId)
+        if (!member || !guild) return c.json({ error: 'Tu n’es dans aucune guilde.' }, 409)
+        return handle(c, { member, guild: settle(guild, now), body, now })
+      })
     })
   }
 
@@ -232,32 +240,34 @@ export function guildRoutes(
 
   app.get('/api/guild', signedIn, (c) => {
     const now = clock()
-    const account = c.get('account')
-    forgetOldRequests(now)
-    const member = guilds.memberOf(account.id)
-    const found = member && guilds.findGuild(member.guildId)
-    if (!member || !found) {
-      // Sans guilde : les demandes d'entrée qui attendent leur réponse.
-      const requests = guilds.requestsOf(account.id).flatMap((request) => {
-        const guild = guilds.findGuild(request.guildId)
-        return guild ? [{ guild: summary(guild, guilds.countMembers(guild.id)), at: request.createdAt }] : []
-      })
-      return c.json({ guild: null, requests, now } satisfies GuildPage)
-    }
-    const guild = settle(found, now)
-    const members = guilds.members(guild.id)
-    return c.json({
-      now,
-      guild: { ...summary(guild, members.length), treasury: guild.treasury, techs: guild.techs, research: guild.research },
-      me: { id: account.id, rank: member.rank },
-      members: members.map(memberView),
-      requests: can(member.rank, 'accept')
-        ? guilds.requestsFor(guild.id).map((request) => ({ id: request.accountId, name: request.name, at: request.createdAt }))
-        : [],
-      helps: guilds.helpsFor(guild.id, now).map((help) => helpView(help, account.id, maxHelps(guild.techs, help.hallHelps))),
-      messages: guilds.messagesAfter(guild.id, 0, MESSAGES_SENT),
-      structures: guilds.structuresOf(guild.id),
-    } satisfies GuildPage)
+    return store.transaction(() => {
+      const account = c.get('account')
+      forgetOldRequests(now)
+      const member = guilds.memberOf(account.id)
+      const found = member && guilds.findGuild(member.guildId)
+      if (!member || !found) {
+        // Sans guilde : les demandes d'entrée qui attendent leur réponse.
+        const requests = guilds.requestsOf(account.id).flatMap((request) => {
+          const guild = guilds.findGuild(request.guildId)
+          return guild ? [{ guild: summary(guild, guilds.countMembers(guild.id)), at: request.createdAt }] : []
+        })
+        return c.json({ guild: null, requests, now } satisfies GuildPage)
+      }
+      const guild = settle(found, now)
+      const members = guilds.members(guild.id)
+      return c.json({
+        now,
+        guild: { ...summary(guild, members.length), treasury: guild.treasury, techs: guild.techs, research: guild.research },
+        me: { id: account.id, rank: member.rank },
+        members: members.map(memberView),
+        requests: can(member.rank, 'accept')
+          ? guilds.requestsFor(guild.id).map((request) => ({ id: request.accountId, name: request.name, at: request.createdAt }))
+          : [],
+        helps: guilds.helpsFor(guild.id, now).map((help) => helpView(help, account.id, maxHelps(guild.techs, help.hallHelps))),
+        messages: guilds.messagesAfter(guild.id, 0, MESSAGES_SENT),
+        structures: guilds.structuresOf(guild.id),
+      } satisfies GuildPage)
+    })
   })
 
   app.get('/api/guilds', signedIn, (c) => {
@@ -275,58 +285,69 @@ export function guildRoutes(
   app.post('/api/guilds', signedIn, async (c) => {
     const body = await readJson(c)
     const now = clock()
-    const account = c.get('account')
-    const name = cleanGuildName(textField(body, 'name'))
-    const tag = cleanTag(textField(body, 'tag'))
-    const emblem = textField(body, 'emblem')
-    const description = cleanText(textField(body, 'description'))
-    const problem = checkGuildName(name) ?? checkTag(tag) ?? checkEmblem(emblem) ?? checkDescription(description)
-    if (problem) return c.json({ error: problem }, 400)
-    if (guilds.memberOf(account.id)) return c.json({ error: 'Tu es déjà dans une guilde.' }, 409)
-    const saved = store.loadGame(account.id)
-    if (!saved) return c.json({ error: NO_GAME }, 409)
-    const game = advance(saved, now)
-    if (game.levels.castle < GUILD_CASTLE_LEVEL) {
-      return c.json({ error: `Il faut le Château niveau ${GUILD_CASTLE_LEVEL} pour fonder une guilde.` }, 409)
-    }
-    const pay = checkCost(game.resources, GUILD_COST)
-    if (!pay.ok) return c.json({ error: `${pay.reason}.` }, 409)
-    const nameKey = guildNameKey(name)
-    if (guilds.nameTaken(nameKey)) return c.json({ error: 'Ce nom de guilde est déjà pris.' }, 409)
-    if (guilds.tagTaken(tag)) return c.json({ error: 'Ce sigle est déjà pris.' }, 409)
-    const id = guilds.createGuild({ name, nameKey, tag, emblem, description, open: field(body, 'open') === true }, emptyResources(), now)
-    if (id === null) return c.json({ error: 'Ce nom ou ce sigle est déjà pris.' }, 409)
-    guilds.addMember(id, account.id, 'suzerain', now)
-    guilds.deleteRequestsOf(account.id)
-    guilds.addMessage(id, null, `${account.name} fonde la guilde ${name} [${tag}].`, now)
-    const paid = { ...game, resources: addResources(game.resources, GUILD_COST, -1) }
-    const linked = scheduleGuild(paid, now, { techs: {} })
-    store.saveGame(account.id, linked, now)
-    return c.json({ game: linked, now }, 201)
+    return store.transaction(() => {
+      const account = c.get('account')
+      const name = cleanGuildName(textField(body, 'name'))
+      const tag = cleanTag(textField(body, 'tag'))
+      const emblem = textField(body, 'emblem')
+      const description = cleanText(textField(body, 'description'))
+      const problem = checkGuildName(name) ?? checkTag(tag) ?? checkEmblem(emblem) ?? checkDescription(description)
+      if (problem) return c.json({ error: problem }, 400)
+      if (guilds.memberOf(account.id)) return c.json({ error: 'Tu es déjà dans une guilde.' }, 409)
+      const saved = store.loadGame(account.id)
+      if (!saved) return c.json({ error: NO_GAME }, 409)
+      const game = advance(saved, now)
+      // Gardée dès maintenant : si la demande est refusée, la suivante n'aura pas à refaire ce calcul.
+      store.saveGame(account.id, game, now)
+      if (game.levels.castle < GUILD_CASTLE_LEVEL) {
+        return c.json({ error: `Il faut le Château niveau ${GUILD_CASTLE_LEVEL} pour fonder une guilde.` }, 409)
+      }
+      const pay = checkCost(game.resources, GUILD_COST)
+      if (!pay.ok) return c.json({ error: `${pay.reason}.` }, 409)
+      const nameKey = guildNameKey(name)
+      if (guilds.nameTaken(nameKey)) return c.json({ error: 'Ce nom de guilde est déjà pris.' }, 409)
+      if (guilds.tagTaken(tag)) return c.json({ error: 'Ce sigle est déjà pris.' }, 409)
+      const id = guilds.createGuild({ name, nameKey, tag, emblem, description, open: field(body, 'open') === true }, emptyResources(), now)
+      if (id === null) return c.json({ error: 'Ce nom ou ce sigle est déjà pris.' }, 409)
+      guilds.addMember(id, account.id, 'suzerain', now)
+      guilds.deleteRequestsOf(account.id)
+      guilds.addMessage(id, null, `${account.name} fonde la guilde ${name} [${tag}].`, now)
+      const paid = { ...game, resources: addResources(game.resources, GUILD_COST, -1) }
+      const linked = scheduleGuild(paid, now, { techs: {} })
+      store.saveGame(account.id, linked, now)
+      return c.json({ game: linked, now }, 201)
+    })
   })
+
+  const joins = rateLimit(JOINS_MAX, JOINS_WINDOW_MS)
 
   app.post('/api/guilds/:id/join', signedIn, (c) => {
     const now = clock()
-    const account = c.get('account')
-    const found = guilds.findGuild(idParam(c.req.param('id')) ?? 0)
-    if (!found) return c.json({ error: 'Cette guilde n’existe plus.' }, 404)
-    if (guilds.memberOf(account.id)) return c.json({ error: 'Tu es déjà dans une guilde.' }, 409)
-    const guild = settle(found, now)
-    if (guilds.countMembers(guild.id) >= GUILD_MAX_MEMBERS) return c.json({ error: 'Cette guilde est complète.' }, 409)
-    if (guild.open) {
-      const game = enter(guild, account.id, account.name, now)
-      return c.json({ joined: true, ...(game ? { game } : {}), now })
-    }
-    forgetOldRequests(now)
-    const pending = guilds.requestsOf(account.id)
-    if (pending.some((request) => request.guildId === guild.id)) {
-      return c.json({ error: 'Ta demande attend déjà la réponse de cette guilde.' }, 409)
-    }
-    if (pending.length >= GUILD_MAX_REQUESTS) {
-      return c.json({ error: `Tu as déjà ${GUILD_MAX_REQUESTS} demandes qui attendent leur réponse.` }, 409)
-    }
-    guilds.addRequest(account.id, guild.id, now)
-    return c.json({ joined: false, now })
+    return store.transaction(() => {
+      const account = c.get('account')
+      const found = guilds.findGuild(idParam(c.req.param('id')) ?? 0)
+      if (!found) return c.json({ error: 'Cette guilde n’existe plus.' }, 404)
+      if (guilds.memberOf(account.id)) return c.json({ error: 'Tu es déjà dans une guilde.' }, 409)
+      const guild = settle(found, now)
+      if (guilds.countMembers(guild.id) >= GUILD_MAX_MEMBERS) return c.json({ error: 'Cette guilde est complète.' }, 409)
+      const joiner = String(account.id)
+      if (joins.reached(joiner, now)) return c.json({ error: 'Tu changes trop souvent de guilde : réessaie dans une heure.' }, 429)
+      if (guild.open) {
+        joins.count(joiner, now)
+        const game = enter(guild, account.id, account.name, now)
+        return c.json({ joined: true, ...(game ? { game } : {}), now })
+      }
+      forgetOldRequests(now)
+      const pending = guilds.requestsOf(account.id)
+      if (pending.some((request) => request.guildId === guild.id)) {
+        return c.json({ error: 'Ta demande attend déjà la réponse de cette guilde.' }, 409)
+      }
+      if (pending.length >= GUILD_MAX_REQUESTS) {
+        return c.json({ error: `Tu as déjà ${GUILD_MAX_REQUESTS} demandes qui attendent leur réponse.` }, 409)
+      }
+      guilds.addRequest(account.id, guild.id, now)
+      return c.json({ joined: false, now })
+    })
   })
 
   app.delete('/api/guilds/:id/join', signedIn, (c) => {
@@ -515,9 +536,17 @@ export function guildRoutes(
   memberRoute('POST', '/api/guild/treasury', (c, { member, guild, body, now }) => {
     const gift = parseGift(field(body, 'resources'))
     if (!gift) return c.json({ error: 'Ce don n’est pas valable.' }, 400)
+    // Sans ce délai, un membre donnerait ses réserves de départ, recommencerait sa partie, et ainsi de suite.
+    const restartedAt = store.restartedAt(member.accountId)
+    if (restartedAt !== null && now < restartedAt + GIFT_RESTART_HOURS * HOUR) {
+      const hours = Math.ceil((restartedAt + GIFT_RESTART_HOURS * HOUR - now) / HOUR)
+      return c.json({ error: `Tu viens de recommencer ta partie : tu pourras donner au trésor dans ${hours} h.` }, 409)
+    }
     const saved = store.loadGame(member.accountId)
     if (!saved) return c.json({ error: NO_GAME }, 409)
     const game = advance(saved, now)
+    // Gardée dès maintenant : si la demande est refusée, la suivante n'aura pas à refaire ce calcul.
+    store.saveGame(member.accountId, game, now)
     const check = checkGift(game, gift)
     if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
     const next = giveResources(game, gift, now)
@@ -592,6 +621,8 @@ export function guildRoutes(
     const saved = store.loadGame(member.accountId)
     if (!saved) return c.json({ error: NO_GAME }, 409)
     const game = advance(saved, now)
+    // Gardée dès maintenant : si la demande est refusée, la suivante n'aura pas à refaire ce calcul.
+    store.saveGame(member.accountId, game, now)
     const check = checkTeleport(game)
     if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
     const own = guilds.structuresOf(guild.id)

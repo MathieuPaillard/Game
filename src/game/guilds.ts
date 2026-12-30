@@ -30,6 +30,7 @@ import {
   type Resources,
 } from './config.ts'
 import type { HelpWork } from './rules.ts'
+import { isPlainName } from './words.ts'
 
 const HOUR = 60 * 60 * 1000
 
@@ -152,6 +153,7 @@ export function checkGuildName(name: string): string | null {
   if (!GUILD_NAME_PATTERN.test(name)) {
     return 'Le nom de la guilde ne peut contenir que des lettres, des chiffres, des espaces, des tirets et des apostrophes.'
   }
+  if (!isPlainName(name)) return 'Ce nom pourrait tromper les autres joueurs : pas de caractère invisible, ni d’alphabets mélangés.'
   return null
 }
 

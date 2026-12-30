@@ -3548,6 +3548,10 @@ export const GUILD_RANKS: GuildRankDef[] = [
 
 /** Fonder une guilde : il faut le Château de ce niveau, et payer ce prix. */
 export const GUILD_CASTLE_LEVEL = 3
+/** Le Château qu'il faut pour donner au trésor de sa guilde : des comptes créés pour l'occasion n'y vident pas leurs réserves de départ. */
+export const GIFT_CASTLE_LEVEL = 3
+/** Un membre qui recommence sa partie attend un jour avant de donner de nouveau. */
+export const GIFT_RESTART_HOURS = 24
 export const GUILD_COST: Partial<Resources> = { gold: 500 }
 /** Au plus 50 membres, et deux Sénéchaux. */
 export const GUILD_MAX_MEMBERS = 50

@@ -3,7 +3,7 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
 // En développement, le jeu (npm run dev) transmet ses demandes /api au serveur (npm run server).
-const proxy = { '/api': 'http://localhost:3000' }
+const proxy = { '/api': 'http://127.0.0.1:3000' }
 
 // https://vite.dev/config/
 export default defineConfig({

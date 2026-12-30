@@ -97,7 +97,7 @@ describe('les comptes', () => {
   it('fait patienter qui essaie de deviner un mot de passe', async () => {
     const server = testServer()
     await server.register('Arthur', 'excalibur')
-    const attempt = (password: string) => server.call('POST', '/api/sessions', { body: { name: 'Arthur', password } })
+    const attempt = (password: string) => server.call('POST', '/api/sessions', { from: 'intrus', body: { name: 'Arthur', password } })
     for (let i = 0; i < LOGIN_MAX_FAILURES; i++) expect((await attempt(`essai-${i}`)).status).toBe(401)
     // Même le bon mot de passe doit attendre.
     expect((await attempt('excalibur')).status).toBe(429)
@@ -109,7 +109,7 @@ describe('les comptes', () => {
     const server = testServer()
     await server.register('Arthur', 'excalibur')
     const attempts = Array.from({ length: 3 * LOGIN_MAX_FAILURES }, (_, i) =>
-      server.call('POST', '/api/sessions', { body: { name: 'Arthur', password: i === 25 ? 'excalibur' : `essai-${i}` } }),
+      server.call('POST', '/api/sessions', { from: 'intrus', body: { name: 'Arthur', password: i === 25 ? 'excalibur' : `essai-${i}` } }),
     )
     const statuses = (await Promise.all(attempts)).map((response) => response.status)
     // Seuls les dix premiers essais sont vérifiés : le bon mot de passe, envoyé plus tard, attend son tour.

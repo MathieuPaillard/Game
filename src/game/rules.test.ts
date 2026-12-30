@@ -32,6 +32,7 @@ import {
   DRAGON_BREATH_EVERY,
   DRAGON_BREATH_TARGETS,
   DRAGON_NATURES,
+  GIFT_CASTLE_LEVEL,
   GUILD_TECHS,
   GUILD_HALL_BOOST,
   ARMOR_SCALE,
@@ -4262,9 +4263,20 @@ describe('la guilde', () => {
     expect(helpWork(studying, { kind: 'research' }, T0, 1000).research?.endsAt).toBe(research.endsAt - 1000)
   })
 
+  it('se lit sans avancer la partie : le Château qui compte pour une attaque, et l’abri après un pillage', () => {
+    const work = { building: 'castle' as const, targetLevel: WAR_CASTLE_LEVEL, startedAt: T0, endsAt: T0 + HOUR }
+    const young = { ...richGame({ castle: WAR_CASTLE_LEVEL - 1 }), constructions: [work] }
+    for (const at of [T0, T0 + HOUR - 1, T0 + HOUR, T0 + 2 * HOUR]) {
+      expect(checkWarTarget(young, at)).toEqual(checkWarTarget(advance(young, at), at))
+      expect(checkSpyTarget(young, at)).toEqual(checkSpyTarget(advance(young, at), at))
+    }
+    expect(checkWarTarget(young, T0 + HOUR).ok).toBe(true)
+  })
+
   it('donner au trésor retire les ressources de la cité', () => {
-    const game = richGame()
+    const game = richGame({ castle: GIFT_CASTLE_LEVEL })
     expect(checkGift(game, {})).toMatchObject({ ok: false })
+    expect(checkGift(richGame({ castle: GIFT_CASTLE_LEVEL - 1 }), { gold: 20 })).toMatchObject({ ok: false })
     expect(checkGift({ ...game, resources: { ...game.resources, gold: 10 } }, { gold: 20 })).toEqual({
       ok: false,
       reason: 'Il manque 10 d’or',
@@ -5281,8 +5293,8 @@ describe('le brouillard de guerre et les éclaireurs', () => {
     const game = richGame(SPY_READY)
     expect(checkSpy(game, ENEMY).ok).toBe(true)
     expect(checkSpy(game, CITY)).toEqual({ ok: false, reason: 'C’est ta propre cité' })
-    expect(checkSpyTarget(richGame({ castle: SPY_CASTLE_LEVEL - 1 })).ok).toBe(false)
-    expect(checkSpyTarget(richGame({ castle: SPY_CASTLE_LEVEL })).ok).toBe(true)
+    expect(checkSpyTarget(richGame({ castle: SPY_CASTLE_LEVEL - 1 }), T0).ok).toBe(false)
+    expect(checkSpyTarget(richGame({ castle: SPY_CASTLE_LEVEL }), T0).ok).toBe(true)
     const sent = startSpying(game, ORDER, T0)
     const scout = sent.scouts[0]
     expect(scout).toMatchObject({ spy: ORDER.id, target: ORDER.target, place: ENEMY, result: null })
