@@ -10,6 +10,12 @@ Les choix de conception sont détaillés dans [docs/conception.md](docs/concepti
 
 ## Lancer le jeu
 
+### Avec Docker, pour jouer
+
+`docker compose up -d --build`, puis ouvrir http://localhost:3000. Le serveur redémarre tout seul et les parties sont gardées dans un volume : tout est expliqué dans [docs/docker.md](docs/docker.md), avec la façon de reprendre les comptes déjà créés.
+
+### Sans Docker, pour développer
+
 1. Installer [Node.js](https://nodejs.org) (version 22.18 ou plus récente).
 2. Dans un terminal ouvert dans ce dossier, lancer `npm install` (une seule fois), puis `npm run dev`.
 3. Ouvrir l'adresse affichée dans le terminal (en général http://localhost:5173).

@@ -1,0 +1,14 @@
+# Ce qui n'entre pas dans l'image : ce qu'elle reconstruit elle-même, l'historique, les données et les secrets.
+.git
+.gitignore
+.dockerignore
+Dockerfile
+compose.yaml
+**/node_modules
+dist
+data
+docs
+*.md
+*.local
+**/.env
+**/.env.*
