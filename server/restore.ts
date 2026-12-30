@@ -9,7 +9,7 @@
 
 import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { DatabaseSync, backup } from 'node:sqlite'
+import { DatabaseSync } from 'node:sqlite'
 import { backupName, backupTime, backupTo, copyDurably, inspect, inspectFile, listBackups, type Content } from './backup.ts'
 
 export type RestoreResult = {
@@ -62,13 +62,8 @@ async function setAside(databaseFile: string, dir: string, now: number): Promise
     return { type: 'damaged', file }
   }
 
-  const current = new DatabaseSync(databaseFile)
-  try {
-    const result = await backupTo({ copyTo: (file) => backup(current, file) }, databaseFile, dir, now)
-    return result.type === 'empty' ? null : { type: 'saved', name: result.name }
-  } finally {
-    current.close()
-  }
+  const result = await backupTo(databaseFile, dir, now)
+  return result.type === 'empty' ? null : { type: 'saved', name: result.name }
 }
 
 /** SQLITE_BUSY (5) : quelqu'un d'autre utilise la base. */

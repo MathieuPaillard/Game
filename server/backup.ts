@@ -11,10 +11,9 @@
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, backup } from 'node:sqlite'
 import { pipeline } from 'node:stream/promises'
 import { pathToFileURL } from 'node:url'
-import type { Store } from './db.ts'
 
 /** Une sauvegarde par heure, tant que le serveur tourne ; et une au démarrage, une à l'arrêt. */
 export const BACKUP_INTERVAL_MS = 60 * 60 * 1000
@@ -70,6 +69,9 @@ export function outdated(names: string[]): string[] {
   return names.filter((name) => !kept.has(name))
 }
 
+/** Plus de pages qu'aucune base n'en aura ici : toute la copie en une étape. */
+const ALL_PAGES = 2 ** 31 - 1
+
 export interface Content {
   accounts: number
   games: number
@@ -121,6 +123,20 @@ async function sameFile(a: string, b: string): Promise<boolean> {
   return statSync(a).size === statSync(b).size && (await fingerprint(a)) === (await fingerprint(b))
 }
 
+/**
+ * Copie une base en service. La copie a sa propre connexion : par celle du serveur, elle échouait quand elle tombait
+ * pendant une de ses transactions. Et elle se fait d'un seul trait, sur un autre fil : elle voit la base telle qu'elle
+ * était à son début, sans devoir recommencer à chaque écriture du serveur, ni le faire attendre.
+ */
+async function copyDatabase(from: string, to: string) {
+  const source = new DatabaseSync(from, { readOnly: true, timeout: 5000 })
+  try {
+    await backup(source, to, { rate: ALL_PAGES })
+  } finally {
+    source.close()
+  }
+}
+
 export type BackupResult =
   /** Une nouvelle sauvegarde. */
   | { type: 'saved'; name: string; content: Content }
@@ -130,7 +146,7 @@ export type BackupResult =
   | { type: 'empty'; existing: number }
 
 /** Sauvegarde la base dans `dir`, puis efface les sauvegardes devenues inutiles. `databaseFile` est le fichier de la base. */
-export async function backupTo(store: Pick<Store, 'copyTo'>, databaseFile: string, dir: string, now: number): Promise<BackupResult> {
+export async function backupTo(databaseFile: string, dir: string, now: number): Promise<BackupResult> {
   const copy = `${databaseFile}.copie`
   const names = listBackups(dir)
   const clean = () => {
@@ -139,7 +155,7 @@ export async function backupTo(store: Pick<Store, 'copyTo'>, databaseFile: strin
   // Une copie interrompue a pu rester là.
   clean()
   try {
-    await store.copyTo(copy)
+    await copyDatabase(databaseFile, copy)
     const content = sealCopy(copy)
     if (content.accounts === 0) return { type: 'empty', existing: names.length }
     if (names.length > 0 && (await sameFile(copy, join(dir, names[0])))) return { type: 'unchanged', name: names[0] }
@@ -162,10 +178,10 @@ export async function backupTo(store: Pick<Store, 'copyTo'>, databaseFile: strin
 }
 
 /** Lance les sauvegardes automatiques : une tout de suite, puis une par heure. Un échec est signalé, et n'arrête jamais le jeu. */
-export function startBackups(store: Pick<Store, 'copyTo'>, databaseFile: string, dir: string) {
+export function startBackups(databaseFile: string, dir: string) {
   async function run() {
     try {
-      const result = await backupTo(store, databaseFile, dir, Date.now())
+      const result = await backupTo(databaseFile, dir, Date.now())
       if (result.type === 'saved') console.log(`Sauvegarde faite : ${result.name} (comptes : ${result.content.accounts})`)
       if (result.type === 'empty' && result.existing > 0) {
         console.warn(

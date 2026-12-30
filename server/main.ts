@@ -31,7 +31,7 @@ const built = existsSync(staticDir)
 
 mkdirSync(dirname(databaseFile), { recursive: true })
 const store = openStore(databaseFile)
-const backups = backupDir ? startBackups(store, databaseFile, backupDir) : null
+const backups = backupDir ? startBackups(databaseFile, backupDir) : null
 
 /** L'adresse IP du visiteur. Le serveur HTTPS ajoute celle qu'il a vue à la fin de la liste : le début, n'importe qui peut l'inventer. */
 function address(c: Context): string {
