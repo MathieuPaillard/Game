@@ -522,6 +522,8 @@ export interface FieldArmy {
   position: Point
   /** Son ordre : où elle va, ce qu'elle attaque ou récolte. null quand elle attend sur place. */
   order: Target | null
+  /** Son plan de marche : ses ordres suivants, l'un après l'autre, quand celui en cours est accompli (ou devenu impossible). */
+  plan: Target[]
   status: ArmyStatus
   /** Ce qu'elle porte (butin et récolte), déposé dans les réserves quand elle rentre à la cité. */
   load: Partial<Resources>

@@ -20,6 +20,7 @@ import type { Band, GameState } from './state.ts'
 import { armySize, distance, draws, getBand, SECOND } from './basics.ts'
 import { raidsHeldUntil } from './city.ts'
 import { aggroRadius, castleTier, raidGrowth, raidLength, raidLevel, raidMonsters, updateBand } from './monsters.ts'
+import { isAimed } from './armies.ts'
 import { fieldArmies, newBand, removeBand } from './spawns.ts'
 import { bandFighting, bandRef, CITY_REF, engage, leave, siegeOf } from './melee.ts'
 
@@ -102,11 +103,7 @@ export function launchAssault(state: GameState, at: number): GameState {
 
 /** Une bande d'invasion peut-elle s'en aller ? Pas pendant un combat, une poursuite, ni quand une armée marche sur elle. */
 function canLeave(state: GameState, band: Band): boolean {
-  return (
-    band.chase === null &&
-    !bandFighting(state, band.id) &&
-    !state.armies.some((army) => army.order?.type === 'band' && army.order.band === band.id)
-  )
+  return band.chase === null && !bandFighting(state, band.id) && !isAimed(state, { type: 'band', band: band.id })
 }
 
 /** Quand la prochaine bande d'invasion s'en ira (la fin de son invasion), ou null. */

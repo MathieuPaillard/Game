@@ -2025,6 +2025,8 @@ export const RAID_GATE_DIRECTIONS = 12
 
 /** Vitesse de marche des armées, en unités de carte par seconde (Marche forcée l'augmente). */
 export const MARCH_SPEED = 10
+/** Un plan de marche compte au plus autant d'étapes, après l'ordre en cours. */
+export const PLAN_MAX_STEPS = 8
 /** Tant que des armées sont dehors, le monde avance par pas d'une seconde. */
 export const WORLD_TICK_SECONDS = 1
 

@@ -142,7 +142,7 @@ import {
   stash,
   stoneDrop,
 } from './heroes.ts'
-import { armyHealthFactor, carryCapacity, fitLoad, loadSize, mergeLoot } from './armies.ts'
+import { armyHealthFactor, carryCapacity, fitLoad, loadSize, mergeLoot, nextStep } from './armies.ts'
 import { removeBand, removeCamp, returnKey, returnKeys } from './spawns.ts'
 
 // --- Les batailles : des mêlées, manche par manche ---
@@ -1549,9 +1549,10 @@ export function leave(state: GameState, battleId: number, ref: string, at: numbe
   const mana: ManaPool = { points: keepMana(ally.mana, castersIn(survivors)), at }
   const after: FieldArmy = { ...army, troops: survivors, load: mergeLoot(army.load, loot), fought, escaped, dragon, mana }
   // En déroute, elle rentre à la cité.
-  if (ally.routed) return updateArmy(next, { ...after, status: 'marching', order: { type: 'city' } })
-  const resume = ally.ambush && army.order !== null
-  return updateArmy(next, resume ? { ...after, status: 'marching' } : { ...after, status: 'idle', order: null })
+  if (ally.routed) return updateArmy(next, { ...after, status: 'marching', order: { type: 'city' }, plan: [] })
+  if (ally.ambush && army.order !== null) return updateArmy(next, { ...after, status: 'marching' })
+  // Victorieuse, elle passe à l'étape suivante de son plan ; sinon, elle l'abandonne et attend tes ordres.
+  return updateArmy(next, outcome === 'victory' ? nextStep(next, after) : { ...after, status: 'idle', order: null, plan: [] })
 }
 
 /** Le rapport d'un des tiens qui quitte la mêlée. */

@@ -105,6 +105,7 @@ import {
   MIN_BATTLE_ROUNDS,
   NODE_SPAWN_SECONDS,
   PATROL_RADIUS,
+  PLAN_MAX_STEPS,
   PATROL_SPEED,
   QUESTS,
   RACES,
@@ -401,6 +402,8 @@ import {
   startSpying,
   withSpotted,
   withSpyResult,
+  checkPlan,
+  setPlan,
   type SpyOrder,
 } from './rules.ts'
 
@@ -3143,6 +3146,125 @@ describe('les paliers des monstres', () => {
     const game = richGame({ castle: 1 })
     expect(loadSize(plunderOf(game, { wolf: 1 }))).toBeCloseTo(RAID_LOAD_PER_MONSTER, -1)
     expect(loadSize(plunderOf(game, { bear: 1 }))).toBeCloseTo(RAID_LOAD_PER_MONSTER * RAID_LOAD_GROWTH, -1)
+  })
+})
+
+describe('les plans de marche', () => {
+  const WEAK: Monsters = { goblin: 3 }
+
+  /** Trois petites bandes autour de la cité, et une armée en marche vers la première. */
+  function hunt(): { game: GameState; ids: number[]; army: number } {
+    let game = richGame({}, { warrior: 500 })
+    const ids: number[] = []
+    for (const home of [nearCity(400), nearCity(700), nearCity(-450)]) {
+      const placed = withBand(game, home, WEAK, 1, 'goblins')
+      game = placed.game
+      ids.push(placed.id)
+    }
+    const start = quiet(startMarch(game, toBand(ids[0]), armyOf({ warrior: 500 }), T0))
+    return { game: start, ids, army: start.armies[0].id }
+  }
+
+  it('l’armée attaque ses cibles l’une après l’autre, puis rentre', () => {
+    const { game, ids, army } = hunt()
+    const planned = setPlan(game, army, [toBand(ids[1]), toBand(ids[2]), CITY_TARGET], T0)
+    // Son ordre en cours ne change pas.
+    expect(planned.armies[0]).toMatchObject({ order: toBand(ids[0]), plan: [toBand(ids[1]), toBand(ids[2]), CITY_TARGET] })
+    const first = runUntil(planned, (s) => s.reports.length === 1)
+    expect(first.armies[0]).toMatchObject({ status: 'marching', order: toBand(ids[1]), plan: [toBand(ids[2]), CITY_TARGET] })
+    const home = runUntil(first, (s) => s.armies.length === 0)
+    expect(home.reports.map((report) => report.outcome)).toEqual(['victory', 'victory', 'victory'])
+    expect(home.bands.filter((band) => ids.includes(band.id))).toEqual([])
+  })
+
+  it('à la fin du plan, elle attend sur place', () => {
+    const { game, army } = hunt()
+    const goal = toPoint(nearCity(300))
+    const done = runUntil(setPlan({ ...game, bands: [] }, army, [goal], T0), (s) => s.armies[0].status === 'idle')
+    expect(done.armies[0]).toMatchObject({ order: null, plan: [], position: nearCity(300) })
+  })
+
+  it('une cible disparue est sautée, et l’armée passe à la suivante', () => {
+    const { game, ids, army } = hunt()
+    const planned = setPlan(game, army, [toBand(ids[1]), toBand(ids[2])], T0)
+    const without = { ...planned, bands: planned.bands.filter((band) => band.id === ids[2]) }
+    const next = runUntil(without, (s) => s.armies[0].order?.type === 'band' && s.armies[0].order.band === ids[2], 5000)
+    expect(next.armies[0].plan).toEqual([])
+    // On peut encore changer un plan dont une cible a disparu.
+    expect(checkPlan(without, army, [toBand(ids[1])])).toEqual({ ok: true })
+  })
+
+  it('un nouvel ordre, une retraite ou une déroute effacent le plan', () => {
+    const { game, ids, army } = hunt()
+    const planned = setPlan(game, army, [toBand(ids[1])], T0)
+    expect(orderArmy(planned, army, CITY_TARGET, T0).armies[0]).toMatchObject({ order: CITY_TARGET, plan: [] })
+    const strong = { ...planned, bands: planned.bands.map((band) => ({ ...band, monsters: { troll: 4000 } })) }
+    const fighting = runUntil(strong, (s) => s.battles.length > 0)
+    expect(fighting.armies[0].plan).toHaveLength(1)
+    expect(orderArmy(fighting, army, CITY_TARGET, fighting.updatedAt).armies[0].plan).toEqual([])
+    const [battle] = fighting.battles
+    const shaken = { ...fighting, battles: [{ ...battle, allies: battle.allies.map((ally) => ({ ...ally, morale: 1e-6 })) }] }
+    const routed = runUntil(shaken, (s) => s.reports.length > 0)
+    expect(routed.reports[0]).toMatchObject({ routed: true })
+    expect(routed.armies[0]).toMatchObject({ order: CITY_TARGET, plan: [] })
+  })
+
+  it('attaquée en chemin, elle reprend son plan après la victoire', () => {
+    const { game, ids, army } = hunt()
+    // Elle va loin à l'est : les deux bandes de ce côté la voient passer.
+    const planned = setPlan(orderArmy(game, army, toPoint(nearCity(800)), T0), army, [toBand(ids[2])], T0)
+    const ambushed = runUntil(planned, (s) => s.reports.length > 0)
+    expect(ambushed.reports[0]).toMatchObject({ ambush: true, outcome: 'victory' })
+    expect(ambushed.armies[0]).toMatchObject({ status: 'marching', order: toPoint(nearCity(800)), plan: [toBand(ids[2])] })
+  })
+
+  it('une armée qui attend, ou qui rentre, part aussitôt pour la première étape', () => {
+    const { game, ids, army } = hunt()
+    const waiting = placeArmy(game, nearCity(100))
+    expect(setPlan(waiting, army, [toBand(ids[2]), CITY_TARGET], T0).armies[0]).toMatchObject({
+      status: 'marching',
+      order: toBand(ids[2]),
+      plan: [CITY_TARGET],
+    })
+    const returning = orderArmy(game, army, CITY_TARGET, T0)
+    expect(setPlan(returning, army, [toBand(ids[2])], T0).armies[0]).toMatchObject({ order: toBand(ids[2]), plan: [] })
+    expect(setPlan(returning, army, [], T0).armies[0]).toMatchObject({ order: CITY_TARGET, plan: [] })
+  })
+
+  it('après une récolte, elle continue son plan ; sans suite, elle rentre', () => {
+    const { game, id } = withNode(richGame({}, { warrior: 100 }), nearCity(150), 'wood', 20)
+    const start = quiet(startMarch(game, toNode(id), armyOf({ warrior: 100 }), T0))
+    const army = start.armies[0].id
+    const goal = toPoint(nearCity(300))
+    const next = runUntil(setPlan(start, army, [goal], T0), (s) => s.nodes.length === 0)
+    expect(next.armies[0]).toMatchObject({ order: goal, plan: [] })
+    expect(runUntil(start, (s) => s.nodes.length === 0).armies[0].order).toEqual(CITY_TARGET)
+  })
+
+  it('refuse un plan impossible', () => {
+    const { game, ids, army } = hunt()
+    const reason = (steps: Target[]) => {
+      const check = checkPlan(game, army, steps)
+      return check.ok ? null : check.reason
+    }
+    expect(reason([toBand(ids[0])])).toBe('Cette étape est déjà dans le plan')
+    expect(reason([toBand(ids[1]), toBand(ids[1])])).toBe('Cette étape est déjà dans le plan')
+    expect(reason([CITY_TARGET, toBand(ids[1])])).toBe('Le retour à la cité termine le plan')
+    expect(reason([toBand(9999)])).toBe('Cette bande n’est plus là')
+    const points = Array.from({ length: PLAN_MAX_STEPS + 1 }, (_, i) => toPoint(nearCity(100 + i)))
+    expect(reason(points)).toBe(`Un plan compte au plus ${PLAN_MAX_STEPS} étapes`)
+    expect(reason(points.slice(1))).toBeNull()
+    expect(checkPlan(game, 9999, []).ok).toBe(false)
+  })
+
+  it('donne le même résultat d’un coup ou seconde par seconde', () => {
+    const { game, ids, army } = hunt()
+    const planned = setPlan(game, army, [toBand(ids[1]), toPoint(nearCity(200)), toBand(ids[2]), CITY_TARGET], T0)
+    const end = T0 + 10 * 60_000
+    let stepped = planned
+    for (let t = T0 + 1000; t <= end; t += 1000) stepped = advance(stepped, t)
+    expectSameGame(advance(planned, end), stepped)
+    expect(stepped.stats.bandsDefeated).toBe(3)
   })
 })
 

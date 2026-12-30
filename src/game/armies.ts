@@ -15,7 +15,7 @@ import {
 } from './config.ts'
 import { ENCAMPMENTS, MOUNTAINS } from './geography.ts'
 import { getPlace } from './holy.ts'
-import type { GameState, GuildPost, WarMarch } from './state.ts'
+import type { FieldArmy, GameState, GuildPost, Target, WarMarch } from './state.ts'
 import { findRoute, routeLength, type Polygon } from './terrain.ts'
 import { of } from './words.ts'
 import { armySize, distance, getUnit, SECOND, trialBoost } from './basics.ts'
@@ -27,6 +27,44 @@ import { heroBonus } from './heroes.ts'
 /** Nombre d'armées qui peuvent être dehors en même temps : 1, plus le Commandement. */
 export function maxArmies(state: GameState): number {
   return 1 + techBonus(state, 'armies')
+}
+
+/** Ces deux cibles sont-elles la même ? */
+export function sameTarget(a: Target, b: Target): boolean {
+  switch (a.type) {
+    case 'point':
+      return b.type === 'point' && a.x === b.x && a.y === b.y
+    case 'camp':
+      return b.type === 'camp' && a.camp === b.camp
+    case 'band':
+      return b.type === 'band' && a.band === b.band
+    case 'node':
+      return b.type === 'node' && a.node === b.node
+    case 'place':
+      return b.type === 'place' && a.place === b.place
+    case 'city':
+      return b.type === 'city'
+  }
+}
+
+/** L'armée qui récolte ce gisement, ou qui est en route pour le faire. */
+export function nodeGatherer(state: GameState, nodeId: number): FieldArmy | undefined {
+  return state.armies.find((army) => army.order?.type === 'node' && army.order.node === nodeId)
+}
+
+/** Une de tes armées vise-t-elle cette cible, maintenant ou plus tard dans son plan ? */
+export function isAimed(state: GameState, target: Target): boolean {
+  return state.armies.some((army) => [...(army.order ? [army.order] : []), ...army.plan].some((step) => sameTarget(step, target)))
+}
+
+/**
+ * L'ordre en cours est fini : l'armée passe à l'étape suivante de son plan, ou attend sur place. Un gisement qu'une autre
+ * de tes armées récolte est sauté ; une cible disparue ou hors d'atteinte le sera à la seconde suivante (stepArmy).
+ */
+export function nextStep(state: GameState, army: FieldArmy): FieldArmy {
+  const free = army.plan.findIndex((step) => step.type !== 'node' || !nodeGatherer(state, step.node))
+  if (free < 0) return { ...army, order: null, plan: [], status: 'idle' }
+  return { ...army, order: army.plan[free], plan: army.plan.slice(free + 1), status: 'marching' }
 }
 
 /** Vitesse de marche d'une armée, en unités de carte par seconde : la Marche forcée, son héros et les sorts l'augmentent. */

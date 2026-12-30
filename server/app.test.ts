@@ -305,6 +305,27 @@ describe('la partie', () => {
     expect(after.data.game.stats.raidsRepelled).toBe(1)
   })
 
+  it('un plan de marche se donne en ligne, et le serveur le suit pendant l’absence du joueur', async () => {
+    const server = testServer()
+    const token = await server.register()
+    const game = richGame()
+    server.giveGame('Arthur', { ...game, bands: [], nodes: [], camps: [], nextBandAt: null, troops: armyOf({ warrior: 10 }) })
+    const to = (dx: number) => ({ type: 'point', x: game.city.x + dx, y: game.city.y })
+    const order = (body: object) => server.call('POST', '/api/game/actions', { token, body })
+    const sent = await order({ type: 'march', target: to(30), troops: { warrior: 10 } })
+    const army = sent.data.game.armies[0].id
+    const steps = [to(60), { type: 'city' }]
+    const planned = await order({ type: 'plan', army, steps })
+    expect(planned.data).toMatchObject({ ok: true, game: { armies: [{ order: to(30), plan: steps }] } })
+    expect((await order({ type: 'plan', army, steps: [{ type: 'city' }, to(60)] })).data.ok).toBe(false)
+    server.wait(60_000)
+    const back = await server.call('GET', '/api/game', { token })
+    // La partie revient telle qu'à la dernière visite ; avancée, l'armée a suivi son plan et est rentrée.
+    expect(back.data.game.armies).toHaveLength(1)
+    const now = await order({ type: 'dismiss', troops: { warrior: 1 } })
+    expect(now.data).toMatchObject({ ok: true, game: { armies: [], troops: { warrior: 9 } } })
+  })
+
   it('refuse les ordres mal formés', async () => {
     const server = testServer()
     const token = await server.register()

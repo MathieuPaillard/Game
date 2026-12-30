@@ -289,6 +289,7 @@ export function leaving(
     troops: { ...troops },
     position: { ...state.city },
     order: null,
+    plan: [],
     status: 'marching',
     load: {},
     fought: [],

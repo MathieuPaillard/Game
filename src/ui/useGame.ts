@@ -453,6 +453,7 @@ export function useGame() {
     march: (target: Target, troops: Army, hero: HeroId | null, dragon = false) =>
       perform({ type: 'march', target, troops, ...(hero ? { hero } : {}), ...(dragon ? { dragon: true } : {}) }),
     order: (army: number, target: Target) => perform({ type: 'order', army, target }),
+    plan: (army: number, steps: Target[]) => perform({ type: 'plan', army, steps }),
     /**
      * Attaquer la cité d'un autre joueur, ou le poste d'une autre guilde : seul le serveur connaît les autres cités et
      * les postes, la partie change à sa réponse.

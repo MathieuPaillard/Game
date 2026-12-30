@@ -24,6 +24,7 @@ import {
   NODE_KINDS,
   NODE_SPAWN_SECONDS,
   PATROL_RADIUS,
+  PLAN_MAX_STEPS,
   START_BANDS,
   START_CAMPS,
   START_LEVELS,
@@ -97,11 +98,15 @@ import {
   carryCapacity,
   fitLoad,
   gatherRate,
+  isAimed,
   loadSize,
   marchSpeed,
   maxArmies,
+  nextStep,
+  nodeGatherer,
   obstaclesFrom,
   routeBetween,
+  sameTarget,
   WALLS,
   warGoalText,
 } from './armies.ts'
@@ -420,29 +425,6 @@ export function targetPosition(state: GameState, target: Target, at = state.upda
   }
 }
 
-/** Ces deux cibles sont-elles la même ? */
-export function sameTarget(a: Target, b: Target): boolean {
-  switch (a.type) {
-    case 'point':
-      return b.type === 'point' && a.x === b.x && a.y === b.y
-    case 'camp':
-      return b.type === 'camp' && a.camp === b.camp
-    case 'band':
-      return b.type === 'band' && a.band === b.band
-    case 'node':
-      return b.type === 'node' && a.node === b.node
-    case 'place':
-      return b.type === 'place' && a.place === b.place
-    case 'city':
-      return b.type === 'city'
-  }
-}
-
-/** L'armée qui récolte ce gisement, ou qui est en route pour le faire. */
-export function nodeGatherer(state: GameState, nodeId: number): FieldArmy | undefined {
-  return state.armies.find((army) => army.order?.type === 'node' && army.order.node === nodeId)
-}
-
 /** Une cible valable ? (`armyId` : l'armée qui reçoit l'ordre, ou null pour une armée qui sort de la cité.) */
 function checkTarget(state: GameState, target: Target, armyId: number | null): Check {
   const kind = checkTargetKind(state, target, armyId)
@@ -566,6 +548,33 @@ export function checkOrder(state: GameState, armyId: number, target: Target): Ch
 }
 
 /**
+ * Ces étapes peuvent-elles suivre l'ordre en cours de cette armée ? (Elles remplacent son plan.) Une étape déjà dans son
+ * plan est toujours acceptée, même si sa cible a disparu depuis : l'armée la sautera. Aucun chemin n'est vérifié : une
+ * porte fermée aujourd'hui peut s'ouvrir d'ici là.
+ */
+export function checkPlan(state: GameState, armyId: number, steps: Target[]): Check {
+  const army = getArmy(state, armyId)
+  if (!army) return { ok: false, reason: 'Cette armée n’est plus dehors' }
+  if (army.war || army.post) return { ok: false, reason: 'Rappelle d’abord cette armée pour lui donner un plan' }
+  if (steps.length > PLAN_MAX_STEPS) return { ok: false, reason: `Un plan compte au plus ${PLAN_MAX_STEPS} étapes` }
+  // L'armée qui rentre laisse ce retour pour suivre son plan (setPlan).
+  const before: Target[] = army.order && army.order.type !== 'city' ? [army.order] : []
+  for (const step of steps) {
+    const last = before.at(-1)
+    if (last?.type === 'city') return { ok: false, reason: 'Le retour à la cité termine le plan' }
+    // Un camp, une bande ou un gisement ne sert qu'une fois ; un lieu saint, autant de fois qu'il a de compagnies.
+    const once = step.type === 'camp' || step.type === 'band' || step.type === 'node'
+    const again = once ? before.some((other) => sameTarget(other, step)) : step.type === 'point' && last && sameTarget(last, step)
+    if (again) return { ok: false, reason: 'Cette étape est déjà dans le plan' }
+    before.push(step)
+    if (army.plan.some((known) => sameTarget(known, step))) continue
+    const kind = checkTargetKind(state, step, armyId)
+    if (!kind.ok) return kind
+  }
+  return { ok: true }
+}
+
+/**
  * Les bandes qui patrouillent près du chemin de `from` à `to` : l'armée risque d'y être attaquée.
  * Un raid compte quand il se trouve en ce moment près de ce chemin.
  */
@@ -684,8 +693,8 @@ function stepArmy(state: GameState, id: number, at: number): GameState {
 
   const order = army.order
   const destination = order && targetPosition(state, order, at)
-  // Plus d'ordre, ou la cible a disparu (bande vaincue, gisement épuisé) : l'armée s'arrête là.
-  if (!order || !destination) return updateArmy(state, { ...army, order: null, status: 'idle' })
+  // Plus d'ordre, ou la cible a disparu (bande vaincue, gisement épuisé) : l'armée passe à la suite de son plan, ou s'arrête là.
+  if (!order || !destination) return updateArmy(state, nextStep(state, army))
 
   // Une bande visée : l'armée l'attaque dès qu'elle est à portée (et pas derrière une montagne), en
   // rejoignant la mêlée si la bande se bat déjà ; s'il n'y a plus de place autour d'elle, elle attend.
@@ -695,9 +704,9 @@ function stepArmy(state: GameState, id: number, at: number): GameState {
       return engage(state, armyRef(army.id), bandRef(band.id), at)
     }
   }
-  // L'armée suit son chemin, en contournant les montagnes. Si plus rien n'y mène, elle s'arrête là.
+  // L'armée suit son chemin, en contournant les montagnes. Si plus rien n'y mène, elle passe à la suite.
   const route = routeBetween(state, army.position, destination)
-  if (!route) return updateArmy(state, { ...army, order: null, status: 'idle' })
+  if (!route) return updateArmy(state, nextStep(state, army))
   const step = marchSpeed(state, army.hero) * WORLD_TICK_SECONDS
   const arrives = routeLength(route) <= step
   const to = arrives ? { ...destination } : walk(route, step)
@@ -719,7 +728,7 @@ function arrive(state: GameState, id: number, at: number): GameState {
       // D'autres armées l'ont vaincu entre-temps : il n'y a plus personne à combattre. Sinon, elle l'attaque
       // (avec les armées qui l'attaquent déjà) ; s'il n'y a plus de place autour du camp, elle attend.
       const camp = getCamp(state, army.order.camp)
-      if (!camp) return updateArmy(state, { ...army, order: null, status: 'idle' })
+      if (!camp) return updateArmy(state, nextStep(state, army))
       return engage(state, armyRef(army.id), campRef(camp.id), at)
     }
     case 'place':
@@ -728,10 +737,10 @@ function arrive(state: GameState, id: number, at: number): GameState {
     case 'node':
       return getNode(state, army.order.node)
         ? updateArmy(state, { ...army, status: 'gathering' })
-        : updateArmy(state, { ...army, order: null, status: 'idle' })
+        : updateArmy(state, nextStep(state, army))
     case 'band':
     case 'point':
-      return updateArmy(state, { ...army, order: null, status: 'idle' })
+      return updateArmy(state, nextStep(state, army))
   }
 }
 
@@ -752,11 +761,11 @@ function disband(state: GameState, army: FieldArmy, at: number): GameState {
 
 /**
  * Une seconde de récolte : chaque troupe ramasse un peu. Quand l'armée ne peut plus rien porter,
- * ou que le gisement est épuisé, elle rentre d'elle-même à la cité.
+ * ou que le gisement est épuisé, elle passe à la suite de son plan, ou rentre d'elle-même à la cité.
  */
 function gather(state: GameState, army: FieldArmy, at: number): GameState {
   const node = army.order?.type === 'node' ? getNode(state, army.order.node) : undefined
-  if (!node) return updateArmy(state, { ...army, order: null, status: 'idle' })
+  if (!node) return updateArmy(state, nextStep(state, army))
   const room = carryCapacity(state, army.troops, army.hero) - loadSize(army.load)
   const rate = gatherRate(state, army.troops, node.resource, army.hero) * WORLD_TICK_SECONDS
   const amount = Math.max(0, Math.min(rate, room, node.remaining))
@@ -768,7 +777,10 @@ function gather(state: GameState, army: FieldArmy, at: number): GameState {
   const counted = recordActivity({ ...state, stats: { ...state.stats, gathered: state.stats.gathered + amount } }, 'gather', points, at)
   const next = exhausted ? removeNode(counted, node.id, at) : updateNode(counted, { ...node, remaining })
   const done = exhausted || room - amount <= 1e-9
-  return updateArmy(next, done ? { ...army, load, order: { type: 'city' }, status: 'marching' } : { ...army, load })
+  const loaded = { ...army, load }
+  if (!done) return updateArmy(next, loaded)
+  // Son plan continue, s'il lui reste des étapes ; sinon, elle rentre.
+  return updateArmy(next, army.plan.length > 0 ? nextStep(next, loaded) : { ...loaded, order: { type: 'city' }, status: 'marching' })
 }
 
 /**
@@ -910,7 +922,7 @@ function despawnBands(state: GameState, areas: ActivityArea[]): GameState {
       band.chase === null &&
       !inActivity(areas, band.home, ACTIVITY_MARGIN) &&
       !bandFighting(state, band.id) &&
-      !state.armies.some((army) => army.order?.type === 'band' && army.order.band === band.id),
+      !isAimed(state, { type: 'band', band: band.id }),
   )
   return gone.length === 0 ? state : { ...state, bands: state.bands.filter((band) => !gone.includes(band)) }
 }
@@ -1036,7 +1048,9 @@ export function nodeAmount(resource: ResourceId, level: number): number {
  * (d'au moins ACTIVITY_MARGIN), sans qu'aucune armée ne les récolte ou ne s'y rende.
  */
 function despawnNodes(state: GameState, areas: ActivityArea[]): GameState {
-  const gone = state.nodes.filter((node) => !inActivity(areas, node.position, ACTIVITY_MARGIN) && !nodeGatherer(state, node.id))
+  const gone = state.nodes.filter(
+    (node) => !inActivity(areas, node.position, ACTIVITY_MARGIN) && !isAimed(state, { type: 'node', node: node.id }),
+  )
   return gone.length === 0 ? state : { ...state, nodes: state.nodes.filter((node) => !gone.includes(node)) }
 }
 

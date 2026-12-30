@@ -79,6 +79,8 @@ describe('parseAction', () => {
       { type: 'cast', spell: 'harvest' },
       { type: 'order', army: 7, target: { type: 'city' } },
       { type: 'order', army: 7, target: { type: 'band', band: 2 } },
+      { type: 'plan', army: 7, steps: [{ type: 'band', band: 2 }, { type: 'point', x: 10, y: 20 }, { type: 'city' }] },
+      { type: 'plan', army: 7, steps: [] },
       { type: 'dismiss', troops: armyOf({ mage: 2 }) },
       { type: 'heal', troops: armyOf({ warrior: 3, archer: 1 }) },
     ]
@@ -118,6 +120,9 @@ describe('parseAction', () => {
       [],
       {},
       { type: 'teleport' },
+      { type: 'plan', army: 7 },
+      { type: 'plan', army: 7, steps: [{ type: 'city' }, { type: 'dragon' }] },
+      { type: 'plan', army: 7, steps: Array.from({ length: 50 }, (_, i) => ({ type: 'band', band: i })) },
       { type: 'upgrade', building: 'dragonTower' },
       { type: 'upgrade', building: 7 },
       { type: 'research', tech: 'toString' },

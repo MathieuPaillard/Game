@@ -5,6 +5,7 @@ import {
   DRAGON_EGG_ICON,
   TRIAL_BOOST,
   ASSAULT_NOTICE_HOURS,
+  PLAN_MAX_STEPS,
   RAID_CASTLE_LEVEL,
   type Army,
   type BuildingId,
@@ -18,6 +19,7 @@ import {
 import {
   armyBattle,
   checkOrder,
+  checkPlan,
   currentQuest,
   getArmy,
   getBand,
@@ -116,6 +118,7 @@ const emit = defineEmits<{
   hatch: []
   march: [target: Target, troops: Army, hero: HeroId | null, dragon: boolean]
   order: [army: number, target: Target]
+  plan: [army: number, steps: Target[]]
   attack: [request: WarRequest]
   garrison: [request: GarrisonRequest]
   scout: [x: number, y: number]
@@ -272,6 +275,24 @@ function flash(text: string, good = false) {
 
 // --- Les alentours : toucher, c'est ordonner ---
 
+// On prépare le plan de marche de l'armée choisie : toucher la carte ajoute une étape, au lieu de lui donner un ordre.
+// Choisir autre chose, ou passer à la cité, l'arrête.
+const planning = ref(false)
+watch([() => selectedArmy.value?.id, view], () => (planning.value = false))
+watch(
+  () => Boolean(selectedArmy.value?.war || selectedArmy.value?.post),
+  (away) => {
+    if (away) planning.value = false
+  },
+)
+
+/** Change le plan de marche d'une armée, ou dit pourquoi c'est impossible. */
+function sendPlan(armyId: number, steps: Target[]) {
+  const check = checkPlan(props.state, armyId, steps)
+  if (check.ok) emit('plan', armyId, steps)
+  else flash(`${check.reason}.`)
+}
+
 /**
  * Un ordre pour une armée dehors. Il part aussitôt, sans rien valider. Une armée qui se bat ne
  * bat en retraite que par son bouton (`forced`) : un toucher malheureux ne doit pas la dégager.
@@ -280,6 +301,10 @@ function flash(text: string, good = false) {
 function command(armyId: number, to: Target, forced = false) {
   const army = getArmy(props.state, armyId)
   if (!army) return
+  if (planning.value && !forced && selectedArmy.value?.id === armyId) {
+    sendPlan(armyId, [...army.plan, to])
+    return
+  }
   open({ kind: 'army', id: armyId })
   const melee = armyBattle(props.state, armyId)?.battle
   const sameMelee = melee?.foes.some(
@@ -316,6 +341,9 @@ function selectInWorld(selection: Selection) {
   if (selection.kind === 'army') {
     // Toucher de nouveau l'armée choisie la lâche.
     open(army?.id === selection.id ? null : selection)
+  } else if (planning.value && army && selection.kind !== 'target') {
+    // Attaquer un autre joueur ou une autre guilde passe par le serveur : ce n'est pas une étape possible.
+    flash('Un plan de marche ne vise ni une cité, ni un poste de guilde.')
   } else if (selection.kind === 'neighbour' || selection.kind === 'structure' || selection.kind === 'place') {
     // La cité d'un autre joueur (sa fiche permet de l'attaquer), un fort ou une tour : on ouvre sa fiche.
     open(selection)
@@ -682,6 +710,10 @@ onBeforeUnmount(() => {
           <!-- Les messages : connexion perdue, ordre refusé -->
           <div class="hud-toasts">
             <NoticeBar :notice="notice" :offline="offline" @dismiss="emit('dismissNotice')" />
+            <p v-if="planning && selectedArmy && !toast" class="toast good plan-toast" role="status">
+              <span>Plan ({{ selectedArmy.plan.length }}/{{ PLAN_MAX_STEPS }}) : touche tes cibles</span>
+              <button class="btn btn-small" type="button" @click="planning = false">Terminé</button>
+            </p>
             <p v-if="toast" class="toast" :class="{ good: toast.good }" role="status">{{ toast.text }}</p>
           </div>
 
@@ -866,7 +898,10 @@ onBeforeUnmount(() => {
           :state="state"
           :now="now"
           :army="selectedArmy"
+          :planning="planning"
           @order="(to) => command(selectedArmy!.id, to, true)"
+          @planning="(on) => (planning = on)"
+          @plan="(steps) => sendPlan(selectedArmy!.id, steps)"
         />
 
         <template v-else-if="panel.kind === 'quest'">
@@ -1121,6 +1156,15 @@ onBeforeUnmount(() => {
   border: 1px solid var(--ember);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
+}
+
+.plan-toast {
+  padding-block: 0.3rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  pointer-events: auto;
 }
 
 .toast.good {

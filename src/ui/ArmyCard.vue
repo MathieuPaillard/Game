@@ -41,6 +41,7 @@ import {
 import { plural } from '../game/words'
 import BattleScene from './BattleScene.vue'
 import ManaList from './ManaList.vue'
+import MarchPlan from './MarchPlan.vue'
 import { foeName } from './battleLog'
 import { formatAmount, formatArmy, formatDuration, formatMonsters } from './format'
 import { fightingMana, restingMana, tired } from './mana'
@@ -49,8 +50,14 @@ import { STATUS_ICONS, armyStatusText, bandName, chasers } from './world'
 
 // La fiche d'une armée dehors : où elle en est, et ce qu'elle porte. Pour lui donner un ordre, on
 // touche la carte : elle part aussitôt.
-const props = defineProps<{ state: GameState; now: number; army: FieldArmy }>()
-const emit = defineEmits<{ order: [target: Target] }>()
+const props = defineProps<{
+  state: GameState
+  now: number
+  army: FieldArmy
+  /** On prépare son plan de marche : toucher la carte ajoute une étape. */
+  planning: boolean
+}>()
+const emit = defineEmits<{ order: [target: Target]; planning: [on: boolean]; plan: [steps: Target[]] }>()
 
 const CITY: Target = { type: 'city' }
 
@@ -230,6 +237,14 @@ const load = computed(() =>
         rentre aussi si le poste tombe, ou si tu quittes ta guilde.
       </p>
     </template>
+    <MarchPlan
+      v-if="!war && !posting"
+      :state="state"
+      :army="army"
+      :planning="planning"
+      @planning="(on) => emit('planning', on)"
+      @plan="(steps) => emit('plan', steps)"
+    />
     <BattleScene v-if="fighting" :battle="fighting.battle" :ally="fighting.ally" />
     <div v-if="fight" class="fight">
       <p>
@@ -317,7 +332,7 @@ const load = computed(() =>
       Pendant la bataille, ton armée ne reçoit qu’un ordre : battre en retraite. Elle quitte alors le combat, sans butin. Les monstres se
       regroupent quelques secondes, puis la poursuivent : fuis droit loin d’eux, sans longer leur ronde.
     </p>
-    <p v-else-if="!war && !posting" class="hint">
+    <p v-else-if="!war && !posting && !planning" class="hint">
       Touche la carte : ton armée y va aussitôt. Touche un camp, une bande ou un gisement pour l’attaquer ou y récolter. Tu peux aussi la
       faire glisser du doigt jusqu’à sa destination.
     </p>
