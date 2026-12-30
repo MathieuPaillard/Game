@@ -11,7 +11,7 @@ import {
   type Resources,
   type StructureKind,
 } from '../src/game/config.ts'
-import type { GuildResearch } from '../src/game/guilds.ts'
+import { guildNameKey, type GuildResearch } from '../src/game/guilds.ts'
 import type { HelpWork } from '../src/game/rules.ts'
 import type { GuildStructure } from '../src/game/territory.ts'
 import type { GuildMessage, NamedStructure } from '../src/game/views.ts'
@@ -316,10 +316,10 @@ export function guildStore(db: DatabaseSync) {
     nameTaken: (nameKey: string, except = 0) => sql.nameTaken.get(nameKey, except) !== undefined,
     tagTaken: (tag: string, except = 0) => sql.tagTaken.get(tag, except) !== undefined,
 
-    saveGuild(guild: Guild, nameKey: string) {
+    saveGuild(guild: Guild) {
       sql.saveGuild.run(
         guild.name,
-        nameKey,
+        guildNameKey(guild.name),
         guild.tag,
         guild.emblem,
         guild.description,

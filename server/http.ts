@@ -5,6 +5,9 @@ import type { Context, MiddlewareHandler } from 'hono'
 import type { GameState } from '../src/game/rules.ts'
 import type { Account, Store } from './db.ts'
 
+/** Le refus d'un joueur qui n'a pas encore de partie. */
+export const NO_GAME = 'Choisis d’abord ta race.'
+
 /** Ce que retient une requête d'un joueur connecté : son compte, et l'empreinte de son jeton. */
 export type Env = { Variables: { account: Account; tokenHash: string } }
 

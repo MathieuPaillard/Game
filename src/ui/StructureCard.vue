@@ -35,6 +35,7 @@ import ArmySender from './ArmySender.vue'
 import MarchingArmies from './MarchingArmies.vue'
 import PostedArmies from './PostedArmies.vue'
 import SpySection from './SpySection.vue'
+import TravelStones from './TravelStones.vue'
 import { formatAmount, formatClock, formatDuration } from './format'
 import { useGuild } from './guild'
 
@@ -75,7 +76,6 @@ const settled = computed(() => {
   return member.value !== null && page?.guild ? inTerritory(props.state.city, page.structures, props.now) : false
 })
 const teleport = computed(() => checkTeleport(props.state))
-const stones = computed(() => props.state.travelStones)
 /** Démolir demande un second appui. */
 const confirming = ref(false)
 
@@ -215,16 +215,9 @@ async function demolish() {
 
     <template v-if="ours && tab === 'building'">
       <h3 class="sub-title">Installer ta cité ici</h3>
-      <p>
-        {{ TRAVEL_STONE.icon }}
-        <template v-if="stones > 0"
-          >{{ stones }} {{ stones > 1 ? TRAVEL_STONE.plural.toLowerCase() : TRAVEL_STONE.name.toLowerCase() }}</template
-        >
-        <template v-else
-          >Aucune {{ TRAVEL_STONE.name.toLowerCase() }} : on en gagne avec certains objectifs, au dernier palier des défis, et parfois sur
-          un camp ou un chef vaincu.</template
-        >
-      </p>
+      <TravelStones :count="state.travelStones">
+        : on en gagne avec certains objectifs, au dernier palier des défis, et parfois sur un camp ou un chef vaincu.</TravelStones
+      >
       <p class="muted">
         Une pierre téléporte ta cité, une seule fois, à la place libre de ce territoire la plus proche de ce bâtiment. Tes armées doivent
         être rentrées.

@@ -7,6 +7,7 @@ export const CITY_TARGET: Target = { type: 'city' }
 
 <script setup lang="ts">
 import HealthBar from './HealthBar.vue'
+import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import { formatShort } from './format'
 import type { Point } from './maps'
@@ -29,17 +30,13 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
 </script>
 
 <template>
-  <g
+  <MapButton
     class="spot city"
     :class="{ selected: ordered }"
     :transform="`translate(${place.x} ${place.y})`"
-    role="button"
-    tabindex="0"
     :aria-label="armySelected ? `${name} : y faire rentrer ton armée` : `${name} : entrer dans la cité`"
     :data-target="JSON.stringify(CITY_TARGET)"
-    @click.stop="emit('select', { kind: 'target', target: CITY_TARGET })"
-    @keydown.enter.prevent="emit('select', { kind: 'target', target: CITY_TARGET })"
-    @keydown.space.prevent="emit('select', { kind: 'target', target: CITY_TARGET })"
+    @press="emit('select', { kind: 'target', target: CITY_TARGET })"
   >
     <g class="far-scale steady">
       <ellipse class="spot-base" rx="84" ry="32" cy="46" />
@@ -67,5 +64,5 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
         />
       </template>
     </g>
-  </g>
+  </MapButton>
 </template>

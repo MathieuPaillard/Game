@@ -50,7 +50,7 @@ import {
 } from './auth.ts'
 import type { Account, Store } from './db.ts'
 import { guildRoutes, withGuild } from './guilds.ts'
-import { readJson, textField, type Env } from './http.ts'
+import { NO_GAME, readJson, textField, type Env } from './http.ts'
 import { spies, spyRoutes } from './spies.ts'
 import { warRoutes, wars } from './wars.ts'
 
@@ -256,7 +256,7 @@ export function createApp({ store, clock = Date.now, staticDir, hashing = PASSWO
     // deux ordres arrivés en même temps passent donc l'un après l'autre, sans se mélanger.
     const now = tick()
     const game = loadGame(account)
-    if (!game) return c.json({ error: 'Choisis d’abord ta race.' }, 409)
+    if (!game) return c.json({ error: NO_GAME }, 409)
     const result = performAction(game, action, now)
     store.saveGame(account.id, result.state, now)
     holy.credit(account.id, result.state, now)

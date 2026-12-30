@@ -18,6 +18,7 @@ export interface NeighbourMark {
 
 <script setup lang="ts">
 import { of } from '../game/words'
+import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import type { Lod } from './maps'
 import type { Selection } from './world'
@@ -29,17 +30,13 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
 </script>
 
 <template>
-  <g
+  <MapButton
     class="spot neighbour"
     :class="{ selected: city.selected, allied: city.allied }"
     :transform="`translate(${city.x} ${city.y})`"
-    role="button"
-    tabindex="0"
     :aria-label="`Cité ${of(city.name)}${city.guild ? `, guilde ${city.guild.name}` : ''}, Château niveau ${city.castle}`"
     :aria-pressed="city.selected"
-    @click.stop="emit('select', { kind: 'neighbour', id: city.key })"
-    @keydown.enter.prevent="emit('select', { kind: 'neighbour', id: city.key })"
-    @keydown.space.prevent="emit('select', { kind: 'neighbour', id: city.key })"
+    @press="emit('select', { kind: 'neighbour', id: city.key })"
   >
     <ellipse class="spot-base neighbour-base" rx="60" ry="23" cy="34" />
     <ellipse class="spot-ring" rx="72" ry="30" cy="34" />
@@ -52,7 +49,7 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
     <text v-if="lod === 'near'" class="map-label neighbour-name" y="74">
       <tspan v-if="city.guild" class="neighbour-tag">[{{ city.guild.tag }}] </tspan>{{ city.name }}
     </text>
-  </g>
+  </MapButton>
 </template>
 
 <style scoped>

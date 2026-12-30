@@ -22,6 +22,7 @@ export interface PlaceMark extends Place {
 
 <script setup lang="ts">
 import { plural } from '../game/words'
+import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import type { Lod } from './maps'
 import type { Selection } from './world'
@@ -33,18 +34,14 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
 </script>
 
 <template>
-  <g
+  <MapButton
     :transform="`translate(${place.position.x} ${place.position.y})`"
     class="spot place"
     :class="{ selected: place.selected }"
-    role="button"
-    tabindex="0"
     :aria-label="`${place.name} : un lieu saint${place.holder ? `, tenu par ${place.holder.name}` : ', tenu par ses gardiens'}${place.garrison ? `, gardé par ${plural(place.garrison, 'armée')}` : ''}`"
     :aria-pressed="place.selected"
     :data-target="JSON.stringify(place.target)"
-    @click.stop="emit('select', { kind: 'target', target: place.target })"
-    @keydown.enter.prevent="emit('select', { kind: 'target', target: place.target })"
-    @keydown.space.prevent="emit('select', { kind: 'target', target: place.target })"
+    @press="emit('select', { kind: 'target', target: place.target })"
   >
     <g class="far-scale steady">
       <ellipse class="place-base" rx="70" ry="26" cy="30" />
@@ -65,7 +62,7 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
         </text>
       </template>
     </g>
-  </g>
+  </MapButton>
 </template>
 
 <style scoped>

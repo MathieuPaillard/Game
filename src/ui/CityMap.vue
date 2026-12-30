@@ -10,6 +10,7 @@ import {
   dragonArmy,
   dragonLevel,
   dragonResting,
+  cityDefenders,
   siegeOf,
   attributePoints,
   skillPoints,
@@ -17,6 +18,7 @@ import {
 } from '../game/rules'
 import { festivalAt } from '../game/events'
 import HealthBar from './HealthBar.vue'
+import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import MapGround from './MapGround.vue'
 import MapViewport from './MapViewport.vue'
@@ -145,7 +147,7 @@ const walls = computed(() => {
 // à chaque camp : tes défenseurs, et tous les raids ensemble.
 const siege = computed(() => {
   const battle = siegeOf(props.state)
-  const city = battle?.allies.find((ally) => ally.army === null)
+  const city = cityDefenders(battle)
   if (!battle || !city) return null
   const raids = battle.foes.map(fighterHealth)
   const start = raids.reduce((sum, health) => sum + health.start, 0)
@@ -271,19 +273,15 @@ function lairText(id: string): string {
     </g>
 
     <!-- Les bâtiments -->
-    <g
+    <MapButton
       v-for="plot in plots"
       :key="plot.building.id"
       class="spot"
       :class="{ selected: plot.building.id === selectedBuilding, locked: plot.locked, empty: plot.level === 0 }"
       :transform="`translate(${plot.x} ${plot.y}) scale(${plot.size})`"
-      role="button"
-      tabindex="0"
       :aria-label="describe(plot)"
       :aria-pressed="plot.building.id === selectedBuilding"
-      @click.stop="emit('select', { kind: 'building', id: plot.building.id })"
-      @keydown.enter.prevent="emit('select', { kind: 'building', id: plot.building.id })"
-      @keydown.space.prevent="emit('select', { kind: 'building', id: plot.building.id })"
+      @press="emit('select', { kind: 'building', id: plot.building.id })"
     >
       <ellipse class="spot-base" rx="66" ry="26" cy="32" />
       <ellipse class="spot-ring" rx="78" ry="33" cy="32" />
@@ -319,20 +317,16 @@ function lairText(id: string): string {
         <rect :width="100 * lair.progress" height="9" rx="4.5" class="bar-fill hatch" />
       </g>
       <text v-else-if="plot.locked" class="map-sublabel" y="96"> Château niv. {{ plot.building.unlockedAtCastleLevel }} </text>
-    </g>
+    </MapButton>
 
     <!-- La garnison : les troupes au repos dans la cité -->
-    <g
+    <MapButton
       class="spot"
       :class="{ selected: selection?.kind === 'garrison' }"
       :transform="`translate(${CITY_SPOTS.garrison.x} ${CITY_SPOTS.garrison.y})`"
-      role="button"
-      tabindex="0"
       :aria-label="`Garnison : ${garrison} troupes dans la cité`"
       :aria-pressed="selection?.kind === 'garrison'"
-      @click.stop="emit('select', { kind: 'garrison' })"
-      @keydown.enter.prevent="emit('select', { kind: 'garrison' })"
-      @keydown.space.prevent="emit('select', { kind: 'garrison' })"
+      @press="emit('select', { kind: 'garrison' })"
     >
       <ellipse class="spot-base" rx="44" ry="17" cy="24" />
       <ellipse class="spot-ring" rx="54" ry="23" cy="24" />
@@ -342,20 +336,16 @@ function lairText(id: string): string {
         <text class="badge-text">{{ garrison }}</text>
       </g>
       <text class="map-label" y="56">Garnison</text>
-    </g>
+    </MapButton>
 
     <!-- Les héros -->
-    <g
+    <MapButton
       class="spot"
       :class="{ selected: selection?.kind === 'heroes' }"
       :transform="`translate(${CITY_SPOTS.heroes.x} ${CITY_SPOTS.heroes.y})`"
-      role="button"
-      tabindex="0"
       :aria-label="`Héros : ${heroes.count} à ton service${heroes.ready ? ', des points à placer' : ''}`"
       :aria-pressed="selection?.kind === 'heroes'"
-      @click.stop="emit('select', { kind: 'heroes' })"
-      @keydown.enter.prevent="emit('select', { kind: 'heroes' })"
-      @keydown.space.prevent="emit('select', { kind: 'heroes' })"
+      @press="emit('select', { kind: 'heroes' })"
     >
       <ellipse class="spot-base" rx="44" ry="17" cy="24" />
       <ellipse class="spot-ring" rx="54" ry="23" cy="24" />
@@ -365,19 +355,15 @@ function lairText(id: string): string {
         <text class="badge-text">{{ heroes.count }}</text>
       </g>
       <text class="map-label" y="56">Héros</text>
-    </g>
+    </MapButton>
 
     <!-- Le siège : les monstres devant la porte sud. Le toucher ouvre la défense de la cité. -->
-    <g
+    <MapButton
       v-if="siege"
       class="spot siege"
       :transform="`translate(${CITY_SIEGE.x} ${CITY_SIEGE.y})`"
-      role="button"
-      tabindex="0"
       :aria-label="`La cité est assiégée : manche ${siege.round}. Voir la défense de la cité.`"
-      @click.stop="emit('select', { kind: 'building', id: 'walls' })"
-      @keydown.enter.prevent="emit('select', { kind: 'building', id: 'walls' })"
-      @keydown.space.prevent="emit('select', { kind: 'building', id: 'walls' })"
+      @press="emit('select', { kind: 'building', id: 'walls' })"
     >
       <ellipse class="spot-base siege-base" rx="70" ry="24" cy="26" />
       <ellipse class="spot-ring" rx="82" ry="31" cy="26" />
@@ -433,7 +419,7 @@ function lairText(id: string): string {
       <text v-if="siege.foe.dodged > 0" :key="`siege-foe-dodged-${siege.city.round}`" class="float-tag dodge" x="100" y="-64">
         💨 ×{{ siege.foe.dodged }}
       </text>
-    </g>
+    </MapButton>
   </MapViewport>
 </template>
 

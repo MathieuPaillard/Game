@@ -48,8 +48,17 @@ export const TICK = WORLD_TICK_SECONDS * SECOND
 
 export const ROUND = BATTLE_ROUND_SECONDS * SECOND
 
+/** Un compte à zéro pour chacun de ces identifiants. */
+function zeros<K extends string>(ids: K[]): Record<K, number> {
+  return Object.fromEntries(ids.map((id) => [id, 0])) as Record<K, number>
+}
+
+// Les comptes vides, faits une fois : le monde en demande à chaque seconde, et copier un objet coûte bien moins que le refaire.
+const NO_RESOURCES: Resources = zeros(RESOURCE_IDS)
+const NO_TROOPS: Army = zeros(UNIT_IDS)
+
 export function emptyResources(): Resources {
-  return Object.fromEntries(RESOURCE_IDS.map((id) => [id, 0])) as Resources
+  return { ...NO_RESOURCES }
 }
 
 export function emptyStats(): Stats {
@@ -69,24 +78,33 @@ export function emptyStats(): Stats {
 }
 
 export function emptyArmy(): Army {
-  return Object.fromEntries(UNIT_IDS.map((id) => [id, 0])) as Army
+  return { ...NO_TROOPS }
 }
 
 /** Une armée de ces troupes, zéro pour les autres (et pour les sortes de troupes qu'une version plus ancienne ne comptait pas). */
 export function armyOf(counts: Partial<Army> = {}): Army {
-  return { ...emptyArmy(), ...counts }
+  return { ...NO_TROOPS, ...counts }
 }
 
 export function emptyTechs(): Record<TechId, number> {
-  return Object.fromEntries(TECHS.map((tech) => [tech.id, 0])) as Record<TechId, number>
+  return zeros(TECHS.map((tech) => tech.id))
 }
 
 export function armySize(army: Army): number {
   return UNIT_IDS.reduce((sum, id) => sum + army[id], 0)
 }
 
+// Les fiches de chaque liste, rangées par identifiant : préparées à la première demande, puis trouvées sans parcourir la liste.
+const INDEXES = new WeakMap<object, Map<string, unknown>>()
+
+/** La fiche de cet identifiant, dans une liste de config.ts (une liste qui ne change jamais). */
 export function byId<T extends { id: string }>(list: T[], id: string): T {
-  const item = list.find((x) => x.id === id)
+  let index = INDEXES.get(list) as Map<string, T> | undefined
+  if (!index) {
+    index = new Map(list.map((item) => [item.id, item]))
+    INDEXES.set(list, index)
+  }
+  const item = index.get(id)
   if (!item) throw new Error(`Identifiant inconnu : ${id}`)
   return item
 }

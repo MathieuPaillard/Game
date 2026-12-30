@@ -26,6 +26,7 @@ export interface ArmyMark {
 
 <script setup lang="ts">
 import HealthBar from './HealthBar.vue'
+import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import { formatShort } from './format'
 import type { Selection } from './world'
@@ -37,19 +38,15 @@ const emit = defineEmits<{ select: [selection: Selection]; grab: [event: Pointer
 </script>
 
 <template>
-  <g
+  <MapButton
     class="mover spot army"
     :class="{ selected: army.selected, dragged: army.dragged, surrounded: army.surrounded }"
     :style="{ transform: `translate(${army.x}px, ${army.y}px)` }"
-    role="button"
-    tabindex="0"
     :aria-label="`Ton armée de ${army.size} troupes${army.hero ? `, menée par ${army.hero.name}` : ''}${army.dragon ? ', avec le dragon' : ''}${army.surrounded ? ', encerclée' : ''}`"
     :aria-pressed="army.selected"
     :data-army="army.key"
     @pointerdown="emit('grab', $event)"
-    @click.stop="emit('select', { kind: 'army', id: army.key })"
-    @keydown.enter.prevent="emit('select', { kind: 'army', id: army.key })"
-    @keydown.space.prevent="emit('select', { kind: 'army', id: army.key })"
+    @press="emit('select', { kind: 'army', id: army.key })"
   >
     <g class="far-scale steady">
       <circle r="34" class="spot-ring army-ring" />
@@ -118,7 +115,7 @@ const emit = defineEmits<{ select: [selection: Selection]; grab: [event: Pointer
         />
       </template>
     </g>
-  </g>
+  </MapButton>
 </template>
 
 <style scoped>

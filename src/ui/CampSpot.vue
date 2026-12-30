@@ -17,6 +17,7 @@ export interface CampMark {
 </script>
 
 <script setup lang="ts">
+import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import type { Lod } from './maps'
 import type { Selection } from './world'
@@ -27,18 +28,14 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
 </script>
 
 <template>
-  <g
+  <MapButton
     class="spot camp"
     :class="{ selected: camp.selected }"
     :transform="`translate(${camp.x} ${camp.y})`"
-    role="button"
-    tabindex="0"
     :aria-label="`${camp.name}, camp de niveau ${camp.level}`"
     :aria-pressed="camp.selected"
     :data-target="JSON.stringify(camp.target)"
-    @click.stop="emit('select', { kind: 'target', target: camp.target })"
-    @keydown.enter.prevent="emit('select', { kind: 'target', target: camp.target })"
-    @keydown.space.prevent="emit('select', { kind: 'target', target: camp.target })"
+    @press="emit('select', { kind: 'target', target: camp.target })"
   >
     <ellipse class="spot-base camp-base" rx="66" ry="26" cy="32" />
     <ellipse class="spot-ring" rx="78" ry="33" cy="32" />
@@ -52,7 +49,7 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
       <text class="map-label" y="74">{{ camp.name }}</text>
       <text class="map-sublabel" y="98">Niveau {{ camp.level }}</text>
     </template>
-  </g>
+  </MapButton>
 </template>
 
 <style scoped>

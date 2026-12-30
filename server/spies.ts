@@ -29,7 +29,7 @@ import { fortHits } from '../src/game/territory.ts'
 import { of, playerName } from '../src/game/words.ts'
 import type { Account, Store } from './db.ts'
 import type { Garrisons } from './garrisons.ts'
-import { readJson, type Env, type GameRoutes, type Refusal } from './http.ts'
+import { NO_GAME, readJson, type Env, type GameRoutes, type Refusal } from './http.ts'
 import type { Spy } from './spyStore.ts'
 import { enemyCity, enemyPost, ours, type Wars } from './wars.ts'
 
@@ -131,7 +131,7 @@ export function spyRoutes(
     // Lire les parties, envoyer l'éclaireur et tout enregistrer se fait d'un seul bloc, sans « await ».
     const now = tick()
     const game = loadGame(account)
-    if (!game) return c.json({ error: 'Choisis d’abord ta race.' }, 409)
+    if (!game) return c.json({ error: NO_GAME }, 409)
     const current = advance(game, now)
     const aim = 'post' in request ? postAim(account, request.post, now) : cityAim(account, request.target, now)
     if ('error' in aim) return c.json({ error: aim.error }, aim.status)

@@ -19,6 +19,7 @@ export interface NodeMark {
 </script>
 
 <script setup lang="ts">
+import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import type { Lod } from './maps'
 import type { Selection } from './world'
@@ -29,18 +30,14 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
 </script>
 
 <template>
-  <g
+  <MapButton
     class="spot node"
     :class="{ selected: node.selected }"
     :transform="`translate(${node.x} ${node.y})`"
-    role="button"
-    tabindex="0"
     :aria-label="`${node.name}, niveau ${node.level}, ${node.remaining} à récolter`"
     :aria-pressed="node.selected"
     :data-target="JSON.stringify(node.target)"
-    @click.stop="emit('select', { kind: 'target', target: node.target })"
-    @keydown.enter.prevent="emit('select', { kind: 'target', target: node.target })"
-    @keydown.space.prevent="emit('select', { kind: 'target', target: node.target })"
+    @press="emit('select', { kind: 'target', target: node.target })"
   >
     <ellipse class="spot-base node-base" rx="38" ry="15" cy="22" />
     <ellipse class="spot-ring" rx="48" ry="21" cy="22" />
@@ -55,7 +52,7 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
       <text class="map-label" y="52">{{ node.name }}</text>
       <text class="map-sublabel" y="74">{{ node.remaining }}</text>
     </template>
-  </g>
+  </MapButton>
 </template>
 
 <style scoped>

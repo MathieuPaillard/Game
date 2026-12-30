@@ -228,19 +228,35 @@ const LOOP_SHAPE: [number, number][] = [
   [-0.7071, -0.7071],
 ]
 
+interface Patrol {
+  loop: readonly Point[]
+  length: number
+}
+
+// La ronde de chaque repaire. Un repaire ne bouge jamais (l'état ne se modifie pas) : on la calcule une fois, et elle
+// disparaît de la mémoire avec lui.
+const PATROLS = new WeakMap<Point, Patrol>()
+
+/** La ronde d'une bande autour de son repaire : ses étapes, et sa longueur. */
+export function patrolOf(home: Point): Patrol {
+  let patrol = PATROLS.get(home)
+  if (!patrol) {
+    const loop = LOOP_SHAPE.map(([x, y]) => ({ x: home.x + x * PATROL_RADIUS, y: home.y + y * PATROL_RADIUS }))
+    patrol = { loop, length: loop.reduce((sum, point, i) => sum + distance(point, loop[(i + 1) % loop.length]), 0) }
+    PATROLS.set(home, patrol)
+  }
+  return patrol
+}
+
 /** Les étapes de la ronde d'une bande autour de son repaire. */
-export function patrolLoop(home: Point): Point[] {
-  return LOOP_SHAPE.map(([x, y]) => ({ x: home.x + x * PATROL_RADIUS, y: home.y + y * PATROL_RADIUS }))
+export function patrolLoop(home: Point): readonly Point[] {
+  return patrolOf(home).loop
 }
 
 /** Au plus près, à quelle distance de `point` passe la ronde d'une bande dont le repaire est `home` ? */
 export function patrolDistance(home: Point, point: Point): number {
   const loop = patrolLoop(home)
   return Math.min(...loop.map((from, i) => distanceToSegment(point, from, loop[(i + 1) % loop.length])))
-}
-
-export function loopLength(loop: Point[]): number {
-  return loop.reduce((sum, point, i) => sum + distance(point, loop[(i + 1) % loop.length]), 0)
 }
 
 /**
@@ -252,7 +268,7 @@ export function bandPhase(band: Band, at: number): number {
     const walked = band.since === null ? 0 : (RAID_SPEED * Math.max(0, at - band.since)) / SECOND
     return Math.min(raidLength(band), band.phase + walked)
   }
-  const length = loopLength(patrolLoop(band.home))
+  const { length } = patrolOf(band.home)
   const walked = band.since === null ? 0 : (band.direction * PATROL_SPEED * Math.max(0, at - band.since)) / SECOND
   return (((band.phase + walked) % length) + length) % length
 }
