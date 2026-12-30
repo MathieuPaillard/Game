@@ -99,6 +99,7 @@ export function newBand(id: number, kind: BandKindId, level: number, home: Point
     encampment: null,
     still: false,
     chase: null,
+    regroupUntil: null,
     goal: null,
     mana: fullMana(at),
     invasion: null,

@@ -109,6 +109,8 @@ import {
   QUESTS,
   RACES,
   RAID_CASTLE_LEVEL,
+  REGROUP_SECONDS,
+  TRAP_RADIUS,
   RAID_FIRST_SECONDS,
   RAID_INTERVAL_SECONDS,
   RAID_LEVEL_EVERY,
@@ -598,6 +600,7 @@ function withBand(
     encampment: null,
     still: false,
     chase: null,
+    regroupUntil: null,
     goal: null,
     mana: fullMana(game.updatedAt),
     invasion: null,
@@ -632,6 +635,7 @@ function withRaid(
     encampment: null,
     still: false,
     chase: null,
+    regroupUntil: null,
     goal: { ...game.city },
     mana: fullMana(game.updatedAt),
     invasion: null,
@@ -1544,13 +1548,12 @@ describe('les batailles', () => {
     expect(fled.battles).toEqual([])
     expect(fled.reports[0]).toMatchObject({ outcome: 'retreat', loot: {} })
     expect(fled.reports[0].rounds).toHaveLength(rounds)
-    // La bande garde ses pertes ; elle avait pris l'armée en chasse, et regagne sa ronde…
+    // La bande garde ses pertes, et se lance derrière l'armée, qui n'est protégée de rien (voir « les poursuites »).
     expect(total(fled.bands[0].monsters)).toBeLessThan(400)
-    expect(fled.bands[0].chase?.army).toBeNull()
-    const back = runUntil(fled, (s) => s.bands[0].chase === null)
-    expect(back.bands[0].since).toBe(back.updatedAt)
-    // … sans plus attaquer l'armée, qui rentre à la cité.
-    const home = runUntil(fled, (s) => s.armies.length === 0)
+    expect(fled.bands[0].chase?.army).toBe(fled.armies[0].id)
+    expect(fled.armies[0].fought).toEqual([])
+    // Seule, l'armée rentre à la cité avec ses survivants.
+    const home = runUntil({ ...fled, bands: [] }, (s) => s.armies.length === 0)
     expect(home.reports).toHaveLength(1)
     expect(home.troops.warrior).toBe(200 - fled.reports[0].lost.warrior)
   })
@@ -1831,8 +1834,7 @@ describe('les bandes de monstres', () => {
     expect(advance(won, won.nextBandAt!).bands).toHaveLength(1)
   })
 
-  it('victorieuse, une bande garde ses survivants et reprend sa ronde', () => {
-    // Attaquée sur sa ronde, elle la reprend aussitôt.
+  it('victorieuse, une bande garde ses survivants et poursuit l’armée en déroute', () => {
     const home = nearCity(350)
     const { game, id } = withBand(richGame({}, { archer: 1 }), home, { troll: 5 }, 3, 'trolls')
     const start = startMarch(game, toPoint(nearCity(100)), armyOf({ archer: 1 }), T0)
@@ -1843,15 +1845,14 @@ describe('les bandes de monstres', () => {
     const after = runUntil(placed, (s) => s.reports.length > 0)
     // Battue, l'armée fuit ; la bande reste maîtresse du terrain.
     expect(after.reports[0]).toMatchObject({ outcome: 'retreat', routed: true, ambush: true })
-    expect(after.bands[0]).toMatchObject({ id, since: after.reports[0].at, chase: null })
+    expect(after.bands[0]).toMatchObject({ id, since: null, chase: { army: placed.armies[0].id } })
   })
 
-  it('une bande qui avait poursuivi l’armée regagne sa ronde après la bataille', () => {
+  it('quand l’armée qu’elle poursuit est rentrée, la bande regagne sa ronde', () => {
     const { game, id } = withBand(richGame({}, { archer: 1 }), nearCity(350), { troll: 5 }, 3, 'trolls')
     const after = runUntil(startMarch(game, toBand(id), armyOf({ archer: 1 }), T0), (s) => s.reports.length > 0)
     expect(after.reports[0]).toMatchObject({ outcome: 'retreat', routed: true })
-    expect(after.bands[0]).toMatchObject({ id, since: null, chase: { army: null } })
-    const back = runUntil(after, (s) => s.bands[0].chase === null)
+    const back = runUntil({ ...after, armies: [] }, (s) => s.bands[0].chase === null)
     expect(back.bands[0].since).toBe(back.updatedAt)
     expect(distance(bandPosition(back.bands[0], back.updatedAt), nearCity(350))).toBeLessThanOrEqual(PATROL_RADIUS + 1e-9)
   })
@@ -3194,6 +3195,71 @@ describe('les poursuites', () => {
     expect(arrived.bands[0].chase).toBeNull()
   })
 
+  /** Une armée qui se bat contre une bande, à l'est de la cité. */
+  function duel(monsters: Monsters = { wolf: 400 }): { game: GameState; id: number; army: number } {
+    const { game, id } = withBand(richGame({}, { warrior: 200 }), nearCity(400), monsters)
+    const fighting = runUntil(startMarch(game, toBand(id), armyOf({ warrior: 200 }), T0), (s) => (s.battles[0]?.round ?? 0) >= 2)
+    return { game: quiet(fighting), id, army: fighting.armies[0].id }
+  }
+
+  it('battre en retraite n’arrête pas les monstres : ils se regroupent un instant, puis poursuivent l’armée', () => {
+    const { game, id, army } = duel()
+    // Elle fuit en longeant la ronde : la bande la rattrape.
+    const at = game.armies[0].position
+    const fled = orderArmy(game, army, toPoint({ x: at.x, y: at.y - 200 }), game.updatedAt)
+    const until = fled.updatedAt + REGROUP_SECONDS * 1000
+    expect(fled.bands[0]).toMatchObject({ regroupUntil: until, chase: { army } })
+    // Le temps de se regrouper, elle ne bouge pas, et n'attaque pas l'armée pourtant à sa portée.
+    const before = advance(fled, until - 1000)
+    expect(before.battles).toEqual([])
+    expect(before.bands[0].chase?.position).toEqual(fled.bands[0].chase?.position)
+    const caught = runUntil(fled, (s) => s.battles.length > 0)
+    expect(allyIn(caught)).toMatchObject({ army, ambush: true })
+    expect(foeIn(caught)?.band).toBe(id)
+  })
+
+  it('une bande semée peut de nouveau poursuivre une armée qui fuit devant elle', () => {
+    const { game, id, army } = duel()
+    const escaped = { ...game, armies: [{ ...game.armies[0], escaped: [id, 999], fought: [id, 998] }] }
+    const fled = orderArmy(escaped, army, CITY_TARGET, game.updatedAt)
+    expect(fled.armies[0]).toMatchObject({ escaped: [999], fought: [998] })
+  })
+
+  it('tant qu’une autre armée tient les monstres, celle qui fuit n’est pas poursuivie', () => {
+    const { game, id, army } = duel()
+    const [ally] = game.battles[0].allies
+    const second = { ...game.armies[0], id: 777 }
+    const two: GameState = {
+      ...game,
+      armies: [...game.armies, second],
+      battles: [{ ...game.battles[0], allies: [ally, { ...ally, ref: 'army:777', army: 777, slot: (ally.slot + 4) % 8 }] }],
+    }
+    const covered = orderArmy(two, army, CITY_TARGET, two.updatedAt)
+    expect(covered.battles).toHaveLength(1)
+    expect(covered.battles[0].foes[0].band).toBe(id)
+    const later = runUntil(covered, (s) => s.armies.every((a) => a.id !== army) || s.battles.length === 0)
+    expect(later.reports.filter((report) => report.army === army)).toHaveLength(1)
+  })
+
+  it('un chef ne poursuit pas l’armée qui fuit', () => {
+    const { game, army } = duel()
+    const chief = {
+      ...game,
+      bands: game.bands.map((band) => ({ ...band, still: true, chase: null, home: bandPosition(band, game.updatedAt) })),
+    }
+    const fled = orderArmy(chief, army, CITY_TARGET, game.updatedAt)
+    expect(fled.bands[0].chase).toBeNull()
+  })
+
+  it('une retraite donne le même résultat d’un coup ou seconde par seconde', () => {
+    const { game, army } = duel()
+    const fled = orderArmy(game, army, CITY_TARGET, game.updatedAt)
+    const end = fled.updatedAt + 3 * 60_000
+    let stepped = fled
+    for (let t = fled.updatedAt + 1000; t <= end; t += 1000) stepped = advance(stepped, t)
+    expectSameGame(advance(fled, end), stepped)
+  })
+
   it('les chefs et les raids ne poursuivent personne', () => {
     const { game } = withRaid(richGame(), { wolf: 3 })
     expect(canChase(game.bands[0])).toBe(false)
@@ -3560,7 +3626,7 @@ describe('le cône de flammes et les natures du dragon', () => {
     let step = start
     for (let t = T0 + 1000; t <= end; t += 1000) step = advance(step, t)
     expectSameGame(advance(start, end), step)
-    const rounds = allyIn(step)?.rounds ?? step.reports[0].rounds
+    const rounds = [...(allyIn(step)?.rounds ?? []), ...step.reports.flatMap((report) => report.rounds)]
     expect(rounds.some((round) => round.breath)).toBe(true)
   })
 })
@@ -3672,12 +3738,12 @@ describe('les mêlées', () => {
     expect(turned.armies[0].status).toBe('fighting')
   })
 
-  it('en retraite, l’armée quitte la mêlée, et les bandes reprennent leur ronde', () => {
+  it('en retraite, l’armée quitte la mêlée, et toutes les bandes la poursuivent', () => {
     const fighting = runUntil(surrounded([WEST, EAST], [1000, 1000]), (s) => s.battles[0]?.foes.length === 2)
     const fled = orderArmy(fighting, fighting.armies[0].id, CITY_TARGET, fighting.updatedAt)
     expect(fled.battles).toEqual([])
     expect(fled.reports[0]).toMatchObject({ outcome: 'retreat', foes: [{ kind: 'goblins' }, { kind: 'goblins' }] })
-    expect(fled.bands.every((band) => band.since === fled.updatedAt)).toBe(true)
+    expect(fled.bands.every((band) => band.chase?.army === fled.armies[0].id)).toBe(true)
   })
 
   it('plusieurs armées attaquent la même bande, et se partagent son butin selon leurs coups', () => {
@@ -3979,7 +4045,10 @@ describe('le grand campement', () => {
 
   it('donne le même résultat d’un coup ou seconde par seconde, alertes, poursuites et pièges compris', () => {
     const game = withEncampment({ ...atCrocs(richGame({}, { warrior: 3000 })), trial: true })
-    const start = startMarch(game, toPoint(CROCS.center), armyOf({ warrior: 3000 }), game.updatedAt)
+    const sent = startMarch(game, toPoint(CROCS.center), armyOf({ warrior: 3000 }), game.updatedAt)
+    // Elle est déjà dans le col, juste avant son piège : les patrouilles ne l'arrêtent pas avant.
+    const trap = CROCS.traps[0]
+    const start = { ...sent, armies: [{ ...sent.armies[0], position: toward(trap, CROCS.center, -(TRAP_RADIUS + 5)) }] }
     const end = start.updatedAt + 30 * 60_000
     let stepped = start
     for (let t = start.updatedAt + 1000; t <= end; t += 1000) stepped = advance(stepped, t)

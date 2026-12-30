@@ -116,6 +116,7 @@ export {
   campFoe,
   campGrowth,
   campLoot,
+  canChase,
   castleTier,
   foeLevel,
   foeLoot,
@@ -207,7 +208,6 @@ export {
 } from './melee.ts'
 export {
   bandsNearPath,
-  canChase,
   checkDismiss,
   checkFinish,
   checkMarch,

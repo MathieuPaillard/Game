@@ -460,6 +460,8 @@ export interface Band {
   still: boolean
   /** Sa poursuite d'une armée (ou son retour vers sa ronde) ; null quand elle n'a pas quitté sa ronde. */
   chase: Chase | null
+  /** Elle sort d'une bataille et se regroupe jusqu'à cette heure : elle n'attaque ni ne poursuit personne d'ici là. null sinon. */
+  regroupUntil: number | null
   /** Pour un raid : la cité qu'il vient piller (il marche droit sur elle) ; null pour une bande. */
   goal: Point | null
   /** Le mana de ses monstres qui lancent des sorts : une bande qui vient de se battre l'a épuisé. */
@@ -523,7 +525,7 @@ export interface FieldArmy {
   status: ArmyStatus
   /** Ce qu'elle porte (butin et récolte), déposé dans les réserves quand elle rentre à la cité. */
   load: Partial<Resources>
-  /** Les bandes qui l'ont déjà combattue : elles ne l'attaquent plus d'elles-mêmes. */
+  /** Les bandes qu'elle a combattues sans vainqueur : elles ne l'attaquent plus d'elles-mêmes. (Fuir, lui, ne protège pas.) */
   fought: number[]
   /** Les bandes qu'elle a semées : elles ne la poursuivent plus (mais l'attaquent encore si elle passe à leur portée). */
   escaped: number[]

@@ -82,11 +82,13 @@ import {
   bandPosition,
   bandTierLevel,
   campGrowth,
+  canChase,
   nodeLevelAt,
   nodeResource,
   patrolDistance,
   patrolLoop,
   patrolOf,
+  regrouping,
   updateBand,
 } from './monsters.ts'
 import { checkDragon, getHero, getHeroDef, heroArmy } from './heroes.ts'
@@ -786,6 +788,7 @@ function checkAggro(state: GameState, at: number): GameState {
       const position = bandPosition(band, at)
       if (distance(army.position, position) > aggroRadius(band.level) || !inSight(next, position, army.position)) continue
       const targeted = army.status !== 'fighting' && army.order?.type === 'band' && army.order.band === band.id
+      if (regrouping(band, at) && !targeted) continue
       next = targeted ? engage(next, armyRef(id), bandRef(band.id), at) : engage(next, bandRef(band.id), armyRef(id), at, true)
     }
   }
@@ -797,11 +800,6 @@ function checkAggro(state: GameState, at: number): GameState {
 /** Jusqu'où voit une bande en patrouille de ce niveau : plus loin que sa zone d'aggro. */
 export function sightRadius(level: number): number {
   return aggroRadius(level) * BAND_SIGHT_FACTOR
-}
-
-/** Cette bande prend-elle en chasse les armées qu'elle voit ? Les chefs gardent leur place, et les raids leur route. */
-export function canChase(band: Band): boolean {
-  return !band.raid && !band.still
 }
 
 /** Les tours de guet des grands campements, tant qu'elles tiennent. */
@@ -823,7 +821,8 @@ function towerSees(state: GameState, tower: Band, point: Point): boolean {
  * Les bandes en patrouille prennent en chasse la plus proche des armées qu'elles voient, même en plein
  * combat (elles rejoignent alors la mêlée) ; et tant que la tour de guet d'un grand campement tient,
  * les patrouilles de ce campement accourent vers les armées qu'elle voit. Une bande ne poursuit ni une
- * armée qu'elle a déjà combattue, ni une armée qui l'a semée.
+ * armée qu'elle a combattue sans vainqueur, ni une armée qui l'a semée. Celle qui regagne sa ronde peut repartir en
+ * chasse, sauf si elle est déjà au bout de sa laisse.
  */
 function spotArmies(state: GameState, at: number): GameState {
   // Les armées que voit la tour de guet de chaque campement.
@@ -839,8 +838,9 @@ function spotArmies(state: GameState, at: number): GameState {
   let next = state
   for (const { id } of state.bands) {
     const band = getBand(next, id)
-    if (!band || !canChase(band) || band.chase !== null || bandFighting(next, band.id)) continue
+    if (!band || !canChase(band) || (band.chase && band.chase.army !== null) || bandFighting(next, band.id)) continue
     const position = bandPosition(band, at)
+    if (regrouping(band, at) || (band.chase && distance(band.home, position) > CHASE_LEASH)) continue
     let prey: FieldArmy | undefined
     for (const army of fieldArmies(next)) {
       if (army.fought.includes(band.id) || army.escaped.includes(band.id)) continue
@@ -863,7 +863,7 @@ function stepChases(state: GameState, at: number): GameState {
   let next = state
   for (const { id } of state.bands) {
     const band = getBand(next, id)
-    if (band?.chase && !bandFighting(next, band.id)) next = stepChase(next, band, band.chase, at)
+    if (band?.chase && !bandFighting(next, band.id) && !regrouping(band, at)) next = stepChase(next, band, band.chase, at)
   }
   return next
 }
@@ -933,6 +933,8 @@ export function spawnBand(state: GameState, at: number): GameState {
       // Sa ronde ne passe pas sur un camp.
       if (nearCampOf(current, spot)) return false
       const radius = sightRadius(bandTierLevel(bandLevelAt(spot, true)).level)
+      // De sa ronde, elle ne voit pas les portes de la cité : une armée qui sort n'est pas aussitôt prise en chasse.
+      if (patrolDistance(spot, current.city) <= radius) return false
       return fieldArmies(current).every((army) => patrolDistance(spot, army.position) > radius)
     })
   const free =

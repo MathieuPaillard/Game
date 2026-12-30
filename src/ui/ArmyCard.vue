@@ -314,7 +314,8 @@ const load = computed(() =>
     </p>
 
     <p v-if="army.status === 'fighting'" class="muted">
-      Pendant la bataille, ton armée ne reçoit qu’un ordre : battre en retraite. Elle quitte alors le combat, sans butin.
+      Pendant la bataille, ton armée ne reçoit qu’un ordre : battre en retraite. Elle quitte alors le combat, sans butin. Les monstres se
+      regroupent quelques secondes, puis la poursuivent : fuis droit loin d’eux, sans longer leur ronde.
     </p>
     <p v-else-if="!war && !posting" class="hint">
       Touche la carte : ton armée y va aussitôt. Touche un camp, une bande ou un gisement pour l’attaquer ou y récolter. Tu peux aussi la

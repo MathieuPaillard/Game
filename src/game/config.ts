@@ -2697,11 +2697,17 @@ export const PATROL_SPEED = 4
  * une armée, elle quitte sa ronde, la prend en chasse, et l'attaque en l'atteignant. Les chefs du
  * grand campement gardent leur place, et les raids leur route vers la cité.
  */
-export const BAND_SIGHT_FACTOR = 1.6
+export const BAND_SIGHT_FACTOR = 2
 /** Une bande qui poursuit une armée, ou qui regagne sa ronde, court à cette vitesse (par seconde) : un peu plus vite qu'une armée. */
 export const CHASE_SPEED = 11
 /** Une bande renonce à sa poursuite quand elle s'éloigne autant de son repaire : l'armée l'a semée. */
-export const CHASE_LEASH = 220
+export const CHASE_LEASH = 280
+/**
+ * Après une bataille qu'elle n'a pas perdue, une bande se regroupe pendant ces quelques secondes, sans attaquer
+ * personne ; puis elle poursuit l'armée qui a battu en retraite. C'est l'avance de l'armée qui fuit : plus elle est
+ * longue, plus la fuite est facile (0 : la bande reprend aussitôt le combat, et on ne peut plus fuir).
+ */
+export const REGROUP_SECONDS = 4
 
 // --- Les créatures légendaires : le dragon ---
 // Un œuf de dragon se gagne par une quête. Couvé dans l'Aire du dragon, il éclôt. Le dragon grandit

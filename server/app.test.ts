@@ -281,6 +281,7 @@ describe('la partie', () => {
       encampment: null,
       still: false,
       chase: null,
+      regroupUntil: null,
       goal: { ...game.city },
       mana: { points: {}, at: T0 },
       invasion: null,

@@ -524,6 +524,7 @@ function isSound(state: GameState): boolean {
         finite(band.phase) &&
         finiteOrNull(band.since) &&
         (band.chase === null || (isObject(band.chase) && isPoint(band.chase.position) && finiteOrNull(band.chase.army))) &&
+        finiteOrNull(band.regroupUntil) &&
         (band.goal === null || isPoint(band.goal)) &&
         isPool(band.mana) &&
         finite(band.growth) &&
@@ -872,6 +873,8 @@ function upgradeBand(band: SavedBand, updatedAt: number, city: Point): Band {
       encampment: encampment === true ? OLD_ENCAMPMENT : typeof encampment === 'string' ? encampment : null,
       still: band.still ?? false,
       chase: band.chase ?? null,
+      // Avant qu'une bande ne poursuive l'armée qui fuit le combat, elle ne se regroupait pas.
+      regroupUntil: band.regroupUntil ?? null,
       goal: band.goal ?? (band.raid ? { ...city } : null),
       mana: restoreMana(band.mana, updatedAt),
       // Avant les événements, aucune bande n'était un envahisseur, ni un raid du grand assaut.
@@ -894,6 +897,7 @@ function upgradeBand(band: SavedBand, updatedAt: number, city: Point): Band {
     encampment: null,
     still: false,
     chase: null,
+    regroupUntil: null,
     goal: null,
     mana: { points: {}, at: updatedAt },
     invasion: null,

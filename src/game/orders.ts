@@ -326,7 +326,7 @@ export function orderArmy(state: GameState, armyId: number, target: Target, now:
   const foe = fighting?.battle.foes.find((f) => f.ref === targetRef(target))
   if (fighting && foe) return switchTarget(current, fighting.battle, fighting.ally, foe, now)
   const next = fighting
-    ? afterLeave(leave(current, fighting.battle.id, fighting.ally.ref, now, 'retreat'), fighting.battle.id, now)
+    ? afterLeave(leave(current, fighting.battle.id, fighting.ally.ref, now, 'retreat'), fighting.battle.id, armyId, now)
     : current
   const army = getArmy(next, armyId)
   if (!army) return next
