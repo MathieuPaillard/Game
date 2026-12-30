@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { backupName, backupTime, backupTo, inspectFile, listBackups, outdated } from './backup.ts'
+import { backupName, backupTime, backupTo, inspectFile, listBackups, outdated, type BackupResult } from './backup.ts'
 import { openStore } from './db.ts'
 import { restore } from './restore.ts'
 import { HOUR, T0 } from './testServer.ts'
@@ -41,7 +41,7 @@ function accountsIn(file: string, ...names: string[]): boolean[] {
 describe('sauvegarder', () => {
   it('copie la base en service dans un seul fichier, que seul son propriétaire peut lire', async () => {
     const store = storeWith('Arthur', 'Morgane')
-    const result = await backupTo(store, base, dir, T0)
+    const result = await backupTo(base, dir, T0)
     store.close()
 
     expect(result).toEqual({ type: 'saved', name: backupName(T0), content: { accounts: 2, games: 0 } })
@@ -57,7 +57,7 @@ describe('sauvegarder', () => {
     const filler = 'x'.repeat(20_000)
     for (let i = 0; i < 200; i++) store.createAccount(`Bourrage ${i}`, `bourrage ${i}`, filler, T0)
     let done = false
-    const copying = backupTo(store, base, dir, T0).finally(() => (done = true))
+    const copying = backupTo(base, dir, T0).finally(() => (done = true))
     let pairs = 0
     while (!done) {
       // Les deux comptes d'une paire sont créés ensemble : une copie ne doit jamais contenir l'un sans l'autre.
@@ -78,12 +78,27 @@ describe('sauvegarder', () => {
     copy.close()
   })
 
+  it('réussit même quand le serveur est en train d’écrire à cet instant', async () => {
+    const store = storeWith('Arthur')
+    let copying: Promise<BackupResult> | undefined
+    store.transaction(() => {
+      store.createAccount('Morgane', 'morgane', 'empreinte', T0)
+      copying = backupTo(base, dir, T0)
+      // On reste dans la transaction le temps que la copie, sur un autre fil, ait commencé.
+      const end = performance.now() + 200
+      while (performance.now() < end);
+    })
+    // La copie a vu la base d'avant la transaction, qui n'était pas finie.
+    expect(await copying).toMatchObject({ type: 'saved', content: { accounts: 1 } })
+    store.close()
+  })
+
   it('ne refait pas une sauvegarde identique à la dernière', async () => {
     const store = storeWith('Arthur')
-    await backupTo(store, base, dir, T0)
-    expect(await backupTo(store, base, dir, T0 + HOUR)).toEqual({ type: 'unchanged', name: backupName(T0) })
+    await backupTo(base, dir, T0)
+    expect(await backupTo(base, dir, T0 + HOUR)).toEqual({ type: 'unchanged', name: backupName(T0) })
     store.createAccount('Morgane', 'morgane', 'empreinte', T0)
-    expect((await backupTo(store, base, dir, T0 + 2 * HOUR)).type).toBe('saved')
+    expect((await backupTo(base, dir, T0 + 2 * HOUR)).type).toBe('saved')
     store.close()
     expect(listBackups(dir)).toEqual([backupName(T0 + 2 * HOUR), backupName(T0)])
   })
@@ -91,22 +106,17 @@ describe('sauvegarder', () => {
   it('n’ajoute pas de base vide aux sauvegardes, après un volume effacé', async () => {
     writeFileSync(join(dir, backupName(T0)), 'une ancienne sauvegarde')
     const store = storeWith()
-    expect(await backupTo(store, base, dir, T0 + HOUR)).toEqual({ type: 'empty', existing: 1 })
+    expect(await backupTo(base, dir, T0 + HOUR)).toEqual({ type: 'empty', existing: 1 })
     store.close()
     expect(listBackups(dir)).toEqual([backupName(T0)])
   })
 
   it('refuse une base abîmée, et garde les sauvegardes d’avant', async () => {
     const store = storeWith('Arthur')
-    await backupTo(store, base, dir, T0)
-    const damaged = {
-      copyTo: async (file: string) => {
-        writeFileSync(file, 'ceci n’est pas une base')
-        return 1
-      },
-    }
-    await expect(backupTo(damaged, base, dir, T0 + HOUR)).rejects.toThrow()
+    await backupTo(base, dir, T0)
     store.close()
+    writeFileSync(base, 'ceci n’est plus une base')
+    await expect(backupTo(base, dir, T0 + HOUR)).rejects.toThrow()
     expect(readdirSync(dir)).toEqual([backupName(T0)])
   })
 })
@@ -148,7 +158,7 @@ describe('les sauvegardes gardées', () => {
 describe('restaurer', () => {
   it('retrouve les comptes après un volume effacé', async () => {
     const store = storeWith('Arthur')
-    await backupTo(store, base, dir, T0)
+    await backupTo(base, dir, T0)
     store.close()
     rmSync(join(root, 'donnees'), { recursive: true })
 
@@ -158,7 +168,7 @@ describe('restaurer', () => {
 
   it('sauvegarde d’abord la base remplacée, pour pouvoir revenir en arrière', async () => {
     const store = storeWith('Arthur')
-    await backupTo(store, base, dir, T0)
+    await backupTo(base, dir, T0)
     store.createAccount('Morgane', 'morgane', 'empreinte', T0)
     store.close()
 
@@ -171,7 +181,7 @@ describe('restaurer', () => {
 
   it('met de côté une base abîmée', async () => {
     const store = storeWith('Arthur')
-    await backupTo(store, base, dir, T0)
+    await backupTo(base, dir, T0)
     store.close()
     writeFileSync(base, 'ceci n’est plus une base')
 
@@ -183,7 +193,7 @@ describe('restaurer', () => {
 
   it('refuse tant que le serveur tourne, sans rien changer', async () => {
     const store = storeWith('Arthur')
-    await backupTo(store, base, dir, T0)
+    await backupTo(base, dir, T0)
     store.createAccount('Morgane', 'morgane', 'empreinte', T0)
     await expect(restore(base, dir, backupName(T0), T0 + HOUR)).rejects.toThrow('tourne encore')
     expect(store.findAccount('morgane')).not.toBeNull()

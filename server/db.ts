@@ -3,7 +3,7 @@
 // (holyStore.ts), les attaques entre joueurs (warStore.ts), les garnisons (garrisonStore.ts) et les espionnages
 // (spyStore.ts).
 
-import { DatabaseSync, backup } from 'node:sqlite'
+import { DatabaseSync } from 'node:sqlite'
 import type { GameState } from '../src/game/rules.ts'
 import type { Point } from '../src/game/config.ts'
 import { restoreState } from '../src/game/save.ts'
@@ -264,9 +264,6 @@ export function openStore(file: string) {
     /** Les garnisons des postes des guildes. */
     garrisons: garrisonStore(db),
     spies: spyStore(db),
-
-    /** Copie toute la base dans un autre fichier, sans arrêter le jeu : ce que la copie contient est toujours cohérent. */
-    copyTo: (target: string) => backup(db, target),
 
     close() {
       db.close()
