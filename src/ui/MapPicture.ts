@@ -1,6 +1,7 @@
 import { h, type FunctionalComponent } from 'vue'
 import type { CampKindId, ResourceId } from '../game/config'
 import type { DecorItem } from './maps'
+import armee from './images/armee.webp'
 import bosquet1 from './images/bosquet1.webp'
 import bosquet2 from './images/bosquet2.webp'
 import butte1 from './images/butte1.webp'
@@ -43,6 +44,9 @@ export interface Picture {
 }
 
 export const CASTLE: Picture = { href: chateau, ground: 0.78 }
+
+/** Une armée du joueur : quatre soldats autour de leur bannière. */
+export const ARMY: Picture = { href: armee, ground: 0.78 }
 
 const PINES = [sapin1, sapin2, sapin3].map((href): Picture => ({ href, ground: 0.885 }))
 const LEAFY = [feuillu1, feuillu2, feuillu3].map((href): Picture => ({ href, ground: 0.885 }))

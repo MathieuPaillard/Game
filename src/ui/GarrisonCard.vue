@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { UNIT_PICTURES } from './unitPictures'
 import { computed, reactive, ref } from 'vue'
 import { STARVATION_ATTACK_MALUS, UNIT_IDS, type Army } from '../game/config'
 import {
@@ -82,7 +83,7 @@ function confirmDismiss() {
 
     <ul v-if="home.length" class="troops" aria-label="Troupes dans la cité">
       <li v-for="id in home" :key="id">
-        <span aria-hidden="true">{{ getUnit(id).icon }}</span> {{ getUnit(id).name }}
+        <img class="troop-picture" :src="UNIT_PICTURES[getUnit(id).line]" alt="" /> {{ getUnit(id).name }}
         <strong>{{ state.troops[id] }}</strong>
       </li>
     </ul>
@@ -138,6 +139,12 @@ function confirmDismiss() {
 </template>
 
 <style scoped>
+.troop-picture {
+  width: 2rem;
+  height: 2rem;
+  vertical-align: middle;
+}
+
 .troops {
   list-style: none;
   margin: 0;

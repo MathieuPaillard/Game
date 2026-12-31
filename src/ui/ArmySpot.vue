@@ -8,6 +8,7 @@ export interface ArmyMark {
   key: number
   x: number
   y: number
+  /** Ce qu'elle fait. */
   icon: string
   hero: HeroDef | null
   /** Ses troupes. */
@@ -28,6 +29,7 @@ export interface ArmyMark {
 import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
+import MapPicture, { ARMY } from './MapPicture'
 import { formatShort } from './format'
 import type { Selection } from './world'
 
@@ -49,27 +51,33 @@ const emit = defineEmits<{ select: [selection: Selection]; grab: [event: Pointer
     @press="emit('select', { kind: 'army', id: army.key })"
   >
     <g class="far-scale steady">
-      <circle r="34" class="spot-ring army-ring" />
+      <ellipse rx="62" ry="27" cy="24" class="army-base" />
+      <ellipse rx="66" ry="30" cy="24" class="spot-ring army-ring" />
+      <!-- Ce qu'on touche : les soldats et leur bannière, pas tout le carré de l'image -->
+      <ellipse rx="46" ry="58" cy="-22" fill="transparent" />
       <g class="walker" :class="{ walking: army.status === 'marching' }">
         <g :key="`army-hit-${army.fight?.round ?? 0}`" :class="{ hit: (army.fight?.round ?? 0) > 0 }">
-          <circle r="26" class="army-dot" />
-          <MapEmoji class="emoji" :class="{ swing: army.status === 'gathering' }" :icon="army.icon" :size="28" />
+          <g pointer-events="none"><MapPicture :picture="ARMY" :size="150" :y="30" /></g>
         </g>
       </g>
-      <g v-if="army.hero" transform="translate(28 -24)">
+      <g transform="translate(-58 24)">
+        <circle r="16" class="badge" />
+        <MapEmoji class="emoji" :class="{ swing: army.status === 'gathering' }" :icon="army.icon" :size="19" />
+      </g>
+      <g v-if="army.hero" transform="translate(54 -26)">
         <circle r="17" class="badge" />
         <MapEmoji class="emoji" :icon="army.hero.icon" :size="20" />
       </g>
-      <g v-if="army.dragon" transform="translate(-28 -24)">
+      <g v-if="army.dragon" transform="translate(-54 -26)">
         <circle r="17" class="badge dragon-badge" />
         <MapEmoji class="emoji" icon="🐉" :size="20" />
       </g>
-      <g v-if="army.hasKey" transform="translate(30 20)">
+      <g v-if="army.hasKey" transform="translate(58 24)">
         <circle r="15" class="badge key-badge" />
         <MapEmoji class="emoji" icon="🗝️" :size="18" />
       </g>
-      <text class="map-label" y="-44">{{ army.size }}</text>
-      <template v-if="army.fight">
+      <text class="map-label" y="-94">{{ army.size }}</text>
+      <g v-if="army.fight" transform="translate(0 -48)">
         <HealthBar :ratio="army.fight.ratio" :y="-74" />
         <text
           v-if="army.fight.taken > 0"
@@ -113,7 +121,7 @@ const emit = defineEmits<{ select: [selection: Selection]; grab: [event: Pointer
           :x="-36"
           :y="-30"
         />
-      </template>
+      </g>
     </g>
   </MapButton>
 </template>
@@ -127,10 +135,11 @@ const emit = defineEmits<{ select: [selection: Selection]; grab: [event: Pointer
   cursor: grabbing;
 }
 
-.army-dot {
+.army-base {
   fill: var(--gilt);
   stroke: var(--gilt-deep);
   stroke-width: 3;
+  opacity: 0.45;
 }
 
 .army-ring {
