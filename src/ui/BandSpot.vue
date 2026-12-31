@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { MonsterId } from '../game/config'
 import type { Target } from '../game/rules'
 import type { FightFx } from './melee'
 
@@ -28,7 +29,8 @@ export interface BandMark {
   label: string
   /** Le niveau que voit le joueur. */
   level: number
-  icon: string
+  /** Le monstre qui la représente. */
+  lead: MonsterId | null
   /** Elle guette le chemin choisi. */
   danger: boolean
   selected: boolean
@@ -45,17 +47,27 @@ export interface BandMark {
 </script>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
+import MapPicture from './MapPicture'
+import { MONSTER_PICTURES } from './monsterPictures'
 import { formatShort } from './format'
 import type { Lod } from './maps'
 import type { Selection } from './world'
 
 // Une bande sur la grande carte : son niveau, ses insignes, et pendant une mêlée, sa vie et les coups qu'elle reçoit.
 // La toucher ouvre sa fiche (ou l'envoie attaquer par l'armée choisie).
-defineProps<{ band: BandMark; lod: Lod }>()
+const props = defineProps<{ band: BandMark; lod: Lod }>()
 const emit = defineEmits<{ select: [selection: Selection] }>()
+
+/** Où ses pieds touchent le socle. */
+const FEET = 24
+const look = computed(() => (props.band.lead ? MONSTER_PICTURES[props.band.lead] : null))
+/** Un gros monstre dépasse : sa vie et ses insignes montent, et s'écartent, avec lui. */
+const rise = computed(() => (look.value ? Math.min(0, FEET - look.value.size * look.value.picture.ground + 40) : 0))
+const spread = computed(() => (look.value ? Math.max(0, look.value.size * 0.36 - 26) : 0))
 </script>
 
 <template>
@@ -74,24 +86,25 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
       <ellipse class="spot-ring" rx="44" ry="19" cy="20" />
       <g class="walker" :class="{ walking: band.walking, hurry: band.hurry }">
         <g :key="`band-hit-${band.fight?.round ?? 0}`" :class="{ hit: (band.fight?.round ?? 0) > 0 }">
-          <MapEmoji class="emoji" :icon="band.icon" :size="44" />
+          <MapPicture v-if="look" v-bind="look" :y="FEET" />
+          <MapEmoji v-else class="emoji" icon="❔" :size="44" />
         </g>
       </g>
-      <g transform="translate(26 -22)">
+      <g :transform="`translate(${26 + spread} ${rise - 22})`">
         <circle r="14" class="badge level" />
         <text class="badge-text">{{ band.level }}</text>
       </g>
-      <g v-if="band.chief" transform="translate(-28 -22)">
+      <g v-if="band.chief" :transform="`translate(${-28 - spread} ${rise - 22})`">
         <circle r="15" class="badge key-badge" />
         <MapEmoji class="emoji" :icon="band.chief" :size="18" />
       </g>
       <!-- Un envahisseur : l'insigne de son invasion -->
-      <g v-if="band.invader" transform="translate(28 20)">
+      <g v-if="band.invader" :transform="`translate(${30 + spread} 24)`">
         <circle r="15" class="badge invader-badge" />
         <MapEmoji class="emoji" :icon="band.invader" :size="18" />
       </g>
       <!-- Elle a repéré une de tes armées -->
-      <g v-if="band.hunting" transform="translate(-28 -22)" class="alert-badge">
+      <g v-if="band.hunting" :transform="`translate(${-28 - spread} ${rise - 22})`" class="alert-badge">
         <circle r="14" class="badge hunt-badge" />
         <MapEmoji v-if="band.helping" class="emoji" icon="📯" :size="18" />
         <text v-else class="badge-text">!</text>
@@ -101,7 +114,7 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
         <text class="map-label" y="50">{{ band.name }}</text>
         <text v-if="band.sublabel" class="map-sublabel raid-state" y="72">{{ band.sublabel }}</text>
       </template>
-      <template v-if="band.fight">
+      <g v-if="band.fight" :transform="`translate(0 ${rise})`">
         <HealthBar :ratio="band.fight.ratio" :y="-54" foe />
         <text
           v-if="band.fight.taken > 0"
@@ -125,7 +138,7 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
         <!-- Le cône de flammes du dragon l'a touchée ; un dragon de Givre l'affaiblit pour la manche suivante -->
         <MapEmoji v-if="band.fight.burned" :key="`band-burned-${band.fight.round}`" class="emoji flame-burst" icon="🔥" :size="46" />
         <MapEmoji v-if="band.fight.chilled" class="emoji" icon="❄️" :size="20" :x="30" :y="-34" />
-      </template>
+      </g>
     </g>
   </MapButton>
 </template>

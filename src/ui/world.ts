@@ -109,10 +109,15 @@ export function armyFoeName(state: GameState, armyId: number): string | null {
   return target && 'foe' in target ? foeName(target.foe) : null
 }
 
-/** L'icône d'un groupe de monstres : celle du premier monstre encore debout. */
+/** Le premier monstre encore debout d'un groupe : c'est sous ses traits qu'on le montre. */
+export function monstersLead(monsters: Monsters): MonsterId | null {
+  return (Object.keys(monsters) as MonsterId[]).find((id) => (monsters[id] ?? 0) > 0) ?? null
+}
+
+/** L'icône d'un groupe de monstres. */
 export function monstersIcon(monsters: Monsters): string {
-  const first = (Object.keys(monsters) as MonsterId[]).find((id) => (monsters[id] ?? 0) > 0)
-  return first ? getMonster(first).icon : '❔'
+  const lead = monstersLead(monsters)
+  return lead ? getMonster(lead).icon : '❔'
 }
 
 /** Le nom d'une cible : « Tanière de loups », « Meute de loups (niv. 2) », « Champs (niv. 1) »… */
