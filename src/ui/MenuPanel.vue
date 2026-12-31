@@ -3,9 +3,10 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { TRAVEL_STONE, TRIAL_BOOST } from '../game/config'
 import { getRace, type GameState } from '../game/rules'
 import AccountLine from './AccountLine.vue'
+import { CHANNELS, sound } from './audio'
 import { MOTIONS, chooseMotion, motion } from './motion'
 
-// Le menu : la cité et sa race, ses pierres de passage, le compte, le plein écran, les animations, le mode d'essai (sans
+// Le menu : la cité et sa race, ses pierres de passage, le compte, le plein écran, les sons, les animations, le mode d'essai (sans
 // compte), et recommencer une partie.
 const props = defineProps<{
   state: GameState
@@ -61,6 +62,16 @@ onBeforeUnmount(() => document.removeEventListener('fullscreenchange', onFullscr
     <button v-if="canFullscreen" class="btn" type="button" @click="toggleFullscreen">
       {{ fullscreen ? 'Quitter le plein écran' : 'Plein écran' }}
     </button>
+    <div class="sound" role="group" aria-labelledby="sound-title">
+      <p id="sound-title" class="motion-title">Sons</p>
+      <button class="btn-quiet" type="button" :aria-pressed="sound.on" @click="sound.on = !sound.on">
+        {{ sound.on ? 'Couper les sons' : 'Remettre les sons' }}
+      </button>
+      <label v-for="channel in CHANNELS" :key="channel.id" class="volume">
+        <span>{{ channel.label }}</span>
+        <input v-model.number="sound[channel.id]" type="range" min="0" max="100" step="5" :disabled="!sound.on" />
+      </label>
+    </div>
     <div class="motion" role="group" aria-labelledby="motion-title">
       <p id="motion-title" class="motion-title">Animations</p>
       <div class="motion-choices">
@@ -120,6 +131,30 @@ onBeforeUnmount(() => document.removeEventListener('fullscreenchange', onFullscr
   padding-top: 0.6rem;
   border-top: 1px solid var(--seam);
   width: 100%;
+}
+
+/* Le réglage des sons : un bouton pour tout couper, et une réglette par volume. */
+.sound {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+  width: 100%;
+}
+
+.volume {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  max-width: 24rem;
+}
+
+.volume input {
+  width: 100%;
+  height: var(--touch);
+  accent-color: var(--gilt);
 }
 
 /* Le réglage des animations : trois boutons côte à côte, celui du moment en or. */

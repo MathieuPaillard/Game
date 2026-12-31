@@ -56,6 +56,8 @@ import HospitalCard from './HospitalCard.vue'
 import HudWorks from './HudWorks.vue'
 import MenuPanel from './MenuPanel.vue'
 import MomentBanner from './MomentBanner.vue'
+import { playSound, setScene } from './audio'
+import { battleSound, eventSound } from './sounds'
 import { momentsBetween, type Moment } from './moments'
 import NoticeBar from './NoticeBar.vue'
 import QuestBanner from './QuestBanner.vue'
@@ -277,7 +279,9 @@ function targetKey(t: Target): string {
 
 const toast = ref<{ text: string; good: boolean } | null>(null)
 let toastTimer = 0
-function flash(text: string, good = false) {
+/** `silent` : une nouvelle, bonne ou mauvaise, a déjà son propre son ; un refus, lui, sonne toujours. */
+function flash(text: string, good = false, silent = good) {
+  if (!silent) playSound('refus')
   toast.value = { text, good }
   window.clearTimeout(toastTimer)
   toastTimer = window.setTimeout(() => (toast.value = null), 4000)
@@ -612,7 +616,10 @@ watch(
   () => props.state,
   (state, before) => {
     if (!before || state === before) return
-    for (const news of newsBetween(before, state)) flash(news.text, news.good)
+    for (const news of newsBetween(before, state)) flash(news.text, news.good, true)
+    // Un son au plus : ce qui vient d'arriver, sinon la manche des batailles qu'on a sous les yeux.
+    const heard = eventSound(before, state) ?? battleSound(before, state, view.value === 'world')
+    if (heard) playSound(heard)
     // Les moments forts (un nouveau niveau du Château, une victoire, un chapitre…) ont leur bannière, une à la fois.
     // La file reste courte : trois au plus, les autres attendent le prochain moment, ou le « Bon retour ».
     for (const moment of momentsBetween(before, state))
@@ -649,6 +656,16 @@ const elsewhereBusy = computed(() =>
   view.value === 'city'
     ? props.state.armies.length > 0 || props.state.bands.some((band) => band.raid)
     : props.state.constructions.length > 0,
+)
+
+// Le fond sonore suit la carte qu'on regarde ; il se tait en quittant le jeu.
+watch(view, setScene, { immediate: true })
+onBeforeUnmount(() => setScene(null))
+watch(
+  () => props.notice,
+  (notice) => {
+    if (notice) playSound('refus')
+  },
 )
 
 // --- Le mode paysage ---
