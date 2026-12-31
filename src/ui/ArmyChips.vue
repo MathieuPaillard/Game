@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { armySize, bandFighting, getHeroDef, type GameState } from '../game/rules'
+import { maxArmies } from '../game/rules'
 import { plural } from '../game/words'
 import { STATUS_ICONS, armyStatusText, chasers } from './world'
 
@@ -9,10 +10,22 @@ import { STATUS_ICONS, armyStatusText, chasers } from './world'
 // de l'écran (`.hud-chip`), est dans GameScreen.
 const props = defineProps<{
   state: GameState
-  /** L'armée choisie sur la carte. */
-  selected: number | null
+  /** Les armées choisies sur la carte. */
+  selected: number[]
 }>()
-const emit = defineEmits<{ select: [army: number] }>()
+const emit = defineEmits<{
+  select: [army: number]
+  /** Ctrl ou Maj et un clic : l'ajouter au choix, ou l'en retirer. */
+  add: [army: number]
+  /** Choisir toutes les armées dehors (ou n'en plus choisir aucune, si elles le sont déjà). */
+  all: []
+}>()
+
+function press(army: number, e: MouseEvent) {
+  if (e.ctrlKey || e.metaKey || e.shiftKey) emit('add', army)
+  else emit('select', army)
+}
+const allSelected = computed(() => props.state.armies.every((army) => props.selected.includes(army.id)))
 
 const armies = computed(() =>
   props.state.armies.map((army) => ({
@@ -30,26 +43,52 @@ const armies = computed(() =>
 </script>
 
 <template>
-  <ul v-if="armies.length" class="army-list" aria-label="Tes armées dehors">
-    <li v-for="army in armies" :key="army.id">
-      <button type="button" class="hud-chip army-chip" :aria-pressed="selected === army.id" @click="emit('select', army.id)">
-        <span aria-hidden="true">{{ army.icon }}</span>
-        <span v-if="army.hero" aria-hidden="true">{{ army.hero }}</span>
-        <span>{{ army.size }}</span>
-        <span class="text tag">{{ army.status }}</span>
-        <span v-if="army.steps" :title="`Encore ${plural(army.steps, 'étape')} dans son plan`">
-          <span aria-hidden="true">+{{ army.steps }}</span
-          ><span class="sr-only">, encore {{ plural(army.steps, 'étape') }}</span>
-        </span>
-        <span v-if="army.chased" class="chased" title="Une bande la poursuit">
-          <span aria-hidden="true">❗</span><span class="sr-only">poursuivie</span>
-        </span>
-      </button>
-    </li>
-  </ul>
+  <div class="armies">
+    <button v-if="armies.length > 1" type="button" class="hud-chip count" :aria-pressed="allSelected" @click="emit('all')">
+      Armées dehors : {{ armies.length }} / {{ maxArmies(state) }}
+      <span class="tag">{{ allSelected ? 'Aucune' : 'Toutes' }}</span>
+    </button>
+    <p v-else class="hud-chip static count">Armées dehors : {{ armies.length }} / {{ maxArmies(state) }}</p>
+    <ul v-if="armies.length" class="army-list" aria-label="Tes armées dehors">
+      <li v-for="army in armies" :key="army.id">
+        <button type="button" class="hud-chip army-chip" :aria-pressed="selected.includes(army.id)" @click="press(army.id, $event)">
+          <span aria-hidden="true">{{ army.icon }}</span>
+          <span v-if="army.hero" aria-hidden="true">{{ army.hero }}</span>
+          <span>{{ army.size }}</span>
+          <span class="text tag">{{ army.status }}</span>
+          <span v-if="army.steps" :title="`Encore ${plural(army.steps, 'étape')} dans son plan`">
+            <span aria-hidden="true">+{{ army.steps }}</span
+            ><span class="sr-only">, encore {{ plural(army.steps, 'étape') }}</span>
+          </span>
+          <span v-if="army.chased" class="chased" title="Une bande la poursuit">
+            <span aria-hidden="true">❗</span><span class="sr-only">poursuivie</span>
+          </span>
+        </button>
+      </li>
+    </ul>
+  </div>
 </template>
 
 <style scoped>
+.armies {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.35rem;
+  max-width: 100%;
+}
+
+.count {
+  white-space: nowrap;
+}
+
+/* Un groupe est choisi : sa fiche liste déjà ses armées. Sur un petit écran, leurs étiquettes cacheraient la carte. */
+@container stage (max-width: 40rem) {
+  .grouped .army-list {
+    display: none;
+  }
+}
+
 .army-list {
   list-style: none;
   margin: 0;

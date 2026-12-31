@@ -57,7 +57,7 @@ const props = defineProps<{
   /** On prépare son plan de marche : toucher la carte ajoute une étape. */
   planning: boolean
 }>()
-const emit = defineEmits<{ order: [target: Target]; planning: [on: boolean]; plan: [steps: Target[]] }>()
+const emit = defineEmits<{ order: [target: Target]; planning: [on: boolean]; plan: [steps: Target[]]; group: [] }>()
 
 const CITY: Target = { type: 'city' }
 
@@ -344,6 +344,7 @@ const load = computed(() =>
       <button v-else-if="army.order?.type !== 'city' && (!war || war.left !== null)" class="btn" type="button" @click="emit('order', CITY)">
         {{ war ? 'Renoncer et rentrer' : posting ? 'Quitter la garnison' : 'Rentrer à la cité' }}
       </button>
+      <button v-if="state.armies.length > 1" class="btn-quiet" type="button" @click="emit('group')">Choisir plusieurs armées</button>
     </div>
   </article>
 </template>
