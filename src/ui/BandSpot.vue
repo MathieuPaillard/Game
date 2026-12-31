@@ -47,12 +47,12 @@ export interface BandMark {
 </script>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
-import MapPicture from './MapPicture'
-import { bandFigures } from './monsterPictures'
+import MonsterFigure from './MonsterFigure.vue'
+import { bandFigures, MONSTER_FILMS } from './monsterPictures'
 import { formatShort } from './format'
 import type { Lod } from './maps'
 import type { Selection } from './world'
@@ -65,6 +65,16 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
 /** Où ses pieds touchent le socle. */
 const FEET = 24
 const figures = computed(() => bandFigures(props.band.group))
+/** De près, une bande dont tous les monstres ont leur film marche vraiment ; les autres avancent d'un pas balancé. */
+const animated = computed(() => props.lod === 'near' && figures.value.every((f) => MONSTER_FILMS[f.id]))
+/** Elle regarde à droite, sauf quand elle s'en va vers la gauche. */
+const leftward = ref(false)
+watch(
+  () => props.band.x,
+  (x, before) => {
+    if (Math.abs(x - before) > 0.5) leftward.value = x < before
+  },
+)
 /** Un gros monstre dépasse : sa vie et ses insignes montent, et s'écartent, avec lui. */
 const rise = computed(() => Math.min(0, ...figures.value.map((f) => FEET + f.y - f.size * f.picture.ground + 40)))
 const spread = computed(() => Math.max(0, ...figures.value.map((f) => Math.abs(f.x) + f.size * 0.32 - 26)))
@@ -84,9 +94,20 @@ const spread = computed(() => Math.max(0, ...figures.value.map((f) => Math.abs(f
     <g :class="{ 'far-scale steady': band.raid || lod === 'far' }">
       <ellipse class="spot-base band-base" rx="34" ry="13" cy="20" />
       <ellipse class="spot-ring" rx="44" ry="19" cy="20" />
-      <g class="walker" :class="{ walking: band.walking, hurry: band.hurry }">
+      <g class="walker" :class="{ walking: band.walking && !animated, hurry: band.hurry }">
         <g :key="`band-hit-${band.fight?.round ?? 0}`" :class="{ hit: (band.fight?.round ?? 0) > 0 }">
-          <MapPicture v-for="(f, i) in figures" :key="i" :picture="f.picture" :size="f.size" :x="f.x" :y="FEET + f.y" />
+          <g :transform="animated && leftward ? 'scale(-1 1)' : undefined">
+            <MonsterFigure
+              v-for="(f, i) in figures"
+              :key="i"
+              :figure="f"
+              :y="FEET"
+              :animated="animated"
+              :walking="band.walking"
+              :hurry="band.hurry"
+              :rank="i"
+            />
+          </g>
           <MapEmoji v-if="!figures.length" class="emoji" icon="❔" :size="44" />
         </g>
       </g>

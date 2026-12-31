@@ -11,7 +11,7 @@ La cité, les arbres, les montagnes, les camps de monstres, les bandes ennemies,
 
 Une bande se montre sous les traits de son premier monstre encore debout : un seul personnage par bande, tourné vers le joueur (`src/ui/monsterPictures.ts`, images dans `src/ui/images/bandes/`). Les scènes de combat prennent les mêmes images.
 
-Une armée du joueur est un groupe de quatre soldats autour de sa bannière, toujours le même ; un insigne dit ce qu'elle fait. Les troupes ont une image chacune (`src/ui/unitPictures.ts`, 160 pixels, sans ombre), pour la Caserne, la garnison et les combats.
+Une armée du joueur est un groupe de neuf soldats autour de sa bannière, toujours le même ; un insigne dit ce qu'elle fait. Les troupes ont une image chacune (`src/ui/unitPictures.ts`, 160 pixels, sans ombre), pour la Caserne, la garnison et les combats.
 
 Le sol se fait en deux couches :
 
@@ -129,7 +129,7 @@ Et pour les grandes recherches qui ouvrent ces rangs :
 
 ### Héros
 
-Les héros sont des figurines en pied, sur un socle de pierre (`src/ui/heroPictures.ts`, 384 pixels, sans ombre) : Ysolde d'abord, les autres gardent leur émoji en attendant.
+Les héros sont des figurines en pied, sur un socle de pierre (`src/ui/heroPictures.ts`, 384 pixels, sans ombre).
 
 | Fichier | Description |
 |---|---|

@@ -125,8 +125,7 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
 <template>
   <article class="plaque" :class="{ empty: locked, working: army }">
     <header class="plaque-head">
-      <img v-if="HERO_PICTURES[hero.id]" class="figure" :class="{ locked: !recruited }" :src="HERO_PICTURES[hero.id]" alt="" />
-      <span v-else class="plaque-icon" aria-hidden="true">{{ hero.icon }}</span>
+      <img class="figure" :class="{ locked: !recruited }" :src="HERO_PICTURES[hero.id]" alt="" />
       <div>
         <h3 class="plaque-name">{{ hero.name }}</h3>
         <p class="plaque-level">

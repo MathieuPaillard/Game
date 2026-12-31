@@ -45,7 +45,7 @@ export interface Picture {
 
 export const CASTLE: Picture = { href: chateau, ground: 0.78 }
 
-/** Une armée du joueur : quatre soldats autour de leur bannière. */
+/** Une armée du joueur : neuf soldats autour de leur bannière. */
 export const ARMY: Picture = { href: armee, ground: 0.78 }
 
 const PINES = [sapin1, sapin2, sapin3].map((href): Picture => ({ href, ground: 0.885 }))

@@ -9,6 +9,8 @@ import gobelin from './images/bandes/gobelin.webp'
 import golem from './images/bandes/golem.webp'
 import harpie from './images/bandes/harpie.webp'
 import liche from './images/bandes/liche.webp'
+import loupMarche from './images/bandes/loup-marche.webp'
+import loupRepos from './images/bandes/loup-repos.webp'
 import loup from './images/bandes/loup.webp'
 import mammouth from './images/bandes/mammouth.webp'
 import ours from './images/bandes/ours.webp'
@@ -46,8 +48,24 @@ export const MONSTER_PICTURES: Record<MonsterId, { picture: Picture; size: numbe
   demon: { picture: { href: demon, ground: 0.761 }, size: 128 },
 }
 
+/** Un mouvement en boucle : ses images, côte à côte dans un seul fichier, et la durée d'un tour. */
+export interface Film {
+  href: string
+  frames: number
+  seconds: number
+}
+
+/** Les monstres animés, vus de près : leur marche, et leur souffle sur place. Les autres ont leur image fixe. */
+export const MONSTER_FILMS: Partial<Record<MonsterId, { walk: Film; idle: Film }>> = {
+  wolf: {
+    walk: { href: loupMarche, frames: 8, seconds: 0.8 },
+    idle: { href: loupRepos, frames: 8, seconds: 2.8 },
+  },
+}
+
 /** Un monstre d'une bande, et sa place dans le groupe (en unités de la carte, autour du milieu de la bande). */
 export interface Figure {
+  id: MonsterId
   picture: Picture
   size: number
   x: number
@@ -62,7 +80,7 @@ const GROUP_SCALE = 0.84
  * siens se tient derrière eux ; sinon il marche devant.
  */
 export function bandFigures(group: MonsterId[]): Figure[] {
-  const [lead, ...others] = group.map((id) => MONSTER_PICTURES[id])
+  const [lead, ...others] = group.map((id) => ({ id, ...MONSTER_PICTURES[id] }))
   if (!lead) return []
   if (!others.length) return [{ ...lead, x: 0, y: 0 }]
   const big = others.every((other) => lead.size > other.size * 1.12)
