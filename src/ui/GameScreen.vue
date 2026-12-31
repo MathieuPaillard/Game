@@ -17,7 +17,6 @@ import {
   type UnitId,
 } from '../game/config'
 import {
-  armyBattle,
   checkOrder,
   checkPlan,
   currentQuest,
@@ -26,7 +25,6 @@ import {
   getBuilding,
   getNode,
   getRace,
-  maxArmies,
   netPerHour,
   questProgress,
   siegeOf,
@@ -51,6 +49,8 @@ import EventsPanel from './EventsPanel.vue'
 import GuildPanel from './GuildPanel.vue'
 import { guildWaiting, useGuild } from './guild'
 import GarrisonCard from './GarrisonCard.vue'
+import { groupOrders, groupPlans, heldBy, toggled, type Refusal } from './group'
+import GroupCard from './GroupCard.vue'
 import HeroPanel from './HeroPanel.vue'
 import HospitalCard from './HospitalCard.vue'
 import HudWorks from './HudWorks.vue'
@@ -81,7 +81,7 @@ import { getStructure, nearestBuildable } from '../game/territory'
 import type { Point } from './maps'
 import type { CitySelection, Panel } from './screen'
 import { incomingRaids, type Selection } from './world'
-import { of, playerName } from '../game/words'
+import { of, playerName, plural } from '../game/words'
 
 // L'écran de jeu, pensé pour le mode paysage : la carte (la cité, ou ses alentours) remplit l'écran.
 // Par-dessus : les ressources en haut, des boutons aux coins, et ce qui est en cours sur les côtés.
@@ -135,7 +135,7 @@ const emit = defineEmits<{
 }>()
 
 /** Les panneaux de ce qu'on touche aux alentours. */
-const WORLD_PANELS: Panel['kind'][] = ['target', 'army', 'neighbour', 'structure', 'place']
+const WORLD_PANELS: Panel['kind'][] = ['target', 'army', 'group', 'neighbour', 'structure', 'place']
 
 // --- Ce qu'on regarde : la cité ou ses alentours, et le panneau ouvert ---
 
@@ -147,6 +147,11 @@ const panel = computed<Panel | null>(() => {
   const current = opened.value
   if (!current) return null
   if (current.kind === 'army') return getArmy(props.state, current.id) ? current : null
+  if (current.kind === 'group') {
+    // Celles qui sont rentrées ou tombées quittent le groupe.
+    const ids = current.ids.filter((id) => getArmy(props.state, id))
+    return ids.length === current.ids.length ? current : ids.length ? { kind: 'group', ids } : null
+  }
   if (current.kind === 'neighbour') return props.neighbours.some((city) => city.id === current.id) ? current : null
   if (current.kind === 'structure') return props.structures.some((structure) => structure.id === current.id) ? current : null
   if (current.kind === 'target') {
@@ -168,6 +173,10 @@ const worldSelection = computed<Selection | null>(() => {
 const buildingId = computed(() => (panel.value?.kind === 'building' ? panel.value.id : null))
 const target = computed(() => (panel.value?.kind === 'target' ? panel.value.target : null))
 const selectedArmy = computed(() => (panel.value?.kind === 'army' ? getArmy(props.state, panel.value.id) : undefined))
+/** Les armées du groupe choisi (null : pas de groupe). */
+const group = computed(() => (panel.value?.kind === 'group' ? panel.value.ids : null))
+/** Toutes les armées choisies : une seule, ou celles du groupe. */
+const chosenArmies = computed(() => group.value ?? (selectedArmy.value ? [selectedArmy.value.id] : []))
 const neighbour = computed(() => {
   const current = panel.value
   return current?.kind === 'neighbour' ? props.neighbours.find((city) => city.id === current.id) : undefined
@@ -198,6 +207,7 @@ const PANEL_LABELS: Record<Panel['kind'], string> = {
   heroes: 'Héros',
   target: 'Aux alentours',
   army: 'Armée',
+  group: 'Groupe d’armées',
   neighbour: 'Cité voisine',
   structure: 'Territoire',
   place: 'Cet endroit',
@@ -278,7 +288,7 @@ function flash(text: string, good = false) {
 // On prépare le plan de marche de l'armée choisie : toucher la carte ajoute une étape, au lieu de lui donner un ordre.
 // Choisir autre chose, ou passer à la cité, l'arrête.
 const planning = ref(false)
-watch([() => selectedArmy.value?.id, view], () => (planning.value = false))
+watch([() => selectedArmy.value?.id, () => group.value !== null, view], () => (planning.value = false))
 watch(
   () => Boolean(selectedArmy.value?.war || selectedArmy.value?.post),
   (away) => {
@@ -306,24 +316,18 @@ function command(armyId: number, to: Target, forced = false) {
     return
   }
   open({ kind: 'army', id: armyId })
-  const melee = armyBattle(props.state, armyId)?.battle
-  const sameMelee = melee?.foes.some(
-    (foe) =>
-      (to.type === 'band' && foe.band === to.band) ||
-      (to.type === 'camp' && foe.camp === to.camp) ||
-      (to.type === 'place' && foe.foe.type === 'place' && foe.foe.place === to.place),
-  )
-  if (army.status === 'fighting' && !forced && !sameMelee) {
+  const held = forced ? null : heldBy(props.state, army, to)
+  if (held === 'battle') {
     flash('Ton armée se bat. Pour la dégager, touche « Battre en retraite ».')
     return
   }
   // Une armée en marche sur une autre cité (ou un poste) ne renonce que par son bouton, et une garnison ne se quitte que
   // par le sien : un toucher malheureux ne doit pas les arrêter.
-  if (army.war && !forced) {
+  if (held === 'war' && army.war) {
     flash(`Ton armée marche sur ${warGoalText(army.war)}. Pour la rappeler, touche « Renoncer et rentrer ».`)
     return
   }
-  if (army.post && !forced) {
+  if (held === 'post') {
     flash('Ton armée tient garnison. Pour la rappeler, touche « Quitter la garnison ».')
     return
   }
@@ -335,13 +339,81 @@ function command(armyId: number, to: Target, forced = false) {
   emit('order', armyId, to)
 }
 
+// --- Plusieurs armées à la fois ---
+
+/** Celles qui n'ont pas suivi le dernier ordre commun, et pourquoi : sa fiche le montre jusqu'au suivant. */
+const refusals = ref<Refusal[]>([])
+watch(
+  () => group.value !== null,
+  () => (refusals.value = []),
+)
+
+/** Un ordre pour tout le groupe (ou une étape de plus dans chaque plan) : celles qui le peuvent partent, on dit qui reste. */
+function commandGroup(ids: number[], to: Target) {
+  let sent: number
+  if (planning.value) {
+    const { plans, refused } = groupPlans(props.state, ids, to)
+    refusals.value = refused
+    sent = plans.length
+    for (const plan of plans) emit('plan', plan.army, plan.steps)
+  } else {
+    const { orders, refused } = groupOrders(props.state, ids, to)
+    refusals.value = refused
+    sent = orders.length
+    for (const order of orders) emit('order', order.army, order.target)
+  }
+  const [first, ...others] = refusals.value
+  // Tout le groupe suit : un refus d'avant, encore affiché, ne vaut plus.
+  if (!first) {
+    toast.value = null
+    return
+  }
+  const who = others.length ? `${refusals.value.length} armées ne suivent pas` : `${first.name} ne suit pas`
+  const why = refusals.value.every((one) => one.reason === first.reason) ? ` : ${first.reason}` : ''
+  flash(`${sent ? `${plural(sent, 'armée')} sur ${ids.length} : ordre reçu. ` : ''}${who}${why}.`)
+}
+
+/** Efface le plan de marche de chaque armée du groupe. */
+function clearPlans(ids: number[]) {
+  for (const id of ids) if (getArmy(props.state, id)?.plan.length) emit('plan', id, [])
+}
+
+/** Ajoute une armée au choix, ou l'en retire. La dernière partie, le groupe se ferme. */
+function addArmy(id: number) {
+  const ids = toggled(chosenArmies.value, id)
+  open(ids.length ? { kind: 'group', ids } : null)
+}
+
+/** « Toutes » : toutes les armées dehors, où qu'elles soient ; si elles le sont déjà, plus aucune. */
+function chooseAll() {
+  const ids = props.state.armies.map((army) => army.id)
+  open(ids.every((id) => chosenArmies.value.includes(id)) ? null : { kind: 'group', ids })
+}
+
+/** Une armée tirée du doigt : si elle est du groupe, il la suit tout entier. */
+function onDragged(armyId: number, to: Target) {
+  if (group.value?.includes(armyId)) commandGroup(group.value, to)
+  else command(armyId, to)
+}
+
 /** Un repère touché sur la carte des alentours. */
 function selectInWorld(selection: Selection) {
+  if (selection.kind === 'group') {
+    // Deux tapes rapides : toutes les armées à l'écran. S'il n'y en a qu'une, elle reste choisie seule.
+    const [only, ...others] = selection.ids
+    open(others.length ? selection : { kind: 'army', id: only })
+    if (!others.length) flash('Aucune autre armée libre à l’écran.')
+    return
+  }
+  if (group.value) {
+    if (selection.kind === 'army') return addArmy(selection.id)
+    if (selection.kind === 'target') return commandGroup(group.value, selection.target)
+  }
   const army = selectedArmy.value
   if (selection.kind === 'army') {
     // Toucher de nouveau l'armée choisie la lâche.
     open(army?.id === selection.id ? null : selection)
-  } else if (planning.value && army && selection.kind !== 'target') {
+  } else if (planning.value && selection.kind !== 'target') {
     // Attaquer un autre joueur ou une autre guilde passe par le serveur : ce n'est pas une étape possible.
     flash('Un plan de marche ne vise ni une cité, ni un poste de guilde.')
   } else if (selection.kind === 'neighbour' || selection.kind === 'structure' || selection.kind === 'place') {
@@ -362,6 +434,7 @@ function selectInWorld(selection: Selection) {
  * pour qui le peut.
  */
 function tapWorld(point: Point) {
+  if (group.value) return commandGroup(group.value, { type: 'point', x: Math.round(point.x), y: Math.round(point.y) })
   const army = selectedArmy.value
   if (army) {
     command(army.id, { type: 'point', x: Math.round(point.x), y: Math.round(point.y) })
@@ -643,7 +716,8 @@ onBeforeUnmount(() => {
             :guild="guildInfo?.id ?? null"
             @select="selectInWorld"
             @tap="tapWorld"
-            @command="command"
+            @command="onDragged"
+            @add="addArmy"
           />
         </KeepAlive>
 
@@ -703,15 +777,22 @@ onBeforeUnmount(() => {
 
           <!-- En haut à droite, aux alentours : tes armées -->
           <div v-if="view === 'world'" class="hud-right">
-            <p class="hud-chip static">Armées dehors : {{ state.armies.length }} / {{ maxArmies(state) }}</p>
-            <ArmyChips :state="state" :selected="selectedArmy?.id ?? null" @select="(id) => selectInWorld({ kind: 'army', id })" />
+            <ArmyChips
+              :class="{ grouped: group }"
+              :state="state"
+              :selected="chosenArmies"
+              @select="(id) => selectInWorld({ kind: 'army', id })"
+              @add="addArmy"
+              @all="chooseAll"
+            />
           </div>
 
           <!-- Les messages : connexion perdue, ordre refusé -->
           <div class="hud-toasts">
             <NoticeBar :notice="notice" :offline="offline" @dismiss="emit('dismissNotice')" />
-            <p v-if="planning && selectedArmy && !toast" class="toast good plan-toast" role="status">
-              <span>Plan ({{ selectedArmy.plan.length }}/{{ PLAN_MAX_STEPS }}) : touche tes cibles</span>
+            <p v-if="planning && chosenArmies.length && !toast" class="toast good plan-toast" role="status">
+              <span v-if="selectedArmy">Plan ({{ selectedArmy.plan.length }}/{{ PLAN_MAX_STEPS }}) : touche tes cibles</span>
+              <span v-else>Plan de {{ plural(chosenArmies.length, 'armée') }} : touche tes cibles</span>
               <button class="btn btn-small" type="button" @click="planning = false">Terminé</button>
             </p>
             <p v-if="toast" class="toast" :class="{ good: toast.good }" role="status">{{ toast.text }}</p>
@@ -902,6 +983,20 @@ onBeforeUnmount(() => {
           @order="(to) => command(selectedArmy!.id, to, true)"
           @planning="(on) => (planning = on)"
           @plan="(steps) => sendPlan(selectedArmy!.id, steps)"
+          @group="open({ kind: 'group', ids: [selectedArmy!.id] })"
+        />
+
+        <GroupCard
+          v-else-if="group"
+          :state="state"
+          :ids="group"
+          :planning="planning"
+          :refusals="refusals"
+          @order="(to) => commandGroup(group!, to)"
+          @planning="(on) => (planning = on)"
+          @clear="clearPlans(group!)"
+          @toggle="addArmy"
+          @show="(id) => open({ kind: 'army', id })"
         />
 
         <template v-else-if="panel.kind === 'quest'">

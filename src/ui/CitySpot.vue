@@ -34,7 +34,7 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
     class="spot city"
     :class="{ selected: ordered }"
     :transform="`translate(${place.x} ${place.y})`"
-    :aria-label="armySelected ? `${name} : y faire rentrer ton armée` : `${name} : entrer dans la cité`"
+    :aria-label="armySelected ? `${name} : y faire rentrer ce que tu as choisi` : `${name} : entrer dans la cité`"
     :data-target="JSON.stringify(CITY_TARGET)"
     @press="emit('select', { kind: 'target', target: CITY_TARGET })"
   >

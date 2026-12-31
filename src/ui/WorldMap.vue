@@ -157,6 +157,8 @@ const emit = defineEmits<{
   tap: [point: Point]
   /** Une armée tirée du doigt jusqu'à une cible ou un endroit. */
   command: [army: number, target: Target]
+  /** Une armée à ajouter au choix, ou à en retirer (Ctrl ou Maj et un clic). */
+  add: [army: number]
 }>()
 
 /** La place de la cité, sur la carte. */
@@ -355,8 +357,13 @@ function marchLeft(war: Pick<WarMarch, 'route' | 'departAt' | 'arriveAt'>): stri
 
 // Ce qu'on vient de choisir vient au milieu de la carte (une fois le panneau ouvert à côté), y compris
 // quand la carte s'affiche pour la première fois avec un choix déjà fait.
-function focus(selection: Selection | null) {
+function focus(selection: Selection | null, before?: Selection | null) {
   if (!selection) return
+  if (selection.kind === 'group') {
+    // Un groupe : toutes ses armées à la fois. Quand il change, la carte ne bouge plus sous le doigt.
+    if (before?.kind !== 'group') viewport.value?.fit(selectedArmies.value.map(armyPosition))
+    return
+  }
   const point =
     selection.kind === 'army'
       ? (() => {
@@ -372,7 +379,11 @@ function focus(selection: Selection | null) {
             : targetPosition(props.state, selection.target, props.now)
   if (point) viewport.value?.centerOn(point)
 }
-watch(() => props.selection, focus, { flush: 'post' })
+watch(
+  () => props.selection,
+  (selection, before) => focus(selection, before),
+  { flush: 'post' },
+)
 // La cité a changé de place (une téléportation) : la carte la suit.
 watch(
   () => `${props.state.city.x},${props.state.city.y}`,
@@ -381,12 +392,16 @@ watch(
 )
 onMounted(() => focus(props.selection))
 
-const selectedArmy = computed(() => (props.selection?.kind === 'army' ? getArmy(props.state, props.selection.id) : undefined))
+/** Les armées choisies : une seule, ou celles d'un groupe. */
+const selectedArmies = computed(() => {
+  const selection = props.selection
+  const ids = selection?.kind === 'army' ? [selection.id] : selection?.kind === 'group' ? selection.ids : []
+  return ids.flatMap((id) => getArmy(props.state, id) ?? [])
+})
 const isSelectedTarget = (target: Target) => props.selection?.kind === 'target' && sameTarget(props.selection.target, target)
-/** La cible que vise l'armée choisie : elle ressort sur la carte. */
+/** La cible que vise une armée choisie : elle ressort sur la carte. */
 function isOrdered(target: Target): boolean {
-  const order = selectedArmy.value?.order
-  return order !== null && order !== undefined && sameTarget(order, target)
+  return selectedArmies.value.some((army) => army.order !== null && sameTarget(army.order, target))
 }
 
 // --- Tirer une armée du doigt (ou à la souris) jusqu'à sa destination ---
@@ -396,11 +411,14 @@ const aim = ref<{ id: number; to: Point } | null>(null)
 let drag: { id: number; x: number; y: number; moved: boolean } | null = null
 // Juste après avoir relâché une armée, le « clic » qui suit ne compte pas comme un toucher.
 let justDragged = false
+/** Où le doigt vient de se poser sur une armée, et si Ctrl ou Maj était tenu (null : on la choisit au clavier). */
+let press: { x: number; y: number; add: boolean } | null = null
 
 function onArmyPointerDown(id: number, e: PointerEvent) {
   if (e.pointerType === 'mouse' && e.button !== 0) return
   // La carte ne doit pas glisser : c'est l'armée qu'on tire.
   e.stopPropagation()
+  press = { x: e.clientX, y: e.clientY, add: e.ctrlKey || e.metaKey || e.shiftKey }
   drag = { id, x: e.clientX, y: e.clientY, moved: false }
   window.addEventListener('pointermove', onDragMove)
   window.addEventListener('pointerup', onDragEnd)
@@ -443,67 +461,128 @@ function onTap(point: Point) {
 }
 
 function select(selection: Selection) {
-  if (!justDragged) emit('select', selection)
+  const from = press
+  press = null
+  if (justDragged) return
+  if (selection.kind === 'army' && from) {
+    if (from.add) return emit('add', selection.id)
+    if (props.state.armies.length > 1) awaitSecondTap(selection.id, from)
+  }
+  emit('select', selection)
 }
 
-// --- Le chemin dessiné : celui de l'armée tirée, de l'armée choisie, ou vers la cible choisie ---
+// --- Deux tapes rapides sur une armée : toutes celles qu'on voit à l'écran ---
+//
+// La première tape la choisit aussitôt, sans attendre de savoir si une seconde vient. Mais sa fiche s'ouvre et la carte
+// se recentre : la seconde tape, au même endroit de l'écran, tomberait sur le sol (l'armée y partirait) ou sur un bouton
+// de la fiche. On l'attrape donc sur toute la fenêtre, avant tout le monde, d'après sa place à l'écran.
 
-const route = computed<{ from: Point; to: Point; target: Target | null } | null>(() => {
-  if (aim.value) {
-    const army = getArmy(props.state, aim.value.id)
-    return army ? { from: army.position, to: aim.value.to, target: null } : null
+const DOUBLE_TAP_MS = 400
+/** L'écart permis entre les deux tapes, en pixels : un doigt ne retombe jamais tout à fait au même endroit. */
+const DOUBLE_TAP_REACH = 30
+let forgetTap: (() => void) | null = null
+
+function awaitSecondTap(id: number, at: { x: number; y: number }) {
+  forgetTap?.()
+  // Ce que le joueur voit au moment où il tape. Une armée en guerre ou en garnison n'obéirait pas : on ne la prend pas.
+  const area = viewport.value?.visible()
+  const seen = props.state.armies.filter((army) => {
+    if (army.id === id) return true
+    const place = armyPosition(army)
+    return !army.war && !army.post && area !== undefined && inArea(area, place.x, place.y)
+  })
+  const ids = seen.map((army) => army.id)
+  const near = (e: MouseEvent) => Math.hypot(e.clientX - at.x, e.clientY - at.y) <= DOUBLE_TAP_REACH
+  // À la souris, un double clic sur la fiche y choisirait un mot.
+  const onMouseDown = (e: MouseEvent) => near(e) && e.preventDefault()
+  const onClick = (e: MouseEvent) => {
+    forgetTap?.()
+    if (!near(e) || justDragged) return
+    e.stopPropagation()
+    e.preventDefault()
+    press = null
+    emit('select', { kind: 'group', ids })
   }
+  // Posés pendant la première tape, déjà passée par la fenêtre, ils n'entendront que la seconde, si rapide soit-elle.
+  window.addEventListener('mousedown', onMouseDown, true)
+  window.addEventListener('click', onClick, true)
+  const end = window.setTimeout(() => forgetTap?.(), DOUBLE_TAP_MS)
+  forgetTap = () => {
+    window.clearTimeout(end)
+    window.removeEventListener('mousedown', onMouseDown, true)
+    window.removeEventListener('click', onClick, true)
+    forgetTap = null
+  }
+}
+
+onBeforeUnmount(() => forgetTap?.())
+
+// --- Les chemins dessinés : ceux des armées tirées, des armées choisies, ou celui vers la cible choisie ---
+
+/** Les armées qu'on tire : celle qui est sous le doigt, et tout son groupe si elle en est. */
+const aimed = computed(() => {
+  const id = aim.value?.id
+  if (id === undefined) return []
+  const group = props.selection?.kind === 'group' && props.selection.ids.includes(id)
+  return props.state.armies.filter((army) => army.id === id || (group && selectedArmies.value.includes(army)))
+})
+
+const routes = computed<{ key: number; from: Point; to: Point; target: Target | null }[]>(() => {
+  const at = aim.value
+  if (at) return aimed.value.map((army) => ({ key: army.id, from: army.position, to: at.to, target: null }))
   const selection = props.selection
-  if (!selection || selection.kind === 'neighbour' || selection.kind === 'structure' || selection.kind === 'place') return null
-  if (selection.kind === 'army') {
-    const army = selectedArmy.value
-    // Une armée en marche sur une autre cité suit le chemin choisi à son départ (warPaths).
-    if (!army?.order || army.status !== 'marching' || army.war) return null
-    const to = targetPosition(props.state, army.order, props.now)
-    return to ? { from: army.position, to, target: army.order } : null
+  if (selection?.kind === 'target') {
+    const to = targetPosition(props.state, selection.target, props.now)
+    return to ? [{ key: 0, from: city.value, to, target: selection.target }] : []
   }
-  const to = targetPosition(props.state, selection.target, props.now)
-  return to ? { from: city.value, to, target: selection.target } : null
+  return selectedArmies.value.flatMap((army) => {
+    // Une armée en marche sur une autre cité suit le chemin choisi à son départ (warPaths).
+    if (!army.order || army.status !== 'marching' || army.war) return []
+    const to = targetPosition(props.state, army.order, props.now)
+    return to ? [{ key: army.id, from: army.position, to, target: army.order }] : []
+  })
 })
 
-// Le chemin suivi, montagnes contournées ; tout droit en rouge quand aucun chemin n'y mène.
-const routeLine = computed(() => {
-  const path = route.value
-  if (!path) return null
-  const points = routeBetween(props.state, path.from, path.to)
-  return { points: (points ?? [path.from, path.to]).map((p) => `${p.x},${p.y}`).join(' '), blocked: points === null }
-})
+// Les chemins suivis, montagnes contournées ; tout droit en rouge quand aucun chemin n'y mène.
+const routeLines = computed(() =>
+  routes.value.map((path) => {
+    const points = routeBetween(props.state, path.from, path.to)
+    return { key: path.key, points: (points ?? [path.from, path.to]).map((p) => `${p.x},${p.y}`).join(' '), blocked: points === null }
+  }),
+)
 
-// Le plan de marche de l'armée choisie : son chemin d'étape en étape (en rouge là où rien ne mène pour l'instant), et le
-// numéro de chacune, comme dans sa fiche. Une cible disparue sera sautée : elle n'est pas dessinée.
+// Le plan de marche des armées choisies : leur chemin d'étape en étape (en rouge là où rien ne mène pour l'instant), et le
+// numéro de chacune, comme dans leur fiche. Une cible disparue sera sautée : elle n'est pas dessinée.
 const planSteps = computed(() => {
-  const army = selectedArmy.value
-  if (!army?.plan.length || aim.value) return []
-  const first = army.order && targetPosition(props.state, army.order, props.now)
-  let from = first ?? army.position
-  return army.plan.flatMap((step, i) => {
-    const to = targetPosition(props.state, step, props.now)
-    if (!to) return []
-    const path = routeBetween(props.state, from, to)
-    const points = (path ?? [from, to]).map((p) => `${p.x},${p.y}`).join(' ')
-    from = to
-    return [{ key: i, number: i + (army.order ? 2 : 1), x: to.x, y: to.y, points, blocked: path === null, spot: step.type === 'point' }]
+  if (aim.value) return []
+  return selectedArmies.value.flatMap((army) => {
+    const first = army.order && targetPosition(props.state, army.order, props.now)
+    let from = first ?? army.position
+    return army.plan.flatMap((step, i) => {
+      const to = targetPosition(props.state, step, props.now)
+      if (!to) return []
+      const path = routeBetween(props.state, from, to)
+      const points = (path ?? [from, to]).map((p) => `${p.x},${p.y}`).join(' ')
+      from = to
+      const number = i + (army.order ? 2 : 1)
+      return [{ key: `${army.id}-${i}`, number, x: to.x, y: to.y, points, blocked: path === null, spot: step.type === 'point' }]
+    })
   })
 })
 
 // Le but d'une marche vers un simple endroit de la carte : un repère doré.
-const goal = computed(() => {
-  if (aim.value) return aim.value.to
-  const target = route.value?.target
-  return target?.type === 'point' ? { x: target.x, y: target.y } : null
+const goals = computed(() => {
+  if (aim.value) return [{ key: 0, ...aim.value.to }]
+  return routes.value.flatMap(({ key, target }) => (target?.type === 'point' ? [{ key, x: target.x, y: target.y }] : []))
 })
 
-// Les bandes qui patrouillent près de ce chemin : l'armée risque d'y être attaquée.
-const dangers = computed(() => {
-  const path = route.value
-  if (!path) return new Set<number>()
-  return new Set(bandsNearPath(props.state, path.from, path.to, path.target ?? undefined).map((band) => band.id))
-})
+// Les bandes qui patrouillent près de ces chemins : une armée risque d'y être attaquée.
+const dangers = computed(
+  () =>
+    new Set(
+      routes.value.flatMap((path) => bandsNearPath(props.state, path.from, path.to, path.target ?? undefined).map((band) => band.id)),
+    ),
+)
 
 const camps = computed<CampMark[]>(() =>
   (lod.value === 'far' ? [] : props.state.camps.filter((camp) => shown(camp.position.x, camp.position.y) && explored(camp.position))).map(
@@ -770,8 +849,8 @@ const armies = computed<ArmyMark[]>(() =>
       icon: army.war ? '⚔️' : army.post ? '🛡️' : STATUS_ICONS[army.status],
       hero: army.hero === null ? null : getHeroDef(army.hero),
       size: armySize(army.troops),
-      selected: props.selection?.kind === 'army' && props.selection.id === army.id,
-      dragged: aim.value?.id === army.id,
+      selected: selectedArmies.value.includes(army),
+      dragged: aimed.value.includes(army),
       status: army.status,
       fight: fighting ? fightFx(fighting.battle, fighting.ally) : null,
       // Attaquée d'au moins trois côtés : son attaque baisse.
@@ -1079,7 +1158,13 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
       </template>
 
       <!-- Le chemin : de l'armée vers son but, ou de la cité vers la cible choisie -->
-      <polyline v-if="routeLine" :points="routeLine.points" class="route" :class="{ aiming: aim, blocked: routeLine.blocked }" />
+      <polyline
+        v-for="line in routeLines"
+        :key="`route-${line.key}`"
+        :points="line.points"
+        class="route"
+        :class="{ aiming: aim, blocked: line.blocked }"
+      />
       <polyline
         v-for="step in planSteps"
         :key="`plan-path-${step.key}`"
@@ -1087,7 +1172,7 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
         class="route planned"
         :class="{ blocked: step.blocked }"
       />
-      <g v-if="goal" :transform="`translate(${goal.x} ${goal.y})`" class="goal" aria-hidden="true">
+      <g v-for="goal in goals" :key="`goal-${goal.key}`" :transform="`translate(${goal.x} ${goal.y})`" class="goal" aria-hidden="true">
         <circle r="14" class="plan-mark" />
         <circle r="4" class="plan-dot" />
       </g>
@@ -1097,7 +1182,7 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
         :place="city"
         :name="cityName"
         :ordered="isOrdered(CITY_TARGET)"
-        :army-selected="selectedArmy !== undefined"
+        :army-selected="selectedArmies.length > 0"
         :fight="cityFight"
         @select="select"
       />

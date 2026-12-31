@@ -9,7 +9,7 @@ function nextMapId(): string {
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import type { Area, Point } from './maps'
+import { boundsOf, type Area, type Point } from './maps'
 
 // Une carte qui remplit tout son cadre. On la fait glisser (doigt ou souris) et on la zoome
 // (molette, pincement ou boutons). Le dessin lui-même est fourni par le composant parent, en
@@ -84,6 +84,28 @@ function centerOn(point: Point) {
   view.y = box.height / 2 - point.y * view.scale
   clamp()
   show()
+}
+
+/** Ce qu'on laisse libre autour des points que montre `fit`, en pixels : les boutons et les étiquettes y sont posés. */
+const FIT_MARGIN = 90
+
+/** Montre tous ces points à la fois : on dézoome s'il le faut, jamais l'inverse. */
+function fit(points: Point[]) {
+  if (!points.length) return
+  const { left, top, right, bottom } = boundsOf(points)
+  if (framed.value) {
+    measure()
+    const room = (size: number, length: number) => Math.max(size - 2 * FIT_MARGIN, size / 3) / Math.max(length, 1)
+    view.scale = Math.min(view.scale, room(box.width, right - left), room(box.height, bottom - top))
+  }
+  centerOn({ x: (left + right) / 2, y: (top + bottom) / 2 })
+}
+
+/** La partie du monde que montre l'écran en ce moment. */
+function visible(): Area {
+  const left = -view.x / view.scale
+  const top = -view.y / view.scale
+  return { left, top, right: left + box.width / view.scale, bottom: top + box.height / view.scale }
 }
 
 /** Zoome en gardant immobile le point de l'écran (px, py). */
@@ -380,7 +402,7 @@ const area = computed<Area | null>((previous) => {
 })
 watch(area, (shown) => shown && emit('area', shown))
 
-defineExpose({ centerOn, toWorld })
+defineExpose({ centerOn, fit, visible, toWorld })
 </script>
 
 <template>
