@@ -1,50 +1,40 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { MANA_MAX, MANA_PER_ROUND, MANA_REFILL_SECONDS, RESOURCE_IDS, STAFF_ATTACK, UNITS, type LineId, type UnitId } from '../game/config'
-import {
-  checkTraining,
-  getRace,
-  getUnit,
-  lineTraining,
-  maxTrainingBatch,
-  rankNumeral,
-  rankOpen,
-  trainingCost,
-  trainingDuration,
-  type GameState,
-} from '../game/rules'
+import { MANA_MAX, MANA_PER_ROUND, MANA_REFILL_SECONDS, STAFF_ATTACK, UNITS, type LineId } from '../game/config'
+import { checkTraining, getRace, getUnit, lineTraining, maxTrainingBatch, rankNumeral, rankOpen, type GameState } from '../game/rules'
 import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
-import { formatAmount, formatDuration } from './format'
+import { formatAmount, formatClock, formatDuration } from './format'
 import { castRhythm, restingMana, tired } from './mana'
 import { statLines } from './stats'
-import CostList from './CostList.vue'
+import { affordable } from './training'
 
-// Une troupe de la Caserne, avec ses rangs : on choisit lequel entraîner, et combien (des raccourcis, une réglette).
-// Son coût et le bouton « Entraîner » sont dans la barre d'action, collée en bas du panneau.
+// Une troupe de la Caserne, sur une ligne : son nom, qui ouvre ses détails (ses rangs, ses caractéristiques), puis
+// son curseur, le temps qu'il reste à son entraînement, ou ce qui manque pour l'entraîner.
 const props = defineProps<{ line: LineId; state: GameState; now: number }>()
-const emit = defineEmits<{ train: [unit: UnitId, count: number] }>()
+/** Combien en entraîner, et le rang choisi : la liste les garde, pour lancer toutes les troupes d'un seul bouton. */
+const count = defineModel<number>('count', { required: true })
+const rank = defineModel<number>('rank', { required: true })
 
 const ranks = computed(() => UNITS.filter((unit) => unit.line === props.line))
 /** Un rang qu'on peut entraîner : ouvert par sa grande recherche, et à la portée de la Caserne. */
-const trainable = (rank: number) => {
-  const unit = ranks.value[rank - 1]
-  return rankOpen(props.state, rank) && props.state.levels.barracks >= unit.barracksLevel
-}
+const trainable = (rank: number) => rankOpen(props.state, rank) && props.state.levels.barracks >= ranks.value[rank - 1].barracksLevel
 /** Le rang le plus haut qu'on peut entraîner. */
 const best = computed(() => Math.max(1, ...ranks.value.filter((unit) => trainable(unit.rank)).map((unit) => unit.rank)))
 /** Les rangs montrés : ceux qu'on peut entraîner, et le suivant, pour donner envie (rien de plus tant que le rang I attend la Caserne). */
 const shown = computed(() => ranks.value.filter((unit) => unit.rank <= (trainable(1) ? best.value + 1 : 1)))
 
-// Par défaut, le meilleur rang ; quand un nouveau rang s'ouvre, on le choisit.
-const chosen = ref(best.value)
-watch(best, (rank) => (chosen.value = rank))
-const unit = computed(() => ranks.value[chosen.value - 1])
-
-const count = ref(10)
-// Tant que le champ est vide ou faux, on affiche le coût de zéro troupe.
-const amount = computed(() => (Number.isInteger(count.value) && count.value > 0 ? count.value : 0))
-const locked = computed(() => !trainable(unit.value.rank))
+const open = ref(false)
+// Le rang que montrent les détails : on peut regarder un rang encore fermé, sans changer celui qu'on entraîne.
+const viewed = ref(rank.value)
+watch([rank, open], () => (viewed.value = rank.value))
+function choose(chosen: number) {
+  if (trainable(chosen)) rank.value = chosen
+  viewed.value = chosen
+}
+/** La troupe des détails, et celle qu'on entraîne. */
+const unit = computed(() => ranks.value[viewed.value - 1])
+const trained = computed(() => ranks.value[rank.value - 1])
 
 // L'entraînement en cours pour cette troupe, quel que soit son rang.
 const training = computed(() => lineTraining(props.state, props.line) ?? null)
@@ -54,21 +44,11 @@ const progress = computed(() => {
   return Math.min(1, Math.max(0, (props.now - t.startedAt) / (t.endsAt - t.startedAt)))
 })
 
-const check = computed(() => checkTraining(props.state, unit.value.id, count.value))
-const reason = computed(() => (check.value.ok ? null : check.value.reason))
-const cost = computed(() => trainingCost(unit.value, amount.value))
-const duration = computed(() => trainingDuration(props.state, unit.value, amount.value))
+/** Pourquoi on ne peut pas en entraîner une seule : la Caserne trop petite, ou les réserves vides. */
+const check = computed(() => checkTraining(props.state, trained.value.id, 1))
+const max = computed(() => affordable(trained.value, props.state.resources, maxTrainingBatch(props.state)))
 /** Les troupes de tous les rangs dans la cité. */
 const atHome = computed(() => ranks.value.reduce((sum, rank) => sum + props.state.troops[rank.id], 0))
-
-/** Le plus grand nombre qu'on peut entraîner d'un coup : la limite de la Caserne, et ce que les réserves paient. */
-const most = computed(() => {
-  const one = trainingCost(unit.value, 1)
-  const affordable = RESOURCE_IDS.filter((id) => (one[id] ?? 0) > 0).map((id) => Math.floor(props.state.resources[id] / (one[id] ?? 1)))
-  return Math.max(1, Math.min(maxTrainingBatch(props.state), ...affordable))
-})
-/** Les raccourcis : 10, 25 et 50 quand la Caserne le permet, et le plus possible. */
-const shortcuts = computed(() => [10, 25, 50].filter((n) => n < most.value))
 
 // Un lanceur de sorts : son sort, son rythme, et le mana de ceux de la cité qui ne l'ont pas tout retrouvé.
 const staffPercent = Math.round(STAFF_ATTACK * 100)
@@ -86,43 +66,60 @@ const homeMana = computed(() =>
 </script>
 
 <template>
-  <article class="plaque" :class="{ empty: locked, working: training }">
-    <header class="unit-head">
-      <h3 class="unit-name">
-        <span aria-hidden="true">{{ unit.icon }}</span> {{ unit.name }}
-      </h3>
+  <li class="troop" :class="{ open }">
+    <div class="troop-row">
+      <button type="button" class="who" :aria-expanded="open" :aria-controls="`unit-${line}`" @click="open = !open">
+        <span class="who-icon" aria-hidden="true">{{ trained.icon }}</span>
+        <span class="who-text">
+          <span class="who-name">{{ trained.name }}</span>
+          <span class="who-count">
+            {{ formatAmount(atHome) }} ici<template v-if="trained.rank > 1"> · {{ rankNumeral(trained.rank) }}</template>
+            <span class="sr-only">, voir ses détails</span>
+          </span>
+        </span>
+      </button>
+
+      <div v-if="training" class="works busy">
+        <div class="progress"><span class="progress-fill" :style="{ width: `${progress * 100}%` }"></span></div>
+        <p class="works-label">+{{ formatAmount(training.count) }} · ⏱ {{ formatClock(training.endsAt - now) }}</p>
+      </div>
+      <p v-else-if="!check.ok" class="closed"><span aria-hidden="true">🔒</span> {{ check.reason }}</p>
+      <CountPicker v-else :id="`train-${line}`" v-model="count" class="count" :max="max" :label="`${trained.name} à entraîner`" />
+    </div>
+
+    <div v-if="open" :id="`unit-${line}`" class="more">
       <ul v-if="shown.length > 1" class="chips ranks" aria-label="Rang">
-        <li v-for="rank in shown" :key="rank.id">
+        <li v-for="one in shown" :key="one.id">
           <button
             type="button"
             class="chip"
-            :class="{ closed: !trainable(rank.rank) }"
-            :aria-pressed="chosen === rank.rank"
-            :title="rank.name"
-            @click="chosen = rank.rank"
+            :class="{ closed: !trainable(one.rank) }"
+            :aria-pressed="viewed === one.rank"
+            :title="one.name"
+            @click="choose(one.rank)"
           >
-            {{ rankNumeral(rank.rank) }}
-            <span v-if="!trainable(rank.rank)" aria-hidden="true">🔒</span>
-            <span v-else-if="state.troops[rank.id] > 0" class="chip-tag">{{ state.troops[rank.id] }}</span>
+            {{ rankNumeral(one.rank) }}
+            <span v-if="!trainable(one.rank)" aria-hidden="true">🔒</span>
+            <span v-else-if="state.troops[one.id] > 0" class="chip-tag">{{ state.troops[one.id] }}</span>
           </button>
         </li>
       </ul>
-    </header>
-
-    <!-- L'essentiel sur une ligne ; le reste se déplie -->
-    <p class="summary">
-      <template v-if="unit.heal"
-        >soigne <strong>{{ unit.heal }}</strong> par sort ·
-      </template>
-      attaque <strong>{{ unit.attack }}</strong> · vie <strong>{{ unit.health }}</strong> · forts contre les
-      <strong>{{ getUnit(unit.strongAgainst).name }}</strong> · mangent {{ unit.upkeepPerHour }} <span aria-hidden="true">🌾</span
-      ><span class="sr-only">de nourriture</span>/h
-    </p>
-    <p v-if="unit.race" class="race-unit">
-      Troupe propre aux {{ getRace(unit.race).name }} · se bat comme les {{ getUnit(unit.family).name }}
-    </p>
-    <details class="more">
-      <summary>Rang {{ rankNumeral(unit.rank) }} · ses caractéristiques</summary>
+      <p v-if="unit.id !== trained.id" class="muted">
+        <strong>{{ unit.name }}</strong> : Caserne niveau {{ unit.barracksLevel }}, après la grande recherche du rang
+        {{ rankNumeral(unit.rank) }}.
+      </p>
+      <!-- Le rang regardé : l'essentiel, puis ses caractéristiques -->
+      <p class="summary">
+        <template v-if="unit.heal"
+          >soigne <strong>{{ unit.heal }}</strong> par sort ·
+        </template>
+        attaque <strong>{{ unit.attack }}</strong> · vie <strong>{{ unit.health }}</strong> · forts contre les
+        <strong>{{ getUnit(unit.strongAgainst).name }}</strong> · mangent {{ unit.upkeepPerHour }} <span aria-hidden="true">🌾</span
+        ><span class="sr-only">de nourriture</span>/h
+      </p>
+      <p v-if="unit.race" class="race-unit">
+        Troupe propre aux {{ getRace(unit.race).name }} · se bat comme les {{ getUnit(unit.family).name }}
+      </p>
       <p class="muted">{{ unit.description }}</p>
       <p class="muted">
         {{ state.troops[unit.id] }} dans la cité<template v-if="atHome > state.troops[unit.id]"> (tous rangs : {{ atHome }})</template
@@ -145,46 +142,93 @@ const homeMana = computed(() =>
         il récupère {{ MANA_PER_ROUND }} de mana par manche. Hors combat, il retrouve tout son mana en {{ refill }} : deux batailles
         d’affilée l’épuisent.
       </p>
-    </details>
-    <ManaList v-if="homeMana.length" :casters="homeMana" label="Mana de ceux de la cité" />
-
-    <!-- Combien en entraîner : des raccourcis, la réglette et la case -->
-    <template v-if="!training">
-      <ul class="chips counts" aria-label="Combien en entraîner">
-        <li v-for="n in shortcuts" :key="n">
-          <button type="button" class="chip" :aria-pressed="count === n" @click="count = n">{{ n }}</button>
-        </li>
-        <li>
-          <button type="button" class="chip" :aria-pressed="count === most" @click="count = most">Max {{ most }}</button>
-        </li>
-      </ul>
-      <CountPicker :id="`train-${line}`" v-model="count" :min="1" :max="maxTrainingBatch(state)" :label="`${unit.name} à entraîner`" />
-    </template>
-
-    <!-- L'entraînement en cours, ou son coût et son bouton, collés en bas du panneau -->
-    <div class="action-bar">
-      <div v-if="training" class="works" role="status">
-        <div class="progress"><span class="progress-fill" :style="{ width: `${progress * 100}%` }"></span></div>
-        <p class="works-label">
-          {{ training.count }} {{ getUnit(training.unit).name }} en entraînement · {{ formatDuration(training.endsAt - now) }}
-        </p>
-      </div>
-
-      <template v-else>
-        <div class="action-info">
-          <CostList :cost="cost" :reserves="state.resources" :duration="duration" />
-          <p v-if="reason" class="reason">{{ reason }}</p>
-          <p v-else class="reason">après : {{ formatAmount(atHome + amount) }} ici</p>
-        </div>
-        <button class="btn" type="button" :disabled="!check.ok" @click="emit('train', unit.id, count)">
-          Entraîner {{ amount > 0 ? formatAmount(amount) : '' }}
-        </button>
-      </template>
+      <ManaList v-if="homeMana.length" :casters="homeMana" label="Mana de ceux de la cité" />
     </div>
-  </article>
+  </li>
 </template>
 
 <style scoped>
+.troop {
+  border-bottom: 1px solid var(--seam);
+}
+
+.troop:last-child {
+  border-bottom: 0;
+}
+
+.troop-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+}
+
+/* Le nom de la troupe : toutes ont la même largeur, pour que les curseurs s'alignent les uns sous les autres. */
+.who {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: 7.2rem;
+  min-height: var(--touch);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--parchment);
+  font: 700 0.85rem/1.15 var(--font-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.who-icon {
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.who-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.who-count {
+  color: var(--faded);
+  font-size: 0.75rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.who-count::after {
+  content: ' ▸';
+}
+
+.open .who-count::after {
+  content: ' ▾';
+}
+
+.count,
+.busy,
+.closed {
+  flex: 1;
+  min-width: 0;
+}
+
+.count {
+  gap: 0.45rem;
+}
+
+.closed {
+  color: var(--faded);
+  font-size: 0.85rem;
+}
+
+.more {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.2rem 0 0.7rem;
+}
+
 .race-unit {
   color: var(--gilt);
   font-weight: 700;
@@ -195,37 +239,8 @@ const homeMana = computed(() =>
   color: var(--mana);
 }
 
-.unit-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.4rem 0.8rem;
-}
-
-.unit-name {
-  font: 700 1.3rem/1.1 var(--font-display);
-}
-
 .summary strong {
   color: var(--parchment);
-}
-
-.more summary {
-  cursor: pointer;
-  color: var(--faded);
-  font-weight: 700;
-}
-
-.more[open] {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-}
-
-.counts .chip {
-  min-width: 3rem;
-  justify-content: center;
 }
 
 .stats {
