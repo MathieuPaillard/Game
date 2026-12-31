@@ -878,6 +878,7 @@ const armies = computed<ArmyMark[]>(() =>
       selected: selectedArmies.value.includes(army),
       dragged: aimed.value.includes(army),
       status: army.status,
+      walking: army.status === 'marching' && !inGarrison(army, props.now),
       fight: fighting ? fightFx(fighting.battle, fighting.ally) : null,
       // Attaquée d'au moins trois côtés : son attaque baisse.
       surrounded: fighting ? encircled(fighting.battle, fighting.ally.ref) : false,
@@ -1309,7 +1310,14 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
       </g>
 
       <!-- Tes armées : on les touche pour les choisir, ou on les tire jusqu'à leur destination -->
-      <ArmySpot v-for="army in armies" :key="army.key" :army="army" @grab="onArmyPointerDown(army.key, $event)" @select="select" />
+      <ArmySpot
+        v-for="army in armies"
+        :key="army.key"
+        :army="army"
+        :lod="lod"
+        @grab="onArmyPointerDown(army.key, $event)"
+        @select="select"
+      />
 
       <!-- Les numéros des étapes du plan de marche, au-dessus de leur cible -->
       <g v-for="step in planSteps" :key="`plan-${step.key}`" class="plan-step" aria-hidden="true">

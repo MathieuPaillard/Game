@@ -1,5 +1,5 @@
 import type { MonsterId } from '../game/config'
-import type { Picture } from './MapPicture'
+import type { Film, Picture } from './MapPicture'
 import araignee from './images/bandes/araignee.webp'
 import behemoth from './images/bandes/behemoth.webp'
 import chaman from './images/bandes/chaman.webp'
@@ -48,13 +48,6 @@ export const MONSTER_PICTURES: Record<MonsterId, { picture: Picture; size: numbe
   behemoth: { picture: { href: behemoth, ground: 0.708 }, size: 135 },
   chimera: { picture: { href: chimere, ground: 0.732 }, size: 123 },
   demon: { picture: { href: demon, ground: 0.761 }, size: 128 },
-}
-
-/** Un mouvement en boucle : ses images, côte à côte dans un seul fichier, et la durée d'un tour. */
-export interface Film {
-  href: string
-  frames: number
-  seconds: number
 }
 
 /**

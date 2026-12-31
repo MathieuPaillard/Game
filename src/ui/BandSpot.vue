@@ -47,13 +47,14 @@ export interface BandMark {
 </script>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import MonsterFigure from './MonsterFigure.vue'
 import { bandFigures, MONSTER_FILMS } from './monsterPictures'
 import { formatShort } from './format'
+import { useHeading } from './heading'
 import type { Lod } from './maps'
 import type { Selection } from './world'
 
@@ -67,22 +68,8 @@ const FEET = 24
 const figures = computed(() => bandFigures(props.band.group))
 /** De près, une bande dont tous les monstres ont leur film marche vraiment ; les autres avancent d'un pas balancé. */
 const animated = computed(() => props.lod === 'near' && figures.value.every((f) => MONSTER_FILMS[f.id]))
-/** Où elle va, d'après son dernier bout de chemin : elle se tourne à gauche ou à droite, de face ou de dos. */
-const leftward = ref(Math.round(props.band.x) % 2 === 0) // immobile, une bande sur deux regarde à gauche
-const away = ref(false)
-let turnedAt = { x: props.band.x, y: props.band.y }
-watch(
-  () => [props.band.x, props.band.y],
-  ([x, y]) => {
-    const dx = x - turnedAt.x
-    const dy = y - turnedAt.y
-    if (Math.hypot(dx, dy) < 4) return
-    // Presque à l'horizontale ou à la verticale, elle garde l'autre moitié de sa direction, pour ne pas hésiter.
-    if (Math.abs(dx) > 1) leftward.value = dx < 0
-    if (Math.abs(dy) > 1) away.value = dy < 0
-    turnedAt = { x, y }
-  },
-)
+/** Où elle va ; immobile, une bande sur deux regarde à gauche. */
+const { leftward, away } = useHeading(() => props.band, Math.round(props.band.x) % 2 === 0)
 /** Un gros monstre dépasse : sa vie et ses insignes montent, et s'écartent, avec lui. */
 const rise = computed(() => Math.min(0, ...figures.value.map((f) => FEET + f.y - f.size * f.picture.ground + 40)))
 const spread = computed(() => Math.max(0, ...figures.value.map((f) => Math.abs(f.x) + f.size * 0.32 - 26)))

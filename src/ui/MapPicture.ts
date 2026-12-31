@@ -1,6 +1,9 @@
 import { h, type FunctionalComponent } from 'vue'
 import type { CampKindId, ResourceId } from '../game/config'
 import type { DecorItem } from './maps'
+import armeeMarcheDos from './images/armee-marche-dos.webp'
+import armeeMarche from './images/armee-marche.webp'
+import armeeRepos from './images/armee-repos.webp'
 import armee from './images/armee.webp'
 import bosquet1 from './images/bosquet1.webp'
 import bosquet2 from './images/bosquet2.webp'
@@ -43,10 +46,24 @@ export interface Picture {
   ground: number
 }
 
+/** Un mouvement en boucle : ses images, côte à côte dans un seul fichier, et la durée d'un tour. */
+export interface Film {
+  href: string
+  frames: number
+  seconds: number
+}
+
 export const CASTLE: Picture = { href: chateau, ground: 0.78 }
 
 /** Une armée du joueur : neuf soldats autour de leur bannière. */
 export const ARMY: Picture = { href: armee, ground: 0.78 }
+
+/** L'armée, vue de près : en marche, de face et de dos (en miroir, quatre directions), et sur place, bannière au vent. */
+export const ARMY_FILMS: Record<'walk' | 'walkBack' | 'idle', Film> = {
+  walk: { href: armeeMarche, frames: 8, seconds: 0.9 },
+  walkBack: { href: armeeMarcheDos, frames: 8, seconds: 0.9 },
+  idle: { href: armeeRepos, frames: 8, seconds: 2 },
+}
 
 const PINES = [sapin1, sapin2, sapin3].map((href): Picture => ({ href, ground: 0.885 }))
 const LEAFY = [feuillu1, feuillu2, feuillu3].map((href): Picture => ({ href, ground: 0.885 }))

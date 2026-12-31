@@ -9,9 +9,9 @@ La cité, les arbres, les montagnes, les camps de monstres, les bandes ennemies,
 - contour sombre (`#14131c`), de la même épaisseur sur la carte d'une image à l'autre ;
 - fond transparent, format carré, en WebP : 512 pixels de côté pour la cité, 384 pour un camp, 288 pour un gisement, 256 pour un monstre, 320 pour une mare ou un champ, 256 pour une montagne, une butte ou un bosquet, 192 pour un arbre ou des pierres levées.
 
-Une bande se montre sous les traits de son premier monstre encore debout : un seul personnage par bande, tourné vers le joueur (`src/ui/monsterPictures.ts`, images dans `src/ui/images/bandes/`). Les scènes de combat prennent les mêmes images.
+Une bande se montre en petit groupe, trois monstres au plus, selon ce qui la compose encore (`src/ui/monsterPictures.ts`, images dans `src/ui/images/bandes/`). Les scènes de combat prennent les mêmes images.
 
-Une armée du joueur est un groupe de neuf soldats autour de sa bannière, toujours le même ; un insigne dit ce qu'elle fait. Les troupes ont une image chacune (`src/ui/unitPictures.ts`, 160 pixels, sans ombre), pour la Caserne, la garnison et les combats.
+Une armée du joueur est un groupe de neuf soldats autour de sa bannière, toujours le même ; un insigne dit ce qu'elle fait. De près, elle marche dans quatre directions, bannière au vent (`ARMY_FILMS`, dans `MapPicture.ts`), et les loups aussi (`MONSTER_FILMS`). Les troupes ont une image chacune (`src/ui/unitPictures.ts`, 160 pixels, sans ombre), pour la Caserne, la garnison et les combats.
 
 Le sol se fait en deux couches :
 
