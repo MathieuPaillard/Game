@@ -129,6 +129,8 @@ Et pour les grandes recherches qui ouvrent ces rangs :
 
 ### Héros
 
+Les héros sont des figurines en pied, sur un socle de pierre (`src/ui/heroPictures.ts`, 384 pixels, sans ombre) : Ysolde d'abord, les autres gardent leur émoji en attendant.
+
 | Fichier | Description |
 |---|---|
 | `heros-ysolde.png` | Portrait en buste : une capitaine humaine aux cheveux tressés, armure d'acier et cape bleu nuit, un bouclier frappé d'une tour. |
