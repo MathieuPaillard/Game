@@ -9,6 +9,7 @@ export const CITY_TARGET: Target = { type: 'city' }
 import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
+import MapPicture, { CASTLE } from './MapPicture'
 import { formatShort } from './format'
 import type { Point } from './maps'
 import type { FightFx } from './melee'
@@ -39,10 +40,9 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
     @press="emit('select', { kind: 'target', target: CITY_TARGET })"
   >
     <g class="far-scale steady">
-      <ellipse class="spot-base" rx="84" ry="32" cy="46" />
       <ellipse class="spot-ring" rx="96" ry="40" cy="46" />
       <g :key="`city-${fight?.round ?? 0}`" :class="{ hit: (fight?.round ?? 0) > 0 }">
-        <MapEmoji class="emoji" icon="🏰" :size="104" />
+        <MapPicture :picture="CASTLE" :size="165" :y="31" />
       </g>
       <text class="map-label" y="100">{{ name }}</text>
       <template v-if="fight">

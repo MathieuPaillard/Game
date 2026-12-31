@@ -1,5 +1,18 @@
 # Guide graphique
 
+## Les images de la grande carte
+
+La cité, les arbres, les montagnes et les camps de monstres de la grande carte ont leurs images, dans `src/ui/images/`. Ce sont des modèles 3D faits par le code dans Blender, puis photographiés : aucun modèle ni aucune texture téléchargés. Pour qu'une nouvelle image aille avec elles :
+
+- caméra sans perspective, inclinée de 25° (comme les socles ovales de la carte) ;
+- soleil chaud venant d'en haut à gauche, reflet froid à droite, ombre douce vers la droite ;
+- contour sombre (`#14131c`), de la même épaisseur sur la carte d'une image à l'autre ;
+- fond transparent, format carré, en WebP : 512 pixels de côté pour la cité, 384 pour un camp, 256 pour une montagne, 192 pour un arbre.
+
+Les autres images du jeu, encore en émojis, sont décrites ci-dessous.
+
+## Les images à demander à un générateur
+
 Ce guide sert à créer les images du jeu avec un générateur d'images, comme celui de ChatGPT. Le but : que toutes les images aient l'air de venir du même jeu. Les emojis actuels du jeu sont provisoires, ce sont eux que ces images remplaceront, dans les fiches comme sur les cartes de la cité et des alentours.
 
 ## Le style

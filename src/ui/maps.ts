@@ -293,6 +293,8 @@ export interface PeakRow extends Area {
   rock: string
   light: string
   snow: string
+  /** Ses sommets un à un, pour leurs images, de près. */
+  peaks: Mountain[]
 }
 
 /**
@@ -318,6 +320,7 @@ function peakRows(peaks: Mountain[]): PeakRow[] {
       rock: row.map((p) => `M${mountainPoints(p)}Z`).join(''),
       light: row.map((p) => `M${mountainLight(p)}Z`).join(''),
       snow: row.map((p) => `M${mountainSnow(p)}Z`).join(''),
+      peaks: row,
     }))
 }
 
