@@ -4,6 +4,7 @@ import {
   CITY_SIGHT,
   CITY_ACTIVITY_RADIUS,
   HERO_ATTRIBUTE_POINTS,
+  BATTLE_ROUND_SECONDS,
   MORALE_MAX,
   DRAGON_NATURES,
   QUESTS,
@@ -392,6 +393,26 @@ describe('restoreState', () => {
     )
     for (let t = T0 + 1000; fighting.battles.length === 0; t += 1000) fighting = advance(fighting, t)
     expect(restoreState(JSON.parse(JSON.stringify(fighting)))!.battles).toEqual(fighting.battles)
+  })
+
+  it('une bataille commencée quand les manches duraient 2 secondes reprend sans longue attente', () => {
+    const game = withCamp({ ...newGame('humans', T0), bands: [], nextBandAt: null, encampments: {} }, 'goblinCamp')
+    let fighting = startMarch(
+      { ...game, troops: { ...game.troops, warrior: 30 } },
+      { type: 'camp', camp: CAMP_ID },
+      armyOf({ warrior: 30 }),
+      T0,
+    )
+    for (let t = T0 + 1000; fighting.battles.length === 0; t += 1000) fighting = advance(fighting, t)
+    // Huit manches jouées en 16 secondes, à l'ancien rythme.
+    const old = { ...fighting, battles: [{ ...fighting.battles[0], round: 8, startedAt: fighting.updatedAt - 16_000 }] }
+    const restored = restoreState(JSON.parse(JSON.stringify(old)))!
+    const roundsAt = (seconds: number) => advance(restored, restored.updatedAt + seconds * 1000).battles[0].round
+    expect(roundsAt(BATTLE_ROUND_SECONDS - 1)).toBe(8)
+    expect(roundsAt(BATTLE_ROUND_SECONDS)).toBe(9)
+    // Reprise une seconde fois, elle ne bouge plus ; un nombre de renforts abîmé est refusé.
+    expect(restoreState(JSON.parse(JSON.stringify(restored)))!.battles).toEqual(restored.battles)
+    expect(restoreState(JSON.parse(JSON.stringify({ ...old, battles: [{ ...old.battles[0], helpers: 'deux' }] })))).toBeNull()
   })
 
   it('une mêlée d’avant le moral : chacun l’a au plein, sans poison', () => {

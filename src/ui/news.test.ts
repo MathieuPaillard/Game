@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { TRAVEL_STONE } from '../game/config'
 import { getBuilding, newGame, type GameState } from '../game/rules'
 import { newsBetween } from './news'
+import { bandName } from './world'
 
 const T0 = Date.UTC(2026, 0, 1)
 const MINUTE = 60_000
@@ -48,5 +49,14 @@ describe('les nouvelles qui s’annoncent pendant qu’on joue', () => {
     const [lost] = newsBetween(holding, before)
     expect(lost.good).toBe(false)
     expect(lost.text).toContain('Ta guilde a perdu un lieu saint')
+  })
+
+  it('une bande qui part aider les siens s’annonce une fois, en mauvaise nouvelle', () => {
+    const base = newGame('humans', T0)
+    const band = base.bands[0]
+    const quiet = { ...base, bands: [band] }
+    const helping = { ...quiet, bands: [{ ...band, since: null, chase: { army: 1, position: band.home, help: 7 } }] }
+    expect(newsBetween(quiet, helping)).toEqual([{ text: `📯 Renforts ennemis : ${bandName(band)} accourt !`, good: false }])
+    expect(newsBetween(helping, helping)).toEqual([])
   })
 })

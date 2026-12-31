@@ -107,6 +107,18 @@ export function roundCap(startHealth: number): number {
   return startHealth / MIN_BATTLE_ROUNDS
 }
 
+/**
+ * Des coups qui portent tous ensemble sur la même cible, ramenés dans la limite `room` : chacun garde sa part.
+ * (Leur somme en dessous de la limite, rien ne change.)
+ */
+export function shareRoom(results: StrikeResult[], room: number): StrikeResult[] {
+  const sum = total(results.map((result) => total(result.damage)))
+  // (La limite déjà atteinte, un arrondi peut la rendre un peu négative : sans coups non plus, 0 / 0 abîmerait la partie.)
+  if (sum <= Math.max(0, room)) return results
+  const kept = Math.max(0, room) / sum
+  return results.map((result) => ({ ...result, damage: result.damage.map((d) => d * kept), poison: result.poison * kept }))
+}
+
 /** Ce que chaque camp peut perdre au plus pendant une manche (sans limite si rien n'est précisé). */
 export interface RoundCaps {
   attackers: number

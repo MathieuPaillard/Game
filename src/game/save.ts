@@ -22,6 +22,7 @@ import {
   UNIT_IDS,
   WALL_GUARD,
   WORLD_TICK_SECONDS,
+  BATTLE_ROUND_SECONDS,
   type Army,
   type Attributes,
   type CampId,
@@ -181,6 +182,8 @@ type SavedState = Partial<
   expedition?: OldExpedition | null
 }
 
+/** Une manche de bataille, en millisecondes. */
+const ROUND = BATTLE_ROUND_SECONDS * 1000
 const TICK = WORLD_TICK_SECONDS * 1000
 
 /** La place de la cité sur les premiers alentours, avant qu'elle ait sa place dans la partie. */
@@ -365,7 +368,7 @@ export function restoreState(saved: unknown): GameState | null {
       // Avant les attaques entre joueurs, personne ne marchait sur la cité, et elle n'avait jamais été pillée.
       incoming: Array.isArray(state.incoming) ? state.incoming.filter(isIncoming) : [],
       shieldUntil: finite(state.shieldUntil) ? (state.shieldUntil as number) : 0,
-      battles: (state.battles ?? []).map(upgradeBattle),
+      battles: (state.battles ?? []).map((battle) => onPace(upgradeBattle(battle), state.updatedAt)),
       reports: (state.reports ?? [])
         .filter((report) => isObject(report) && (report.foe || report.camp))
         .map(upgradeReport)
@@ -504,6 +507,7 @@ function isSound(state: GameState): boolean {
       (battle) =>
         finite(battle.startedAt) &&
         finite(battle.round) &&
+        finiteIfAny(battle.helpers) &&
         Array.isArray(battle.allies) &&
         Array.isArray(battle.foes) &&
         battle.allies.every(
@@ -537,7 +541,8 @@ function isSound(state: GameState): boolean {
         isPoint(band.home) &&
         finite(band.phase) &&
         finiteOrNull(band.since) &&
-        (band.chase === null || (isObject(band.chase) && isPoint(band.chase.position) && finiteOrNull(band.chase.army))) &&
+        (band.chase === null ||
+          (isObject(band.chase) && isPoint(band.chase.position) && finiteOrNull(band.chase.army) && finiteIfAny(band.chase.help))) &&
         finiteOrNull(band.regroupUntil) &&
         (band.goal === null || isPoint(band.goal)) &&
         isPool(band.mana) &&
@@ -792,6 +797,11 @@ function finiteOrNull(value: unknown): boolean {
   return value === null || finite(value)
 }
 
+/** Un champ ajouté depuis, que les plus vieilles parties n'ont pas. */
+function finiteIfAny(value: unknown): boolean {
+  return value === undefined || finite(value)
+}
+
 /** Les compteurs à l'apparition de l'objectif : un nombre abîmé, ou absent, compte depuis zéro. */
 function restoreQuestFrom(value: unknown): Stats {
   const stats = emptyStats()
@@ -918,6 +928,14 @@ function upgradeBand(band: SavedBand, updatedAt: number, city: Point): Band {
     assault: false,
     growth: 1,
   }
+}
+
+/**
+ * Une bataille commencée quand les manches étaient plus courtes : sa prochaine manche vient au plus tard une manche
+ * après maintenant (sans cela, elle attendrait que l'heure rattrape les manches déjà jouées).
+ */
+function onPace(battle: Battle, updatedAt: number): Battle {
+  return { ...battle, startedAt: Math.min(battle.startedAt, updatedAt - battle.round * ROUND) }
 }
 
 /**

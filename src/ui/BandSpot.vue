@@ -35,6 +35,8 @@ export interface BandMark {
   fight: FightFx | null
   /** Elle poursuit une de tes armées. */
   hunting: boolean
+  /** Elle court aider les siens contre une de tes armées. */
+  helping: boolean
   /** Au grand campement, son cercle n'a pas de bord (ils se chevauchent tous). */
   faint: boolean
   walking: boolean
@@ -91,7 +93,8 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
       <!-- Elle a repéré une de tes armées -->
       <g v-if="band.hunting" transform="translate(-28 -22)" class="alert-badge">
         <circle r="14" class="badge hunt-badge" />
-        <text class="badge-text">!</text>
+        <MapEmoji v-if="band.helping" class="emoji" icon="📯" :size="18" />
+        <text v-else class="badge-text">!</text>
       </g>
       <!-- D'assez loin, plus de noms : on ne les lirait plus -->
       <template v-if="lod !== 'mid'">

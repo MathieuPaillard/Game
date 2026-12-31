@@ -74,7 +74,7 @@ import {
   type Point,
 } from './maps'
 import { battleMarks, battlePlaces, clashesOf, fightFx, shotsOf } from './melee'
-import { STATUS_ICONS, monstersIcon, type Selection } from './world'
+import { STATUS_ICONS, comingToHelp, monstersIcon, type Selection } from './world'
 
 // Les alentours de la cité : les camps, les gisements, les bandes qui patrouillent (avec la zone où
 // elles voient venir une armée, et leur poursuite), les raids qui marchent sur la cité, tes armées et
@@ -782,7 +782,16 @@ const bands = computed<BandMark[]>(() => {
     // Une bande qui a quitté sa ronde : elle poursuit une de tes armées, ou elle y retourne.
     const hunting = !battle && band.chase !== null && band.chase.army !== null
     const returning = !battle && band.chase !== null && band.chase.army === null
-    const doing = battle ? 'au combat' : hunting ? 'poursuit ton armée' : returning ? 'regagne sa ronde' : 'en patrouille'
+    const helping = comingToHelp(props.state, band)
+    const doing = battle
+      ? 'au combat'
+      : helping
+        ? 'accourt aider les siens'
+        : hunting
+          ? 'poursuit ton armée'
+          : returning
+            ? 'regagne sa ronde'
+            : 'en patrouille'
     const chief = band.kind === 'watchtower' ? 'tour de guet du grand campement' : 'chef du grand campement'
     // Un envahisseur porte l'insigne de son invasion ; un raid du grand assaut est nommé.
     const invasion = band.invasion ? getInvasionTheme(band.invasion.theme) : null
@@ -804,7 +813,15 @@ const bands = computed<BandMark[]>(() => {
           : '',
         radius,
         name: band.raid ? raidName : name,
-        sublabel: band.raid ? raidState : hunting ? 'Te poursuit !' : returning ? 'Regagne sa ronde' : null,
+        sublabel: band.raid
+          ? raidState
+          : helping
+            ? 'Vient en renfort !'
+            : hunting
+              ? 'Te poursuit !'
+              : returning
+                ? 'Regagne sa ronde'
+                : null,
         label: band.raid
           ? `${raidName}, niveau ${level}, ${besieging ? 'assiège la cité' : left === null ? 'au combat' : `arrive à la cité dans ${formatDuration(left)}`}`
           : band.still
@@ -816,6 +833,7 @@ const bands = computed<BandMark[]>(() => {
         selected: isSelectedTarget(target) || isOrdered(target),
         fight: fighting ? fightFx(fighting.battle, fighting.foe) : null,
         hunting,
+        helping,
         // Au grand campement, les cercles se chevauchent tous : on n'en trace le bord que pour la bande
         // choisie, ou celles qui guettent le chemin.
         faint: band.encampment !== null,

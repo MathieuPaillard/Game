@@ -17,6 +17,9 @@ import {
   CITY_SPOT_CLEAR,
   DRAGON_REST_SECONDS,
   GATE_REACH,
+  HELP_ALONE_CASTLE_LEVEL,
+  HELP_CASTLE_LEVEL,
+  HELP_RADIUS,
   INVASION_SHARE,
   MAX_ATTACKERS,
   MAX_REPORTS,
@@ -129,6 +132,7 @@ import {
   armyRef,
   attackersOf,
   bandFighting,
+  updateBattle,
   bandRef,
   BESIEGED,
   campRef,
@@ -610,7 +614,8 @@ export function checkFinish(state: GameState): Check {
 /**
  * Un pas du monde, à l'instant `at` : d'abord les batailles (une manche quand c'est l'heure), puis
  * les armées (elles marchent, récoltent ou arrivent), puis les bandes lancées à leur poursuite ; une
- * bande au contact d'une armée l'attaque, et enfin les bandes repèrent les armées qu'elles voient.
+ * bande au contact d'une armée l'attaque, les bandes repèrent les armées qu'elles voient, et enfin celles
+ * des alentours d'une bataille accourent aider les leurs.
  */
 export function worldTick(state: GameState, at: number): GameState {
   let next: GameState = { ...state, tickedAt: at }
@@ -623,7 +628,7 @@ export function worldTick(state: GameState, at: number): GameState {
   // Une armée qui approche d'un grand campement encore vide le réveille, bien avant d'y entrer.
   next = wakeEncampments(next, at)
   next = stepChases(next, at)
-  return spotArmies(checkAggro(openGate(next), at), at)
+  return callHelp(spotArmies(checkAggro(openGate(next), at), at), at)
 }
 
 /**
@@ -869,6 +874,87 @@ function spotArmies(state: GameState, at: number): GameState {
   return next
 }
 
+// --- Le secours entre bandes ---
+
+/** Cette bande viendrait-elle aider les siens dans une mêlée à cet endroit ? En patrouille, assez près, sans montagne entre eux. */
+function hearsFight(state: GameState, band: Band, place: Point, at: number): boolean {
+  if (!canChase(band) || band.encampment !== null || band.chase !== null || bandFighting(state, band.id) || regrouping(band, at))
+    return false
+  const position = bandPosition(band, at)
+  return distance(position, place) <= HELP_RADIUS && inSight(state, position, place)
+}
+
+/** Combien de bandes, au plus, accourent dans une mêlée où se battent autant de tes armées ? */
+export function maxHelpers(state: GameState, armies: number): number {
+  const castle = state.levels.castle
+  if (castle < HELP_CASTLE_LEVEL) return 0
+  return Math.max(0, castle < HELP_ALONE_CASTLE_LEVEL ? armies - 1 : armies)
+}
+
+/** Les bandes qui pourraient accourir si l'on attaquait cette cible maintenant, de la plus proche à la plus lointaine. */
+export function helpersNear(state: GameState, target: Target, at = state.updatedAt): Band[] {
+  const place = targetPosition(state, target, at)
+  if (!place || maxHelpers(state, MAX_ATTACKERS) === 0) return []
+  const band = target.type === 'band' ? getBand(state, target.band) : undefined
+  if (target.type !== 'camp' && (!band || band.encampment !== null)) return []
+  return state.bands
+    .filter((other) => other.id !== band?.id && hearsFight(state, other, place, at))
+    .sort((a, b) => distance(place, bandPosition(a, at)) - distance(place, bandPosition(b, at)) || a.id - b.id)
+}
+
+/**
+ * Une bande, un raid ou un camp se bat contre tes armées : les bandes des alentours accourent, les plus proches
+ * d'abord, dans la limite de maxHelpers pour toute la bataille (une bande tombée n'est pas remplacée). Elles rejoignent
+ * la mêlée en arrivant (voir checkAggro). Pas pendant un siège : les raids s'y suffisent, et la cité n'a ni flancs ni dos.
+ */
+function callHelp(state: GameState, at: number): GameState {
+  let next = state
+  for (const battle of state.battles) {
+    if (battle === siegeOf(state)) continue
+    const calls = battle.foes.some((foe) => foe.camp !== null || (foe.band !== null && getBand(state, foe.band)?.encampment === null))
+    const armies = battle.allies.flatMap((ally) => (ally.army === null ? [] : (getArmy(state, ally.army) ?? [])))
+    const room = maxHelpers(state, armies.length) - (battle.helpers ?? 0)
+    if (!calls || room <= 0) continue
+    const called = next.bands
+      .flatMap((band) => {
+        const prey = nearestPrey(band, bandPosition(band, at), armies)
+        return prey && hearsFight(next, band, prey.position, at) ? [{ band, prey, position: bandPosition(band, at) }] : []
+      })
+      .sort((a, b) => distance(a.position, a.prey.position) - distance(b.position, b.prey.position) || a.band.id - b.band.id)
+      .slice(0, room)
+    if (called.length === 0) continue
+    for (const { band, prey, position } of called) {
+      next = updateBand(next, { ...band, phase: bandPhase(band, at), since: null, chase: { army: prey.id, position, help: battle.id } })
+    }
+    next = updateBattle(next, { ...battle, helpers: (battle.helpers ?? 0) + called.length })
+  }
+  return next
+}
+
+/** L'armée la plus proche de cette bande, parmi celles qu'elle peut encore attaquer. */
+function nearestPrey(band: Band, position: Point, armies: FieldArmy[]): FieldArmy | undefined {
+  return armies
+    .filter((army) => !army.fought.includes(band.id))
+    .reduce<FieldArmy | undefined>(
+      (best, army) => (!best || distance(position, army.position) < distance(position, best.position) ? army : best),
+      undefined,
+    )
+}
+
+/**
+ * Une bande qui court aider les siens va vers l'armée la plus proche de leur mêlée. La bataille finie avant qu'elle
+ * n'arrive, elle poursuit cette armée si elle la voit ; sinon, elle regagne sa ronde.
+ */
+function helpChase(state: GameState, band: Band, chase: Chase): Chase {
+  const battle = state.battles.find((other) => other.id === chase.help)
+  const armies = battle?.allies.flatMap((ally) => (ally.army === null ? [] : (getArmy(state, ally.army) ?? []))) ?? []
+  const prey = nearestPrey(band, chase.position, armies)
+  if (prey) return { ...chase, army: prey.id }
+  const army = chase.army === null ? undefined : getArmy(state, chase.army)
+  const seen = army && distance(chase.position, army.position) <= sightRadius(band.level) && inSight(state, chase.position, army.position)
+  return { army: seen ? army.id : null, position: chase.position }
+}
+
 /**
  * Les bandes qui ont quitté leur ronde avancent d'un pas : vers l'armée qu'elles poursuivent (elles
  * l'attaquent en l'atteignant : voir checkAggro), ou vers leur ronde, qu'elles reprennent en y arrivant.
@@ -877,7 +963,9 @@ function stepChases(state: GameState, at: number): GameState {
   let next = state
   for (const { id } of state.bands) {
     const band = getBand(next, id)
-    if (band?.chase && !bandFighting(next, band.id) && !regrouping(band, at)) next = stepChase(next, band, band.chase, at)
+    if (!band?.chase || bandFighting(next, band.id) || regrouping(band, at)) continue
+    const chase = band.chase.help === undefined ? band.chase : helpChase(next, band, band.chase)
+    next = stepChase(next, band, chase, at)
   }
   return next
 }
@@ -896,7 +984,9 @@ function stepChase(state: GameState, band: Band, chase: Chase, at: number): Game
     if (distance(chase.position, army.position) <= aggroRadius(band.level) && inSight(state, chase.position, army.position)) {
       return state
     }
-    const route = distance(band.home, chase.position) > CHASE_LEASH ? null : routeBetween(state, chase.position, army.position)
+    // Au secours des siens, elle court sans laisse : la mêlée ne bouge pas.
+    const lost = chase.help === undefined && distance(band.home, chase.position) > CHASE_LEASH
+    const route = lost ? null : routeBetween(state, chase.position, army.position)
     if (!route) return giveUp(state, band, chase, army)
     return updateBand(state, { ...band, chase: { ...chase, position: walk(route, step) } })
   }

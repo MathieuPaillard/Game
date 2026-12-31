@@ -65,6 +65,10 @@ import {
   BAND_TIER_LEVELS,
   BATTLE_DAMAGE_SCALE,
   BATTLE_ROUND_SECONDS,
+  HELP_ALONE_CASTLE_LEVEL,
+  HELP_CASTLE_LEVEL,
+  HELP_RADIUS,
+  MELEE_ROUND_LOSS,
   CIRCLE_LEVEL_STEP,
   COST_POWER,
   COUNTER_BONUS,
@@ -333,6 +337,7 @@ import {
   routeBetween,
   canChase,
   sightRadius,
+  helpersNear,
   watchtowers,
   gateOpen,
   siegeOf,
@@ -3250,6 +3255,121 @@ describe('les plans de marche', () => {
     for (let t = T0 + 1000; t <= end; t += 1000) stepped = advance(stepped, t)
     expectSameGame(advance(planned, end), stepped)
     expect(stepped.stats.bandsDefeated).toBe(3)
+  })
+})
+
+describe('le secours entre bandes', () => {
+  /** Où se bat l'armée. */
+  const FIGHT = nearCity(300)
+  /** Trop loin pour voir la mêlée, assez près pour l'entendre. */
+  const NEAR = { x: FIGHT.x, y: FIGHT.y - 300 }
+  const FAR = { x: FIGHT.x, y: FIGHT.y - HELP_RADIUS - 2 * PATROL_RADIUS }
+
+  /**
+   * Des armées de 100 guerriers qui se battent contre une forte bande, à ce Château, et d'autres bandes autour. Les
+   * numéros des bandes suivent l'ordre des places.
+   */
+  function melee(armies: number, castle: number, places: Point[], monsters: Monsters = { goblin: 3000 }) {
+    const troops = armyOf({ warrior: 100 })
+    const base = withTechs(richGame({ castle }, { warrior: 100 * armies }), { command: 2 })
+    const main = withBand(base, FIGHT, monsters, 1, 'goblins')
+    let game = main.game
+    const helpers = places.map((place) => {
+      const placed = withBand(game, place, { wolf: 50 })
+      game = placed.game
+      return placed.id
+    })
+    for (let i = 0; i < armies; i++) game = startMarch(game, toBand(main.id), troops, T0)
+    game = quiet({ ...game, armies: game.armies.map((army) => ({ ...army, position: { x: FIGHT.x, y: FIGHT.y - PATROL_RADIUS } })) })
+    return { game: advance(game, T0 + 1000), foe: main.id, helpers }
+  }
+  const running = (game: GameState) => game.bands.filter((band) => band.chase?.help !== undefined).map((band) => band.id)
+
+  it('une bande qui ne voit pas la mêlée accourt quand même, et s’y joint', () => {
+    expect(distance(NEAR, FIGHT) - PATROL_RADIUS).toBeGreaterThan(sightRadius(1))
+    const { game, helpers } = melee(2, HELP_CASTLE_LEVEL, [NEAR])
+    expect(game.battles).toHaveLength(1)
+    expect(running(game)).toEqual(helpers)
+    expect(game.battles[0].helpers).toBe(1)
+    const joined = runUntil(game, (s) => s.battles[0].foes.length === 2)
+    expect(joined.battles[0].foes[1].band).toBe(helpers[0])
+    // En tout, elle a couru le temps qu'il faut : pas plus vite qu'une poursuite.
+    expect((joined.updatedAt - T0) / 1000).toBeGreaterThanOrEqual((300 - PATROL_RADIUS - aggroRadius(1)) / CHASE_SPEED)
+  })
+
+  it('trop loin, dans un grand campement ou au repos après un combat, elle ne vient pas', () => {
+    expect(running(melee(2, HELP_CASTLE_LEVEL, [FAR]).game)).toEqual([])
+    const { game, helpers } = melee(2, HELP_CASTLE_LEVEL, [NEAR])
+    const before = { ...game, battles: game.battles.map(({ helpers: _h, ...battle }) => battle) }
+    const again = (changes: Partial<Band>) =>
+      advance(
+        { ...before, bands: before.bands.map((b) => (b.id === helpers[0] ? { ...b, chase: null, since: T0, ...changes } : b)) },
+        T0 + 2000,
+      )
+    expect(running(again({}))).toEqual(helpers)
+    expect(running(again({ encampment: CROCS.id }))).toEqual([])
+    expect(running(again({ still: true }))).toEqual([])
+    expect(running(again({ regroupUntil: T0 + HOUR }))).toEqual([])
+  })
+
+  it('les secours suivent le nombre d’armées et le Château', () => {
+    const places = [NEAR, { x: FIGHT.x + 300, y: FIGHT.y }, { x: FIGHT.x, y: FIGHT.y + 300 }]
+    const called = (armies: number, castle: number) => running(melee(armies, castle, places).game).length
+    expect(called(3, HELP_CASTLE_LEVEL - 1)).toBe(0)
+    expect(called(1, HELP_CASTLE_LEVEL)).toBe(0)
+    expect(called(3, HELP_CASTLE_LEVEL)).toBe(2)
+    expect(called(1, HELP_ALONE_CASTLE_LEVEL)).toBe(1)
+    expect(called(3, HELP_ALONE_CASTLE_LEVEL)).toBe(3)
+  })
+
+  it('une bande tombée n’est pas remplacée : le compte vaut pour toute la bataille', () => {
+    const { game, helpers } = melee(2, HELP_CASTLE_LEVEL, [NEAR, { x: FIGHT.x, y: FIGHT.y + 300 }])
+    const [first] = running(game)
+    expect(helpers).toContain(first)
+    const without = { ...game, bands: game.bands.filter((band) => band.id !== first) }
+    expect(running(advance(without, T0 + 5000))).toEqual([])
+  })
+
+  it('la mêlée finie avant son arrivée, elle regagne sa ronde sans poursuivre l’armée qu’elle ne voit pas', () => {
+    const started = melee(2, HELP_CASTLE_LEVEL, [NEAR])
+    const { helpers } = started
+    const game = advance(started.game, T0 + 8000)
+    const over = { ...game, battles: [], bands: game.bands.filter((b) => b.id === helpers[0]) }
+    const idle = { ...over, armies: over.armies.map((army) => ({ ...army, status: 'idle' as const, order: null })) }
+    const after = advance(idle, T0 + 9000)
+    expect(after.bands[0].chase).toMatchObject({ army: null })
+    expect(after.bands[0].chase?.help).toBeUndefined()
+    const back = runUntil(after, (s) => s.bands[0].chase === null)
+    expect(back.battles).toEqual([])
+    expect(back.armies[0].escaped).toEqual([])
+  })
+
+  it('un camp attaqué appelle aussi, et la fiche le dit d’avance', () => {
+    const den = testCamp(campOf('wolfDen'))
+    const target = toCamp(den.id)
+    const { game, id } = withBand(richGame({ castle: HELP_CASTLE_LEVEL }), { x: den.position.x, y: den.position.y - 300 }, { wolf: 5 })
+    expect(helpersNear(game, target).map((band) => band.id)).toEqual([id])
+    expect(helpersNear({ ...game, levels: { ...game.levels, castle: 1 } }, target)).toEqual([])
+    expect(helpersNear(game, toBand(id))).toEqual([])
+  })
+
+  it('d’un coup ou seconde par seconde, la même partie', () => {
+    const { game } = melee(3, HELP_ALONE_CASTLE_LEVEL, [NEAR, { x: FIGHT.x, y: FIGHT.y + 300 }], { goblin: 300 })
+    let steps = game
+    for (let t = T0 + 2000; t <= T0 + 120_000; t += 1000) steps = advance(steps, t)
+    expectSameGame(advance(game, T0 + 120_000), steps)
+  })
+
+  it('à plusieurs, on n’abat pas une bande plus vite que la limite d’une manche', () => {
+    const { game, foe } = melee(3, 1, [], { goblin: 20 })
+    const start = foeIn(game)!.start
+    const one = runUntil(game, (s) => s.battles[0].round === 1)
+    const now = fighterHealth(foeIn(one)!).now
+    expect(foeIn(one)!.band).toBe(foe)
+    expect(now).toBeCloseTo(start * (1 - MELEE_ROUND_LOSS))
+    const done = runUntil(game, (s) => s.battles.length === 0)
+    expect(done.reports[0].outcome).toBe('victory')
+    expect(done.reports[0].rounds.length).toBeGreaterThanOrEqual(Math.floor(0.8 / MELEE_ROUND_LOSS))
   })
 })
 

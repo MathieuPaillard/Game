@@ -426,6 +426,8 @@ export interface Chase {
   army: number | null
   /** Là où se trouve la bande. */
   position: Point
+  /** La bataille où elle court aider les siens (absent quand elle poursuit une armée qu'elle a vue). */
+  help?: number
 }
 
 /**
@@ -790,6 +792,8 @@ export interface Battle {
   startedAt: number
   /** Les manches déjà jouées. */
   round: number
+  /** Les bandes déjà parties aider les leurs dans cette bataille, arrivées ou non (absent : aucune). */
+  helpers?: number
   /** Ton camp (tes armées, ou la cité et les armées venues l'aider), et celui des monstres. */
   allies: AllyFighter[]
   foes: FoeFighter[]

@@ -452,12 +452,18 @@ function foeName(foe: BattleReport['foe']): string {
   if (foe.type === 'band') return `${foe.raid ? 'raid ' : ''}${getBandKind(foe.kind).name} niv. ${foeLevel(foe.kind, foe.level)}`
   return 'piège'
 }
+// Le secours entre bandes : les bandes accourues (par bataille, vues à chaque coup d'œil), et la durée des combats dehors.
+const helped = new Map<number, number>()
+let seconds = 0
+let crowded = 0
 function countFight(report: BattleReport): void {
   if (report.army === null || report.foe.type === 'trap') return
   const sent = armySize(report.sent)
   const lost = armySize(report.lost)
   if (sent === 0) return
   fights.count++
+  seconds += (report.at - report.startedAt) / 1000
+  if (report.foes.length > 1) crowded++
   fights.sent += sent
   fights.lost += lost
   fights.wounded += armySize(report.wounded)
@@ -478,6 +484,7 @@ function countFight(report: BattleReport): void {
 console.log(`Race : ${race} · graine du hasard : ${seed}\n`)
 for (let now = T0 + STEP; now <= T0 + LIMIT; now += STEP) {
   const before = game.updatedAt
+  for (const battle of game.battles) if (battle.helpers) helped.set(battle.id, battle.helpers)
   game = advance(game, now)
   if (game.resources.food < 1 && netPerHour(game).food < 0) famine += STEP
   // Les sièges perdus depuis le dernier coup d'œil : la cité a été pillée. Et les combats dehors, comptés.
@@ -532,6 +539,11 @@ console.log(
   `Combats dehors : ${fights.count} · troupes tombées : ${percent(fights.sent ? fights.lost / fights.sent : 0)} des envoyées` +
     ` (dont ${percent(fights.lost ? fights.wounded / fights.lost : 0)} blessées) · pire : ${percent(fights.worst)} contre ${fights.worstFoe || '—'}` +
     ` · défaites : ${fights.defeats} · déroutes : ${fights.routs}`,
+)
+const calls = [...helped.values()].reduce((sum, n) => sum + n, 0)
+console.log(
+  `Secours : ${calls} bandes parties aider les leurs, dans ${helped.size} batailles · combats contre plusieurs adversaires : ${crowded}` +
+    ` · durée moyenne : ${Math.round(fights.count ? seconds / fights.count : 0)} s`,
 )
 console.log(`Dragon : ${game.dragon ? `${game.dragon.stage}, niveau ${dragonLevel(game)}` : 'aucun'}`)
 console.log(`Temps passé en famine : ${time(famine)}`)
