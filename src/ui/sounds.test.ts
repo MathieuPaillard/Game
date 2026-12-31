@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { armyOf, newGame, type GameState } from '../game/rules'
 import { readSettings } from './audio'
-import { battleSound, eventSound } from './sounds'
+import { battleSound, battleVoices, CRIES, eventSound } from './sounds'
 import { MORGANE, report, round } from './testReports'
 
 const T0 = Date.UTC(2026, 0, 1)
@@ -71,6 +71,37 @@ describe('les sons des combats', () => {
     const siege = fight(null, { warrior: 100 })
     expect(battleSound(before, siege, false)).toBe('epees')
     expect(battleSound(siege, { ...siege, updatedAt: T0 + 2000 }, false)).toBeNull()
+  })
+})
+
+describe('les cris', () => {
+  const fight = (army: number | null, foes: object[], last = round(), dragon: object | null = null) =>
+    later({ battles: [{ id: 1, round: 1, allies: [{ army, rounds: [last], dragon }], foes }] })
+
+  it('les monstres encore debout et tes soldats crient, pas les monstres tombés', () => {
+    const foes = [{ health: { wolf: 12, goblin: 0 } }, { health: { bear: 5, spider: 3 } }]
+    expect(battleVoices(before, fight(1, foes), true).sort()).toEqual(['betes', 'insectes', 'soldats'])
+  })
+
+  it('on entend tomber tes soldats, et rugir ton dragon tant qu’il se bat', () => {
+    const lost = round({ lost: { warrior: 3 } })
+    expect(battleVoices(before, fight(1, [], lost, { health: 10 }), true).sort()).toEqual(['geants', 'soldats', 'tombes'])
+    expect(battleVoices(before, fight(1, [], round(), { health: 0 }), true)).toEqual(['soldats'])
+  })
+
+  it('devant la cité, seul le siège crie, et chaque manche une seule fois', () => {
+    expect(battleVoices(before, fight(1, []), false)).toEqual([])
+    const siege = fight(null, [])
+    expect(battleVoices(before, siege, false)).toEqual(['soldats'])
+    expect(battleVoices(siege, { ...siege, updatedAt: T0 + 2000 }, false)).toEqual([])
+  })
+
+  it('chaque voix a au moins deux cris, et chaque cri son fichier', () => {
+    const files = Object.keys(import.meta.glob('./sons/cris/*.mp3'))
+    for (const cries of Object.values(CRIES)) {
+      expect(cries.length).toBeGreaterThan(1)
+      for (const { file } of cries) expect(files).toContain(`./sons/cris/${file}.mp3`)
+    }
   })
 })
 
