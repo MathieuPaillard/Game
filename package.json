@@ -21,7 +21,8 @@
     "simulation": "node --disable-warning=ExperimentalWarning scripts/simulation.ts",
     "combats": "node --disable-warning=ExperimentalWarning scripts/combats.ts",
     "pacing": "node --disable-warning=ExperimentalWarning scripts/pacing.ts",
-    "essai-guerre": "node --disable-warning=ExperimentalWarning scripts/essai-guerre.ts"
+    "essai-guerre": "node --disable-warning=ExperimentalWarning scripts/essai-guerre.ts",
+    "sons": "node scripts/sons.ts"
   },
   "dependencies": {
     "@fontsource/alegreya-sans": "6.0.1",
