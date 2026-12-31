@@ -1,70 +1,156 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, reactive, watch } from 'vue'
 import { COUNTER_BONUS, RANK_STEP, UNITS, type LineId, type UnitId } from '../game/config'
-import { lineTraining, maxTrainingBatch, rankOpen, type GameState } from '../game/rules'
+import { checkCost, lineTraining, maxTrainingBatch, rankOpen, trainingDuration, type GameState } from '../game/rules'
+import CostList from './CostList.vue'
+import CountPicker from './CountPicker.vue'
 import UnitCard from './UnitCard.vue'
-import { formatClock } from './format'
+import { formatAmount } from './format'
+import { evenShare, totalCost } from './training'
 
 // Les troupes que la Caserne peut entraîner : celles des quatre familles, et celles qui sont propres à ta race (sa
-// troupe de combat et ses soigneurs), en une rangée de tuiles. La troupe choisie montre sa fiche dessous, et son
-// entraînement dans la barre d'action, en bas du panneau.
+// troupe de combat et ses soigneurs), une ligne et un curseur chacune. Le curseur général, au-dessus, les règle toutes
+// à la fois. Un seul bouton, en bas du panneau, lance tout ce qui est réglé.
 const props = defineProps<{ state: GameState; now: number }>()
 const emit = defineEmits<{ train: [unit: UnitId, count: number] }>()
 
+const batch = computed(() => maxTrainingBatch(props.state))
+
+/** Ce que le joueur a réglé : combien de chaque troupe, et le rang choisi (sinon, le meilleur rang ouvert). */
+const counts = reactive<Partial<Record<LineId, number>>>({})
+const ranks = reactive<Partial<Record<LineId, number>>>({})
+
 const lines = computed(() =>
-  UNITS.filter((unit) => unit.rank === 1 && (!unit.race || unit.race === props.state.race)).map((unit) => {
-    const ranks = UNITS.filter((rank) => rank.line === unit.line)
-    // Le rang le plus haut qu'on peut entraîner : c'est lui que montre la tuile.
-    const open = ranks.filter((rank) => rankOpen(props.state, rank.rank) && props.state.levels.barracks >= rank.barracksLevel)
-    const best = open[open.length - 1] ?? unit
+  UNITS.filter((unit) => unit.rank === 1 && (!unit.race || unit.race === props.state.race)).map(({ line }) => {
+    const all = UNITS.filter((unit) => unit.line === line)
+    const open = all.filter((unit) => rankOpen(props.state, unit.rank) && props.state.levels.barracks >= unit.barracksLevel)
+    const best = open[open.length - 1] ?? all[0]
     return {
-      line: unit.line,
-      unit: best,
-      atHome: ranks.reduce((sum, rank) => sum + props.state.troops[rank.id], 0),
+      line,
+      unit: open.find((unit) => unit.rank === ranks[line]) ?? best,
+      best,
+      training: lineTraining(props.state, line) !== undefined,
       locked: open.length === 0,
-      training: lineTraining(props.state, unit.line) ?? null,
     }
   }),
 )
+/** Les troupes qu'on peut régler : ni fermées, ni déjà à l'entraînement. */
+const ready = computed(() => lines.value.filter((line) => !line.locked && !line.training))
 
-/** La troupe choisie : d'abord celle qui s'entraîne, sinon la première qu'on peut entraîner. */
-const chosen = ref<LineId>((lines.value.find((line) => line.training) ?? lines.value.find((line) => !line.locked) ?? lines.value[0]).line)
+// Quand un nouveau rang s'ouvre, on le choisit ; quand un entraînement part, le curseur de sa troupe revient à zéro.
+watch(
+  () => lines.value.map((line) => line.best.rank).join(),
+  () => {
+    for (const { line } of lines.value) delete ranks[line]
+  },
+)
+watch(
+  () => lines.value.map((line) => line.training).join(),
+  () => {
+    for (const { line, training } of lines.value) if (training) counts[line] = 0
+  },
+)
+
+/** Ce que le bouton va lancer. Une case vide, ou un nombre à virgule, compte pour zéro. */
+const orders = computed(() =>
+  ready.value.map(({ line, unit }) => ({ unit, count: counts[line] ?? 0 })).filter(({ count }) => Number.isInteger(count) && count > 0),
+)
+
+/** Le même nombre de chaque troupe, tant que les réserves paient. */
+const share = (each: number) =>
+  evenShare(
+    ready.value.map((line) => line.unit),
+    props.state.resources,
+    each,
+  )
+const most = computed(() => Math.max(0, ...share(batch.value)))
+/** Le curseur général montre le plus grand des nombres réglés : « jusqu'à tant de chaque ». */
+const general = computed({
+  get: () => Math.max(0, ...orders.value.map((order) => order.count)),
+  set(each: number) {
+    const shares = share(Math.min(batch.value, Number(each) || 0))
+    ready.value.forEach(({ line }, i) => (counts[line] = shares[i]))
+  },
+})
+/** Les raccourcis : 10, 25 et 50 quand on peut aller jusque-là, et le plus possible. */
+const shortcuts = computed(() => [10, 25, 50].filter((n) => n < most.value))
+
+const total = computed(() => orders.value.reduce((sum, order) => sum + order.count, 0))
+const cost = computed(() => totalCost(orders.value))
+/** Les troupes s'entraînent en même temps : tout est prêt quand le plus long entraînement finit. */
+const duration = computed(() => Math.max(0, ...orders.value.map(({ unit, count }) => trainingDuration(props.state, unit, count))))
+const reason = computed(() => {
+  if (orders.value.length === 0) return 'Règle combien de troupes entraîner'
+  const over = orders.value.find((order) => order.count > batch.value)
+  if (over) return `${over.unit.name} : ${batch.value} au maximum à la fois`
+  const pay = checkCost(props.state.resources, cost.value)
+  return pay.ok ? null : pay.reason
+})
+
+function train() {
+  if (reason.value) return
+  // Une copie : chaque ordre change la partie, et donc la liste.
+  for (const { unit, count } of [...orders.value]) emit('train', unit.id, count)
+}
+
 const counterPercent = Math.round((COUNTER_BONUS - 1) * 100)
 </script>
 
 <template>
   <section class="training" aria-label="Entraîner des troupes">
-    <ul class="tiles" aria-label="Troupes">
-      <li v-for="line in lines" :key="line.line">
-        <button
-          type="button"
-          class="tile"
-          :class="{ locked: line.locked, busy: line.training }"
-          :aria-pressed="chosen === line.line"
-          @click="chosen = line.line"
-        >
-          <span class="tile-icon" aria-hidden="true">{{ line.unit.icon }}</span>
-          <span class="tile-name">{{ line.unit.name }}</span>
-          <span class="tile-count">
-            <template v-if="line.training">⏱ {{ formatClock(line.training.endsAt - now) }}</template>
-            <template v-else-if="line.locked">🔒 Caserne {{ line.unit.barracksLevel }}</template>
-            <template v-else>{{ line.atHome }} ici</template>
-          </span>
-          <span v-if="line.unit.race" class="tile-race" title="Troupe propre à ta race" aria-hidden="true">★</span>
-        </button>
-      </li>
+    <div v-if="ready.length > 1" class="general">
+      <div class="general-row">
+        <p class="general-name">
+          Toutes <span class="general-each">jusqu’à {{ formatAmount(general) }} de chaque</span>
+        </p>
+        <CountPicker id="train-all" v-model="general" class="general-count" :max="most" label="De chaque troupe à entraîner" />
+      </div>
+      <ul class="chips" aria-label="Combien de chaque">
+        <li v-for="n in shortcuts" :key="n">
+          <button type="button" class="chip" :aria-pressed="general === n" @click="general = n">{{ n }}</button>
+        </li>
+        <li v-if="most > 0">
+          <button type="button" class="chip" :aria-pressed="general === most" @click="general = most">Max {{ most }}</button>
+        </li>
+      </ul>
+    </div>
+
+    <ul class="units" aria-label="Troupes">
+      <UnitCard
+        v-for="{ line, unit } in lines"
+        :key="line"
+        :line="line"
+        :state="state"
+        :now="now"
+        :count="counts[line] ?? 0"
+        :rank="unit.rank"
+        @update:count="(count) => (counts[line] = count)"
+        @update:rank="(rank) => (ranks[line] = rank)"
+      />
     </ul>
 
     <details class="about">
       <summary>À savoir</summary>
       <p class="muted">
-        Chaque troupe s’entraîne de son côté, un rang à la fois, jusqu’à {{ maxTrainingBatch(state) }} troupes à la fois. Chaque troupe
-        inflige {{ counterPercent }} % de dégâts en plus à la famille qu’elle domine. Tous les {{ RANK_STEP }} niveaux de Caserne, un
-        nouveau rang s’ouvre, après sa grande recherche à l’Académie : deux fois plus fort.
+        Le curseur général met le même nombre de chaque troupe. Quand une ressource manque, la troupe qui en a besoin s’arrête et les autres
+        continuent : l’ensemble reste toujours payable. Les troupes s’entraînent toutes en même temps (la durée affichée est celle de la
+        plus longue), un rang à la fois, jusqu’à
+        {{ batch }} troupes à la fois. Touche son nom pour voir ses rangs et ses forces : elle inflige {{ counterPercent }} % de dégâts en
+        plus à la famille qu’elle domine. Tous les {{ RANK_STEP }} niveaux de Caserne, un nouveau rang s’ouvre, après sa grande recherche à
+        l’Académie : deux fois plus fort.
       </p>
     </details>
 
-    <UnitCard :key="chosen" :line="chosen" :state="state" :now="now" @train="(unit, count) => emit('train', unit, count)" />
+    <!-- Le coût de tout ce qui est réglé et son bouton, collés en bas du panneau -->
+    <div v-if="ready.length" class="action-bar">
+      <div class="action-info">
+        <CostList v-if="total > 0" :cost="cost" :reserves="state.resources" :duration="duration" label="Coût total" />
+        <p v-if="reason" class="reason">{{ reason }}</p>
+      </div>
+      <button class="btn" type="button" :disabled="reason !== null" @click="train">
+        Entraîner {{ total > 0 ? formatAmount(total) : '' }}
+      </button>
+    </div>
   </section>
 </template>
 
@@ -72,90 +158,79 @@ const counterPercent = Math.round((COUNTER_BONUS - 1) * 100)
 .training {
   display: flex;
   flex-direction: column;
-  gap: 0.8rem;
+  gap: 0.6rem;
 }
 
-/* Les tuiles des troupes, sur une seule rangée : elle défile de côté quand le panneau est trop étroit pour toutes. */
-.tiles {
-  list-style: none;
-  margin: 0 -0.9rem;
-  padding: 0.1rem 0.9rem 0.3rem;
-  display: flex;
-  gap: 0.4rem;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
-}
-
-.tiles li {
-  flex: none;
-  width: 5rem;
-}
-
-.tile {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.1rem;
-  width: 100%;
-  min-height: 44px;
-  padding: 0.35rem 0.25rem;
-  border: 1px solid var(--seam);
+/* Le curseur général : dans un cadre doré, au-dessus de ceux qu'il commande. Son cadre déborde de sa marge, pour que
+   sa réglette reste alignée sur les leurs. */
+.general {
+  margin: 0 -0.5rem;
+  padding: 0.3rem calc(0.5rem - 1px);
+  border: 1px solid var(--gilt);
   border-radius: var(--radius);
   background: var(--stone);
-  color: var(--parchment);
-  font: 700 0.8rem/1.15 var(--font-body);
-  cursor: pointer;
 }
 
-.tile[aria-pressed='true'] {
-  border-color: var(--gilt);
-  box-shadow: inset 0 0 0 1px var(--gilt);
+.general-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
-.tile.locked {
-  border-style: dashed;
+.general-name {
+  flex: none;
+  width: 7.2rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.general-each {
+  display: block;
   color: var(--faded);
-}
-
-.tile-icon {
-  font-size: 1.4rem;
-  line-height: 1.1;
-}
-
-.tile-name {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tile-count {
+  font-size: 0.75rem;
   font-weight: 400;
-  color: var(--faded);
-  font-variant-numeric: tabular-nums;
 }
 
-.tile.busy .tile-count {
-  color: var(--gilt);
+.general-count {
+  flex: 1;
+  min-width: 0;
+  gap: 0.45rem;
 }
 
-/* La troupe propre à ta race. */
-.tile-race {
-  position: absolute;
-  top: 0.2rem;
-  right: 0.35rem;
-  color: var(--gilt);
+/* Un téléphone couché a peu de hauteur : la réglette suffit, et les curseurs des troupes remontent. */
+@media (max-height: 480px) {
+  .general .chips {
+    display: none;
+  }
 }
 
-/* La fiche de la troupe choisie remplit le reste du panneau, sans cadre : sa barre d'action se pose en bas, d'un
-   bord à l'autre. Sa tuile dit déjà si elle s'entraîne ou attend la Caserne. */
-.training > :deep(.plaque) {
-  flex: 1 0 auto;
+/* Le coût passe sur deux lignes à côté du bouton, plutôt que de le repousser dessous. */
+.action-bar {
+  flex-wrap: nowrap;
+}
+
+.action-info {
+  flex: 1;
+}
+
+.action-bar .btn {
+  flex: none;
+}
+
+.general .chip {
+  min-width: 3rem;
+  justify-content: center;
+}
+
+.units {
+  list-style: none;
+  margin: 0;
   padding: 0;
-  background: none;
-  border: 0;
+}
+
+/* Les cases un peu plus étroites : la place va aux réglettes. */
+.training :deep(.number) {
+  width: 3.9rem;
 }
 
 .about summary {
