@@ -102,6 +102,9 @@ const props = defineProps<{
 /** L'insigne des chefs des grands campements, et de leur tour de guet. */
 const CHIEF_BADGES: Partial<Record<string, string>> = { keeper: '🗝️', eliteGuard: '🛡️', warlord: '👑', watchtower: '👁️' }
 
+// Les reflets de l'eau d'une mare, en deux groupes qui brillent tour à tour (pour une image de côté 1, posée en 0, 0).
+const GLINTS = ['M-0.17 -0.055h0.075M0.1 0.035h0.09M-0.06 0.08h0.05', 'M0.04 -0.075h0.07M-0.2 0.0h0.08M0.17 -0.02h0.05']
+
 // Le relief, qui ne change pas : les massifs des barrières (et le rectangle de chacun), et la porte de
 // chaque grand campement (avec son milieu, où se pose le cadenas).
 const MASSIFS = MOUNTAINS.map((massif, i) => ({
@@ -261,7 +264,7 @@ const decor = computed(() => {
     things: items
       .flatMap((item) => {
         const look = item.kind === 'stones' && level !== 'near' ? null : decorPicture(item)
-        return look ? [{ key: item.key, x: item.x, y: item.y, look }] : []
+        return look ? [{ key: item.key, x: item.x, y: item.y, look, glints: item.kind === 'pool' && level === 'near' }] : []
       })
       .sort((a, b) => a.y - b.y),
     // De près, les arbres un à un (ceux de devant cachent ceux de derrière) ; d'assez loin, les bosquets d'une pièce.
@@ -994,14 +997,21 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
       <WorldGround :area="area" :lod="lod" />
       <ellipse :cx="city.x" :cy="city.y" rx="330" ry="240" fill="url(#world-meadow)" class="clearing" />
       <!-- Les champs des plaines, les mares des marais, les buttes des collines, les pierres levées des terres anciennes -->
-      <MapPicture
-        v-for="thing in decor.things"
-        :key="`thing-${thing.key}`"
-        v-bind="thing.look"
-        :x="thing.x"
-        :y="thing.y"
-        aria-hidden="true"
-      />
+      <template v-for="thing in decor.things" :key="`thing-${thing.key}`">
+        <MapPicture v-bind="thing.look" :x="thing.x" :y="thing.y" aria-hidden="true" />
+        <!-- De près, l'eau des mares scintille un peu -->
+        <template v-if="thing.glints">
+          <path
+            v-for="(glint, i) in GLINTS"
+            :key="`glint-${i}`"
+            :d="glint"
+            class="glint"
+            :class="{ late: i === 1 }"
+            :transform="`translate(${thing.x} ${thing.y}) scale(${thing.look.size})`"
+            aria-hidden="true"
+          />
+        </template>
+      </template>
       <!-- Les barrières de montagnes, que rien ne traverse, et les grands campements dans leurs cirques -->
       <circle
         v-for="camp in encampments"

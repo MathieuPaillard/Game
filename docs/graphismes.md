@@ -14,6 +14,8 @@ Le sol se fait en deux couches :
 - ses couleurs : une seule image pour toute la carte, que le jeu calcule au premier affichage (`src/ui/ground.ts`), avec deux teintes par terrain ; c'est là qu'on change la couleur d'un terrain ;
 - ses détails : un motif par terrain (`motif_*.webp`, 768 pixels pour 512 unités de la carte), qui se répète sans raccord : ce qui dépasse d'un bord revient par l'autre. Rien n'y attire l'œil, sinon on verrait la répétition. Une petite image de coups de pinceau (`grain.webp`) passe dessous.
 
+Seule l'eau des mares bouge, de près : deux groupes de reflets s'allument tour à tour (`.glint`), par paliers. Ils s'arrêtent avec les animations « Économes » ou « Aucune ».
+
 Les autres images du jeu, encore en émojis, sont décrites ci-dessous.
 
 ## Les images à demander à un générateur
