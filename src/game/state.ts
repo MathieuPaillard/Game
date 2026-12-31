@@ -585,6 +585,8 @@ export interface Hero {
   restUntil: number | null
   /** Ce qu'il porte : un objet au plus par emplacement. */
   equipment: Partial<Record<SlotId, Item>>
+  /** Les troupes de sa dernière sortie, proposées à la suivante (keepFormation) ; null s'il n'a encore rien mené. */
+  formation: Army | null
 }
 
 /** Un objet : une arme, une armure ou un bijou, de sa rareté et de son niveau (celui des monstres qui le gardaient). */

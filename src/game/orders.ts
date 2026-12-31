@@ -276,7 +276,10 @@ export function recruitHero(state: GameState, heroId: HeroId, now: number): Game
   return {
     ...current,
     resources: addResources(current.resources, getHeroDef(heroId).cost, -1),
-    heroes: [...current.heroes, { id: heroId, level: 1, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {} }],
+    heroes: [
+      ...current.heroes,
+      { id: heroId, level: 1, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null },
+    ],
   }
 }
 

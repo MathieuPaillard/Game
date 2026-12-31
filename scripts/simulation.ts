@@ -4,11 +4,13 @@
 //
 //   npm run simulation              (Humains, graine 42)
 //   npm run simulation -- orcs 7    (une autre race, une autre graine du hasard)
+//   npm run simulation -- orcs 7 seul    (un seul héros au combat : ce que coûte la limite de commandement)
 //
 // Ce joueur est simple : il construit ce que demande l'objectif (et économise pour ça ; à partir du Château 6, il
 // prépare le palier avec l'Académie et la Caserne), entraîne une garde mêlée (des guerriers devant, des archers
 // derrière : au corps à corps, seul le premier rang se bat) et les troupes que demande l'objectif, recrute Ysolde et
-// Durgan (et place leurs points), fait des recherches (d'abord celle que demande l'objectif), lance la Moisson
+// Durgan (et place leurs points), puis Garrok et Faëlan dès qu'il a plus de troupes que ses héros ne peuvent en mener
+// (ils partent alors ensemble, chacun avec son armée, contre la même cible), fait des recherches (d'abord celle que demande l'objectif), lance la Moisson
 // abondante, et envoie toutes ses troupes contre la bande la plus proche qu'elle peut battre (ou récolter, quand
 // l'objectif le demande), ou contre un camp qu'elle peut battre (un camp garde la force qu'il avait en s'installant : la
 // cité finit par le dépasser ; d'abord celui que demande l'objectif). Quand l'objectif demande un camp fort et qu'il
@@ -27,6 +29,7 @@ import {
   UNITS,
   type Army,
   type BuildingId,
+  type HeroId,
   type MonsterId,
   type QuestGoal,
   type Point,
@@ -37,6 +40,7 @@ import {
 import {
   advance,
   constructionOf,
+  maxArmies,
   maxConstructions,
   allTroops,
   armySize,
@@ -56,6 +60,7 @@ import {
   checkResearch,
   checkScout,
   checkSkill,
+  commandLimit,
   checkTraining,
   checkUpgrade,
   claimQuest,
@@ -63,6 +68,7 @@ import {
   distance,
   dragonLevel,
   equipItem,
+  fitTroops,
   getHero,
   getItemKind,
   getTech,
@@ -166,11 +172,6 @@ function troopStrength(troops: Partial<Record<UnitId, number>>): number {
   return attack * health
 }
 
-/** La force de la garde : les troupes de la cité. */
-function guardStrength(state: GameState): number {
-  return troopStrength(state.troops)
-}
-
 /** La force de monstres, de la même façon. */
 function monsterStrength(monsters: Partial<Record<MonsterId, number>>): number {
   let attack = 0
@@ -203,7 +204,7 @@ let lookouts = 0
  * Un point au loin, vers le cœur des Marches, que ces troupes peuvent atteindre : une armée qui s'y arrête fait
  * venir un camp près d'elle, plus fort que ceux qui entourent la cité.
  */
-function lookout(state: GameState, troops: Army): Target | null {
+function lookout(state: GameState, troops: Army, hero: HeroId | null): Target | null {
   const dx = MAP_CENTER.x - state.city.x
   const dy = MAP_CENTER.y - state.city.y
   const length = Math.sqrt(dx * dx + dy * dy)
@@ -215,7 +216,7 @@ function lookout(state: GameState, troops: Army): Target | null {
     const x = state.city.x + ((dx * cos - dy * sin) / length) * LOOKOUT_DISTANCE
     const y = state.city.y + ((dx * sin + dy * cos) / length) * LOOKOUT_DISTANCE
     const target: Target = { type: 'point', x: Math.round(x), y: Math.round(y) }
-    if (checkMarch(state, target, troops, null, false).ok) return target
+    if (checkMarch(state, target, troops, hero, false).ok) return target
   }
   return null
 }
@@ -237,11 +238,11 @@ function scoutPlace(state: GameState): Point | null {
 }
 
 /**
- * La bande la plus proche que sa garde peut battre : au moins aussi forte qu'elle (avec son héros et son dragon
+ * La bande la plus proche que ces troupes peuvent battre : au moins aussi forte qu'elle (avec son héros et son dragon
  * en plus). Sinon, l'armée reste à la cité.
  */
-function nearestTarget(state: GameState): Target | null {
-  const army = guardStrength(state)
+function nearestTarget(state: GameState, troops: Army): Target | null {
+  const army = troopStrength(troops)
   const bands = state.bands
     .filter((band) => !band.raid && band.since !== null && army >= monsterStrength(band.monsters))
     .sort((a, b) => distance(state.city, a.home) - distance(state.city, b.home))
@@ -255,6 +256,9 @@ function guard(state: GameState): number {
 
 /** La part des guerriers dans sa garde : ils tiennent le premier rang ; les archers tirent derrière eux. */
 const WARRIOR_SHARE = 0.55
+
+/** Les héros qui combattent, dans l'ordre où il les recrute et les envoie (« seul » : Ysolde, et personne d'autre). */
+const FIGHTERS: HeroId[] = process.argv[4] === 'seul' ? ['ysolde'] : ['ysolde', 'garrok', 'faelan']
 
 /** La troupe propre à sa race (pas ses soigneurs). */
 const RACE_UNIT = UNITS.find((unit) => unit.race === race && unit.heal === undefined && unit.rank === 1)!.id
@@ -286,9 +290,15 @@ function play(state: GameState, now: number): GameState {
   }
   g = build(g, now)
 
-  // Les héros : Ysolde pour combattre, Durgan pour récolter.
+  // Les héros : Ysolde pour combattre, Durgan pour récolter ; et d'autres combattants quand ses troupes débordent.
   for (const hero of ['ysolde', 'durgan'] as const) {
     if (g.levels.barracks > 0 && checkRecruit(g, hero).ok) g = recruitHero(g, hero, now)
+  }
+  const fighters = FIGHTERS.filter((id) => getHero(g, id))
+  const commanded = fighters.reduce((sum, id) => sum + commandLimit(g, id), 0)
+  if (fighters.length > 0 && fighters.length < maxArmies(g) && armySize(g.troops) > commanded) {
+    const next = FIGHTERS.find((id) => checkRecruit(g, id).ok)
+    if (next) g = recruitHero(g, next, now)
   }
   const skills = [
     ['ysolde', 'rally'],
@@ -296,6 +306,12 @@ function play(state: GameState, now: number): GameState {
     ['ysolde', 'shieldWall'],
     ['durgan', 'baskets'],
     ['durgan', 'pickaxes'],
+    ['garrok', 'thickHide'],
+    ['garrok', 'charge'],
+    ['garrok', 'gallop'],
+    ['faelan', 'aim'],
+    ['faelan', 'volley'],
+    ['faelan', 'trails'],
   ] as const
   for (const [hero, skill] of skills) {
     if (getHero(g, hero) && checkSkill(g, hero, skill).ok) g = learnSkill(g, hero, skill, now)
@@ -305,6 +321,10 @@ function play(state: GameState, now: number): GameState {
     ['ysolde', 'strength'],
     ['ysolde', 'vigor'],
     ['durgan', 'vigor'],
+    ['garrok', 'strength'],
+    ['garrok', 'vigor'],
+    ['faelan', 'agility'],
+    ['faelan', 'vigor'],
   ] as const
   for (const [hero, attribute] of attributes) {
     if (getHero(g, hero) && checkAttribute(g, hero, attribute).ok) g = raiseAttribute(g, hero, attribute, now)
@@ -391,18 +411,26 @@ function play(state: GameState, now: number): GameState {
     const goal = currentQuest(g)?.goal
     const gathering = !raid && goal?.kind === 'gathered'
     const nodes = [...g.nodes].sort((a, b) => distance(g.city, a.position) - distance(g.city, b.position))
-    // Toutes les troupes de la cité : des guerriers devant, et ce qu'il a entraîné d'autre.
-    const troops = { ...g.troops }
+    // Toutes les troupes que ses héros peuvent mener : des guerriers devant, et ce qu'il a entraîné d'autre.
+    const hero = gathering ? (getHero(g, 'durgan') ? 'durgan' : null) : getHero(g, 'ysolde') ? 'ysolde' : null
+    // Une seule armée pour récolter ; pour combattre, autant de héros que d'armées possibles, tant qu'il reste des troupes.
+    const lead = fitTroops(g.troops, commandLimit(g, hero))
+    const others = gathering ? [] : FIGHTERS.filter((id) => id !== hero && getHero(g, id)).slice(0, maxArmies(g) - 1)
+    const together = others.reduce((sum, id) => sum + commandLimit(g, id), commandLimit(g, hero))
+    const troops = fitTroops(g.troops, together)
     // Un camp qu'elle peut battre : celui que demande l'objectif ; s'il n'y en a aucun d'aussi fort, l'armée part
     // au loin pour en faire venir un ; sinon n'importe quel camp (son butin est gros, et un autre viendra à sa place).
-    const asked = goal?.kind === 'camps' ? beatableCamp(g, goal.level) : null
-    const explore = strong !== null && !raid && !asked ? lookout(g, troops) : null
-    const camp = asked ?? explore ?? beatableCamp(g, 1)
-    const target: Target | null = raid ?? camp ?? (gathering && nodes[0] ? { type: 'node', node: nodes[0].id } : nearestTarget(g))
-    const hero = gathering ? (getHero(g, 'durgan') ? 'durgan' : null) : getHero(g, 'ysolde') ? 'ysolde' : null
+    const asked = goal?.kind === 'camps' ? beatableCamp(g, goal.level, troops) : null
+    const explore = strong !== null && !raid && !asked ? lookout(g, lead, hero) : null
+    const camp = asked ?? explore ?? beatableCamp(g, 1, troops)
+    const target: Target | null = raid ?? camp ?? (gathering && nodes[0] ? { type: 'node', node: nodes[0].id } : nearestTarget(g, troops))
     const dragon = !gathering && checkDragon(g).ok
-    if (target && checkMarch(g, target, troops, hero, dragon).ok) {
-      g = startMarch(g, target, troops, now, hero, dragon)
+    if (target && checkMarch(g, target, lead, hero, dragon).ok) {
+      g = startMarch(g, target, lead, now, hero, dragon)
+      for (const id of others) {
+        const part = fitTroops(g.troops, commandLimit(g, id))
+        if (armySize(part) >= 20 && checkMarch(g, target, part, id).ok) g = startMarch(g, target, part, now, id)
+      }
       if (target === explore) lookouts++
     }
   }

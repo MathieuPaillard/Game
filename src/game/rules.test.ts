@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { isStrongAgainst, statsOf } from './battle.ts'
 import { withoutLuck } from './chance.ts'
 import { insideAny, routeLength, walk } from './terrain.ts'
@@ -407,6 +407,9 @@ import {
   type SpyOrder,
 } from './rules.ts'
 
+// Des armées de toute taille : la limite de commandement a ses propres tests (command.test.ts).
+vi.mock('./config.ts', async (original) => (await import('./testCommand.ts')).withoutCommandLimit(await original()))
+
 const HOUR = 60 * 60 * 1000
 const T0 = Date.UTC(2026, 0, 1)
 const CITY_TARGET: Target = { type: 'city' }
@@ -659,7 +662,7 @@ function withDragon(game: GameState, level = 1, nature: DragonNature = 'storm'):
 
 /** Un héros tout neuf : niveau 1, sans expérience, sans compétence ni attribut placé, en forme, sans équipement. */
 function newHero(id: HeroId, level = 1): Hero {
-  return { id, level, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {} }
+  return { id, level, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }
 }
 
 /** Recrute un héros, avec ses compétences déjà apprises (sans dépendre de son expérience). */

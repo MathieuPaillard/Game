@@ -9,6 +9,7 @@ import {
   AGILITY_PRECISION,
   ATTRIBUTE_IDS,
   CHEST_MAX,
+  COMMAND_PER_LEVEL,
   DRAGON_ATTACK,
   DRAGON_GROWTH,
   DRAGON_HATCH_COST,
@@ -20,13 +21,19 @@ import {
   HERO_BASE_XP,
   HERO_GROWTH,
   HERO_HEALTH,
+  HERO_LATE_ATTRIBUTE_POINTS,
+  HERO_LATE_GROWTH,
+  HERO_LATE_XP_GROWTH,
   HERO_MAX_LEVEL,
   HERO_REST_SECONDS,
+  HERO_SKILL_LEVELS,
   HERO_XP_GROWTH,
+  HERO_YOUTH_LEVEL,
   HEROES,
   ITEM_DROPS,
   ITEM_KINDS,
   ITEM_LEVEL_STEP,
+  NO_HERO_COMMAND,
   RARITIES,
   SKILL_MAX_LEVEL,
   SPIRIT_MORALE,
@@ -34,8 +41,10 @@ import {
   SPIRIT_POWER,
   STONE_DROPS,
   STRENGTH_ATTACK,
+  UNIT_IDS,
   VIGOR_DEFENSE,
   VIGOR_HEALTH,
+  type Army,
   type AttributeId,
   type Attributes,
   type BandKindId,
@@ -67,9 +76,9 @@ import type {
   Item,
   Outcome,
 } from './state.ts'
-import { byId, getCampKind, random, SECOND } from './basics.ts'
-import { addResources, checkPay, dragonLevel } from './city.ts'
-import { foeLevel } from './monsters.ts'
+import { apportion, armyOf, armySize, byId, getCampKind, random, SECOND } from './basics.ts'
+import { addResources, checkPay, dragonLevel, techBonus } from './city.ts'
+import { foeLevel, monsterGrowth } from './monsters.ts'
 
 // --- Le dragon : on couve son œuf, il grandit en combattant, il accompagne une armée ---
 
@@ -200,14 +209,21 @@ export function heroArmy(state: GameState, id: HeroId): FieldArmy | undefined {
   return state.armies.find((army) => army.hero === id)
 }
 
-/** L'expérience qu'il faut pour passer du niveau `level` au suivant. */
-export function xpToNextLevel(level: number): number {
-  return Math.round(HERO_BASE_XP * HERO_XP_GROWTH ** (level - 1))
+/** Ses niveaux de jeunesse (jusqu'à HERO_YOUTH_LEVEL), puis ceux d'après : les courbes d'un héros changent entre les deux. */
+function heroAges(level: number): { youth: number; late: number } {
+  return { youth: Math.min(level, HERO_YOUTH_LEVEL), late: Math.max(0, level - HERO_YOUTH_LEVEL) }
 }
 
-/** Les points de compétence qui restent à placer : un par niveau, le premier compris. */
+/** L'expérience qu'il faut pour passer du niveau `level` au suivant. */
+export function xpToNextLevel(level: number): number {
+  const { youth, late } = heroAges(level)
+  return Math.round(HERO_BASE_XP * HERO_XP_GROWTH ** (youth - 1) * HERO_LATE_XP_GROWTH ** late)
+}
+
+/** Les points de compétence qui restent à placer : un par niveau, le premier compris, puis un tous les HERO_SKILL_LEVELS niveaux. */
 export function skillPoints(hero: Hero): number {
-  return hero.level - Object.values(hero.skills).reduce((sum, level) => sum + level, 0)
+  const { youth, late } = heroAges(hero.level)
+  return youth + Math.floor(late / HERO_SKILL_LEVELS) - Object.values(hero.skills).reduce((sum, level) => sum + level, 0)
 }
 
 /** Ajoute de l'expérience à un héros : il gagne autant de niveaux qu'elle le permet. */
@@ -236,6 +252,68 @@ export function heroBonus(state: GameState, heroId: HeroId | null, kind: SkillEf
   }, 0)
 }
 
+// --- Le commandement : combien de troupes un héros peut mener, et la composition de sa dernière armée ---
+
+/** Les troupes que ce héros, à ce niveau, peut mener dans cette partie (null : une armée sans héros). */
+export function commandAt(state: GameState, def: HeroDef | null, level: number): number {
+  const own = def ? def.command * (1 + COMMAND_PER_LEVEL * (level - 1)) : NO_HERO_COMMAND
+  return Math.round(own * monsterGrowth(state.levels.castle) * (1 + techBonus(state, 'command')))
+}
+
+/** Les troupes que peut compter une nouvelle armée menée par ce héros (null : sans héros). */
+export function commandLimit(state: GameState, heroId: HeroId | null): number {
+  const hero = heroId === null ? undefined : getHero(state, heroId)
+  return commandAt(state, hero ? getHeroDef(hero.id) : null, hero?.level ?? 1)
+}
+
+/** Ce héros peut-il mener toutes ces troupes ? Vérifié au départ seulement : une armée déjà dehors le reste. */
+export function checkCommand(state: GameState, heroId: HeroId | null, troops: Army): Check {
+  const limit = commandLimit(state, heroId)
+  if (armySize(troops) <= limit) return { ok: true }
+  return { ok: false, reason: `${heroId === null ? 'Sans héros, une armée' : getHeroDef(heroId).name} mène ${limit} troupes au plus` }
+}
+
+/** Ces troupes, réduites à `limit` au plus en gardant leurs proportions. */
+export function fitTroops(troops: Army, limit: number): Army {
+  if (armySize(troops) <= limit) return { ...troops }
+  const parts = apportion(
+    limit,
+    UNIT_IDS.map((id) => troops[id]),
+  )
+  return armyOf(Object.fromEntries(UNIT_IDS.map((id, i) => [id, parts[i]])))
+}
+
+/** Le plus de troupes de la cité que ce héros peut mener, dans leurs proportions. */
+export function fullFormation(state: GameState, heroId: HeroId | null): Army {
+  return fitTroops(state.troops, commandLimit(state, heroId))
+}
+
+/** La composition de sa dernière sortie, avec les troupes présentes dans la cité ; null s'il n'en a pas, ou s'il n'en reste personne. */
+export function lastFormation(state: GameState, heroId: HeroId | null): Army | null {
+  const formation = heroId === null ? null : getHero(state, heroId)?.formation
+  if (!formation) return null
+  const present = armyOf(Object.fromEntries(UNIT_IDS.map((id) => [id, Math.min(formation[id], state.troops[id])])))
+  return armySize(present) > 0 ? fitTroops(present, commandLimit(state, heroId)) : null
+}
+
+/**
+ * Le héros retient les troupes avec lesquelles il part. Quand il a pris toutes celles d'une sorte et qu'il en menait
+ * davantage la fois d'avant, c'est qu'il en manquait (des pertes, des blessés) : il garde l'ancien nombre, pour les
+ * reprendre quand elles seront de retour, tant que l'ensemble tient dans son commandement.
+ */
+export function keepFormation(state: GameState, heroId: HeroId | null, troops: Army): GameState {
+  const hero = heroId === null ? undefined : getHero(state, heroId)
+  if (!hero) return state
+  const before = hero.formation
+  const wanted = armyOf(
+    Object.fromEntries(
+      UNIT_IDS.map((id) => [id, before && troops[id] === state.troops[id] ? Math.max(before[id], troops[id]) : troops[id]]),
+    ),
+  )
+  const formation = armySize(wanted) <= commandLimit(state, hero.id) ? wanted : { ...troops }
+  return updateHero(state, { ...hero, formation })
+}
+
 /** Aucun point d'attribut placé. */
 export function noAttributes(): Attributes {
   return { strength: 0, agility: 0, spirit: 0, vigor: 0 }
@@ -254,9 +332,11 @@ export function heroAttributes(hero: Hero): Attributes {
   return attributes
 }
 
-/** Les points d'attributs qui restent à placer : HERO_ATTRIBUTE_POINTS par niveau, le premier compris. */
+/** Les points d'attributs qui restent à placer : HERO_ATTRIBUTE_POINTS par niveau, le premier compris, puis HERO_LATE_ATTRIBUTE_POINTS. */
 export function attributePoints(hero: Hero): number {
-  return hero.level * HERO_ATTRIBUTE_POINTS - ATTRIBUTE_IDS.reduce((sum, id) => sum + (hero.attributes[id] ?? 0), 0)
+  const { youth, late } = heroAges(hero.level)
+  const earned = youth * HERO_ATTRIBUTE_POINTS + late * HERO_LATE_ATTRIBUTE_POINTS
+  return earned - ATTRIBUTE_IDS.reduce((sum, id) => sum + (hero.attributes[id] ?? 0), 0)
 }
 
 export function checkAttribute(state: GameState, heroId: HeroId, attribute: AttributeId): Check {
@@ -276,13 +356,14 @@ export interface HeroFighting {
 }
 
 /**
- * Le héros au combat : son attaque et sa vie grandissent avec son niveau (HERO_GROWTH), sa Force et
+ * Le héros au combat : son attaque et sa vie grandissent avec son niveau (HERO_GROWTH, puis HERO_LATE_GROWTH), sa Force et
  * sa Vigueur ; ses caractéristiques sont celles de sa famille, avec son Adresse et sa Vigueur.
  */
 export function heroFighting(hero: Hero): HeroFighting {
   const def = getHeroDef(hero.id)
   const attributes = heroAttributes(hero)
-  const growth = HERO_GROWTH ** (hero.level - 1)
+  const { youth, late } = heroAges(hero.level)
+  const growth = HERO_GROWTH ** (youth - 1) * HERO_LATE_GROWTH ** late
   const stats = statsOf({ family: def.family })
   return {
     family: def.family,

@@ -143,7 +143,8 @@ const OLD_ENCAMPMENT: EncampmentId = 'crocs'
 
 /** Une partie enregistrée, peut-être par une version plus ancienne du jeu. */
 /** Un héros d'avant les attributs et les blessures. */
-type SavedHero = Omit<Hero, 'attributes' | 'restUntil' | 'equipment'> & {
+type SavedHero = Omit<Hero, 'attributes' | 'restUntil' | 'equipment' | 'formation'> & {
+  formation?: unknown
   attributes?: Partial<Attributes>
   restUntil?: number | null
   equipment?: Partial<Record<SlotId, Item>>
@@ -320,6 +321,8 @@ export function restoreState(saved: unknown): GameState | null {
         restUntil: hero.restUntil ?? null,
         // Avant l'équipement, les héros ne portaient rien ; un objet qui n'existe plus est retiré.
         equipment: restoreEquipment(hero.equipment),
+        // Avant le commandement, les héros ne retenaient pas la composition de leur armée.
+        formation: isCounts(hero.formation) ? armyOf(hero.formation as Partial<Army>) : null,
       })),
       // Avant l'équipement, le coffre était vide.
       items: (state.items ?? []).filter(isItem),

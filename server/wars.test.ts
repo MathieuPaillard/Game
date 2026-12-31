@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { WAR_CASTLE_LEVEL, WAR_RESPITE_SECONDS, type Army, type BuildingId, type Point } from '../src/game/config.ts'
 import { advance, armyOf, armySize, emptyArmy, loadSize, type GameState } from '../src/game/rules.ts'
 import { ABC, FAR, HOME, NEXT_DOOR, T0, cityAt, testServer } from './testServer.ts'
+
+// Des armées de toute taille : la limite de commandement a ses propres tests (command.test.ts).
+vi.mock('../src/game/config.ts', async (original) => (await import('../src/game/testCommand.ts')).withoutCommandLimit(await original()))
 
 // Arthur attaque depuis HOME ; Morgane, sa plus proche voisine, est à NEXT_DOOR, et Merlin à FAR.
 

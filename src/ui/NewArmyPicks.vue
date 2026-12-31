@@ -7,7 +7,7 @@ import { STARVATION_ATTACK_MALUS } from '../game/config'
 import { getUnit, timeUntilFamine, type GameState } from '../game/rules'
 import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
-import { formatDuration } from './format'
+import { formatAmount, formatDuration } from './format'
 import type { NewArmy } from './newArmy'
 
 const props = defineProps<{ state: GameState; army: NewArmy; formId: string; march: number }>()
@@ -31,7 +31,7 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
         <button type="button" class="chip" :aria-pressed="army.hero === h.id" @click="army.chooseHero(h.id)">
           <span aria-hidden="true">{{ h.def.icon }}</span>
           {{ h.def.name }}
-          <span class="chip-tag">niv. {{ h.level }}</span>
+          <span class="chip-tag">niv. {{ h.level }} · 📣 {{ formatAmount(h.command) }}</span>
           <span v-if="h.rest !== null" class="chip-tag" title="Blessé">🤕</span>
         </button>
       </li>
@@ -51,6 +51,21 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
     </button>
     <p v-if="army.dragon.reason" class="muted">{{ army.dragon.reason }}.</p>
     <p v-else-if="army.takeDragon" class="muted">Parti avec l’armée, il ne défendra pas ta cité.</p>
+  </div>
+
+  <div class="command">
+    <p :class="{ over: army.sentCount > army.limit }">
+      <span aria-hidden="true">📣</span> Commandement :
+      <strong>{{ formatAmount(army.sentCount) }} / {{ formatAmount(army.limit) }}</strong> troupes
+    </p>
+    <p v-if="army.hero === null" class="muted">Sans héros, une armée compte bien moins de troupes.</p>
+    <div class="command-picks">
+      <button v-if="army.last" class="btn btn-quiet btn-small" type="button" @click="army.takeLast()">Dernière sortie</button>
+      <button class="btn btn-quiet btn-small" type="button" @click="army.takeMost()">Au maximum</button>
+      <button v-if="army.sentCount > army.limit" class="btn btn-small" type="button" @click="army.reduce()">
+        Réduire à {{ formatAmount(army.limit) }}
+      </button>
+    </div>
   </div>
 
   <div v-for="id in army.available" :key="id" class="pick">
@@ -99,6 +114,22 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
   margin-bottom: 0.4rem;
   padding: 0;
   color: var(--faded);
+}
+
+.command {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.command .over {
+  color: var(--ember);
+}
+
+.command-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .dragon-pick {

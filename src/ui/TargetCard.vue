@@ -217,7 +217,7 @@ const info = computed(() => {
 })
 const gathering = computed(() => info.value?.kind === 'node')
 
-// --- La nouvelle armée : toutes les troupes de la cité, et un héros libre à leur tête (un récolteur pour un gisement) ---
+// --- La nouvelle armée : un héros libre (un récolteur pour un gisement), et les troupes qu'il mène ---
 
 const newArmy = useNewArmy(props, gathering.value)
 
@@ -424,8 +424,8 @@ const fieldArmies = computed(() => props.state.armies.filter((army) => army.stat
           </p>
           <p class="warning">
             Un camp de monstres : quand il s’installe, il est plus fort que toute l’armée de ta cité. Il garde cette force : quand ta cité
-            aura grandi, tu pourras le vaincre ; d’ici là, il faut des alliés. (Pour tester seul, le mode d’essai du Menu renforce tes
-            troupes.)
+            aura grandi, tu pourras le vaincre ; d’ici là, il faut plusieurs armées, chacune avec son héros, ou des alliés. (Pour tester
+            seul, le mode d’essai du Menu renforce tes troupes.)
           </p>
           <p class="muted">
             Ses défenseurs ne quittent pas leur camp et n’attaquent personne, mais chaque bataille les trouve au complet. Vaincu, il

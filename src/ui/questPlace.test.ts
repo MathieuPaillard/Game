@@ -5,7 +5,16 @@ import { checkScout, foeLevel, newGame, noAttributes, type Band, type GameState,
 import { questPlace } from './questPlace'
 
 const T0 = Date.UTC(2026, 0, 1)
-const YSOLDE: Hero = { id: 'ysolde', level: 1, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {} }
+const YSOLDE: Hero = {
+  id: 'ysolde',
+  level: 1,
+  xp: 0,
+  skills: {},
+  attributes: noAttributes(),
+  restUntil: null,
+  equipment: {},
+  formation: null,
+}
 
 /** Une partie neuve : ses bandes, ses gisements et ses camps sont ceux que tire le jeu. */
 function game(changes: Partial<GameState> = {}): GameState {

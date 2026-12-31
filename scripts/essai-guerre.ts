@@ -1,6 +1,6 @@
 // Prépare deux comptes voisins sur le serveur local, pour essayer tout de suite les attaques entre joueurs, les
 // garnisons et les éclaireurs (il faut le Château 10, des jours de jeu) : Arthur (humains), avec une grosse armée,
-// Ysolde et un Relais des éclaireurs (deux éclaireurs), et Morgane (elfes), avec ses Remparts, un Hôpital, un Entrepôt,
+// Ysolde, Garrok et un Relais des éclaireurs (deux éclaireurs), et Morgane (elfes), avec ses Remparts, un Hôpital, un Entrepôt,
 // une garnison, un dragon et un éclaireur. Morgane a fondé les Lys [LYS], qui ont un fort et une tour entre les deux
 // cités ; une armée de Morgane garde la tour. Le mot de passe des deux : motdepasse-royal.
 //
@@ -14,7 +14,8 @@
 
 import { openStore } from '../server/db.ts'
 import { nameKey } from '../server/auth.ts'
-import { dragonXpForLevel, marchDuration, type GameState } from '../src/game/rules.ts'
+import type { HeroId } from '../src/game/config.ts'
+import { dragonXpForLevel, marchDuration, noAttributes, type GameState, type Hero } from '../src/game/rules.ts'
 import { nearestBuildable } from '../src/game/territory.ts'
 
 const SERVER = process.env.SERVER_URL || 'http://127.0.0.1:3000'
@@ -64,11 +65,18 @@ function change(name: string, edit: (game: GameState) => GameState): GameState {
   store.saveGame(account.id, game, Date.now())
   return game
 }
+/** Un héros de ce niveau, ses points encore à placer. */
+function veteran(id: HeroId, level: number): Hero {
+  return { id, level, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }
+}
 const arthur = change('Arthur', (game) => ({
   ...game,
   resources: { food: 2e6, wood: 2e6, stone: 2e6, gold: 2e6, mana: 2e6 },
   levels: { ...game.levels, castle: 12, barracks: 10, farm: 12, sawmill: 10, quarry: 10, academy: 10, scoutRelay: 6 },
   troops: { ...game.troops, warrior: 3000, archer: 1500, rider: 600, mage: 200 },
+  // Deux héros aguerris et trois armées : aucune ne peut compter toutes ses troupes (le commandement).
+  techs: { ...game.techs, command: 2, leadership: 5 },
+  heroes: [veteran('ysolde', 20), veteran('garrok', 15), ...game.heroes.filter((hero) => hero.id !== 'ysolde' && hero.id !== 'garrok')],
 }))
 change('Morgane', (game) => ({
   ...game,
@@ -78,8 +86,6 @@ change('Morgane', (game) => ({
   dragon: { stage: 'grown', hatchAt: null, xp: dragonXpForLevel(4), restUntil: null, nature: 'frost' },
 }))
 store.close()
-// Ysolde mène l'armée d'Arthur (si elle n'est pas déjà recrutée).
-await call('POST', '/api/game/actions', tokens.Arthur, { type: 'recruit', hero: 'ysolde' })
 
 // Les Lys : Morgane les fonde (si elle n'a pas encore de guilde). Leur fort et leur tour, finis, se dressent entre les
 // deux cités ; une armée de Morgane garde la tour.

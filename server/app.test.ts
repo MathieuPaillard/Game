@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { RAID_SPEED, type Point } from '../src/game/config.ts'
 import { GEOGRAPHY, freeStart, levelOf, placeKey, raidGatesAround } from '../src/game/geography.ts'
 import {
@@ -18,6 +18,9 @@ import {
 import type { Neighbour } from '../src/game/views.ts'
 import { LOGIN_LOCK_MS, LOGIN_MAX_FAILURES, SESSION_IDLE_MS } from './app.ts'
 import { ABC, richGame, T0, testServer } from './testServer.ts'
+
+// Des armées de toute taille : la limite de commandement a ses propres tests (command.test.ts).
+vi.mock('../src/game/config.ts', async (original) => (await import('../src/game/testCommand.ts')).withoutCommandLimit(await original()))
 
 /** Le camp le plus proche de la cité d'une nouvelle partie (ses camps sont tirés de sa graine du hasard). */
 const DEN = (() => {
@@ -247,6 +250,7 @@ describe('la partie', () => {
         attributes: { strength: 0, agility: 0, spirit: 0, vigor: 0 },
         restUntil: null,
         equipment: {},
+        formation: null,
       },
     ])
     expect((await act({ type: 'skill', hero: 'ysolde', skill: 'rally' })).data.game.heroes[0].skills).toEqual({ rally: 1 })
