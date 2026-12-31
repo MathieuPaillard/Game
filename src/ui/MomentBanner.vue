@@ -164,13 +164,16 @@ onBeforeUnmount(() => window.clearTimeout(timer))
   }
 }
 
-/* Sans animation : la bannière se montre, immobile, le même temps. */
-:global(html[data-motion='none']) .moment,
-:global(html[data-motion='none']) .moment-icon {
+/*
+ * Sans animation : la bannière se montre, immobile, le même temps. Tout le sélecteur tient dans :global() : ce qui le
+ * suivrait serait oublié, et la règle vaudrait pour la page entière (elle cachait tout le jeu).
+ */
+:global(html[data-motion='none'] .moment),
+:global(html[data-motion='none'] .moment-icon) {
   animation: none;
 }
 
-:global(html[data-motion='none']) .moment-shine {
+:global(html[data-motion='none'] .moment-shine) {
   display: none;
 }
 </style>
