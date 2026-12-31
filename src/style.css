@@ -36,8 +36,10 @@
   /* Les cartes : une campagne au crépuscule, assortie au reste de l'interface. */
   --map-ground: #3b4732;
   --map-meadow: #46543a;
+  --map-clearing: #66753f;
   --map-water: #2e536e;
   --map-water-light: #4a7491;
+  --map-glint: #d4eef5;
   --map-marsh: #3a5a4e;
   --map-road: #9a8661;
   --map-dirt: #6b5a40;
@@ -592,6 +594,33 @@ textarea.text-input {
 }
 
 /* Les reflets de la rivière filent avec le courant (par petits pas, pour ménager les téléphones). */
+/* Les reflets des mares de la grande carte : ils s'allument et s'éteignent par paliers, bien moins coûteux
+   qu'un fondu continu. */
+.glint {
+  fill: none;
+  stroke: var(--map-glint);
+  stroke-width: 0.007;
+  stroke-linecap: round;
+  opacity: 0;
+  pointer-events: none;
+  animation: glint 5s steps(4) infinite;
+}
+
+.glint.late {
+  animation-delay: -2.5s;
+}
+
+@keyframes glint {
+  0%,
+  45%,
+  100% {
+    opacity: 0;
+  }
+  22% {
+    opacity: 0.75;
+  }
+}
+
 .river-light {
   fill: none;
   stroke: var(--map-water-light);
@@ -1231,7 +1260,21 @@ svg.map .badge.level {
    renseigne s'anime encore : les combats (dégâts, coups, flammes, soins) et les alertes (siège, raid, armée
    encerclée). Les nuages, les fumées et les étincelles, qui ne sont que du décor, disparaissent. */
 :root[data-motion='light']
-  :is(.river-light, .walker.walking, .swing, .hammer, .mana-glow, .busy, .festive, .breathe, .wobble, .zzz, .spot-ring, .chase-line) {
+  :is(
+    .river-light,
+    .glint,
+    .walker.walking,
+    .swing,
+    .hammer,
+    .mana-glow,
+    .busy,
+    .festive,
+    .breathe,
+    .wobble,
+    .zzz,
+    .spot-ring,
+    .chase-line
+  ) {
   animation: none !important;
 }
 

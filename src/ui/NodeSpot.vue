@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { ResourceId } from '../game/config'
 import type { Target } from '../game/rules'
 
 /** Un gisement de ressources, tel que la grande carte le montre (voir `nodes`, dans WorldMap). */
@@ -8,7 +9,7 @@ export interface NodeMark {
   x: number
   y: number
   name: string
-  icon: string
+  resource: ResourceId
   level: number
   /** Ce qu'il reste à récolter, en peu de chiffres. */
   remaining: string
@@ -21,6 +22,7 @@ export interface NodeMark {
 <script setup lang="ts">
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
+import MapPicture, { NODES } from './MapPicture'
 import type { Lod } from './maps'
 import type { Selection } from './world'
 
@@ -39,25 +41,17 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
     :data-target="JSON.stringify(node.target)"
     @press="emit('select', { kind: 'target', target: node.target })"
   >
-    <ellipse class="spot-base node-base" rx="38" ry="15" cy="22" />
-    <ellipse class="spot-ring" rx="48" ry="21" cy="22" />
-    <MapEmoji class="emoji" :icon="node.icon" :size="44" />
-    <g transform="translate(28 -24)">
+    <ellipse class="spot-ring" rx="56" ry="27" cy="22" />
+    <MapPicture :picture="NODES[node.resource]" :size="112" :y="22" />
+    <g transform="translate(42 -32)">
       <circle r="14" class="badge" />
       <text class="badge-text">{{ node.level }}</text>
     </g>
-    <MapEmoji v-if="node.busy" class="emoji" icon="⛏️" :size="24" :x="-30" :y="-24" />
+    <MapEmoji v-if="node.busy" class="emoji" icon="⛏️" :size="24" :x="-42" :y="-32" />
     <!-- D'assez loin, plus de noms sous les camps, les gisements et les bandes : on ne les lirait plus -->
     <template v-if="lod !== 'mid'">
-      <text class="map-label" y="52">{{ node.name }}</text>
-      <text class="map-sublabel" y="74">{{ node.remaining }}</text>
+      <text class="map-label" y="58">{{ node.name }}</text>
+      <text class="map-sublabel" y="80">{{ node.remaining }}</text>
     </template>
   </MapButton>
 </template>
-
-<style scoped>
-.node-base {
-  fill: var(--map-camp);
-  opacity: 0.85;
-}
-</style>
