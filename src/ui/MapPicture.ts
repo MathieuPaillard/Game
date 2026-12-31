@@ -1,11 +1,24 @@
 import { h, type FunctionalComponent } from 'vue'
-import type { CampKindId } from '../game/config'
+import type { CampKindId, ResourceId } from '../game/config'
+import type { DecorItem } from './maps'
+import bosquet1 from './images/bosquet1.webp'
+import bosquet2 from './images/bosquet2.webp'
+import butte1 from './images/butte1.webp'
+import butte2 from './images/butte2.webp'
+import carriere from './images/carriere.webp'
+import champ1 from './images/champ1.webp'
+import champ2 from './images/champ2.webp'
+import champs from './images/champs.webp'
 import chateau from './images/chateau.webp'
 import feuillu1 from './images/feuillu1.webp'
 import feuillu2 from './images/feuillu2.webp'
 import feuillu3 from './images/feuillu3.webp'
 import gobelins from './images/gobelins.webp'
 import loups from './images/loups.webp'
+import mare1 from './images/mare1.webp'
+import mare2 from './images/mare2.webp'
+import menhirs from './images/menhirs.webp'
+import mine from './images/mine.webp'
 import mont1 from './images/mont1.webp'
 import mont2 from './images/mont2.webp'
 import mont3 from './images/mont3.webp'
@@ -13,10 +26,13 @@ import ruines from './images/ruines.webp'
 import sapin1 from './images/sapin1.webp'
 import sapin2 from './images/sapin2.webp'
 import sapin3 from './images/sapin3.webp'
+import scierie from './images/scierie.webp'
+import source from './images/source.webp'
 import troll from './images/troll.webp'
 import vouivre from './images/vouivre.webp'
 
-// Les images de la grande carte (docs/graphismes.md) : la cité, les arbres, les montagnes et les camps. Elles sont
+// Les images de la grande carte (docs/graphismes.md) : la cité, les arbres, les montagnes, les camps,
+// les gisements et le décor des terrains. Elles sont
 // carrées, avec leur ombre, et il y en a peu : une même image sert à tous les arbres de sa sorte.
 
 /** Une image de la carte. */
@@ -40,6 +56,21 @@ export const CAMPS: Record<CampKindId, Picture> = {
   wyvernNest: { href: vouivre, ground: 0.71 },
 }
 
+/** Les gisements. */
+export const NODES: Record<ResourceId, Picture> = {
+  food: { href: champs, ground: 0.626 },
+  wood: { href: scierie, ground: 0.626 },
+  stone: { href: carriere, ground: 0.643 },
+  gold: { href: mine, ground: 0.626 },
+  mana: { href: source, ground: 0.626 },
+}
+
+const GROVES = [bosquet1, bosquet2].map((href): Picture => ({ href, ground: 0.608 }))
+const FIELDS = [champ1, champ2].map((href): Picture => ({ href, ground: 0.517 }))
+const POOLS = [mare1, mare2].map((href): Picture => ({ href, ground: 0.535 }))
+const MOUNDS = [butte1, butte2].map((href): Picture => ({ href, ground: 0.58 }))
+const STONES: Picture[] = [{ href: menhirs, ground: 0.72 }]
+
 /** Une variante parmi celles-ci, toujours la même à cet endroit de la carte. */
 function variantAt(pictures: Picture[], x: number, y: number): Picture {
   return pictures[Math.abs(Math.round(x) * 7 + Math.round(y) * 13) % pictures.length]
@@ -48,6 +79,21 @@ function variantAt(pictures: Picture[], x: number, y: number): Picture {
 /** L'image d'un arbre planté là. */
 export function treePicture(icon: string, x: number, y: number): Picture {
   return variantAt(icon === '🌲' ? PINES : LEAFY, x, y)
+}
+
+/** L'image d'un bosquet, d'une pièce, vu d'assez loin. */
+export function grovePicture(x: number, y: number): Picture {
+  return variantAt(GROVES, x, y)
+}
+
+/** L'image d'un élément du décor des terrains, et le côté qu'elle prend (rien pour les arbres, dessinés à part). */
+export function decorPicture(item: DecorItem): { picture: Picture; size: number } | null {
+  const { kind, x, y, w } = item
+  if (kind === 'crop') return { picture: variantAt(FIELDS, x, y), size: w * 1.3 }
+  if (kind === 'pool') return { picture: variantAt(POOLS, x, y), size: w * 2.45 }
+  if (kind === 'mound') return { picture: variantAt(MOUNDS, x, y), size: w * 1.3 }
+  if (kind === 'stones') return { picture: variantAt(STONES, x, y), size: w * 1.35 }
+  return null
 }
 
 /** L'image d'un sommet dressé là. */

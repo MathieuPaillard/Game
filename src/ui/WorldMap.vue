@@ -49,13 +49,13 @@ import BandSpot, { type BandMark } from './BandSpot.vue'
 import CampSpot, { type CampMark } from './CampSpot.vue'
 import CitySpot, { CITY_TARGET } from './CitySpot.vue'
 import MapEmoji from './MapEmoji'
-import MapGround from './MapGround.vue'
-import MapPicture, { peakPicture, treePicture } from './MapPicture'
+import MapPicture, { decorPicture, grovePicture, peakPicture, treePicture } from './MapPicture'
 import MapViewport from './MapViewport.vue'
 import NeighbourSpot, { type NeighbourMark } from './NeighbourSpot.vue'
 import NodeSpot, { type NodeMark } from './NodeSpot.vue'
 import PlaceSpot, { type PlaceMark } from './PlaceSpot.vue'
 import ShotFlight from './ShotFlight.vue'
+import WorldGround from './WorldGround.vue'
 import StructureSpot, { type StructureMark } from './StructureSpot.vue'
 import { FOG_SIZE, fogImage, fogRuns } from './fog'
 import { formatClock, formatDuration, formatShort } from './format'
@@ -67,8 +67,6 @@ import {
   boundsOf,
   decorIn,
   inArea,
-  mountainLight,
-  mountainPoints,
   overlaps,
   type Area,
   type Lod,
@@ -217,9 +215,8 @@ const fogRects = computed(() => (fogHref.value === null ? fogRuns(fog.value) : [
 /** Les noms des régions qu'on a explorées (là où se pose leur nom). */
 const regionNames = computed(() => REGION_SHAPES.filter((region) => explored(region.label)))
 
-// Le décor : chaque élément garde sa clef quand on n'en dessine qu'une partie. Les taches du sol vont par
-// carrés, et les sommets des montagnes par rangées : quelques chemins plutôt que des milliers d'éléments.
-const PATCH_TILES = WORLD_DECOR.patches
+// Le décor : chaque élément garde sa clef quand on n'en dessine qu'une partie. Les sommets
+// des montagnes vont par rangées : quelques chemins plutôt que des milliers d'éléments.
 const PEAK_ROWS = WORLD_DECOR.peakRows
 
 /** Rien du décor dans le pré qui entoure la cité (un peu plus grand que lui). */
@@ -253,7 +250,6 @@ const decor = computed(() => {
       ? decorIn(shownArea).filter((item) => shown(item.x, item.y, Math.max(item.w, item.h, 60)) && !inMeadow(item) && free(item))
       : []
   return {
-    patches: level === 'far' || !shownArea ? [] : PATCH_TILES.filter((tile) => overlaps(shownArea, tile)),
     massifs: MASSIFS.filter((massif) => shownArea !== null && overlaps(shownArea, massif.bounds)),
     peaks: level !== 'mid' || !shownArea ? [] : PEAK_ROWS.filter((row) => overlaps(shownArea, row)),
     // De près, une image par sommet ; d'assez loin, ils seraient trop nombreux : trois chemins par rangée suffisent.
@@ -261,13 +257,16 @@ const decor = computed(() => {
       level !== 'near' || !shownArea
         ? []
         : PEAK_ROWS.filter((row) => overlaps(shownArea, row)).flatMap((row) => row.peaks.filter((peak) => shown(peak.x, peak.y, peak.w))),
-    crops: items.filter((item) => item.kind === 'crop'),
-    pools: items.filter((item) => item.kind === 'pool'),
-    mounds: items.filter((item) => item.kind === 'mound'),
-    stones: level === 'near' ? items.filter((item) => item.kind === 'stones') : [],
+    // Les champs, les mares, les buttes, et de près les pierres levées : ceux de devant cachent ceux de derrière.
+    things: items
+      .flatMap((item) => {
+        const look = item.kind === 'stones' && level !== 'near' ? null : decorPicture(item)
+        return look ? [{ key: item.key, x: item.x, y: item.y, look }] : []
+      })
+      .sort((a, b) => a.y - b.y),
     // De près, les arbres un à un (ceux de devant cachent ceux de derrière) ; d'assez loin, les bosquets d'une pièce.
     trees: level === 'near' ? items.filter((item) => item.kind === 'tree').sort((a, b) => a.y - b.y) : [],
-    groves: level === 'mid' ? items.filter((item) => item.kind === 'grove') : [],
+    groves: level === 'mid' ? items.filter((item) => item.kind === 'grove').sort((a, b) => a.y - b.y) : [],
   }
 })
 
@@ -745,7 +744,7 @@ const nodes = computed<NodeMark[]>(() =>
         target,
         ...node.position,
         name: NODE_KINDS[node.resource].name,
-        icon: NODE_KINDS[node.resource].icon,
+        resource: node.resource,
         level: node.level,
         remaining: formatShort(node.remaining),
         busy: nodeGatherer(props.state, node.id)?.status === 'gathering',
@@ -981,62 +980,28 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
   >
     <g :class="`lod-${lod}`">
       <defs>
-        <!-- Les sillons des champs -->
-        <pattern id="world-crop" width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(-12)">
-          <rect width="18" height="18" class="crop-ground" />
-          <line x1="0" y1="9" x2="18" y2="9" class="crop-line" />
-        </pattern>
+        <!-- La clairière de la cité, qui se fond dans le sol -->
+        <radialGradient id="world-meadow">
+          <stop offset="0.35" class="meadow-middle" />
+          <stop offset="1" class="meadow-rim" />
+        </radialGradient>
         <!-- Les régions des Marches vont au-delà du bord : la carte les coupe -->
         <clipPath id="world-map-clip">
           <rect :width="WORLD_MAP.width" :height="WORLD_MAP.height" />
         </clipPath>
       </defs>
-      <!-- Le décor (seulement ce que montre la carte), et le sol de chaque région, de la couleur de son terrain -->
-      <MapGround id="world" :width="WORLD_MAP.width" :height="WORLD_MAP.height" :patches="decor.patches">
-        <template #terrain>
-          <g clip-path="url(#world-map-clip)">
-            <polygon
-              v-for="region in REGION_SHAPES"
-              :key="`region-${region.key}`"
-              :points="region.points"
-              class="region"
-              :class="region.terrain"
-            />
-          </g>
-        </template>
-      </MapGround>
-      <ellipse :cx="city.x" :cy="city.y" rx="260" ry="190" class="meadow" />
+      <!-- Le sol, puis le décor (seulement ce que montre la carte) -->
+      <WorldGround :area="area" :lod="lod" />
+      <ellipse :cx="city.x" :cy="city.y" rx="330" ry="240" fill="url(#world-meadow)" class="clearing" />
       <!-- Les champs des plaines, les mares des marais, les buttes des collines, les pierres levées des terres anciennes -->
-      <rect
-        v-for="crop in decor.crops"
-        :key="`crop-${crop.key}`"
-        :x="crop.x - crop.w / 2"
-        :y="crop.y - crop.h / 2"
-        :width="crop.w"
-        :height="crop.h"
-        rx="6"
-        fill="url(#world-crop)"
-        class="crop"
+      <MapPicture
+        v-for="thing in decor.things"
+        :key="`thing-${thing.key}`"
+        v-bind="thing.look"
+        :x="thing.x"
+        :y="thing.y"
+        aria-hidden="true"
       />
-      <g v-for="pool in decor.pools" :key="`pool-${pool.key}`" aria-hidden="true">
-        <ellipse :cx="pool.x" :cy="pool.y" :rx="pool.w" :ry="pool.h" class="pool" />
-        <ellipse :cx="pool.x - pool.w * 0.2" :cy="pool.y - pool.h * 0.25" :rx="pool.w * 0.45" :ry="pool.h * 0.3" class="pool-shine" />
-        <path
-          v-if="lod === 'near'"
-          :d="`M ${pool.x + pool.w * 0.7} ${pool.y + 4} l -4 -22 M ${pool.x + pool.w * 0.78} ${pool.y + 2} l 2 -26 M ${pool.x + pool.w * 0.86} ${pool.y - 2} l 6 -20 M ${pool.x - pool.w * 0.8} ${pool.y + 2} l -3 -18 M ${pool.x - pool.w * 0.72} ${pool.y + 4} l 3 -22`"
-          class="reeds"
-        />
-      </g>
-      <g v-for="mound in decor.mounds" :key="`mound-${mound.key}`" aria-hidden="true">
-        <polygon :points="mountainPoints(mound)" class="mound" />
-        <polygon :points="mountainLight(mound)" class="mound-light" />
-      </g>
-      <g v-for="stones in decor.stones" :key="`stones-${stones.key}`" :transform="`translate(${stones.x} ${stones.y})`" aria-hidden="true">
-        <ellipse :rx="stones.w * 0.6" :ry="stones.h * 0.22" cy="2" class="shade" />
-        <rect :x="-stones.w / 2" :y="-stones.h" width="12" :height="stones.h" rx="5" class="standing-stone" />
-        <rect x="-6" :y="-stones.h * 1.25" width="13" :height="stones.h * 1.25" rx="5" class="standing-stone" />
-        <rect :x="stones.w / 2 - 12" :y="-stones.h * 0.8" width="12" :height="stones.h * 0.8" rx="5" class="standing-stone" />
-      </g>
       <!-- Les barrières de montagnes, que rien ne traverse, et les grands campements dans leurs cirques -->
       <circle
         v-for="camp in encampments"
@@ -1051,6 +1016,9 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
       <g clip-path="url(#world-map-clip)">
         <polygon v-for="massif in decor.massifs" :key="`massif-edge-${massif.key}`" :points="massif.points" class="massif-edge" />
         <polygon v-for="massif in decor.massifs" :key="`massif-${massif.key}`" :points="massif.points" class="massif" />
+        <template v-if="lod !== 'far'">
+          <polygon v-for="massif in decor.massifs" :key="`massif-rock-${massif.key}`" :points="massif.points" fill="url(#ground-rock)" />
+        </template>
         <!-- Les sommets, rangée par rangée (de la plus haute à la plus basse) : la roche, le versant éclairé, la neige -->
         <g v-for="row in decor.peaks" :key="`peaks-${row.key}`" aria-hidden="true">
           <path :d="row.rock" class="rock" />
@@ -1138,10 +1106,15 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
         :y="tree.y + 22 * tree.w"
         aria-hidden="true"
       />
-      <g v-for="grove in decor.groves" :key="`grove-${grove.key}`" aria-hidden="true">
-        <ellipse :cx="grove.x" :cy="grove.y + 6" :rx="grove.w + 26" :ry="(grove.w + 26) * 0.62" class="grove" />
-        <ellipse :cx="grove.x - 8" :cy="grove.y" :rx="(grove.w + 26) * 0.7" :ry="(grove.w + 26) * 0.42" class="grove-light" />
-      </g>
+      <MapPicture
+        v-for="grove in decor.groves"
+        :key="`grove-${grove.key}`"
+        :picture="grovePicture(grove.x, grove.y)"
+        :size="1.75 * (grove.w + 26)"
+        :x="grove.x"
+        :y="grove.y"
+        aria-hidden="true"
+      />
 
       <!-- La brume de guerre, sur les terres encore inexplorées : une image adoucie, ou à défaut des rectangles -->
       <image
@@ -1361,34 +1334,19 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
 </template>
 
 <style scoped>
-/* Le sol de chaque région, de la couleur de son terrain : un voile sur le sol, discret de près. */
-.region {
-  stroke: none;
+/* La clairière de la cité. */
+.clearing {
+  pointer-events: none;
 }
 
-.region.plains {
-  fill: var(--map-plains);
-  opacity: 0.3;
+.meadow-middle {
+  stop-color: var(--map-clearing);
+  stop-opacity: 0.6;
 }
 
-.region.forest {
-  fill: var(--map-forest);
-  opacity: 0.55;
-}
-
-.region.hills {
-  fill: var(--map-hills);
-  opacity: 0.35;
-}
-
-.region.marsh {
-  fill: var(--map-marsh);
-  opacity: 0.5;
-}
-
-.region.ancient {
-  fill: var(--map-ancient);
-  opacity: 0.4;
+.meadow-rim {
+  stop-color: var(--map-clearing);
+  stop-opacity: 0;
 }
 
 /*
@@ -1416,64 +1374,6 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
   font-weight: 400;
   font-size: 0.75em;
   fill: var(--faded);
-}
-
-/* Les champs, et leurs sillons. */
-.crop {
-  opacity: 0.85;
-}
-
-.crop-ground {
-  fill: var(--map-field);
-}
-
-.crop-line {
-  stroke: var(--map-field-line);
-  stroke-width: 3;
-}
-
-/* Les mares des marais, et leurs roseaux. */
-.pool {
-  fill: var(--map-water);
-}
-
-.pool-shine {
-  fill: var(--map-water-light);
-  opacity: 0.3;
-}
-
-.reeds {
-  stroke: #6f7f45;
-  stroke-width: 4;
-  stroke-linecap: round;
-  fill: none;
-}
-
-/* Les buttes des collines. */
-.mound {
-  fill: #6e5a42;
-}
-
-.mound-light {
-  fill: #86704f;
-}
-
-/* Les pierres levées des terres anciennes. */
-.standing-stone {
-  fill: var(--map-rock-light);
-  stroke: var(--map-rock);
-  stroke-width: 2;
-}
-
-/* Les bosquets, d'une pièce, vus d'assez loin. */
-.grove {
-  fill: #1d3d25;
-  opacity: 0.85;
-}
-
-.grove-light {
-  fill: #2c5a35;
-  opacity: 0.7;
 }
 
 /*

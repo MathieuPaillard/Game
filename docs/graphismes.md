@@ -2,12 +2,17 @@
 
 ## Les images de la grande carte
 
-La cité, les arbres, les montagnes et les camps de monstres de la grande carte ont leurs images, dans `src/ui/images/`. Ce sont des modèles 3D faits par le code dans Blender, puis photographiés : aucun modèle ni aucune texture téléchargés. Pour qu'une nouvelle image aille avec elles :
+La cité, les arbres, les montagnes, les camps de monstres, les gisements et le sol de la grande carte ont leurs images, dans `src/ui/images/`. Ce sont des modèles 3D faits par le code dans Blender, puis photographiés : aucun modèle ni aucune texture téléchargés. Pour qu'une nouvelle image aille avec elles :
 
 - caméra sans perspective, inclinée de 25° (comme les socles ovales de la carte) ;
 - soleil chaud venant d'en haut à gauche, reflet froid à droite, ombre douce vers la droite ;
 - contour sombre (`#14131c`), de la même épaisseur sur la carte d'une image à l'autre ;
-- fond transparent, format carré, en WebP : 512 pixels de côté pour la cité, 384 pour un camp, 256 pour une montagne, 192 pour un arbre.
+- fond transparent, format carré, en WebP : 512 pixels de côté pour la cité, 384 pour un camp, 288 pour un gisement, 320 pour une mare ou un champ, 256 pour une montagne, une butte ou un bosquet, 192 pour un arbre ou des pierres levées.
+
+Le sol se fait en deux couches :
+
+- ses couleurs : une seule image pour toute la carte, que le jeu calcule au premier affichage (`src/ui/ground.ts`), avec deux teintes par terrain ; c'est là qu'on change la couleur d'un terrain ;
+- ses détails : un motif par terrain (`motif_*.webp`, 768 pixels pour 512 unités de la carte), qui se répète sans raccord : ce qui dépasse d'un bord revient par l'autre. Rien n'y attire l'œil, sinon on verrait la répétition. Une petite image de coups de pinceau (`grain.webp`) passe dessous.
 
 Les autres images du jeu, encore en émojis, sont décrites ci-dessous.
 
