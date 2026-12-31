@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { FORT_HITS, FORT_HIT_GAP_SECONDS, GARRISON_MAX_ARMIES, WAR_CASTLE_LEVEL, type Army, type Point } from '../src/game/config.ts'
 import { GEOGRAPHY } from '../src/game/geography.ts'
 import { getPlace } from '../src/game/holy.ts'
 import { advance, armySize, type GameState } from '../src/game/rules.ts'
 import { FAR, HOME, HOUR, LYS, NEXT_DOOR, T0, cityAt, spotNear, testServer, type TestServer } from './testServer.ts'
+
+// Des armées de toute taille : la limite de commandement a ses propres tests (command.test.ts).
+vi.mock('../src/game/config.ts', async (original) => (await import('../src/game/testCommand.ts')).withoutCommandLimit(await original()))
 
 // Arthur, l'assaillant, est à HOME ; Gauvain et Morgane, des Lys, à NEXT_DOOR et à FAR.
 const TABLE = { name: 'La Table', tag: 'TBL', emblem: '⚔️', description: 'Ronde.', open: true }

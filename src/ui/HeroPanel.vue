@@ -41,8 +41,8 @@ function salvage(item: number, precious: boolean) {
     <p class="muted">
       Un héros mène une armée : tu le choisis au moment d’envoyer tes troupes, en touchant une cible aux alentours. Il se bat en personne,
       au milieu de ses troupes, et lance sa compétence active quand sa rage est pleine. Il gagne de l’expérience pour chaque monstre vaincu,
-      et chaque niveau lui donne un point de compétence et trois points d’attributs à placer. Il ne meurt jamais : s’il tombe, ou si son
-      armée tombe, il se repose un moment à la cité.
+      et chaque niveau lui donne des points à placer. Plus il grandit, plus il peut mener de troupes, et il retient la composition de sa
+      dernière sortie. Il ne meurt jamais : s’il tombe, ou si son armée tombe, il se repose un moment à la cité.
     </p>
     <div class="grid">
       <HeroCard

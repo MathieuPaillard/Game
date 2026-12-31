@@ -56,7 +56,17 @@ import { addArmies, apportion, armySize, distance, emptyArmy, getArmy, getUnit, 
 import { castersIn, keepMana, manaNow } from './mana.ts'
 import { castleAt, protectedAmount, woundFallen } from './city.ts'
 import { bandGrowth } from './monsters.ts'
-import { checkDragon, dragonGains, dragonNature, getHero, getHeroDef, heroGains, skillPower } from './heroes.ts'
+import {
+  checkCommand,
+  checkDragon,
+  dragonGains,
+  dragonNature,
+  getHero,
+  getHeroDef,
+  heroGains,
+  keepFormation,
+  skillPower,
+} from './heroes.ts'
 import { carryCapacity, fitLoad, loadSize, marchSpeed, maxArmies, mergeLoot, routeBetween, warGoalText } from './armies.ts'
 import { returnKeys } from './spawns.ts'
 import {
@@ -232,6 +242,8 @@ function checkLeaving(state: GameState, place: Point, troops: Army, hero: HeroId
   if (!selection.ok) return selection
   const leader = checkHero(state, hero)
   if (!leader.ok) return leader
+  const command = checkCommand(state, hero, troops)
+  if (!command.ok) return command
   if (dragon) {
     const fit = checkDragon(state)
     if (!fit.ok) return fit
@@ -273,7 +285,7 @@ export function copyPost(target: GuildPost): GuildPost {
   return { post: { ...target.post }, guild: { ...target.guild } }
 }
 
-/** Une armée sort de la cité avec ces troupes (ses lanceurs de sorts emportent le mana qu'ils avaient dans la cité). */
+/** Une armée sort de la cité avec ces troupes (ses lanceurs de sorts emportent le mana qu'ils avaient dans la cité) ; son héros retient sa composition. */
 export function leaving(
   state: GameState,
   troops: Army,
@@ -302,7 +314,7 @@ export function leaving(
     post: null,
     ...march,
   }
-  return { ...state, troops: home, armies: [...state.armies, army], nextId: state.nextId + 1 }
+  return { ...keepFormation(state, hero, troops), troops: home, armies: [...state.armies, army], nextId: state.nextId + 1 }
 }
 
 /** Une nouvelle armée peut-elle sortir de la cité pour tenir garnison à cette place ? (Le Château des attaques, comme pour attaquer.) */

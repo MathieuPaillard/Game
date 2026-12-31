@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   ARMY_SIGHT,
   CITY_SIGHT,
@@ -34,6 +34,9 @@ import {
 } from './rules.ts'
 import { assaultAfter } from './events.ts'
 import { restoreState } from './save.ts'
+
+// Des armées de toute taille : la limite de commandement a ses propres tests (command.test.ts).
+vi.mock('./config.ts', async (original) => (await import('./testCommand.ts')).withoutCommandLimit(await original()))
 
 const T0 = Date.UTC(2026, 0, 1)
 /** La cité des parties neuves de ces tests. */
@@ -446,7 +449,7 @@ describe('restoreState', () => {
   it('un héros d’avant les attributs reçoit tous ses points ; dans une mêlée d’avant, il ne fait que commander', () => {
     const game = withCamp({ ...newGame('humans', T0), bands: [], nextBandAt: null, encampments: {} }, 'goblinCamp')
     const ysolde = { id: 'ysolde' as const, level: 3, xp: 10, skills: { rally: 1 } }
-    const recruited = { ...game, heroes: [{ ...ysolde, attributes: noAttributes(), restUntil: null, equipment: {} }] }
+    const recruited = { ...game, heroes: [{ ...ysolde, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }] }
     const troops = armyOf({ warrior: 30 })
     let fighting = startMarch({ ...recruited, troops }, { type: 'camp', camp: CAMP_ID }, troops, T0, 'ysolde')
     for (let t = T0 + 1000; fighting.battles.length === 0; t += 1000) fighting = advance(fighting, t)
@@ -458,7 +461,7 @@ describe('restoreState', () => {
       battles: [{ ...battle, allies: battle.allies.map(({ hero: _h, inspired: _i, ...ally }) => ally) }],
     }
     const restored = restoreState(JSON.parse(JSON.stringify(old)))!
-    expect(restored.heroes).toEqual([{ ...ysolde, attributes: noAttributes(), restUntil: null, equipment: {} }])
+    expect(restored.heroes).toEqual([{ ...ysolde, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }])
     expect(attributePoints(restored.heroes[0])).toBe(3 * HERO_ATTRIBUTE_POINTS)
     expect(restored.battles[0].allies[0]).toMatchObject({ hero: null, inspired: null })
     // Des attributs, un repos ou un héros au combat abîmés : la partie n'est pas reprise.

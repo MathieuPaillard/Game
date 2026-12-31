@@ -92,7 +92,7 @@ import {
   regrouping,
   updateBand,
 } from './monsters.ts'
-import { checkDragon, getHero, getHeroDef, heroArmy } from './heroes.ts'
+import { checkCommand, checkDragon, getHero, getHeroDef, heroArmy } from './heroes.ts'
 import {
   armyHealthFactor,
   carryCapacity,
@@ -506,6 +506,8 @@ export function checkMarch(state: GameState, target: Target, troops: Army, hero:
   if (!selection.ok) return selection
   const leader = checkHero(state, hero)
   if (!leader.ok) return leader
+  const command = checkCommand(state, hero, troops)
+  if (!command.ok) return command
   return dragon ? checkDragon(state) : { ok: true }
 }
 

@@ -5,7 +5,9 @@
 // (« m. »). Un camp, trop fort pour une seule armée, s'affronte aussi avec les mêmes troupes réparties en trois
 // armées, qui l'entourent. Pratique après avoir changé la force des monstres dans config.ts (MONSTER_COUNT_SCALE,
 // BAND_SIZE, MONSTER_ATTACK_SCALE, MONSTER_CASTLE_POWER, MONSTER_GROWTH_MAX_CASTLE, CAMP_STRENGTH) ou le premier
-// rang (FRONT_RANK). Les armées n'ont ni recherche ni équipement (sauf le Commandement, pour sortir trois armées).
+// rang (FRONT_RANK), ou le commandement (HeroDef.command, COMMAND_PER_LEVEL). Les armées n'ont ni recherche ni
+// équipement (sauf l'État-major, pour sortir trois armées) ; aucune ne dépasse ce que son héros peut mener : une seule
+// armée laisse le reste des troupes à la cité, trois héros en sortent davantage.
 // Avec « troupes », il compare plutôt des armées de même valeur faites de troupes différentes (voir plus bas).
 //
 //   npm run combats
@@ -13,7 +15,15 @@
 //
 // Comme la simulation, il dépend des chiffres de l'équilibrage : ce n'est pas un test.
 
-import { RAID_SPEED, type Army, type BandKindId, type CampKindId, type ResourceId } from '../src/game/config.ts'
+import {
+  HERO_MAX_LEVEL,
+  RAID_SPEED,
+  type Army,
+  type BandKindId,
+  type CampKindId,
+  type HeroId,
+  type ResourceId,
+} from '../src/game/config.ts'
 import { GEOGRAPHY, raidGatesAround } from '../src/game/geography.ts'
 import { guardianCamp } from '../src/game/holy.ts'
 import {
@@ -24,10 +34,12 @@ import {
   bandMonsters,
   campDefenders,
   campGrowth,
+  commandLimit,
   placeGrowth,
   distance,
   dragonXpForLevel,
   emptyArmy,
+  fitTroops,
   frontRank,
   fullMana,
   getUnit,
@@ -54,7 +66,7 @@ interface Stage {
   /** Le rang des troupes. */
   rank: number
   armies: { modest: Partial<Army>; active: Partial<Army> }
-  /** Le niveau d'Ysolde, qui mène l'armée (ses points d'attributs en Force et en Vigueur), ou null. */
+  /** Le niveau d'Ysolde, qui mène l'armée (ses points d'attributs en Force et en Vigueur), ou null. Garrok et Faëlan, qui mènent les deux autres armées contre un camp, ont trois niveaux de moins. */
   hero: number | null
   /** Le niveau du dragon qui l'accompagne, ou null. */
   dragon: number | null
@@ -145,7 +157,7 @@ const STAGES: { stage: Stage; foes: Foe[] }[] = [
   },
   {
     // La fin du premier palier : les fermes nourrissent deux fois plus de troupes qu'au Château 6.
-    stage: { name: 'Château 10', castle: 10, walls: 6, rank: 1, armies: { modest: mix(1200), active: mix(3000) }, hero: 12, dragon: 5 },
+    stage: { name: 'Château 10', castle: 10, walls: 6, rank: 1, armies: { modest: mix(1200), active: mix(3000) }, hero: 10, dragon: 5 },
     foes: [
       { type: 'band', kind: 'skeletons', level: 3 },
       { type: 'band', kind: 'trolls', level: 4 },
@@ -164,7 +176,7 @@ const STAGES: { stage: Stage; foes: Foe[] }[] = [
       walls: 10,
       rank: 2,
       armies: { modest: mix(1800, 2), active: mix(4000, 2) },
-      hero: 18,
+      hero: 10,
       dragon: 8,
     },
     foes: [
@@ -177,6 +189,9 @@ const STAGES: { stage: Stage; foes: Foe[] }[] = [
     ],
   },
 ]
+
+/** Les héros qui mènent les armées, dans l'ordre : une seule, ou trois autour d'un camp. */
+const LEADERS: HeroId[] = ['ysolde', 'garrok', 'faelan']
 
 /** La partie de ce moment : rien d'autre ne bouge sur la carte que l'adversaire du combat. */
 function setup(stage: Stage, troops: Partial<Army>, seed: number): GameState {
@@ -193,24 +208,26 @@ function setup(stage: Stage, troops: Partial<Army>, seed: number): GameState {
       dragonRoost: stage.dragon ?? 0,
     },
     resources: { food: 1e9, wood: 1e9, stone: 1e9, gold: 1e9, mana: 1e9 },
-    // Le Commandement, pour sortir jusqu'à trois armées contre un camp.
+    // L'État-major, pour sortir jusqu'à trois armées contre un camp.
     techs: { ...base.techs, command: 2 },
     troops: armyOf(troops),
     heroes:
       ysolde === null
         ? []
-        : [
-            {
-              id: 'ysolde',
-              level: ysolde,
+        : LEADERS.map((id, i) => {
+            const level = Math.min(HERO_MAX_LEVEL, Math.max(1, i === 0 ? ysolde : ysolde - 3))
+            return {
+              id,
+              level,
               xp: 0,
               skills: {},
               // Comme le joueur de la simulation : la Force et la Vigueur, tour à tour.
-              attributes: { ...noAttributes(), strength: Math.ceil((3 * ysolde) / 2), vigor: Math.floor((3 * ysolde) / 2) },
+              attributes: { ...noAttributes(), strength: Math.ceil((3 * level) / 2), vigor: Math.floor((3 * level) / 2) },
               restUntil: null,
               equipment: {},
-            },
-          ],
+              formation: null,
+            }
+          }),
     dragon:
       stage.dragon === null
         ? null
@@ -280,8 +297,8 @@ const count = (monsters: Monsters) => Object.values(monsters).reduce<number>((su
 /** Joue un combat jusqu'à son rapport (celui de l'armée, ou celui de la cité pendant un siège ; contre un camp, ceux de toutes les armées). */
 function play(stage: Stage, army: Partial<Army>, foe: Foe, seed: number): { report: BattleReport; monsters: number } | null {
   let game = setup(stage, army, seed)
-  const troops = armyOf(army)
   const hero = stage.hero === null ? null : 'ysolde'
+  const troops = fitTroops(armyOf(army), commandLimit(game, hero))
   if (foe.type === 'camp') return playCamp(game, stage, army, foe.kind, foe.armies, foe.guardians)
   let monsters: Monsters
   if (foe.type === 'raid') {
@@ -303,7 +320,7 @@ function play(stage: Stage, army: Partial<Army>, foe: Foe, seed: number): { repo
 }
 
 /**
- * Un camp attaqué par `parts` armées (le héros et le dragon avec la première), posées tout près de lui, de
+ * Un camp attaqué par `parts` armées (un héros à la tête de chacune, le dragon avec la première), posées tout près de lui, de
  * côtés différents : à l'ouest, au nord, puis à l'est. Le rapport additionne ceux de toutes les armées.
  */
 function playCamp(
@@ -322,8 +339,8 @@ function playCamp(
     { x: 40, y: 0 },
   ]
   split(army, parts).forEach((part, i) => {
-    const troops = armyOf(part)
-    const lead = i === 0 && stage.hero !== null ? 'ysolde' : null
+    const lead = stage.hero === null ? null : LEADERS[i]
+    const troops = fitTroops(armyOf(part), commandLimit(game, lead))
     game = startMarch(game, { type: 'camp', camp: camp.id }, troops, T0, lead, i === 0 && stage.dragon !== null)
     const id = game.armies[game.armies.length - 1].id
     const at = { x: camp.position.x + sides[i].x, y: camp.position.y + sides[i].y }
@@ -383,7 +400,8 @@ function bench() {
     const active = armySize(armyOf(stage.armies.active))
     const extra = `${stage.hero === null ? '' : `, Ysolde niv. ${stage.hero}`}${stage.dragon === null ? '' : `, dragon niv. ${stage.dragon}`}`
     console.log(
-      `\n${stage.name}${extra}${stage.walls ? `, Remparts ${stage.walls}` : ''} : troupes tombées, avec ${modest} | ${active} troupes`,
+      `\n${stage.name}${extra}${stage.walls ? `, Remparts ${stage.walls}` : ''} : troupes tombées, avec ${modest} | ${active} troupes` +
+        ` (Ysolde en mène ${commandLimit(setup(stage, {}, 1), stage.hero === null ? null : 'ysolde')} au plus)`,
     )
     for (const foe of foes) {
       const game = setup(stage, {}, 1)

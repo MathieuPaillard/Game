@@ -1,10 +1,22 @@
-// Une nouvelle armée qui se compose dans la cité, avant de partir : ses troupes (toutes, au départ), un héros libre à
-// sa tête et le dragon. TargetCard (un camp, une bande, un gisement, des gardiens) et ArmySender (une cité, un poste)
+// Une nouvelle armée qui se compose dans la cité, avant de partir : un héros libre à sa tête, ses troupes (celles de sa
+// dernière sortie, ou autant qu'il peut en mener) et le dragon. TargetCard (un camp, une bande, un gisement, des gardiens) et ArmySender (une cité, un poste)
 // la composent de la même façon, et NewArmyPicks la montre.
 
 import { computed, reactive, ref } from 'vue'
 import { UNIT_IDS, type Army, type HeroId, type UnitId } from '../game/config'
-import { armySize, checkDragon, dragonLevel, getHeroDef, heroArmy, heroResting, type GameState } from '../game/rules'
+import {
+  armySize,
+  checkDragon,
+  commandLimit,
+  dragonLevel,
+  fitTroops,
+  fullFormation,
+  getHeroDef,
+  heroArmy,
+  heroResting,
+  lastFormation,
+  type GameState,
+} from '../game/rules'
 import { restingMana, tired } from './mana'
 import { heroWords } from './stats'
 
@@ -14,9 +26,10 @@ function gathers(id: HeroId): boolean {
 }
 
 /**
- * La nouvelle armée d'une fiche (`props` : la partie et l'heure). Par défaut, toutes les troupes de la cité partent,
- * menées par un héros libre (un récolteur pour une récolte, `gathering` ; un combattant sinon), avec le dragon pour un
- * combat, s'il est dans son aire et en forme.
+ * La nouvelle armée d'une fiche (`props` : la partie et l'heure). Par défaut, un héros libre la mène
+ * (un récolteur pour une récolte, `gathering` ; un combattant sinon), avec les troupes de sa dernière sortie, ou, s'il
+ * n'en a pas, autant de troupes de la cité que son commandement le permet ; et le dragon pour un combat, s'il est dans
+ * son aire et en forme.
  */
 export function useNewArmy(props: { state: GameState; now: number }, gathering = false) {
   const freeHeroes = computed(() =>
@@ -26,6 +39,7 @@ export function useNewArmy(props: { state: GameState; now: number }, gathering =
         id: recruited.id,
         level: recruited.level,
         def: getHeroDef(recruited.id),
+        command: commandLimit(props.state, recruited.id),
         words: heroWords(getHeroDef(recruited.id)),
         // Blessé : il commande, sans se battre en personne, jusqu'à ce qu'il soit remis.
         rest: recruited.restUntil !== null && heroResting(props.state, recruited.id, props.now) ? recruited.restUntil - props.now : null,
@@ -33,7 +47,12 @@ export function useNewArmy(props: { state: GameState; now: number }, gathering =
   )
   const hero = ref<HeroId | null>((freeHeroes.value.find((h) => gathers(h.id) === gathering) ?? freeHeroes.value[0])?.id ?? null)
   const chosenHero = computed(() => freeHeroes.value.find((h) => h.id === hero.value) ?? null)
-  const selection = reactive<Army>({ ...props.state.troops })
+  /** Les troupes proposées pour ce héros. */
+  const proposal = (id: HeroId | null) => lastFormation(props.state, id) ?? fullFormation(props.state, id)
+  const selection = reactive<Army>(proposal(hero.value))
+  /** Les troupes qu'elle peut compter au plus, et la composition de la dernière sortie de son héros. */
+  const limit = computed(() => commandLimit(props.state, hero.value))
+  const last = computed(() => lastFormation(props.state, hero.value))
   // Le dragon, s'il est né.
   const dragon = computed(() => {
     if (props.state.dragon?.stage !== 'grown') return null
@@ -49,8 +68,21 @@ export function useNewArmy(props: { state: GameState; now: number }, gathering =
   const sentMana = computed(() => tired(restingMana({ ...selection }, props.state.garrisonMana, props.now)))
 
   // Les gestes du formulaire (NewArmyPicks) : le héros à sa tête (ou aucun), le dragon, le nombre d'une troupe.
+  // Changer de héros propose la composition du nouveau.
   function chooseHero(id: HeroId | null) {
+    if (id === hero.value) return
     hero.value = id
+    Object.assign(selection, proposal(id))
+  }
+  function takeLast() {
+    if (last.value) Object.assign(selection, last.value)
+  }
+  function takeMost() {
+    Object.assign(selection, fullFormation(props.state, hero.value))
+  }
+  /** Trop de troupes pour son commandement : on réduit chaque sorte dans les mêmes proportions. */
+  function reduce() {
+    Object.assign(selection, fitTroops({ ...selection }, limit.value))
   }
   function toggleDragon() {
     withDragon.value = !withDragon.value
@@ -65,6 +97,8 @@ export function useNewArmy(props: { state: GameState; now: number }, gathering =
     hero,
     chosenHero,
     selection,
+    limit,
+    last,
     dragon,
     withDragon,
     takeDragon,
@@ -72,6 +106,9 @@ export function useNewArmy(props: { state: GameState; now: number }, gathering =
     sentCount,
     sentMana,
     chooseHero,
+    takeLast,
+    takeMost,
+    reduce,
     toggleDragon,
     setCount,
   })

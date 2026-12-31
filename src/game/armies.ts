@@ -24,7 +24,7 @@ import { heroBonus } from './heroes.ts'
 
 // --- Les armées dehors : on les envoie, puis on leur donne des ordres ---
 
-/** Nombre d'armées qui peuvent être dehors en même temps : 1, plus le Commandement. */
+/** Nombre d'armées qui peuvent être dehors en même temps : 1, plus l'État-major (la recherche `command`). */
 export function maxArmies(state: GameState): number {
   return 1 + techBonus(state, 'armies')
 }

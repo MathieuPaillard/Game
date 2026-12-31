@@ -32,7 +32,7 @@ const emit = defineEmits<{ send: [request: ArmyRequest] }>()
 
 const fieldArmies = computed(() => props.state.armies.filter((army) => army.war === null && army.status !== 'fighting'))
 
-// --- La nouvelle armée : toutes les troupes de la cité, et un héros libre à sa tête ---
+// --- La nouvelle armée : un héros libre, et les troupes qu'il mène ---
 
 const newArmy = useNewArmy(props)
 /** Le temps de marche depuis sa cité, montagnes contournées, avec le héros choisi. */

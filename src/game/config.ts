@@ -459,7 +459,7 @@ export const SPELLS: SpellDef[] = [
 // --- Recherches ---
 
 /** Les domaines du premier cercle qui reviennent, plus puissants, dans chacun des cercles suivants. */
-export type CircleDomain = 'agriculture' | 'tools' | 'alchemy' | 'forge' | 'armor' | 'stewardship'
+export type CircleDomain = 'agriculture' | 'tools' | 'alchemy' | 'forge' | 'armor' | 'stewardship' | 'leadership'
 
 export type TechId =
   | 'agriculture'
@@ -471,6 +471,7 @@ export type TechId =
   | 'masonry'
   | 'forcedMarch'
   | 'stewardship'
+  | 'leadership'
   // Les cercles suivants : les mêmes domaines (Forge II, `forge2`…), et quelques recherches nouvelles.
   | `${CircleDomain}${2 | 3 | 4 | 5}`
   | 'masonry2'
@@ -491,6 +492,8 @@ export type TechEffect =
   | { kind: 'attack'; perLevel: number }
   | { kind: 'health'; perLevel: number }
   | { kind: 'armies'; perLevel: number }
+  /** Commandement : des troupes en plus dans chaque armée (voir HeroDef.command). */
+  | { kind: 'command'; perLevel: number }
   | { kind: 'marchSpeed'; perLevel: number }
   | { kind: 'constructionSpeed'; perLevel: number }
   /** Lits en plus à l'hôpital. */
@@ -567,7 +570,7 @@ const FIRST_CIRCLE: Omit<TechDef, 'circle'>[] = [
   },
   {
     id: 'command',
-    name: 'Commandement',
+    name: 'État-major',
     icon: '🚩',
     description: '+1 armée dehors en même temps, par niveau',
     effect: { kind: 'armies', perLevel: 1 },
@@ -631,6 +634,17 @@ const FIRST_CIRCLE: Omit<TechDef, 'circle'>[] = [
     baseCost: { wood: 200, stone: 200, gold: 60 },
     baseDurationSeconds: 25,
   },
+  {
+    id: 'leadership',
+    name: 'Autorité',
+    icon: '📣',
+    description: '+5 % de commandement par niveau : plus de troupes dans chaque armée',
+    effect: { kind: 'command', perLevel: 0.05 },
+    maxLevel: 5,
+    unlockedAtAcademyLevel: 2,
+    baseCost: { food: 250, wood: 150, gold: 100 },
+    baseDurationSeconds: 25,
+  },
 ]
 
 // Les cercles suivants s'ouvrent tous les RANK_STEP niveaux d'Académie. Chaque niveau y demande
@@ -648,6 +662,7 @@ const CIRCLE_POWER: Record<CircleDomain, number[]> = {
   forge: [0.06, 0.07, 0.08, 0.09],
   armor: [0.06, 0.07, 0.08, 0.09],
   stewardship: [0.12, 0.14, 0.16, 0.18],
+  leadership: [0.05, 0.05, 0.05, 0.05],
 }
 
 /** Le niveau d'Académie où s'ouvre ce cercle (le premier s'ouvre avec l'Académie). */
@@ -676,7 +691,7 @@ function firstCircle(id: TechId): Omit<TechDef, 'circle'> {
   return tech
 }
 
-/** Les six domaines qui reviennent, à ce cercle. */
+/** Les sept domaines qui reviennent, à ce cercle. */
 function domains(circle: number): TechDef[] {
   return (Object.keys(CIRCLE_POWER) as CircleDomain[]).map((domain) =>
     circleTech(firstCircle(domain), circle, `${domain}${circle}` as TechId, CIRCLE_POWER[domain][circle - 2]),
@@ -790,7 +805,7 @@ export const TECHS: TechDef[] = [
   newTech(5, {
     ...firstCircle('command'),
     id: 'command2',
-    name: 'Commandement II',
+    name: 'État-major II',
     maxLevel: 1,
   }),
 ]
@@ -1308,6 +1323,8 @@ export interface HeroDef {
   family: Family
   /** Ses attributs de naissance ; chaque niveau lui en donne d'autres à répartir. */
   attributes: Attributes
+  /** Son commandement : les troupes qu'il peut mener au niveau 1, au Château 1 (voir COMMAND_PER_LEVEL). */
+  command: number
   /** Sa compétence active. */
   active: ActiveSkillDef
   /** Une héroïne : les textes s'accordent au féminin (« elle », « blessée »). */
@@ -1349,6 +1366,7 @@ export const HEROES: HeroDef[] = [
     feminine: true,
     family: 'warrior',
     attributes: { strength: 3, agility: 2, spirit: 3, vigor: 4 },
+    command: 65,
     active: {
       id: 'banner',
       name: 'Bannière de Valcourt',
@@ -1392,6 +1410,7 @@ export const HEROES: HeroDef[] = [
     ],
     family: 'warrior',
     attributes: { strength: 4, agility: 1, spirit: 2, vigor: 5 },
+    command: 50,
     active: {
       id: 'rockfall',
       name: 'Éboulement',
@@ -1436,6 +1455,7 @@ export const HEROES: HeroDef[] = [
     ],
     family: 'archer',
     attributes: { strength: 2, agility: 6, spirit: 2, vigor: 2 },
+    command: 55,
     active: {
       id: 'silverVolley',
       name: 'Volée d’argent',
@@ -1479,6 +1499,7 @@ export const HEROES: HeroDef[] = [
     ],
     family: 'rider',
     attributes: { strength: 6, agility: 2, spirit: 1, vigor: 3 },
+    command: 75,
     active: {
       id: 'twinAxes',
       name: 'Charge des Deux Haches',
@@ -1523,6 +1544,7 @@ export const HEROES: HeroDef[] = [
     feminine: true,
     family: 'mage',
     attributes: { strength: 1, agility: 2, spirit: 7, vigor: 2 },
+    command: 45,
     active: {
       id: 'chainLightning',
       name: 'Foudre en chaîne',
@@ -1534,13 +1556,30 @@ export const HEROES: HeroDef[] = [
   },
 ]
 
-/** Niveau maximum d'un héros. Chaque niveau donne un point de compétence (le premier aussi). */
-export const HERO_MAX_LEVEL = 10
-/** Niveau maximum d'une compétence : un héros ne peut pas tout apprendre, il faut choisir. */
+// Le commandement : une armée ne compte pas plus de troupes que son héros ne peut en mener. Cette limite grandit
+// avec le niveau du héros (COMMAND_PER_LEVEL), avec le Château comme le nombre des monstres (monsterGrowth : sinon, un
+// héros recruté tard ne servirait à rien), et avec l'Autorité. Pour sortir toutes ses troupes, il faut plusieurs héros.
+
+/** Chaque niveau d'un héros au-dessus du premier : +6 % de son commandement de départ. */
+export const COMMAND_PER_LEVEL = 0.06
+/** Le commandement d'une armée sans héros, au Château 1 : moins que n'importe quel héros. */
+export const NO_HERO_COMMAND = 30
+
+// Les niveaux d'un héros ont deux temps. Jusqu'à HERO_YOUTH_LEVEL (le premier palier du royaume), il apprend vite, et
+// chaque niveau compte beaucoup. Ensuite, chaque niveau demande des jours et rapporte moins : avec les mêmes courbes, le
+// niveau 30 demanderait des dizaines de millions d'expérience, et un héros y vaudrait une armée à lui seul.
+
+/** Niveau maximum d'un héros. */
+export const HERO_MAX_LEVEL = 30
+export const HERO_YOUTH_LEVEL = 10
+/** Un point de compétence par niveau jusqu'à HERO_YOUTH_LEVEL (le premier aussi), puis un tous les quatre niveaux : tout est appris au niveau 30. */
+export const HERO_SKILL_LEVELS = 4
+/** Niveau maximum d'une compétence : un héros ne peut pas tout apprendre avant longtemps, il faut choisir. */
 export const SKILL_MAX_LEVEL = 5
-/** L'expérience pour passer du niveau 1 au niveau 2 ; chaque niveau suivant en demande 1,5 fois plus. */
+/** L'expérience pour passer du niveau 1 au niveau 2 ; chaque niveau suivant en demande 1,5 fois plus, puis 1,15 fois après HERO_YOUTH_LEVEL. */
 export const HERO_BASE_XP = 100
 export const HERO_XP_GROWTH = 1.5
+export const HERO_LATE_XP_GROWTH = 1.15
 
 // Le héros se bat en personne : un combattant de plus dans son armée, avec sa propre attaque et sa vie,
 // qui grandissent avec son niveau et ses attributs. Sa rage monte à chaque manche ; pleine, il lance sa
@@ -1575,10 +1614,13 @@ export const ATTRIBUTE_IDS: AttributeId[] = ATTRIBUTES.map((attribute) => attrib
 
 /** Chaque niveau d'un héros (le premier aussi) lui donne ces points d'attributs à répartir. */
 export const HERO_ATTRIBUTE_POINTS = 3
-/** Un héros au niveau 1, sans attributs : son attaque et sa vie. Chaque niveau les multiplie par HERO_GROWTH. */
+/** Après HERO_YOUTH_LEVEL, chaque niveau n'en donne plus qu'un. */
+export const HERO_LATE_ATTRIBUTE_POINTS = 1
+/** Un héros au niveau 1, sans attributs : son attaque et sa vie. Chaque niveau les multiplie par HERO_GROWTH, puis par HERO_LATE_GROWTH après HERO_YOUTH_LEVEL. */
 export const HERO_ATTACK = 200
 export const HERO_HEALTH = 1000
 export const HERO_GROWTH = 1.25
+export const HERO_LATE_GROWTH = 1.08
 /** Chaque point de Force : +5 % d'attaque ; de Vigueur : +5 % de vie et +2 d'armure. */
 export const STRENGTH_ATTACK = 0.05
 export const VIGOR_HEALTH = 0.05
@@ -3269,8 +3311,8 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'command',
     name: 'Deux armées',
-    action: 'Recherche : Commandement',
-    description: 'Termine la recherche Commandement, à l’Académie : une armée de plus pourra sortir de la cité.',
+    action: 'Recherche : État-major',
+    description: 'Termine la recherche État-major, à l’Académie : une armée de plus pourra sortir de la cité.',
     goal: { kind: 'tech', tech: 'command', level: 1 },
     reward: { gold: 2000, mana: 800 },
   },

@@ -16,6 +16,7 @@ import {
   checkAttribute,
   checkRecruit,
   checkSkill,
+  commandAt,
   getHero,
   getItemKind,
   getUnit,
@@ -71,11 +72,24 @@ const rest = computed(() => {
 
 // Le héros tel qu'il est (ou tel qu'il arrivera, s'il n'est pas encore recruté).
 const shown = computed<Hero>(
-  () => recruited.value ?? { id: props.hero.id, level: 1, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {} },
+  () =>
+    recruited.value ?? {
+      id: props.hero.id,
+      level: 1,
+      xp: 0,
+      skills: {},
+      attributes: noAttributes(),
+      restUntil: null,
+      equipment: {},
+      formation: null,
+    },
 )
 const fighting = computed(() => heroFighting(shown.value))
 const stats = computed(() => statLines({ family: fighting.value.family, stats: fighting.value.stats }))
 const familyName = computed(() => getUnit(props.hero.family).name)
+/** Les troupes qu'il peut mener, aujourd'hui et au niveau suivant. */
+const command = computed(() => commandAt(props.state, props.hero, shown.value.level))
+const nextCommand = computed(() => (shown.value.level < HERO_MAX_LEVEL ? commandAt(props.state, props.hero, shown.value.level + 1) : null))
 const words = computed(() => heroWords(props.hero))
 const power = computed(() => skillPower(shown.value))
 const steadiness = computed(() => heroSteadiness(shown.value))
@@ -164,6 +178,15 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
         {{ words.Il }} peut mener une armée, mais ne se bat pas en personne.
       </p>
     </div>
+
+    <section class="block" aria-label="Commandement">
+      <h4 class="block-title">Commandement</h4>
+      <p>
+        <span aria-hidden="true">📣</span> Mène jusqu’à <strong>{{ formatAmount(command) }} troupes</strong
+        ><template v-if="nextCommand !== null"> ({{ formatAmount(nextCommand) }} au niveau {{ shown.level + 1 }})</template>.
+      </p>
+      <p class="muted">Grandit aussi avec ton Château et la recherche Autorité.</p>
+    </section>
 
     <section class="block" aria-label="Au combat">
       <h4 class="block-title">Au combat, en personne</h4>
