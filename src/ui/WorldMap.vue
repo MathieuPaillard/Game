@@ -50,6 +50,7 @@ import CampSpot, { type CampMark } from './CampSpot.vue'
 import CitySpot, { CITY_TARGET } from './CitySpot.vue'
 import MapEmoji from './MapEmoji'
 import MapGround from './MapGround.vue'
+import MapPicture, { peakPicture, treePicture } from './MapPicture'
 import MapViewport from './MapViewport.vue'
 import NeighbourSpot, { type NeighbourMark } from './NeighbourSpot.vue'
 import NodeSpot, { type NodeMark } from './NodeSpot.vue'
@@ -254,7 +255,12 @@ const decor = computed(() => {
   return {
     patches: level === 'far' || !shownArea ? [] : PATCH_TILES.filter((tile) => overlaps(shownArea, tile)),
     massifs: MASSIFS.filter((massif) => shownArea !== null && overlaps(shownArea, massif.bounds)),
-    peaks: level === 'far' || !shownArea ? [] : PEAK_ROWS.filter((row) => overlaps(shownArea, row)),
+    peaks: level !== 'mid' || !shownArea ? [] : PEAK_ROWS.filter((row) => overlaps(shownArea, row)),
+    // De près, une image par sommet ; d'assez loin, ils seraient trop nombreux : trois chemins par rangée suffisent.
+    summits:
+      level !== 'near' || !shownArea
+        ? []
+        : PEAK_ROWS.filter((row) => overlaps(shownArea, row)).flatMap((row) => row.peaks.filter((peak) => shown(peak.x, peak.y, peak.w))),
     crops: items.filter((item) => item.kind === 'crop'),
     pools: items.filter((item) => item.kind === 'pool'),
     mounds: items.filter((item) => item.kind === 'mound'),
@@ -595,7 +601,7 @@ const camps = computed<CampMark[]>(() =>
         ...camp.position,
         name: kind.name,
         level: kind.level,
-        icon: monstersIcon(kind.defenders),
+        kind: kind.id,
         selected: isSelectedTarget(target) || isOrdered(target),
         // Le cône du dragon vient de toucher ses défenseurs : la manche où il les a touchés, sinon null.
         flames: campFlames(camp.id),
@@ -1051,6 +1057,15 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
           <path :d="row.light" class="rock-light" />
           <path :d="row.snow" class="snow" />
         </g>
+        <MapPicture
+          v-for="peak in decor.summits"
+          :key="`summit-${peak.x}-${peak.y}`"
+          :picture="peakPicture(peak.x, peak.y)"
+          :size="peak.w * 1.3"
+          :x="peak.x"
+          :y="peak.y"
+          aria-hidden="true"
+        />
       </g>
       <template v-for="camp in encampments" :key="`gate-${camp.key}`">
         <g
@@ -1114,10 +1129,15 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
       <PlaceSpot v-for="place in places" :key="`place-${place.id}`" :place="place" :lod="lod" @select="select" />
 
       <!-- Les arbres, de près ; les bosquets d'une pièce, d'assez loin -->
-      <g v-for="tree in decor.trees" :key="`tree-${tree.key}`" aria-hidden="true">
-        <ellipse :cx="tree.x + 5" :cy="tree.y + 20 * tree.w" :rx="16 * tree.w" :ry="6 * tree.w" class="shade" />
-        <MapEmoji class="emoji" :icon="tree.icon" :size="44 * tree.w" :x="tree.x" :y="tree.y" />
-      </g>
+      <MapPicture
+        v-for="tree in decor.trees"
+        :key="`tree-${tree.key}`"
+        :picture="treePicture(tree.icon, tree.x, tree.y)"
+        :size="72 * tree.w"
+        :x="tree.x"
+        :y="tree.y + 22 * tree.w"
+        aria-hidden="true"
+      />
       <g v-for="grove in decor.groves" :key="`grove-${grove.key}`" aria-hidden="true">
         <ellipse :cx="grove.x" :cy="grove.y + 6" :rx="grove.w + 26" :ry="(grove.w + 26) * 0.62" class="grove" />
         <ellipse :cx="grove.x - 8" :cy="grove.y" :rx="(grove.w + 26) * 0.7" :ry="(grove.w + 26) * 0.42" class="grove-light" />

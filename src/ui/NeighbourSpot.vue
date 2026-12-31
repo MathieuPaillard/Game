@@ -20,6 +20,7 @@ export interface NeighbourMark {
 import { of } from '../game/words'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
+import MapPicture, { CASTLE } from './MapPicture'
 import type { Lod } from './maps'
 import type { Selection } from './world'
 
@@ -40,7 +41,7 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
   >
     <ellipse class="spot-base neighbour-base" rx="60" ry="23" cy="34" />
     <ellipse class="spot-ring" rx="72" ry="30" cy="34" />
-    <MapEmoji class="emoji" icon="🏰" :size="76" />
+    <MapPicture :picture="CASTLE" :size="118" :y="24" />
     <g transform="translate(40 -30)">
       <circle r="15" class="badge neighbour-badge" />
       <text class="badge-text">{{ city.castle }}</text>

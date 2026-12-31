@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { CampKindId } from '../game/config'
 import type { Target } from '../game/rules'
 
 /** Un camp de monstres, tel que la grande carte le montre (voir `camps`, dans WorldMap). */
@@ -9,7 +10,7 @@ export interface CampMark {
   y: number
   name: string
   level: number
-  icon: string
+  kind: CampKindId
   selected: boolean
   /** Le cône du dragon vient de toucher ses défenseurs : la manche où il les a touchés, sinon null. */
   flames: number | null
@@ -19,6 +20,7 @@ export interface CampMark {
 <script setup lang="ts">
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
+import MapPicture, { CAMPS } from './MapPicture'
 import type { Lod } from './maps'
 import type { Selection } from './world'
 
@@ -37,12 +39,8 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
     :data-target="JSON.stringify(camp.target)"
     @press="emit('select', { kind: 'target', target: camp.target })"
   >
-    <ellipse class="spot-base camp-base" rx="66" ry="26" cy="32" />
     <ellipse class="spot-ring" rx="78" ry="33" cy="32" />
-    <!-- Son feu de camp vacille de près ; d'assez loin, il reste immobile (on ne verrait pas la flamme bouger,
-         et animer des dizaines de feux occuperait le téléphone sans cesse) -->
-    <MapEmoji class="emoji" :class="{ campfire: lod === 'near' }" icon="🔥" :size="26" :x="-58" :y="22" aria-hidden="true" />
-    <MapEmoji class="emoji camp-icon" :icon="camp.icon" :size="70" />
+    <MapPicture class="camp-picture" :picture="CAMPS[camp.kind]" :size="150" :y="34" />
     <MapEmoji v-if="camp.flames !== null" :key="`camp-burned-${camp.flames}`" class="emoji flame-burst" icon="🔥" :size="56" />
     <!-- D'assez loin, plus de noms : on ne les lirait plus -->
     <template v-if="lod !== 'mid'">
@@ -51,27 +49,3 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
     </template>
   </MapButton>
 </template>
-
-<style scoped>
-.camp-base {
-  fill: var(--map-camp);
-}
-
-/* Un feu de camp qui vacille. */
-.campfire {
-  transform-box: fill-box;
-  transform-origin: 50% 90%;
-  animation: flicker 0.9s ease-in-out infinite alternate;
-}
-
-@keyframes flicker {
-  from {
-    transform: scale(0.88, 0.8);
-    opacity: 0.75;
-  }
-  to {
-    transform: scale(1.05, 1.12);
-    opacity: 1;
-  }
-}
-</style>
