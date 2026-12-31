@@ -9,7 +9,7 @@ import { formatAmount } from './format'
 const props = defineProps<{ state: GameState; now: number }>()
 const emit = defineEmits<{
   recruit: [hero: HeroId]
-  learn: [hero: HeroId, skill: string]
+  learn: [hero: HeroId, talent: string]
   raise: [hero: HeroId, attribute: AttributeId]
   equip: [hero: HeroId, item: number]
   unequip: [hero: HeroId, slot: SlotId]
@@ -41,7 +41,7 @@ function salvage(item: number, precious: boolean) {
     <p class="muted">
       Un héros mène une armée : tu le choisis au moment d’envoyer tes troupes, en touchant une cible aux alentours. Il se bat en personne,
       au milieu de ses troupes, et lance sa compétence active quand sa rage est pleine. Il gagne de l’expérience pour chaque monstre vaincu,
-      et chaque niveau lui donne des points à placer. Plus il grandit, plus il peut mener de troupes, et il retient la composition de sa
+      et ses niveaux lui donnent des points à placer. Plus il grandit, plus il peut mener de troupes, et il retient la composition de sa
       dernière sortie. Il ne meurt jamais : s’il tombe, ou si son armée tombe, il se repose un moment à la cité.
     </p>
     <div class="grid">
@@ -52,7 +52,7 @@ function salvage(item: number, precious: boolean) {
         :state="state"
         :now="now"
         @recruit="emit('recruit', hero.id)"
-        @learn="(skill) => emit('learn', hero.id, skill)"
+        @learn="(talent) => emit('learn', hero.id, talent)"
         @raise="(attribute) => emit('raise', hero.id, attribute)"
         @equip="(item) => emit('equip', hero.id, item)"
         @unequip="(slot) => emit('unequip', hero.id, slot)"

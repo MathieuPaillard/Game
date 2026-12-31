@@ -50,6 +50,7 @@ import {
   getMonster,
   getUnit,
   noAttributes,
+  restoreTalents,
   relocateCity,
   type AllyFighter,
   type Band,
@@ -143,7 +144,10 @@ const OLD_ENCAMPMENT: EncampmentId = 'crocs'
 
 /** Une partie enregistrée, peut-être par une version plus ancienne du jeu. */
 /** Un héros d'avant les attributs et les blessures. */
-type SavedHero = Omit<Hero, 'attributes' | 'restUntil' | 'equipment' | 'formation'> & {
+type SavedHero = Omit<Hero, 'talents' | 'attributes' | 'restUntil' | 'equipment' | 'formation'> & {
+  /** Avant les arbres de talents, trois compétences de cinq niveaux. */
+  skills?: unknown
+  talents?: unknown
   formation?: unknown
   attributes?: Partial<Attributes>
   restUntil?: number | null
@@ -315,8 +319,10 @@ export function restoreState(saved: unknown): GameState | null {
       healing: state.healing ? { ...state.healing, troops: armyOf(state.healing.troops) } : null,
       trainings: state.trainings ?? (state.training ? [state.training] : []),
       // Avant les attributs, aucun point n'était placé : le héros reçoit tous ceux de ses niveaux. Et personne n'était blessé.
-      heroes: (state.heroes ?? []).map((hero) => ({
+      // Avant les arbres de talents, il avait des compétences : elles disparaissent, et leurs points sont à placer de nouveau.
+      heroes: (state.heroes ?? []).map(({ skills: _skills, ...hero }) => ({
         ...hero,
+        talents: restoreTalents(hero, hero.talents),
         attributes: { ...noAttributes(), ...hero.attributes },
         restUntil: hero.restUntil ?? null,
         // Avant l'équipement, les héros ne portaient rien ; un objet qui n'existe plus est retiré.
@@ -324,6 +330,7 @@ export function restoreState(saved: unknown): GameState | null {
         // Avant le commandement, les héros ne retenaient pas la composition de leur armée.
         formation: isCounts(hero.formation) ? armyOf(hero.formation as Partial<Army>) : null,
       })),
+
       // Avant l'équipement, le coffre était vide.
       items: (state.items ?? []).filter(isItem),
       // Avant les pierres de passage, personne n'en avait.

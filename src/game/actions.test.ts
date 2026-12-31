@@ -5,7 +5,7 @@ import {
   claimQuest,
   emptyResources,
   getBuilding,
-  learnSkill,
+  learnTalent,
   newGame,
   orderArmy,
   recruitHero,
@@ -69,7 +69,7 @@ describe('parseAction', () => {
       { type: 'march', target: { type: 'camp', camp: 'camp-123456' }, troops: armyOf({ warrior: 5 }), dragon: true },
       { type: 'hatch' },
       { type: 'recruit', hero: 'durgan' },
-      { type: 'skill', hero: 'thalia', skill: 'lightning' },
+      { type: 'talent', hero: 'thalia', talent: 'lightning' },
       { type: 'attribute', hero: 'garrok', attribute: 'strength' },
       { type: 'equip', item: 12, hero: 'faelan' },
       { type: 'unequip', hero: 'faelan', slot: 'jewel' },
@@ -154,9 +154,9 @@ describe('parseAction', () => {
       { type: 'march', target: { type: 'camp', camp: DEN }, troops: { warrior: 1 }, dragon: 1 },
       { type: 'recruit', hero: 'merlin' },
       { type: 'recruit' },
-      { type: 'skill', hero: 'ysolde', skill: 'lightning' },
-      { type: 'skill', hero: 'ysolde', skill: 'toString' },
-      { type: 'skill', hero: 'nobody', skill: 'rally' },
+      { type: 'talent', hero: 'ysolde', talent: 'lightning' },
+      { type: 'talent', hero: 'ysolde', talent: 'toString' },
+      { type: 'talent', hero: 'nobody', talent: 'presence' },
       { type: 'attribute', hero: 'ysolde', attribute: 'luck' },
       { type: 'attribute', hero: 'ysolde', attribute: 'toString' },
       { type: 'attribute', hero: 'nobody', attribute: 'vigor' },
@@ -217,9 +217,9 @@ describe('performAction', () => {
 
     const recruited = recruitHero(game, 'ysolde', t)
     expect(performAction(game, { type: 'recruit', hero: 'ysolde' }, t)).toEqual({ ok: true, state: recruited })
-    expect(performAction(recruited, { type: 'skill', hero: 'ysolde', skill: 'rally' }, t)).toEqual({
+    expect(performAction(recruited, { type: 'talent', hero: 'ysolde', talent: 'presence' }, t)).toEqual({
       ok: true,
-      state: learnSkill(recruited, 'ysolde', 'rally', t),
+      state: learnTalent(recruited, 'ysolde', 'presence', t),
     })
     expect(performAction(recruited, { type: 'march', target, troops, hero: 'ysolde' }, t)).toEqual({
       ok: true,

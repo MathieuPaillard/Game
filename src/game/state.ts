@@ -577,8 +577,8 @@ export interface Hero {
   level: number
   /** L'expérience gagnée depuis son dernier niveau. */
   xp: number
-  /** Le niveau de chacune de ses compétences apprises, par identifiant. */
-  skills: Record<string, number>
+  /** Le rang de chacun de ses talents appris, par identifiant. */
+  talents: Record<string, number>
   /** Les points d'attributs qu'il a reçus et placés (en plus de ceux de sa naissance, HeroDef.attributes). */
   attributes: Attributes
   /** Tombé au combat, il se repose jusqu'à cette heure (il mène encore une armée, sans se battre en personne) ; null s'il est en forme. */

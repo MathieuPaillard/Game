@@ -232,7 +232,7 @@ describe('la partie', () => {
     expect(refused.data).toMatchObject({ ok: false, reason: 'Cette bande n’est plus là' })
   })
 
-  it('recrute un héros, lui fait apprendre une compétence, puis l’envoie mener une armée', async () => {
+  it('recrute un héros, lui fait apprendre un talent, puis l’envoie mener une armée', async () => {
     const server = testServer()
     const token = await server.register()
     const game = richGame({ castle: 5 })
@@ -246,14 +246,19 @@ describe('la partie', () => {
         id: 'ysolde',
         level: 1,
         xp: 0,
-        skills: {},
+        talents: {},
         attributes: { strength: 0, agility: 0, spirit: 0, vigor: 0 },
         restUntil: null,
         equipment: {},
         formation: null,
       },
     ])
-    expect((await act({ type: 'skill', hero: 'ysolde', skill: 'rally' })).data.game.heroes[0].skills).toEqual({ rally: 1 })
+    const talent = (id: string) => act({ type: 'talent', hero: 'ysolde', talent: id })
+    // Le serveur vérifie l'arbre : un talent verrouillé, celui d'un autre héros, puis un point de trop sont refusés.
+    expect((await talent('rally')).data.reason).toBe('Complète d’abord « Lances dressées »')
+    expect((await talent('lightning')).status).toBe(400)
+    expect((await talent('spears')).data.game.heroes[0].talents).toEqual({ spears: 1 })
+    expect((await talent('spears')).data.reason).toBe('Aucun point de talent : le héros doit gagner un niveau')
     // Un point d'attribut : le niveau 1 en donne trois.
     const vigor = await act({ type: 'attribute', hero: 'ysolde', attribute: 'vigor' })
     expect(vigor.data.game.heroes[0].attributes).toMatchObject({ vigor: 1, strength: 0 })

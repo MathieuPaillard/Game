@@ -1,4 +1,4 @@
-// Les héros et le dragon : l'expérience, les compétences et les attributs, ce qu'ils valent au combat, l'équipement et
+// Les héros et le dragon : l'expérience, les talents et les attributs, ce qu'ils valent au combat, l'équipement et
 // le coffre de la cité.
 
 import { statsOf } from './battle.ts'
@@ -26,7 +26,7 @@ import {
   HERO_LATE_XP_GROWTH,
   HERO_MAX_LEVEL,
   HERO_REST_SECONDS,
-  HERO_SKILL_LEVELS,
+  HERO_TALENT_LEVELS,
   HERO_XP_GROWTH,
   HERO_YOUTH_LEVEL,
   HEROES,
@@ -35,7 +35,8 @@ import {
   ITEM_LEVEL_STEP,
   NO_HERO_COMMAND,
   RARITIES,
-  SKILL_MAX_LEVEL,
+  RAGE_PER_ROUND,
+  SHARED_TREES,
   SPIRIT_MORALE,
   SPIRIT_MORALE_MAX,
   SPIRIT_POWER,
@@ -58,8 +59,10 @@ import {
   type RarityDef,
   type RarityId,
   type Resources,
-  type SkillEffect,
   type SlotId,
+  type TalentDef,
+  type TalentEffect,
+  type TalentTree,
 } from './config.ts'
 import { getPlace, guardianCamp } from './holy.ts'
 import type {
@@ -193,7 +196,7 @@ export function battleDragon(state: GameState, healthFactor: number, home = fals
   return { attack: dragonAttack(dragonLevel(state)), start: health, health }
 }
 
-// --- Les héros : on les recrute, ils gagnent de l'expérience et apprennent des compétences ---
+// --- Les héros : on les recrute, ils gagnent de l'expérience et apprennent des talents ---
 
 export function getHeroDef(id: HeroId): HeroDef {
   return byId(HEROES, id)
@@ -220,10 +223,55 @@ export function xpToNextLevel(level: number): number {
   return Math.round(HERO_BASE_XP * HERO_XP_GROWTH ** (youth - 1) * HERO_LATE_XP_GROWTH ** late)
 }
 
-/** Les points de compétence qui restent à placer : un par niveau, le premier compris, puis un tous les HERO_SKILL_LEVELS niveaux. */
-export function skillPoints(hero: Hero): number {
-  const { youth, late } = heroAges(hero.level)
-  return youth + Math.floor(late / HERO_SKILL_LEVELS) - Object.values(hero.skills).reduce((sum, level) => sum + level, 0)
+/** Ce qu'il faut savoir d'un héros pour ses talents. */
+type Learner = Pick<Hero, 'id' | 'level' | 'talents'>
+
+/** Les arbres de talents d'un héros : ceux de tous, puis le sien. */
+export function talentTrees(id: HeroId): TalentTree[] {
+  return [...SHARED_TREES, getHeroDef(id).tree]
+}
+
+/** Tous les talents que ce héros peut apprendre, dans l'ordre de ses arbres (un talent vient après celui dont il dépend). */
+export function talentsOf(id: HeroId): TalentDef[] {
+  return talentTrees(id).flatMap((tree) => tree.talents)
+}
+
+/** Le rang de ce talent, 0 s'il n'est pas appris. */
+export function talentRank(hero: Pick<Hero, 'talents'>, talentId: string): number {
+  return hero.talents[talentId] ?? 0
+}
+
+/** Les points de talent reçus : un par niveau, le premier compris, puis un tous les HERO_TALENT_LEVELS niveaux. */
+function talentPointsEarned(level: number): number {
+  const { youth, late } = heroAges(level)
+  return youth + Math.floor(late / HERO_TALENT_LEVELS)
+}
+
+/** Les points de talent qui restent à placer. */
+export function talentPoints(hero: Learner): number {
+  return talentPointsEarned(hero.level) - Object.values(hero.talents).reduce((sum, rank) => sum + rank, 0)
+}
+
+/** Le talent à compléter avant celui-ci, ou null si la voie est libre. */
+export function talentBarrier(hero: Learner, talent: TalentDef): TalentDef | null {
+  if (talent.after === null) return null
+  const before = byId(talentsOf(hero.id), talent.after)
+  return talentRank(hero, before.id) < before.maxRank ? before : null
+}
+
+/**
+ * Les talents d'une partie enregistrée, s'ils respectent les règles d'aujourd'hui : des talents de ce héros, dans l'ordre
+ * de leurs arbres, sans dépasser leurs rangs ni les points reçus. Sinon, aucun : le joueur retrouve tous ses points.
+ */
+export function restoreTalents(hero: Pick<Hero, 'id' | 'level'>, saved: unknown): Record<string, number> {
+  if (typeof saved !== 'object' || saved === null || !HEROES.some((def) => def.id === hero.id)) return {}
+  const known = talentsOf(hero.id)
+  const learned: Learner = { ...hero, talents: { ...(saved as Record<string, number>) } }
+  const sound = Object.entries(learned.talents).every(([id, rank]) => {
+    const talent = known.find((candidate) => candidate.id === id)
+    return talent && Number.isInteger(rank) && rank >= 1 && rank <= talent.maxRank && talentBarrier(learned, talent) === null
+  })
+  return sound && talentPoints(learned) >= 0 ? learned.talents : {}
 }
 
 /** Ajoute de l'expérience à un héros : il gagne autant de niveaux qu'elle le permet. */
@@ -238,32 +286,34 @@ export function gainXp(hero: Hero, xp: number): Hero {
   return { ...hero, level, xp: level >= HERO_MAX_LEVEL ? 0 : rest }
 }
 
-/**
- * Ce que les compétences d'un héros apportent à son armée, pour un type d'effet : 0.12 veut dire
- * +12 %. `family` dit quelles troupes sont concernées par un effet 'familyAttack'.
- */
-export function heroBonus(state: GameState, heroId: HeroId | null, kind: SkillEffect['kind'], family?: Family): number {
+/** Ce que les talents d'un héros apportent, pour un type d'effet : 0.12 veut dire +12 %. */
+export function talentBonus(hero: Hero, kind: TalentEffect['kind'], family?: Family): number {
+  let sum = 0
+  for (const { id, effect } of talentsOf(hero.id)) {
+    if (effect.kind !== kind || (effect.kind === 'familyAttack' && effect.family !== family)) continue
+    sum += effect.perRank * talentRank(hero, id)
+  }
+  return sum
+}
+
+/** Ce que les talents du héros qui la mène apportent à une armée. `family` : les troupes concernées par un effet 'familyAttack'. */
+export function heroBonus(state: GameState, heroId: HeroId | null, kind: TalentEffect['kind'], family?: Family): number {
   const hero = heroId === null ? undefined : getHero(state, heroId)
-  if (!hero) return 0
-  return getHeroDef(hero.id).skills.reduce((sum, skill) => {
-    const effect = skill.effect
-    if (effect.kind !== kind || (effect.kind === 'familyAttack' && effect.family !== family)) return sum
-    return sum + effect.perLevel * (hero.skills[skill.id] ?? 0)
-  }, 0)
+  return hero ? talentBonus(hero, kind, family) : 0
 }
 
 // --- Le commandement : combien de troupes un héros peut mener, et la composition de sa dernière armée ---
 
-/** Les troupes que ce héros, à ce niveau, peut mener dans cette partie (null : une armée sans héros). */
-export function commandAt(state: GameState, def: HeroDef | null, level: number): number {
-  const own = def ? def.command * (1 + COMMAND_PER_LEVEL * (level - 1)) : NO_HERO_COMMAND
-  return Math.round(own * monsterGrowth(state.levels.castle) * (1 + techBonus(state, 'command')))
+/** Les troupes que ce héros (recruté ou non) peut mener dans cette partie (null : une armée sans héros). */
+export function commandAt(state: GameState, hero: Hero | null): number {
+  const own = hero ? getHeroDef(hero.id).command * (1 + COMMAND_PER_LEVEL * (hero.level - 1)) : NO_HERO_COMMAND
+  const bonus = techBonus(state, 'command') + (hero ? talentBonus(hero, 'command') : 0)
+  return Math.round(own * monsterGrowth(state.levels.castle) * (1 + bonus))
 }
 
 /** Les troupes que peut compter une nouvelle armée menée par ce héros (null : sans héros). */
 export function commandLimit(state: GameState, heroId: HeroId | null): number {
-  const hero = heroId === null ? undefined : getHero(state, heroId)
-  return commandAt(state, hero ? getHeroDef(hero.id) : null, hero?.level ?? 1)
+  return commandAt(state, (heroId === null ? undefined : getHero(state, heroId)) ?? null)
 }
 
 /** Ce héros peut-il mener toutes ces troupes ? Vérifié au départ seulement : une armée déjà dehors le reste. */
@@ -379,14 +429,19 @@ export function heroFighting(hero: Hero): HeroFighting {
   }
 }
 
-/** La puissance de sa compétence active : 1, plus SPIRIT_POWER par point d'Esprit (1.35 : +35 %). */
+/** La puissance de sa compétence active : 1, plus SPIRIT_POWER par point d'Esprit, plus ses talents (1.35 : +35 %). */
 export function skillPower(hero: Hero): number {
-  return 1 + SPIRIT_POWER * heroAttributes(hero).spirit
+  return 1 + SPIRIT_POWER * heroAttributes(hero).spirit + talentBonus(hero, 'skillPower')
 }
 
-/** La part du moral que son armée ne perd pas, grâce à son Esprit (0.2 : 20 % de moins). */
+/** Sa rage gagnée à chaque manche où il est debout. */
+export function ragePerRound(hero: Hero): number {
+  return Math.round(RAGE_PER_ROUND * (1 + talentBonus(hero, 'rage')))
+}
+
+/** La part du moral que son armée ne perd pas, grâce à son Esprit et à ses talents (0.2 : 20 % de moins). */
 export function heroSteadiness(hero: Hero): number {
-  return Math.min(SPIRIT_MORALE_MAX, SPIRIT_MORALE * heroAttributes(hero).spirit)
+  return Math.min(SPIRIT_MORALE_MAX, SPIRIT_MORALE * heroAttributes(hero).spirit) + talentBonus(hero, 'steadiness')
 }
 
 /** Le héros se remet-il encore de ses blessures à cette heure ? (Il peut mener une armée, mais ne se bat pas en personne.) */
@@ -557,16 +612,15 @@ export function checkRecruit(state: GameState, heroId: HeroId): Check {
   return checkPay(state, hero.cost)
 }
 
-export function checkSkill(state: GameState, heroId: HeroId, skillId: string): Check {
+export function checkTalent(state: GameState, heroId: HeroId, talentId: string): Check {
   const hero = getHero(state, heroId)
   if (!hero) return { ok: false, reason: 'Recrute d’abord ce héros' }
-  if (!getHeroDef(heroId).skills.some((skill) => skill.id === skillId)) {
-    return { ok: false, reason: 'Ce héros n’a pas cette compétence' }
-  }
-  if ((hero.skills[skillId] ?? 0) >= SKILL_MAX_LEVEL) return { ok: false, reason: 'Niveau maximum atteint' }
-  if (skillPoints(hero) <= 0) {
-    return { ok: false, reason: 'Aucun point de compétence : le héros doit gagner un niveau' }
-  }
+  const talent = talentsOf(heroId).find((candidate) => candidate.id === talentId)
+  if (!talent) return { ok: false, reason: 'Ce héros n’a pas ce talent' }
+  if (talentRank(hero, talentId) >= talent.maxRank) return { ok: false, reason: 'Talent déjà complet' }
+  const barrier = talentBarrier(hero, talent)
+  if (barrier) return { ok: false, reason: `Complète d’abord « ${barrier.name} »` }
+  if (talentPoints(hero) <= 0) return { ok: false, reason: 'Aucun point de talent : le héros doit gagner un niveau' }
   return { ok: true }
 }
 

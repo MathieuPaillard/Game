@@ -90,6 +90,8 @@ const emit = defineEmits<{ close: [] }>()
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Les textes cachés aux yeux (.visually-hidden) restent dans le panneau : sinon, ils allongent l'écran de jeu, qui peut se décaler. */
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.9rem;

@@ -220,7 +220,7 @@ function setup(stage: Stage, troops: Partial<Army>, seed: number): GameState {
               id,
               level,
               xp: 0,
-              skills: {},
+              talents: {},
               // Comme le joueur de la simulation : la Force et la Vigueur, tour à tour.
               attributes: { ...noAttributes(), strength: Math.ceil((3 * level) / 2), vigor: Math.floor((3 * level) / 2) },
               restUntil: null,

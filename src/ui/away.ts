@@ -123,7 +123,7 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   for (const hero of after.heroes) {
     const was = before.heroes.find((h) => h.id === hero.id)
     if (was && hero.level > was.level) {
-      events.push(`${getHeroDef(hero.id).name} atteint le niveau ${hero.level} : des points de compétence à placer.`)
+      events.push(`${getHeroDef(hero.id).name} atteint le niveau ${hero.level} : des points à placer.`)
     }
   }
   // Les objets trouvés par tes armées (et la cité), envoyés au coffre.

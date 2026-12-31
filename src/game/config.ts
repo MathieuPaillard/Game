@@ -1248,32 +1248,50 @@ export const BARRACKS_SPEED_PER_LEVEL = 0.1
 
 // --- Héros ---
 // Un héros se recrute avec de l'or, puis mène une armée. Il gagne de l'expérience pour chaque
-// monstre vaincu, et chaque niveau lui donne un point à placer dans l'une de ses compétences.
+// monstre vaincu, et ses niveaux lui donnent des points à placer dans ses arbres de talents.
 
 export type HeroId = 'ysolde' | 'durgan' | 'faelan' | 'garrok' | 'thalia'
 
-/** Ce que rapporte chaque niveau d'une compétence, à l'armée que mène le héros. */
-export type SkillEffect =
+/** Ce que rapporte chaque rang d'un talent, à l'armée que mène le héros (0.03 : 3 %). */
+export type TalentEffect =
   /** Attaque de toute l'armée. */
-  | { kind: 'attack'; perLevel: number }
+  | { kind: 'attack'; perRank: number }
   /** Vie de toute l'armée. */
-  | { kind: 'health'; perLevel: number }
+  | { kind: 'health'; perRank: number }
   /** Attaque d'une seule famille de troupes. */
-  | { kind: 'familyAttack'; family: Family; perLevel: number }
+  | { kind: 'familyAttack'; family: Family; perRank: number }
   /** Temps de marche en moins, comme la Marche forcée. */
-  | { kind: 'marchSpeed'; perLevel: number }
+  | { kind: 'marchSpeed'; perRank: number }
   /** Vitesse de récolte sur les gisements. */
-  | { kind: 'gatherSpeed'; perLevel: number }
+  | { kind: 'gatherSpeed'; perRank: number }
   /** Ce que l'armée peut porter. */
-  | { kind: 'load'; perLevel: number }
+  | { kind: 'load'; perRank: number }
+  /** Les troupes que le héros peut mener (comme l'Autorité). */
+  | { kind: 'command'; perRank: number }
+  /** Le moral que son armée ne perd pas, en plus de ce que lui épargne son Esprit. */
+  | { kind: 'steadiness'; perRank: number }
+  /** La puissance de sa compétence active, en plus de son Esprit. */
+  | { kind: 'skillPower'; perRank: number }
+  /** Sa rage monte plus vite (0.36 : 34 par manche au lieu de 25). */
+  | { kind: 'rage'; perRank: number }
 
-export interface SkillDef {
+export interface TalentDef {
   id: string
   name: string
   icon: string
-  /** L'effet d'un niveau, tel qu'il est affiché au joueur. */
-  description: string
-  effect: SkillEffect
+  /** Les points qu'on peut y placer. */
+  maxRank: number
+  /** Le talent du même arbre qu'il faut d'abord compléter ; null pour la racine. */
+  after: string | null
+  effect: TalentEffect
+}
+
+/** Un arbre de talents. Ses talents vont de la racine aux sommets : chacun vient après celui dont il dépend (`after`). */
+export interface TalentTree {
+  id: string
+  name: string
+  icon: string
+  talents: TalentDef[]
 }
 
 /** Les quatre attributs d'un héros (voir ATTRIBUTES). */
@@ -1318,7 +1336,8 @@ export interface HeroDef {
   castleLevel: number
   /** Ce que coûte son recrutement. */
   cost: Partial<Resources>
-  skills: SkillDef[]
+  /** Son arbre de talents à lui, en plus de ceux de tous les héros (SHARED_TREES). */
+  tree: TalentTree
   /** La famille de ses armes : il se bat en personne comme elle (ses forces, ses caractéristiques). */
   family: Family
   /** Ses attributs de naissance ; chaque niveau lui en donne d'autres à répartir. */
@@ -1340,29 +1359,32 @@ export const HEROES: HeroDef[] = [
     description: 'Elle a tenu seule la porte d’un fort assiégé. Ses guerriers la suivraient n’importe où.',
     castleLevel: 2,
     cost: { gold: 150 },
-    skills: [
-      {
-        id: 'shieldWall',
-        name: 'Mur de boucliers',
-        icon: '🛡️',
-        description: '+3 % de vie pour toute l’armée, par niveau',
-        effect: { kind: 'health', perLevel: 0.03 },
-      },
-      {
-        id: 'spears',
-        name: 'Lances dressées',
-        icon: '🔱',
-        description: '+6 % d’attaque de la famille des Guerriers, par niveau',
-        effect: { kind: 'familyAttack', family: 'warrior', perLevel: 0.06 },
-      },
-      {
-        id: 'rally',
-        name: 'Cri de ralliement',
-        icon: '📯',
-        description: '+3 % d’attaque pour toute l’armée, par niveau',
-        effect: { kind: 'attack', perLevel: 0.03 },
-      },
-    ],
+    tree: {
+      id: 'valcourt',
+      name: 'Garde de Valcourt',
+      icon: '🔱',
+      talents: [
+        {
+          id: 'spears',
+          name: 'Lances dressées',
+          icon: '🔱',
+          maxRank: 2,
+          after: null,
+          effect: { kind: 'familyAttack', family: 'warrior', perRank: 0.05 },
+        },
+        { id: 'shieldWall', name: 'Mur de boucliers', icon: '🛡️', maxRank: 2, after: 'spears', effect: { kind: 'health', perRank: 0.03 } },
+        { id: 'rampart', name: 'Rempart vivant', icon: '🏰', maxRank: 1, after: 'shieldWall', effect: { kind: 'health', perRank: 0.04 } },
+        { id: 'rally', name: 'Cri de ralliement', icon: '📯', maxRank: 2, after: 'spears', effect: { kind: 'attack', perRank: 0.03 } },
+        {
+          id: 'oathGuard',
+          name: 'Garde d’honneur',
+          icon: '⚜️',
+          maxRank: 1,
+          after: 'rally',
+          effect: { kind: 'familyAttack', family: 'warrior', perRank: 0.1 },
+        },
+      ],
+    },
     feminine: true,
     family: 'warrior',
     attributes: { strength: 3, agility: 2, spirit: 3, vigor: 4 },
@@ -1385,29 +1407,32 @@ export const HEROES: HeroDef[] = [
     description: 'Un vieux nain qui flaire un filon à des lieues. Avec lui, une armée récolte plus vite et rapporte davantage.',
     castleLevel: 2,
     cost: { gold: 100 },
-    skills: [
-      {
-        id: 'pickaxes',
-        name: 'Pioches bénies',
-        icon: '⛏️',
-        description: '+10 % de vitesse de récolte, par niveau',
-        effect: { kind: 'gatherSpeed', perLevel: 0.1 },
-      },
-      {
-        id: 'baskets',
-        name: 'Hottes renforcées',
-        icon: '🧺',
-        description: '+10 % de charge, par niveau',
-        effect: { kind: 'load', perLevel: 0.1 },
-      },
-      {
-        id: 'shortcuts',
-        name: 'Raccourcis de mineur',
-        icon: '🥾',
-        description: '−6 % de temps de marche, par niveau',
-        effect: { kind: 'marchSpeed', perLevel: 0.06 },
-      },
-    ],
+    tree: {
+      id: 'mines',
+      name: 'Secrets des mines',
+      icon: '⛏️',
+      talents: [
+        { id: 'pickaxes', name: 'Pioches bénies', icon: '⛏️', maxRank: 2, after: null, effect: { kind: 'gatherSpeed', perRank: 0.12 } },
+        { id: 'baskets', name: 'Hottes renforcées', icon: '🧺', maxRank: 2, after: 'pickaxes', effect: { kind: 'load', perRank: 0.12 } },
+        { id: 'carts', name: 'Chariots nains', icon: '🛒', maxRank: 1, after: 'baskets', effect: { kind: 'load', perRank: 0.25 } },
+        {
+          id: 'shortcuts',
+          name: 'Raccourcis de mineur',
+          icon: '🥾',
+          maxRank: 2,
+          after: 'pickaxes',
+          effect: { kind: 'marchSpeed', perRank: 0.06 },
+        },
+        {
+          id: 'motherLode',
+          name: 'Filon-mère',
+          icon: '💎',
+          maxRank: 1,
+          after: 'shortcuts',
+          effect: { kind: 'gatherSpeed', perRank: 0.25 },
+        },
+      ],
+    },
     family: 'warrior',
     attributes: { strength: 4, agility: 1, spirit: 2, vigor: 5 },
     command: 50,
@@ -1430,29 +1455,39 @@ export const HEROES: HeroDef[] = [
     description: 'Un archer elfe qui ne manque jamais sa cible, et qui connaît chaque sentier de la forêt.',
     castleLevel: 3,
     cost: { gold: 300, mana: 40 },
-    skills: [
-      {
-        id: 'volley',
-        name: 'Pluie de flèches',
-        icon: '🏹',
-        description: '+6 % d’attaque de la famille des Archers, par niveau',
-        effect: { kind: 'familyAttack', family: 'archer', perLevel: 0.06 },
-      },
-      {
-        id: 'trails',
-        name: 'Sentiers secrets',
-        icon: '🍃',
-        description: '−6 % de temps de marche, par niveau',
-        effect: { kind: 'marchSpeed', perLevel: 0.06 },
-      },
-      {
-        id: 'aim',
-        name: 'Tir précis',
-        icon: '🎯',
-        description: '+3 % d’attaque pour toute l’armée, par niveau',
-        effect: { kind: 'attack', perLevel: 0.03 },
-      },
-    ],
+    tree: {
+      id: 'bow',
+      name: 'Voie de l’arc',
+      icon: '🏹',
+      talents: [
+        {
+          id: 'volley',
+          name: 'Pluie de flèches',
+          icon: '🏹',
+          maxRank: 2,
+          after: null,
+          effect: { kind: 'familyAttack', family: 'archer', perRank: 0.05 },
+        },
+        { id: 'trails', name: 'Sentiers secrets', icon: '🍃', maxRank: 2, after: 'volley', effect: { kind: 'marchSpeed', perRank: 0.06 } },
+        {
+          id: 'forestShadow',
+          name: 'Ombre des bois',
+          icon: '🌲',
+          maxRank: 1,
+          after: 'trails',
+          effect: { kind: 'marchSpeed', perRank: 0.1 },
+        },
+        { id: 'aim', name: 'Tir précis', icon: '🎯', maxRank: 2, after: 'volley', effect: { kind: 'attack', perRank: 0.03 } },
+        {
+          id: 'silverArrow',
+          name: 'Flèche d’argent',
+          icon: '🌙',
+          maxRank: 1,
+          after: 'aim',
+          effect: { kind: 'familyAttack', family: 'archer', perRank: 0.1 },
+        },
+      ],
+    },
     family: 'archer',
     attributes: { strength: 2, agility: 6, spirit: 2, vigor: 2 },
     command: 55,
@@ -1474,29 +1509,39 @@ export const HEROES: HeroDef[] = [
     description: 'Un orc colossal qui mène ses cavaliers à la charge en hurlant.',
     castleLevel: 4,
     cost: { gold: 500 },
-    skills: [
-      {
-        id: 'charge',
-        name: 'Charge sauvage',
-        icon: '🐎',
-        description: '+6 % d’attaque de la famille des Cavaliers, par niveau',
-        effect: { kind: 'familyAttack', family: 'rider', perLevel: 0.06 },
-      },
-      {
-        id: 'thickHide',
-        name: 'Cuir épais',
-        icon: '🐗',
-        description: '+3 % de vie pour toute l’armée, par niveau',
-        effect: { kind: 'health', perLevel: 0.03 },
-      },
-      {
-        id: 'gallop',
-        name: 'Galop furieux',
-        icon: '💨',
-        description: '−6 % de temps de marche, par niveau',
-        effect: { kind: 'marchSpeed', perLevel: 0.06 },
-      },
-    ],
+    tree: {
+      id: 'horde',
+      name: 'Fureur de la horde',
+      icon: '🐎',
+      talents: [
+        {
+          id: 'charge',
+          name: 'Charge sauvage',
+          icon: '🐎',
+          maxRank: 2,
+          after: null,
+          effect: { kind: 'familyAttack', family: 'rider', perRank: 0.05 },
+        },
+        { id: 'thickHide', name: 'Cuir épais', icon: '🐗', maxRank: 2, after: 'charge', effect: { kind: 'health', perRank: 0.04 } },
+        {
+          id: 'stampede',
+          name: 'Ruée dévastatrice',
+          icon: '🌪️',
+          maxRank: 1,
+          after: 'thickHide',
+          effect: { kind: 'familyAttack', family: 'rider', perRank: 0.12 },
+        },
+        { id: 'gallop', name: 'Galop furieux', icon: '💨', maxRank: 2, after: 'charge', effect: { kind: 'marchSpeed', perRank: 0.06 } },
+        {
+          id: 'steppeWind',
+          name: 'Vent des steppes',
+          icon: '🌾',
+          maxRank: 1,
+          after: 'gallop',
+          effect: { kind: 'marchSpeed', perRank: 0.1 },
+        },
+      ],
+    },
     family: 'rider',
     attributes: { strength: 6, agility: 2, spirit: 1, vigor: 3 },
     command: 75,
@@ -1518,29 +1563,39 @@ export const HEROES: HeroDef[] = [
     description: 'Elle a étudié la magie dans les tours oubliées du Nord. Ses mages frappent comme la foudre.',
     castleLevel: 5,
     cost: { gold: 800, mana: 150 },
-    skills: [
-      {
-        id: 'lightning',
-        name: 'Foudre',
-        icon: '⚡',
-        description: '+6 % d’attaque de la famille des Mages, par niveau',
-        effect: { kind: 'familyAttack', family: 'mage', perLevel: 0.06 },
-      },
-      {
-        id: 'ward',
-        name: 'Bouclier arcanique',
-        icon: '🔮',
-        description: '+3 % de vie pour toute l’armée, par niveau',
-        effect: { kind: 'health', perLevel: 0.03 },
-      },
-      {
-        id: 'lore',
-        name: 'Savoir ancien',
-        icon: '📖',
-        description: '+3 % d’attaque pour toute l’armée, par niveau',
-        effect: { kind: 'attack', perLevel: 0.03 },
-      },
-    ],
+    tree: {
+      id: 'arcana',
+      name: 'Arcanes des Brumes',
+      icon: '🔮',
+      talents: [
+        {
+          id: 'lightning',
+          name: 'Foudre',
+          icon: '⚡',
+          maxRank: 2,
+          after: null,
+          effect: { kind: 'familyAttack', family: 'mage', perRank: 0.05 },
+        },
+        { id: 'ward', name: 'Bouclier arcanique', icon: '🔮', maxRank: 2, after: 'lightning', effect: { kind: 'health', perRank: 0.03 } },
+        {
+          id: 'mistFocus',
+          name: 'Souffle des Brumes',
+          icon: '🌫️',
+          maxRank: 1,
+          after: 'ward',
+          effect: { kind: 'skillPower', perRank: 0.25 },
+        },
+        { id: 'lore', name: 'Savoir ancien', icon: '📖', maxRank: 2, after: 'lightning', effect: { kind: 'attack', perRank: 0.03 } },
+        {
+          id: 'storm',
+          name: 'Tempête',
+          icon: '🌩️',
+          maxRank: 1,
+          after: 'lore',
+          effect: { kind: 'familyAttack', family: 'mage', perRank: 0.1 },
+        },
+      ],
+    },
     feminine: true,
     family: 'mage',
     attributes: { strength: 1, agility: 2, spirit: 7, vigor: 2 },
@@ -1553,6 +1608,38 @@ export const HEROES: HeroDef[] = [
       verb: 'déchaîne la foudre',
       strike: { power: 2, extra: 3, magic: true },
     },
+  },
+]
+
+// Les arbres de talents : trois par héros, deux communs à tous et le sien (HeroDef.tree). Chaque arbre a une racine, puis
+// deux branches qui mènent chacune à un sommet ; un talent s'ouvre quand celui d'avant est complet. Un arbre demande 8
+// points et un sommet 5 : les 10 points du niveau 10 donnent deux sommets, les 15 du niveau 30 presque deux arbres sur trois.
+
+/** Les arbres que tous les héros partagent. */
+export const SHARED_TREES: TalentTree[] = [
+  {
+    id: 'command',
+    name: 'Commandement',
+    icon: '📣',
+    talents: [
+      { id: 'presence', name: 'Prestance', icon: '📣', maxRank: 2, after: null, effect: { kind: 'command', perRank: 0.03 } },
+      { id: 'discipline', name: 'Discipline', icon: '🥁', maxRank: 2, after: 'presence', effect: { kind: 'steadiness', perRank: 0.05 } },
+      { id: 'unshaken', name: 'Cœur vaillant', icon: '🦁', maxRank: 1, after: 'discipline', effect: { kind: 'steadiness', perRank: 0.1 } },
+      { id: 'cadence', name: 'Pas cadencé', icon: '👣', maxRank: 2, after: 'presence', effect: { kind: 'marchSpeed', perRank: 0.04 } },
+      { id: 'greatHost', name: 'Grand ost', icon: '🏕️', maxRank: 1, after: 'cadence', effect: { kind: 'command', perRank: 0.06 } },
+    ],
+  },
+  {
+    id: 'combat',
+    name: 'Combat',
+    icon: '⚔️',
+    talents: [
+      { id: 'mastery', name: 'Maîtrise des armes', icon: '⚔️', maxRank: 2, after: null, effect: { kind: 'attack', perRank: 0.02 } },
+      { id: 'endurance', name: 'Endurance', icon: '❤️', maxRank: 2, after: 'mastery', effect: { kind: 'health', perRank: 0.02 } },
+      { id: 'ironSkin', name: 'Peau de fer', icon: '🪖', maxRank: 1, after: 'endurance', effect: { kind: 'health', perRank: 0.04 } },
+      { id: 'focus', name: 'Concentration', icon: '✨', maxRank: 2, after: 'mastery', effect: { kind: 'skillPower', perRank: 0.1 } },
+      { id: 'fury', name: 'Fureur', icon: '🔥', maxRank: 1, after: 'focus', effect: { kind: 'rage', perRank: 0.36 } },
+    ],
   },
 ]
 
@@ -1572,10 +1659,8 @@ export const NO_HERO_COMMAND = 30
 /** Niveau maximum d'un héros. */
 export const HERO_MAX_LEVEL = 30
 export const HERO_YOUTH_LEVEL = 10
-/** Un point de compétence par niveau jusqu'à HERO_YOUTH_LEVEL (le premier aussi), puis un tous les quatre niveaux : tout est appris au niveau 30. */
-export const HERO_SKILL_LEVELS = 4
-/** Niveau maximum d'une compétence : un héros ne peut pas tout apprendre avant longtemps, il faut choisir. */
-export const SKILL_MAX_LEVEL = 5
+/** Un point de talent par niveau jusqu'à HERO_YOUTH_LEVEL (le premier aussi), puis un tous les quatre niveaux : 15 au niveau 30. */
+export const HERO_TALENT_LEVELS = 4
 /** L'expérience pour passer du niveau 1 au niveau 2 ; chaque niveau suivant en demande 1,5 fois plus, puis 1,15 fois après HERO_YOUTH_LEVEL. */
 export const HERO_BASE_XP = 100
 export const HERO_XP_GROWTH = 1.5

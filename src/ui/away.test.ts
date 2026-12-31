@@ -73,7 +73,7 @@ function armyOut(): FieldArmy {
 
 /** Un héros recruté, de ce niveau. */
 function hero(level: number): Hero {
-  return { id: 'ysolde', level, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }
+  return { id: 'ysolde', level, xp: 0, talents: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }
 }
 
 describe('le résumé « Bon retour »', () => {
@@ -261,7 +261,7 @@ describe('les armées pendant l’absence', () => {
 
   it('un héros qui a gagné des niveaux', () => {
     expect(events(left({ heroes: [hero(1)] }), { heroes: [hero(3)] })).toEqual([
-      `${getHeroDef('ysolde').name} atteint le niveau 3 : des points de compétence à placer.`,
+      `${getHeroDef('ysolde').name} atteint le niveau 3 : des points à placer.`,
     ])
   })
 

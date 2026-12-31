@@ -27,7 +27,6 @@ import {
   MORALE_SHAKEN_MALUS,
   POISON_ROUNDS,
   RAGE_MAX,
-  RAGE_PER_ROUND,
   REGROUP_SECONDS,
   RAID_LOAD_GROWTH,
   RAID_LOAD_PER_MONSTER,
@@ -137,6 +136,7 @@ import {
   heroFighting,
   heroGains,
   heroSteadiness,
+  ragePerRound,
   itemDrop,
   skillPower,
   stash,
@@ -666,7 +666,7 @@ function addMonsters(groups: Monsters[]): Monsters {
 }
 
 /**
- * Les groupes d'un combattant de ton camp, avec leurs forces du moment (la Forge, les compétences du
+ * Les groupes d'un combattant de ton camp, avec leurs forces du moment (la Forge, les talents du
  * héros, les sorts et la faim comptent à chaque manche, et les mages à court de mana frappent de leur
  * bâton), et la vie qui leur reste. Après les troupes vient le héros, s'il se bat en personne ; pendant
  * un siège, les gardes des Remparts forment un groupe de plus ; puis vient le dragon (le dernier).
@@ -968,6 +968,7 @@ export function noteDeeds(
  * (que sa compétence vient de vider : `skilled`), et ce que note le journal (sa chute, les gardes tombés, la chute du dragon).
  */
 export function companionsAfter(
+  state: GameState,
   fighter: AllyFighter,
   before: number[],
   left: number[],
@@ -981,7 +982,9 @@ export function companionsAfter(
     const standing = left[index] > 0
     if (before[index] > 0 && !standing) played.heroFell = true
     const rage = skilled ? 0 : hero.rage
-    hero = { ...hero, health: after[index], rage: standing ? Math.min(RAGE_MAX, rage + RAGE_PER_ROUND) : rage }
+    const recruited = getHero(state, hero.id)
+    const gain = recruited ? ragePerRound(recruited) : 0
+    hero = { ...hero, health: after[index], rage: standing ? Math.min(RAGE_MAX, rage + gain) : rage }
     index++
   }
   let siege = fighter.siege
@@ -1329,7 +1332,7 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
       evaded: evaded.get(ally.ref) ?? 0,
     })
     if (Math.round(poisonDamage) > 0) played.poisoned = Math.round(poisonDamage)
-    const { hero, siege, dragon } = companionsAfter(ally, before, left, after, skill !== undefined, played)
+    const { hero, siege, dragon } = companionsAfter(state, ally, before, left, after, skill !== undefined, played)
     const flank = ally.target === null ? 'front' : flankOf(relativeSlot(battle, ally))
     if (flank !== 'front') played.flank = flank
     const attackers = battle.foes.filter((foe) => foe.target === ally.ref).length

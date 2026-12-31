@@ -639,7 +639,7 @@ function playWarRound(
     }
     const skill = skills.get(s)
     noteDeeds(played, { breath: breaths.get(s), skill, healed, raised, spells, drained, crits: crits[s], evaded: evaded[s] })
-    const { hero, siege, dragon } = companionsAfter(fighter, before[s], left, after, skill !== undefined, played)
+    const { hero, siege, dragon } = companionsAfter(sides[s].state, fighter, before[s], left, after, skill !== undefined, played)
     // Un défenseur qui frappe de côté ou de dos ; l'assaillant que plusieurs frappent, et contre qui il a riposté.
     if (s !== 0) {
       const flank = flankOf(relative(s))
