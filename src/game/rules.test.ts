@@ -129,7 +129,6 @@ import {
   HEAL_TIME_SHARE,
   WOUNDED_SHARE,
   SIEGE_WAIT_SECONDS,
-  SKILL_MAX_LEVEL,
   SPELLS,
   STAFF_ATTACK,
   START_BANDS,
@@ -232,7 +231,6 @@ import {
   checkOrder,
   checkRecruit,
   checkResearch,
-  checkSkill,
   checkTraining,
   checkUpgrade,
   claimQuest,
@@ -291,8 +289,9 @@ import {
   getUnit,
   hatchEgg,
   heroArmy,
+  heroBonus,
   isStarving,
-  learnSkill,
+  learnTalent,
   bandTierLevel,
   nodeLevelAt,
   loadSize,
@@ -337,7 +336,6 @@ import {
   watchtowers,
   gateOpen,
   siegeOf,
-  skillPoints,
   startMarch,
   startResearch,
   startTraining,
@@ -662,12 +660,12 @@ function withDragon(game: GameState, level = 1, nature: DragonNature = 'storm'):
 
 /** Un héros tout neuf : niveau 1, sans expérience, sans compétence ni attribut placé, en forme, sans équipement. */
 function newHero(id: HeroId, level = 1): Hero {
-  return { id, level, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }
+  return { id, level, xp: 0, talents: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }
 }
 
 /** Recrute un héros, avec ses compétences déjà apprises (sans dépendre de son expérience). */
-function withHero(game: GameState, id: HeroId, skills: Record<string, number> = {}): GameState {
-  const hero: Hero = { ...newHero(id, HERO_MAX_LEVEL), skills }
+function withHero(game: GameState, id: HeroId, talents: Record<string, number> = {}): GameState {
+  const hero: Hero = { ...newHero(id, HERO_MAX_LEVEL), talents }
   return { ...game, heroes: [...game.heroes.filter((h) => h.id !== id), hero] }
 }
 
@@ -804,9 +802,9 @@ describe('production', () => {
     start = startTraining(start, 'warrior', 5, T0)
     // Un sort, qui s'arrête en cours de route.
     start = castSpell(start, 'harvest', T0)
-    // Deux héros, avec une compétence chacun.
-    start = learnSkill(recruitHero(start, 'ysolde', T0), 'ysolde', 'rally', T0)
-    start = learnSkill(recruitHero(start, 'durgan', T0), 'durgan', 'pickaxes', T0)
+    // Deux héros, avec un talent chacun.
+    start = learnTalent(recruitHero(start, 'ysolde', T0), 'ysolde', 'spears', T0)
+    start = learnTalent(recruitHero(start, 'durgan', T0), 'durgan', 'pickaxes', T0)
     // Trois armées dehors : vers un camp (le plus proche), vers un gisement, et contre une bande.
     const camp = [...base.camps].sort((a, b) => distance(a.position, base.city) - distance(b.position, base.city))[0]
     start = startMarch(start, toCamp(camp.id), armyOf({ warrior: 30 }), T0, 'ysolde')
@@ -2510,26 +2508,6 @@ describe('les héros', () => {
     expect(gainXp(hero, 1e9)).toMatchObject({ level: HERO_MAX_LEVEL, xp: 0 })
   })
 
-  it('chaque niveau donne un point de compétence, et une compétence a un niveau maximum', () => {
-    let game = recruitHero(richGame({ castle: 5 }), 'ysolde', T0)
-    expect(skillPoints(getHero(game, 'ysolde')!)).toBe(1)
-    game = learnSkill(game, 'ysolde', 'rally', T0)
-    expect(getHero(game, 'ysolde')!.skills).toEqual({ rally: 1 })
-    expect(checkSkill(game, 'ysolde', 'rally')).toEqual({
-      ok: false,
-      reason: 'Aucun point de compétence : le héros doit gagner un niveau',
-    })
-    // Un niveau de plus : un point de plus.
-    const leveled = { ...game, heroes: [gainXp(getHero(game, 'ysolde')!, xpToNextLevel(1))] }
-    expect(skillPoints(leveled.heroes[0])).toBe(1)
-    expect(checkSkill(leveled, 'ysolde', 'spears').ok).toBe(true)
-
-    const maxed = withHero(game, 'ysolde', { rally: SKILL_MAX_LEVEL })
-    expect(checkSkill(maxed, 'ysolde', 'rally')).toEqual({ ok: false, reason: 'Niveau maximum atteint' })
-    expect(checkSkill(maxed, 'ysolde', 'lightning').ok).toBe(false)
-    expect(checkSkill(game, 'thalia', 'lightning')).toEqual({ ok: false, reason: 'Recrute d’abord ce héros' })
-  })
-
   it('un héros mène une seule armée à la fois, et revient avec elle à la cité', () => {
     const game = withHero(withTechs(richGame({}, { warrior: 20 }), { command: 1 }), 'ysolde')
     const sent = startMarch(game, toPoint(nearCity(200)), armyOf({ warrior: 10 }), T0, 'ysolde')
@@ -2576,10 +2554,10 @@ describe('les héros', () => {
     expect(lost.reports[0].hero?.hero).toBe('ysolde')
   })
 
-  it('les compétences du héros renforcent son armée', () => {
+  it('les talents du héros renforcent son armée', () => {
     const troops = armyOf({ warrior: 200 })
     const base = withHero(richGame({}, troops), 'ysolde')
-    const strong = withHero(base, 'ysolde', { rally: 5, spears: 5, shieldWall: 5 })
+    const strong = withHero(base, 'ysolde', { rally: 2, spears: 2, shieldWall: 2 })
     // Une bande assez nombreuse pour que les coups de la première manche ne soient pas plafonnés.
     const firstRound = (game: GameState) => {
       const target = withBand(game, nearCity(300), { goblin: 2000 })
@@ -2588,23 +2566,27 @@ describe('les héros', () => {
     }
     const plain = firstRound(base)
     const boosted = firstRound(strong)
-    // +15 % d'attaque pour tous, et +30 % pour les guerriers : 45 % de dégâts en plus.
-    expect(boosted.rounds[0].dealt / plain.rounds[0].dealt).toBeCloseTo(1.45, 1)
-    expect(boosted.healthFactor).toBeCloseTo(plain.healthFactor + 0.15)
+    // L'attaque pour tous et celle des guerriers s'ajoutent.
+    const attack = heroBonus(strong, 'ysolde', 'attack') + heroBonus(strong, 'ysolde', 'familyAttack', 'warrior')
+    expect(attack).toBeGreaterThan(heroBonus(strong, 'ysolde', 'attack'))
+    expect(boosted.rounds[0].dealt / plain.rounds[0].dealt).toBeCloseTo(1 + attack, 1)
+    expect(boosted.healthFactor).toBeCloseTo(plain.healthFactor + heroBonus(strong, 'ysolde', 'health'))
   })
 
   it('un héros peut faire marcher plus vite, récolter plus vite et porter davantage', () => {
-    const game = withHero(withHero(richGame(), 'faelan', { trails: 5 }), 'durgan', { pickaxes: 5, baskets: 5 })
-    expect(marchSpeed(game, 'faelan')).toBeCloseTo(marchSpeed(game) / (1 - 0.3))
+    const game = withHero(withHero(richGame(), 'faelan', { trails: 2 }), 'durgan', { pickaxes: 2, baskets: 2 })
+    expect(marchSpeed(game, 'faelan')).toBeCloseTo(marchSpeed(game) / (1 - heroBonus(game, 'faelan', 'marchSpeed')))
     expect(marchDuration(game, CITY, nearCity(300), 'faelan')).toBeLessThan(marchDuration(game, CITY, nearCity(300)))
     const troops = armyOf({ warrior: 10 })
-    expect(carryCapacity(game, troops, 'durgan')).toBeCloseTo(carryCapacity(game, troops) * 1.5)
-    expect(gatherRate(game, troops, 'stone', 'durgan')).toBeCloseTo(gatherRate(game, troops, 'stone') * 1.5)
+    expect(carryCapacity(game, troops, 'durgan')).toBeCloseTo(carryCapacity(game, troops) * (1 + heroBonus(game, 'durgan', 'load')))
+    expect(gatherRate(game, troops, 'stone', 'durgan')).toBeCloseTo(
+      gatherRate(game, troops, 'stone') * (1 + heroBonus(game, 'durgan', 'gatherSpeed')),
+    )
     // Sur le terrain : l'armée de Durgan rapporte davantage.
     const { game: withWood, id } = withNode(richGame({}, troops), nearCity(200), 'wood', 1e6)
-    const led = withHero(withWood, 'durgan', { baskets: 5 })
+    const led = withHero(withWood, 'durgan', { baskets: 2 })
     const full = runUntil(startMarch(led, toNode(id), troops, T0, 'durgan'), (s) => s.armies[0]?.order?.type === 'city')
-    expect(loadSize(full.armies[0].load)).toBeCloseTo(carryCapacity(led, troops) * 1.5)
+    expect(loadSize(full.armies[0].load)).toBeCloseTo(carryCapacity(led, troops, 'durgan'))
   })
 })
 

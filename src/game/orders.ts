@@ -44,13 +44,14 @@ import {
   checkHatch,
   checkRecruit,
   checkSalvage,
-  checkSkill,
+  checkTalent,
   checkUnequip,
   getHero,
   getHeroDef,
   getItemKind,
   noAttributes,
   salvageValue,
+  talentRank,
   updateHero,
 } from './heroes.ts'
 import { nextStep } from './armies.ts'
@@ -230,7 +231,7 @@ export function raiseAttribute(state: GameState, heroId: HeroId, attribute: Attr
   return updateHero(current, { ...hero, attributes: { ...hero.attributes, [attribute]: hero.attributes[attribute] + 1 } })
 }
 
-// --- Les héros : l'équipement, le recrutement et les compétences ---
+// --- Les héros : l'équipement, le recrutement et les talents ---
 
 /** Un héros prend un objet du coffre ; celui qu'il portait au même emplacement y retourne. */
 export function equipItem(state: GameState, itemId: number, heroId: HeroId, now: number): GameState {
@@ -268,7 +269,7 @@ export function salvageItem(state: GameState, itemId: number, now: number): Game
   }
 }
 
-/** Recrute un héros : il arrive au niveau 1, avec un point de compétence à placer. */
+/** Recrute un héros : il arrive au niveau 1, avec un point de talent à placer. */
 export function recruitHero(state: GameState, heroId: HeroId, now: number): GameState {
   const current = advance(state, now)
   const check = checkRecruit(current, heroId)
@@ -278,18 +279,18 @@ export function recruitHero(state: GameState, heroId: HeroId, now: number): Game
     resources: addResources(current.resources, getHeroDef(heroId).cost, -1),
     heroes: [
       ...current.heroes,
-      { id: heroId, level: 1, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null },
+      { id: heroId, level: 1, xp: 0, talents: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null },
     ],
   }
 }
 
-/** Place un point de compétence : la compétence gagne un niveau, et son effet compte aussitôt. */
-export function learnSkill(state: GameState, heroId: HeroId, skillId: string, now: number): GameState {
+/** Place un point de talent : le talent gagne un rang, et son effet compte aussitôt. */
+export function learnTalent(state: GameState, heroId: HeroId, talentId: string, now: number): GameState {
   const current = advance(state, now)
-  const check = checkSkill(current, heroId, skillId)
+  const check = checkTalent(current, heroId, talentId)
   if (!check.ok) throw new Error(check.reason)
   const hero = getHero(current, heroId)!
-  return updateHero(current, { ...hero, skills: { ...hero.skills, [skillId]: (hero.skills[skillId] ?? 0) + 1 } })
+  return updateHero(current, { ...hero, talents: { ...hero.talents, [talentId]: talentRank(hero, talentId) + 1 } })
 }
 
 // --- Les armées : les envoyer, leur donner des ordres ; le mode d'essai ---

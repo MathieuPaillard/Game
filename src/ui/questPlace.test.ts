@@ -9,7 +9,7 @@ const YSOLDE: Hero = {
   id: 'ysolde',
   level: 1,
   xp: 0,
-  skills: {},
+  talents: {},
   attributes: noAttributes(),
   restUntil: null,
   equipment: {},

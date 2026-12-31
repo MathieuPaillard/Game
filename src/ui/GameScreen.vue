@@ -31,7 +31,7 @@ import {
   questProgress,
   siegeOf,
   attributePoints,
-  skillPoints,
+  talentPoints,
   protectedAmount,
   timeUntilFamine,
   warGoalText,
@@ -108,7 +108,7 @@ const emit = defineEmits<{
   research: [tech: TechId]
   train: [unit: UnitId, count: number]
   recruit: [hero: HeroId]
-  learn: [hero: HeroId, skill: string]
+  learn: [hero: HeroId, talent: string]
   raise: [hero: HeroId, attribute: AttributeId]
   equip: [hero: HeroId, item: number]
   unequip: [hero: HeroId, slot: SlotId]
@@ -554,7 +554,7 @@ function momentShown(key: string) {
 }
 
 // Les points dorés des boutons : quelque chose attend le joueur.
-const heroesWaiting = computed(() => props.state.heroes.some((hero) => skillPoints(hero) > 0 || attributePoints(hero) > 0))
+const heroesWaiting = computed(() => props.state.heroes.some((hero) => talentPoints(hero) > 0 || attributePoints(hero) > 0))
 /** L'heure du dernier rapport, de bataille ou d'éclaireur. */
 function lastReportAt(state: GameState): number {
   return Math.max(state.reports[0]?.at ?? 0, state.scoutReports[0]?.at ?? 0)
@@ -837,7 +837,7 @@ onBeforeUnmount(() => {
           :state="state"
           :now="now"
           @recruit="(hero) => emit('recruit', hero)"
-          @learn="(hero, skill) => emit('learn', hero, skill)"
+          @learn="(hero, talent) => emit('learn', hero, talent)"
           @raise="(hero, attribute) => emit('raise', hero, attribute)"
           @equip="(hero, item) => emit('equip', hero, item)"
           @unequip="(hero, slot) => emit('unequip', hero, slot)"

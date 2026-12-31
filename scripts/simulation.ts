@@ -59,7 +59,7 @@ import {
   checkRecruit,
   checkResearch,
   checkScout,
-  checkSkill,
+  checkTalent,
   commandLimit,
   checkTraining,
   checkUpgrade,
@@ -72,11 +72,12 @@ import {
   getHero,
   getItemKind,
   getTech,
+  talentTrees,
   getMonster,
   getUnit,
   hatchEgg,
   itemAttributes,
-  learnSkill,
+  learnTalent,
   maxTrainingBatch,
   netPerHour,
   newGame,
@@ -260,6 +261,12 @@ const WARRIOR_SHARE = 0.55
 /** Les héros qui combattent, dans l'ordre où il les recrute et les envoie (« seul » : Ysolde, et personne d'autre). */
 const FIGHTERS: HeroId[] = process.argv[4] === 'seul' ? ['ysolde'] : ['ysolde', 'garrok', 'faelan']
 
+/**
+ * L'ordre dans lequel ses héros complètent leurs arbres (talentTrees : 0 Commandement, 1 Combat, 2 le leur) : le leur
+ * d'abord. `npm run simulation -- humans 42 seul commandement` (ou `combat`) commence par un autre.
+ */
+const TREE_ORDER = { commandement: [0, 1, 2], combat: [1, 2, 0] }[process.argv[5] ?? ''] ?? [2, 1, 0]
+
 /** La troupe propre à sa race (pas ses soigneurs). */
 const RACE_UNIT = UNITS.find((unit) => unit.race === race && unit.heal === undefined && unit.rank === 1)!.id
 
@@ -300,21 +307,16 @@ function play(state: GameState, now: number): GameState {
     const next = FIGHTERS.find((id) => checkRecruit(g, id).ok)
     if (next) g = recruitHero(g, next, now)
   }
-  const skills = [
-    ['ysolde', 'rally'],
-    ['ysolde', 'spears'],
-    ['ysolde', 'shieldWall'],
-    ['durgan', 'baskets'],
-    ['durgan', 'pickaxes'],
-    ['garrok', 'thickHide'],
-    ['garrok', 'charge'],
-    ['garrok', 'gallop'],
-    ['faelan', 'aim'],
-    ['faelan', 'volley'],
-    ['faelan', 'trails'],
-  ] as const
-  for (const [hero, skill] of skills) {
-    if (getHero(g, hero) && checkSkill(g, hero, skill).ok) g = learnSkill(g, hero, skill, now)
+  // Leurs talents : un arbre après l'autre, dans l'ordre choisi, chacun de sa racine à ses sommets.
+  for (const { id } of g.heroes) {
+    for (const tree of TREE_ORDER) {
+      for (const talent of talentTrees(id)[tree].talents) {
+        // Pas de marche plus rapide pour l'un des combattants : ses armées n'arriveraient plus ensemble. Le Pas cadencé,
+        // que tous prennent, ne les sépare pas.
+        if (tree === 2 && talent.effect.kind === 'marchSpeed' && FIGHTERS.includes(id)) continue
+        while (checkTalent(g, id, talent.id).ok) g = learnTalent(g, id, talent.id, now)
+      }
+    }
   }
   // Leurs attributs : Ysolde se renforce (Force et Vigueur tour à tour), Durgan devient plus robuste.
   const attributes = [

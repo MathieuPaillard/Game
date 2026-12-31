@@ -41,7 +41,7 @@ import {
   checkRecruit,
   checkResearch,
   checkScout,
-  checkSkill,
+  checkTalent,
   checkTraining,
   checkUpgrade,
   claimQuest,
@@ -49,9 +49,9 @@ import {
   emptyArmy,
   equipItem,
   finishNow,
-  getHeroDef,
+  talentsOf,
   hatchEgg,
-  learnSkill,
+  learnTalent,
   orderArmy,
   raiseAttribute,
   recruitHero,
@@ -79,8 +79,8 @@ export type Action =
   | { type: 'heal'; troops: Army }
   /** Recruter un héros. */
   | { type: 'recruit'; hero: HeroId }
-  /** Placer un point de compétence d'un héros. */
-  | { type: 'skill'; hero: HeroId; skill: string }
+  /** Placer un point de talent d'un héros. */
+  | { type: 'talent'; hero: HeroId; talent: string }
   /** Placer un point d'attribut d'un héros. */
   | { type: 'attribute'; hero: HeroId; attribute: AttributeId }
   /** Un héros prend un objet du coffre (à la cité), ou en rend un. */
@@ -154,8 +154,8 @@ export function checkAction(state: GameState, action: Action): Check {
       return checkHealing(state, action.troops)
     case 'recruit':
       return checkRecruit(state, action.hero)
-    case 'skill':
-      return checkSkill(state, action.hero, action.skill)
+    case 'talent':
+      return checkTalent(state, action.hero, action.talent)
     case 'attribute':
       return checkAttribute(state, action.hero, action.attribute)
     case 'equip':
@@ -207,8 +207,8 @@ function run(state: GameState, action: Action, now: number): GameState {
       return startHealing(state, action.troops, now)
     case 'recruit':
       return recruitHero(state, action.hero, now)
-    case 'skill':
-      return learnSkill(state, action.hero, action.skill, now)
+    case 'talent':
+      return learnTalent(state, action.hero, action.talent, now)
     case 'attribute':
       return raiseAttribute(state, action.hero, action.attribute, now)
     case 'equip':
@@ -280,10 +280,10 @@ export function parseAction(input: unknown): Action | null {
       return isOneOf(input.quest, QUEST_IDS) ? { type: 'claim', quest: input.quest } : null
     case 'cast':
       return isOneOf(input.spell, SPELL_IDS) ? { type: 'cast', spell: input.spell } : null
-    case 'skill': {
+    case 'talent': {
       if (!isOneOf(input.hero, HERO_IDS)) return null
-      const skills = getHeroDef(input.hero).skills.map((skill) => skill.id)
-      return isOneOf(input.skill, skills) ? { type: 'skill', hero: input.hero, skill: input.skill } : null
+      const talents = talentsOf(input.hero).map((talent) => talent.id)
+      return isOneOf(input.talent, talents) ? { type: 'talent', hero: input.hero, talent: input.talent } : null
     }
     case 'attribute':
       return isOneOf(input.hero, HERO_IDS) && isOneOf(input.attribute, ATTRIBUTE_IDS)

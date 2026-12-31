@@ -67,7 +67,7 @@ function change(name: string, edit: (game: GameState) => GameState): GameState {
 }
 /** Un héros de ce niveau, ses points encore à placer. */
 function veteran(id: HeroId, level: number): Hero {
-  return { id, level, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }
+  return { id, level, xp: 0, talents: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }
 }
 const arthur = change('Arthur', (game) => ({
   ...game,

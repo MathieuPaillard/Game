@@ -441,7 +441,7 @@ export function useGame() {
     research: (tech: TechId) => perform({ type: 'research', tech }),
     train: (unit: UnitId, count: number) => perform({ type: 'train', unit, count }),
     recruit: (hero: HeroId) => perform({ type: 'recruit', hero }),
-    learn: (hero: HeroId, skill: string) => perform({ type: 'skill', hero, skill }),
+    learn: (hero: HeroId, talent: string) => perform({ type: 'talent', hero, talent }),
     raise: (hero: HeroId, attribute: AttributeId) => perform({ type: 'attribute', hero, attribute }),
     equip: (hero: HeroId, item: number) => perform({ type: 'equip', item, hero }),
     unequip: (hero: HeroId, slot: SlotId) => perform({ type: 'unequip', hero, slot }),

@@ -1,21 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import {
-  ATTRIBUTES,
-  HERO_MAX_LEVEL,
-  RAGE_MAX,
-  RAGE_PER_ROUND,
-  SKILL_MAX_LEVEL,
-  SLOTS,
-  type AttributeId,
-  type HeroDef,
-  type SlotId,
-} from '../game/config'
+import { ATTRIBUTES, HERO_MAX_LEVEL, RAGE_MAX, SLOTS, type AttributeId, type HeroDef, type SlotId } from '../game/config'
 import {
   attributePoints,
   checkAttribute,
   checkRecruit,
-  checkSkill,
   commandAt,
   getHero,
   getItemKind,
@@ -27,7 +16,7 @@ import {
   heroSteadiness,
   itemAttributes,
   noAttributes,
-  skillPoints,
+  ragePerRound,
   skillPower,
   xpToNextLevel,
   type GameState,
@@ -35,6 +24,7 @@ import {
   type Item,
 } from '../game/rules'
 import { of, plural } from '../game/words'
+import HeroTalents from './HeroTalents.vue'
 import ItemLine from './ItemLine.vue'
 import { formatAmount, formatDuration } from './format'
 import { heroWords, statLines } from './stats'
@@ -42,11 +32,11 @@ import { armyStatusText } from './world'
 import CostList from './CostList.vue'
 
 // La plaque d'un héros : à recruter, ou déjà à ton service, avec son expérience, sa force au combat,
-// sa compétence active, ses attributs, son équipement et ses compétences.
+// sa compétence active, ses attributs, ses talents et son équipement.
 const props = defineProps<{ hero: HeroDef; state: GameState; now: number }>()
 const emit = defineEmits<{
   recruit: []
-  learn: [skill: string]
+  learn: [talent: string]
   raise: [attribute: AttributeId]
   equip: [item: number]
   unequip: [slot: SlotId]
@@ -55,7 +45,6 @@ const emit = defineEmits<{
 const recruited = computed(() => getHero(props.state, props.hero.id))
 const locked = computed(() => !recruited.value && props.state.levels.castle < props.hero.castleLevel)
 const army = computed(() => heroArmy(props.state, props.hero.id))
-const points = computed(() => (recruited.value ? skillPoints(recruited.value) : 0))
 const attributesLeft = computed(() => (recruited.value ? attributePoints(recruited.value) : 0))
 const maxed = computed(() => recruited.value?.level === HERO_MAX_LEVEL)
 const nextXp = computed(() => (recruited.value ? xpToNextLevel(recruited.value.level) : 0))
@@ -77,7 +66,7 @@ const shown = computed<Hero>(
       id: props.hero.id,
       level: 1,
       xp: 0,
-      skills: {},
+      talents: {},
       attributes: noAttributes(),
       restUntil: null,
       equipment: {},
@@ -88,13 +77,15 @@ const fighting = computed(() => heroFighting(shown.value))
 const stats = computed(() => statLines({ family: fighting.value.family, stats: fighting.value.stats }))
 const familyName = computed(() => getUnit(props.hero.family).name)
 /** Les troupes qu'il peut mener, aujourd'hui et au niveau suivant. */
-const command = computed(() => commandAt(props.state, props.hero, shown.value.level))
-const nextCommand = computed(() => (shown.value.level < HERO_MAX_LEVEL ? commandAt(props.state, props.hero, shown.value.level + 1) : null))
+const command = computed(() => commandAt(props.state, shown.value))
+const nextCommand = computed(() =>
+  shown.value.level < HERO_MAX_LEVEL ? commandAt(props.state, { ...shown.value, level: shown.value.level + 1 }) : null,
+)
 const words = computed(() => heroWords(props.hero))
 const power = computed(() => skillPower(shown.value))
 const steadiness = computed(() => heroSteadiness(shown.value))
 /** Le nombre de manches pour remplir sa rage. */
-const rageRounds = Math.ceil(RAGE_MAX / RAGE_PER_ROUND)
+const rageRounds = computed(() => Math.ceil(RAGE_MAX / ragePerRound(shown.value)))
 
 const attributes = computed(() => {
   const values = heroAttributes(shown.value)
@@ -126,13 +117,6 @@ const slots = computed(() =>
 )
 
 const recruitCheck = computed(() => checkRecruit(props.state, props.hero.id))
-const skills = computed(() =>
-  props.hero.skills.map((skill) => ({
-    skill,
-    level: recruited.value?.skills[skill.id] ?? 0,
-    canLearn: recruited.value !== undefined && checkSkill(props.state, props.hero.id, skill.id).ok,
-  })),
-)
 
 const percent = (share: number) => `${Math.round(share * 100)} %`
 </script>
@@ -185,7 +169,7 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
         <span aria-hidden="true">📣</span> Mène jusqu’à <strong>{{ formatAmount(command) }} troupes</strong
         ><template v-if="nextCommand !== null"> ({{ formatAmount(nextCommand) }} au niveau {{ shown.level + 1 }})</template>.
       </p>
-      <p class="muted">Grandit aussi avec ton Château et la recherche Autorité.</p>
+      <p class="muted">Grandit aussi avec ton Château, la recherche Autorité et ses talents.</p>
     </section>
 
     <section class="block" aria-label="Au combat">
@@ -208,7 +192,7 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
       <p>{{ hero.active.description }}</p>
       <p class="muted">
         Sa rage se remplit en {{ rageRounds }} manches de combat ; pleine, elle déclenche sa compétence.<template v-if="power > 1">
-          Son Esprit la rend {{ percent(power - 1) }} plus puissante.</template
+          Son Esprit et ses talents la rendent {{ percent(power - 1) }} plus puissante.</template
         >
       </p>
     </section>
@@ -239,6 +223,8 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
       </ul>
       <p v-if="steadiness > 0" class="muted">Son armée perd {{ percent(steadiness) }} de moral en moins.</p>
     </section>
+
+    <HeroTalents :hero="shown" :state="state" @learn="(talent) => emit('learn', talent)" />
 
     <section v-if="recruited" class="block" aria-label="Équipement">
       <h4 class="block-title">Équipement</h4>
@@ -272,32 +258,6 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
         </li>
       </ul>
       <p v-if="!atHome" class="reason">Dehors avec une armée : son équipement se change à la cité.</p>
-    </section>
-
-    <section class="block" aria-label="Compétences">
-      <h4 class="block-title">Compétences</h4>
-      <p v-if="points > 0" class="points">{{ plural(points, 'point') }} de compétence à placer.</p>
-      <ul class="skills">
-        <li v-for="item in skills" :key="item.skill.id" class="skill">
-          <span class="skill-icon" aria-hidden="true">{{ item.skill.icon }}</span>
-          <div class="skill-text">
-            <p>
-              <strong>{{ item.skill.name }}</strong>
-              <span v-if="recruited" class="muted"> · {{ item.level }} / {{ SKILL_MAX_LEVEL }}</span>
-            </p>
-            <p class="muted">{{ item.skill.description }}</p>
-          </div>
-          <button
-            v-if="item.canLearn"
-            class="btn learn"
-            type="button"
-            :aria-label="`Apprendre ${item.skill.name}`"
-            @click="emit('learn', item.skill.id)"
-          >
-            +1
-          </button>
-        </li>
-      </ul>
     </section>
 
     <div v-if="!recruited" class="plaque-foot">

@@ -20,9 +20,9 @@ import {
 import { restingMana, tired } from './mana'
 import { heroWords } from './stats'
 
-/** Un héros fait pour récolter : ses compétences aident à la récolte. */
+/** Un héros fait pour récolter : les talents de son arbre aident à la récolte. */
 function gathers(id: HeroId): boolean {
-  return getHeroDef(id).skills.some((skill) => skill.effect.kind === 'gatherSpeed' || skill.effect.kind === 'load')
+  return getHeroDef(id).tree.talents.some(({ effect }) => effect.kind === 'gatherSpeed' || effect.kind === 'load')
 }
 
 /**

@@ -448,8 +448,11 @@ describe('restoreState', () => {
 
   it('un héros d’avant les attributs reçoit tous ses points ; dans une mêlée d’avant, il ne fait que commander', () => {
     const game = withCamp({ ...newGame('humans', T0), bands: [], nextBandAt: null, encampments: {} }, 'goblinCamp')
-    const ysolde = { id: 'ysolde' as const, level: 3, xp: 10, skills: { rally: 1 } }
-    const recruited = { ...game, heroes: [{ ...ysolde, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }] }
+    const ysolde = { id: 'ysolde' as const, level: 3, xp: 10 }
+    const recruited = {
+      ...game,
+      heroes: [{ ...ysolde, talents: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }],
+    }
     const troops = armyOf({ warrior: 30 })
     let fighting = startMarch({ ...recruited, troops }, { type: 'camp', camp: CAMP_ID }, troops, T0, 'ysolde')
     for (let t = T0 + 1000; fighting.battles.length === 0; t += 1000) fighting = advance(fighting, t)
@@ -457,11 +460,13 @@ describe('restoreState', () => {
     expect(battle.allies[0].hero).toMatchObject({ id: 'ysolde', rage: 0 })
     const old = {
       ...fighting,
-      heroes: [ysolde],
+      heroes: [{ ...ysolde, skills: { rally: 1 } }],
       battles: [{ ...battle, allies: battle.allies.map(({ hero: _h, inspired: _i, ...ally }) => ally) }],
     }
     const restored = restoreState(JSON.parse(JSON.stringify(old)))!
-    expect(restored.heroes).toEqual([{ ...ysolde, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }])
+    expect(restored.heroes).toEqual([
+      { ...ysolde, talents: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null },
+    ])
     expect(attributePoints(restored.heroes[0])).toBe(3 * HERO_ATTRIBUTE_POINTS)
     expect(restored.battles[0].allies[0]).toMatchObject({ hero: null, inspired: null })
     // Des attributs, un repos ou un héros au combat abîmés : la partie n'est pas reprise.

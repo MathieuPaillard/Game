@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HERO_MAX_LEVEL, HERO_YOUTH_LEVEL, HEROES, SKILL_MAX_LEVEL, type Army, type HeroId } from './config.ts'
+import { HERO_MAX_LEVEL, HERO_YOUTH_LEVEL, HEROES, type Army, type HeroId } from './config.ts'
 import { performAction } from './actions.ts'
 import {
   advance,
@@ -14,12 +14,9 @@ import {
   fitTroops,
   fullFormation,
   gainXp,
-  getHero,
-  getHeroDef,
   lastFormation,
   newGame,
   noAttributes,
-  skillPoints,
   startMarch,
   xpToNextLevel,
   type GameState,
@@ -33,7 +30,7 @@ import { restoreState } from './save.ts'
 const T0 = Date.UTC(2026, 0, 1)
 
 function hero(id: HeroId, level = 1): Hero {
-  return { id, level, xp: 0, skills: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }
+  return { id, level, xp: 0, talents: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }
 }
 
 /** Une cité avec ces troupes et ces héros, sans rien qui bouge autour d'elle. */
@@ -64,12 +61,12 @@ function trip(state: GameState, sent: Partial<Army>, home: Partial<Army>): GameS
 describe('le commandement', () => {
   it('grandit avec le niveau du héros, le Château et l’Autorité ; il varie d’un héros à l’autre, et sans héros il est le plus petit', () => {
     const state = game({})
-    const at = (level: number, s = state) => commandAt(s, getHeroDef('ysolde'), level)
+    const at = (level: number, s = state) => commandAt(s, hero('ysolde', level))
     expect(at(2)).toBeGreaterThan(at(1))
     expect(at(HERO_MAX_LEVEL)).toBeGreaterThan(at(HERO_YOUTH_LEVEL))
     expect(at(1, { ...state, levels: { ...state.levels, castle: 5 } })).toBeGreaterThan(at(1))
     expect(at(1, { ...state, techs: { ...state.techs, leadership: 5 } })).toBe(Math.round(at(1) * 1.25))
-    const limits = HEROES.map((def) => commandAt(state, def, 1))
+    const limits = HEROES.map((def) => commandAt(state, hero(def.id)))
     expect(new Set(limits).size).toBe(HEROES.length)
     expect(commandLimit(state, null)).toBeLessThan(Math.min(...limits))
   })
@@ -153,11 +150,7 @@ describe('les niveaux après la jeunesse d’un héros', () => {
     for (let level = 1; level < HERO_MAX_LEVEL; level++) expect(xpToNextLevel(level + 1)).toBeGreaterThan(xpToNextLevel(level))
   })
 
-  it('aucun point ne se perd : au niveau maximum, un héros a de quoi apprendre toutes ses compétences, pas plus', () => {
-    const state = game({}, [hero('ysolde', HERO_MAX_LEVEL)])
-    const all = getHeroDef('ysolde').skills.length * SKILL_MAX_LEVEL
-    expect(skillPoints(getHero(state, 'ysolde')!)).toBe(all)
-    expect(skillPoints(hero('ysolde', HERO_YOUTH_LEVEL))).toBeLessThan(all)
+  it('chaque niveau donne des points d’attributs', () => {
     for (let level = 1; level < HERO_MAX_LEVEL; level++) {
       expect(attributePoints(hero('ysolde', level + 1))).toBeGreaterThan(attributePoints(hero('ysolde', level)))
     }
