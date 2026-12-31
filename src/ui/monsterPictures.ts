@@ -22,7 +22,7 @@ import vouivre from './images/bandes/vouivre.webp'
 
 /**
  * Les monstres des bandes, sur la grande carte : l'image de chacun, et le côté qu'elle prend (en unités de la carte),
- * plus grand pour les plus gros. Une bande se montre sous les traits de son premier monstre (`monstersLead`).
+ * plus grand pour les plus gros. Une bande se montre en petit groupe (`bandFigures`).
  */
 export const MONSTER_PICTURES: Record<MonsterId, { picture: Picture; size: number }> = {
   wolf: { picture: { href: loup, ground: 0.719 }, size: 89 },
@@ -44,4 +44,32 @@ export const MONSTER_PICTURES: Record<MonsterId, { picture: Picture; size: numbe
   behemoth: { picture: { href: behemoth, ground: 0.708 }, size: 135 },
   chimera: { picture: { href: chimere, ground: 0.732 }, size: 123 },
   demon: { picture: { href: demon, ground: 0.761 }, size: 128 },
+}
+
+/** Un monstre d'une bande, et sa place dans le groupe (en unités de la carte, autour du milieu de la bande). */
+export interface Figure {
+  picture: Picture
+  size: number
+  x: number
+  y: number
+}
+
+/** Dans un groupe, chacun est un peu plus petit que seul. */
+const GROUP_SCALE = 0.84
+
+/**
+ * Le petit groupe qui montre une bande (`monstersGroup`), du fond vers l'avant : un meneur bien plus gros que les
+ * siens se tient derrière eux ; sinon il marche devant.
+ */
+export function bandFigures(group: MonsterId[]): Figure[] {
+  const [lead, ...others] = group.map((id) => MONSTER_PICTURES[id])
+  if (!lead) return []
+  if (!others.length) return [{ ...lead, x: 0, y: 0 }]
+  const big = others.every((other) => lead.size > other.size * 1.12)
+  const front = { ...lead, size: lead.size * (big ? 0.95 : GROUP_SCALE), x: 0, y: big ? -10 : 9 }
+  const beside = others.map((other, i) => {
+    const size = other.size * GROUP_SCALE
+    return { ...other, size, x: (i ? 1 : -1) * (big ? size * 0.46 : lead.size * 0.36), y: big ? 8 + 3 * i : -10 + 3 * i }
+  })
+  return big ? [front, ...beside] : [...beside, front]
 }

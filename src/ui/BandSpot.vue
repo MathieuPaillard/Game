@@ -29,8 +29,8 @@ export interface BandMark {
   label: string
   /** Le niveau que voit le joueur. */
   level: number
-  /** Le monstre qui la représente. */
-  lead: MonsterId | null
+  /** Les monstres qui la montrent, trois au plus, le premier en tête. */
+  group: MonsterId[]
   /** Elle guette le chemin choisi. */
   danger: boolean
   selected: boolean
@@ -52,7 +52,7 @@ import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import MapPicture from './MapPicture'
-import { MONSTER_PICTURES } from './monsterPictures'
+import { bandFigures } from './monsterPictures'
 import { formatShort } from './format'
 import type { Lod } from './maps'
 import type { Selection } from './world'
@@ -64,10 +64,10 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
 
 /** Où ses pieds touchent le socle. */
 const FEET = 24
-const look = computed(() => (props.band.lead ? MONSTER_PICTURES[props.band.lead] : null))
+const figures = computed(() => bandFigures(props.band.group))
 /** Un gros monstre dépasse : sa vie et ses insignes montent, et s'écartent, avec lui. */
-const rise = computed(() => (look.value ? Math.min(0, FEET - look.value.size * look.value.picture.ground + 40) : 0))
-const spread = computed(() => (look.value ? Math.max(0, look.value.size * 0.36 - 26) : 0))
+const rise = computed(() => Math.min(0, ...figures.value.map((f) => FEET + f.y - f.size * f.picture.ground + 40)))
+const spread = computed(() => Math.max(0, ...figures.value.map((f) => Math.abs(f.x) + f.size * 0.32 - 26)))
 </script>
 
 <template>
@@ -86,8 +86,8 @@ const spread = computed(() => (look.value ? Math.max(0, look.value.size * 0.36 -
       <ellipse class="spot-ring" rx="44" ry="19" cy="20" />
       <g class="walker" :class="{ walking: band.walking, hurry: band.hurry }">
         <g :key="`band-hit-${band.fight?.round ?? 0}`" :class="{ hit: (band.fight?.round ?? 0) > 0 }">
-          <MapPicture v-if="look" v-bind="look" :y="FEET" />
-          <MapEmoji v-else class="emoji" icon="❔" :size="44" />
+          <MapPicture v-for="(f, i) in figures" :key="i" :picture="f.picture" :size="f.size" :x="f.x" :y="FEET + f.y" />
+          <MapEmoji v-if="!figures.length" class="emoji" icon="❔" :size="44" />
         </g>
       </g>
       <g :transform="`translate(${26 + spread} ${rise - 22})`">

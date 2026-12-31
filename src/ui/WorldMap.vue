@@ -73,7 +73,7 @@ import {
   type Point,
 } from './maps'
 import { battleMarks, battlePlaces, clashesOf, fightFx, shotsOf } from './melee'
-import { STATUS_ICONS, comingToHelp, monstersLead, type Selection } from './world'
+import { STATUS_ICONS, comingToHelp, monstersGroup, type Selection } from './world'
 
 // Les alentours de la cité : les camps, les gisements, les bandes qui patrouillent (avec la zone où
 // elles voient venir une armée, et leur poursuite), les raids qui marchent sur la cité, tes armées et
@@ -836,7 +836,7 @@ const bands = computed<BandMark[]>(() => {
             ? `${name}, ${chief}, niveau ${level}${battle ? ', au combat' : ''}`
             : `${name}, ${invasion ? `envahisseurs (${invasion.name})` : 'bande'} de niveau ${level}, ${doing}`,
         level,
-        lead: monstersLead(band.monsters),
+        group: monstersGroup(band.monsters),
         danger: dangers.value.has(band.id),
         selected: isSelectedTarget(target) || isOrdered(target),
         fight: fighting ? fightFx(fighting.battle, fighting.foe) : null,

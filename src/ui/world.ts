@@ -114,6 +114,19 @@ export function monstersLead(monsters: Monsters): MonsterId | null {
   return (Object.keys(monsters) as MonsterId[]).find((id) => (monsters[id] ?? 0) > 0) ?? null
 }
 
+/** Les monstres qui montrent une bande, trois au plus : un de chaque sorte encore debout, puis les plus nombreux. */
+export function monstersGroup(monsters: Monsters): MonsterId[] {
+  const standing = (Object.keys(monsters) as MonsterId[]).filter((id) => (monsters[id] ?? 0) > 0)
+  const group = standing.slice(0, 3)
+  const left = (id: MonsterId) => (monsters[id] ?? 0) - group.filter((shown) => shown === id).length
+  while (group.length < 3) {
+    const next = standing.filter((id) => left(id) > 0).sort((a, b) => left(b) - left(a))[0]
+    if (!next) break
+    group.push(next)
+  }
+  return group
+}
+
 /** L'icône d'un groupe de monstres. */
 export function monstersIcon(monsters: Monsters): string {
   const lead = monstersLead(monsters)
