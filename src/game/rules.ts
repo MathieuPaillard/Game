@@ -230,6 +230,8 @@ export {
   checkPlan,
   checkTeleport,
   gateOpen,
+  helpersNear,
+  maxHelpers,
   newGame,
   nodeAmount,
   relocateCity,

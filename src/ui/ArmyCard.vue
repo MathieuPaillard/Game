@@ -46,7 +46,7 @@ import { foeName } from './battleLog'
 import { formatAmount, formatArmy, formatDuration, formatMonsters } from './format'
 import { fightingMana, restingMana, tired } from './mana'
 import { heroWords, moraleWord } from './stats'
-import { STATUS_ICONS, armyStatusText, bandName, chasers } from './world'
+import { STATUS_ICONS, armyStatusText, bandName, chasers, reinforcements } from './world'
 
 // La fiche d'une armée dehors : où elle en est, et ce qu'elle porte. Pour lui donner un ordre, on
 // touche la carte : elle part aussitôt.
@@ -74,9 +74,14 @@ const hero = computed(() => {
 const fighting = computed(() => armyBattle(props.state, props.army.id))
 // Les clefs qu'elle porte : celles des grands campements dont elle a vaincu le gardien.
 const keys = computed(() => props.army.keys.map(getEncampment))
-// Les bandes qui la poursuivent (sans celles de sa mêlée).
+// Les bandes qui accourent dans sa mêlée, et dans combien de temps.
+const helpers = computed(() =>
+  reinforcements(props.state, props.army.id).map(({ band, left }) => ({ id: band.id, name: bandName(band), left })),
+)
+// Les bandes qui la poursuivent (sans celles de sa mêlée, ni les renforts).
 const hunters = computed(() =>
   chasers(props.state, props.army.id)
+    .filter((band) => !helpers.value.some((helper) => helper.id === band.id))
     .filter((band) => !fighting.value?.battle.foes.some((foe) => foe.band === band.id))
     .map(bandName),
 )
@@ -245,6 +250,12 @@ const load = computed(() =>
       @planning="(on) => emit('planning', on)"
       @plan="(steps) => emit('plan', steps)"
     />
+    <p v-if="helpers.length" class="warning" role="status">
+      <span aria-hidden="true">📯</span> Renforts ennemis :
+      <template v-for="(helper, i) in helpers" :key="helper.id"
+        >{{ i > 0 ? ', ' : '' }}<strong>{{ helper.name }}</strong> dans environ {{ formatDuration(helper.left) }}</template
+      >. Finis le combat avant, envoie une autre armée, ou bats en retraite.
+    </p>
     <BattleScene v-if="fighting" :battle="fighting.battle" :ally="fighting.ally" />
     <div v-if="fight" class="fight">
       <p>

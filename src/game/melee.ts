@@ -1,7 +1,7 @@
 // Les batailles, des mêlées manche par manche : qui frappe qui, et de quel côté, le premier rang, les héros et le
 // dragon, le moral, le butin, et la fin d'une bataille (un siège de la cité en est une).
 
-import { counts, roundCap, statsOf, strike, total, type Stack, type StrikeResult } from './battle.ts'
+import { counts, roundCap, shareRoom, statsOf, strike, total, type Stack, type StrikeResult } from './battle.ts'
 import {
   ASSAULT_REWARD_HOURS,
   DRAGON_BREATH_EVERY,
@@ -17,6 +17,7 @@ import {
   HUNT_POINTS,
   MAX_ATTACKERS,
   MAX_BATTLE_ROUNDS,
+  MELEE_ROUND_LOSS,
   MAX_REPORTS,
   MONSTER_ATTACK_SCALE,
   MORALE_ENCIRCLED,
@@ -1073,7 +1074,18 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
     strikes.reduce((sum, s) => (s.from === from && s.to === to && !s.extra ? sum + s.damage : sum), 0)
   // Des coups portent tous ensemble : la vie de leurs cibles baisse aussitôt.
   type Blow = { from: string; to: string; result: StrikeResult; extra: boolean }
-  const land = (blows: Blow[]) => {
+  const land = (aimed: Blow[]): Blow[] => {
+    // Tous ceux qui frappent la même cible se partagent ce qu'elle peut perdre dans la manche (MELEE_ROUND_LOSS).
+    const blows = [...new Set(aimed.map((blow) => blow.to))].flatMap((to) => {
+      const group = aimed.filter((blow) => blow.to === to)
+      const start = fighterOf(battle, to)?.start ?? 0
+      const room = start * MELEE_ROUND_LOSS - total(hits.get(to) ?? [])
+      const results = shareRoom(
+        group.map((blow) => blow.result),
+        room,
+      )
+      return group.map((blow, i) => ({ ...blow, result: results[i] }))
+    })
     for (const { from, to, result, extra } of blows) {
       const health = current.get(to)!
       result.damage.forEach((damage, i) => (health[i] = Math.max(0, health[i] - damage)))
@@ -1086,6 +1098,7 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
       add(evaded, to, result.dodged)
       if (result.poison > 0) add(poisoned, to, result.poison)
     }
+    return blows
   }
 
   // Les compétences actives des héros, au début de la manche. Elles changent le moral de chacun
@@ -1118,8 +1131,7 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
         )
         return { from: ally.ref, to: foe.ref, result, extra: true }
       })
-      land(blows)
-      damage = blows.reduce((sum, blow) => sum + total(blow.result.damage), 0)
+      damage = land(blows).reduce((sum, blow) => sum + total(blow.result.damage), 0)
     }
     for (const foe of touched) {
       if (skill.stun) stunned.add(foe.ref)
@@ -1189,7 +1201,6 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
       if ((from.stacks[last].stats?.speed ?? 2) !== speed) continue
       const flames = flamesOf(from.stacks[last], nature)
       const burned = coneTargets(state, battle, ally, at, DRAGON_BREATH_TARGETS + (nature?.extraTargets ?? 0))
-      let dealt = 0
       for (const foe of burned) {
         const luck = [state.seed, battle.id, round, ally.ref, 'souffle', foe.ref]
         const result = strike(
@@ -1201,12 +1212,14 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
           luck,
         )
         blows.push({ from: ally.ref, to: foe.ref, result, extra: true })
-        dealt += total(result.damage)
       }
-      breaths.set(ally.ref, { foes: burned.map((foe) => foe.ref), damage: dealt })
+      breaths.set(ally.ref, { foes: burned.map((foe) => foe.ref), damage: 0 })
     }
     // Les coups de ce temps portent tous ensemble.
-    land(blows)
+    for (const { from, result, extra } of land(blows)) {
+      const breath = extra ? breaths.get(from) : undefined
+      if (breath) breath.damage += total(result.damage)
+    }
   }
   const burned = new Set([...breaths.values()].flatMap((breath) => breath.foes))
   // Ceux qui fuient à la fin de la manche, et ce que chacun des tiens combattait (pour son journal).

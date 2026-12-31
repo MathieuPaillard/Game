@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PLAIN_STATS, fight, fightRound, roundCap, startingHealth, strike, total, type Stack } from './battle.ts'
+import { PLAIN_STATS, fight, fightRound, roundCap, shareRoom, startingHealth, strike, total, type Stack } from './battle.ts'
 import { bell, chance, successes, withoutLuck } from './chance.ts'
 import {
   ARMOR_SCALE,
@@ -188,5 +188,22 @@ describe('le premier rang', () => {
 
   it('une fois le premier rang tombé, le corps à corps atteint ceux qu’il abritait', () => {
     expect(blows('warrior', true, line(0))[1]).toBeCloseTo(all)
+  })
+})
+
+describe('la limite d’une manche, partagée entre ceux qui frappent', () => {
+  const blow = (...damage: number[]) => ({ damage, missed: 0, dodged: 0, crits: 0, poison: 4 })
+
+  it('sous la limite, rien ne change ; au-delà, chacun garde sa part', () => {
+    expect(shareRoom([blow(10, 5), blow(5)], 20)).toEqual([blow(10, 5), blow(5)])
+    expect(shareRoom([blow(10, 20), blow(10)], 20)).toEqual([
+      { ...blow(5, 10), poison: 2 },
+      { ...blow(5), poison: 2 },
+    ])
+  })
+
+  it('la limite déjà atteinte, plus aucun dégât, et jamais un nombre abîmé', () => {
+    expect(shareRoom([blow(10)], -1e-12)[0].damage).toEqual([0])
+    expect(shareRoom([blow(0)], -1e-12)[0].damage).toEqual([0])
   })
 })

@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { armySize, bandFighting, getHeroDef, type GameState } from '../game/rules'
 import { maxArmies } from '../game/rules'
 import { plural } from '../game/words'
-import { STATUS_ICONS, armyStatusText, chasers } from './world'
+import { STATUS_ICONS, armyStatusText, chasers, reinforcements } from './world'
 
 // Tes armées dehors, en haut à droite de l'écran, aux alentours : une étiquette chacune (ce qu'elle fait, ses troupes, son
 // héros, et un « ❗ » quand une bande la poursuit). La toucher la choisit sur la carte. Leur allure, celle des étiquettes
@@ -37,6 +37,7 @@ const armies = computed(() =>
     status: armyStatusText(props.state, army),
     steps: army.plan.length,
     // Une bande la poursuit (sans compter celle qu'elle combat déjà).
+    helpers: reinforcements(props.state, army.id).length,
     chased: chasers(props.state, army.id).some((band) => !bandFighting(props.state, band.id)),
   })),
 )
@@ -60,7 +61,10 @@ const armies = computed(() =>
             <span aria-hidden="true">+{{ army.steps }}</span
             ><span class="sr-only">, encore {{ plural(army.steps, 'étape') }}</span>
           </span>
-          <span v-if="army.chased" class="chased" title="Une bande la poursuit">
+          <span v-if="army.helpers" class="chased" title="Des renforts ennemis arrivent">
+            <span aria-hidden="true">📯</span><span class="sr-only">, des renforts ennemis arrivent</span>
+          </span>
+          <span v-else-if="army.chased" class="chased" title="Une bande la poursuit">
             <span aria-hidden="true">❗</span><span class="sr-only">poursuivie</span>
           </span>
         </button>

@@ -1198,8 +1198,12 @@ export const UNIT_IDS: UnitId[] = UNITS.map((unit) => unit.id)
 export const COUNTER_BONUS = 2
 /** Quand les réserves de nourriture sont vides, les troupes ont faim : 0.3 = 30 % d'attaque en moins. */
 export const STARVATION_ATTACK_MALUS = 0.3
-/** Une manche de bataille se joue toutes les 2 secondes : une bataille dure un moment. */
-export const BATTLE_ROUND_SECONDS = 2
+/**
+ * Une manche de bataille se joue toutes les 3 secondes : une bataille dure au moins une demi-minute, assez pour que
+ * les bandes des alentours viennent s'en mêler (HELP_RADIUS), et pour battre en retraite. Ce rythme ne change ni les
+ * pertes ni le vainqueur : le mana, la rage, le moral, les soins et le poison se comptent en manches, pas en secondes.
+ */
+export const BATTLE_ROUND_SECONDS = 3
 /**
  * À chaque manche, une troupe n'inflige que cette part de son attaque (0.21 = 21 %) : les coups
  * se répartissent sur plusieurs manches. Les deux camps sont ralentis de la même façon, la bataille
@@ -1212,6 +1216,13 @@ export const BATTLE_DAMAGE_SCALE = 0.21
  * d'un dixième de sa vie du début. Même une armée écrasante met un moment à finir le combat.
  */
 export const MIN_BATTLE_ROUNDS = 10
+/**
+ * Dans une mêlée contre les monstres, personne ne perd plus de cette part de sa vie du début en une manche, quel que
+ * soit le nombre de ceux qui le frappent (compétences des héros et flammes du dragon comprises). Sans cette limite,
+ * trois armées abattaient une bande en trois ou quatre manches : ni les siens n'avaient le temps d'accourir, ni toi
+ * celui de voir le combat. Elle vaut dans les deux sens : une armée encerclée tient aussi plus longtemps.
+ */
+export const MELEE_ROUND_LOSS = 0.15
 /** Au-delà de ce nombre de manches, les deux camps se séparent sans vainqueur. */
 export const MAX_BATTLE_ROUNDS = 150
 /**
@@ -2826,11 +2837,25 @@ export const PATROL_SPEED = 4
  * une armée, elle quitte sa ronde, la prend en chasse, et l'attaque en l'atteignant. Les chefs du
  * grand campement gardent leur place, et les raids leur route vers la cité.
  */
-export const BAND_SIGHT_FACTOR = 2
+export const BAND_SIGHT_FACTOR = 2.15
 /** Une bande qui poursuit une armée, ou qui regagne sa ronde, court à cette vitesse (par seconde) : un peu plus vite qu'une armée. */
 export const CHASE_SPEED = 11
 /** Une bande renonce à sa poursuite quand elle s'éloigne autant de son repaire : l'armée l'a semée. */
-export const CHASE_LEASH = 280
+export const CHASE_LEASH = 330
+/**
+ * Les monstres se portent secours : quand une bande, un raid ou un camp se bat contre une de tes armées, les bandes en
+ * patrouille à cette distance de la mêlée (sans montagne entre elles) accourent, même sans voir l'armée. Bien plus loin
+ * que leur vue : à CHASE_SPEED, les plus lointaines arrivent au bout d'une trentaine de secondes. Les bandes des grands
+ * campements n'ont que leur tour de guet pour les alerter, et les gardiens des lieux saints se battent seuls.
+ */
+export const HELP_RADIUS = 400
+/**
+ * Les secours suivent la taille de l'attaque : chacune de tes armées dans la mêlée au-delà de la première peut faire
+ * accourir une bande, dès HELP_CASTLE_LEVEL (avant ce Château, on apprend d'abord à se battre). À partir de
+ * HELP_ALONE_CASTLE_LEVEL, la première compte aussi : même une armée seule voit alors venir du renfort.
+ */
+export const HELP_CASTLE_LEVEL = 4
+export const HELP_ALONE_CASTLE_LEVEL = 10
 /**
  * Après une bataille qu'elle n'a pas perdue, une bande se regroupe pendant ces quelques secondes, sans attaquer
  * personne ; puis elle poursuit l'armée qui a battu en retraite. C'est l'avance de l'armée qui fuit : plus elle est

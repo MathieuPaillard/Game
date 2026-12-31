@@ -7,6 +7,7 @@ import { armySize, getBuilding, getTech, getUnit, type GameState } from '../game
 import { agree, of, playerName, plural } from '../game/words'
 import { foeName, reportTitle } from './battleLog'
 import { formatAmount } from './format'
+import { bandName, comingToHelp } from './world'
 import { foundText, scoutGoalText } from './scouting'
 
 /** Une nouvelle : ce qu'elle dit, et si elle est bonne (le message se cerne d'or, sinon de rouge). */
@@ -60,6 +61,15 @@ export function newsBetween(before: GameState, state: GameState): News[] {
   const left = new Set(worksOf(state).map((work) => work.key))
   const done = worksOf(before).filter((work) => !left.has(work.key) && work.endsAt <= state.updatedAt)
   if (done.length) news.push({ text: done.map((work) => work.done).join(' · '), good: true })
+  // Des bandes partent aider les leurs contre une de tes armées : il est encore temps de réagir.
+  const coming = state.bands.filter(
+    (band) => comingToHelp(state, band) && before.bands.find((old) => old.id === band.id)?.chase?.help !== band.chase?.help,
+  )
+  if (coming.length)
+    news.push({
+      text: `📯 Renforts ennemis : ${coming.map(bandName).join(', ')} ${coming.length > 1 ? 'accourent' : 'accourt'} !`,
+      good: false,
+    })
   // Une bataille contre un autre joueur, jouée par le serveur : son issue s'annonce.
   const since = before.reports[0]?.at ?? -Infinity
   const wars = state.reports.filter((r) => r.at > since && (r.foe.type === 'player' || r.foe.type === 'post')).slice(0, 2)

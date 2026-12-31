@@ -28,6 +28,7 @@ import {
   checkWarMarch,
   checkWarOrder,
   gatherRate,
+  helpersNear,
   getBand,
   foeLevel,
   foeLoot,
@@ -42,6 +43,7 @@ import {
   getNode,
   getUnit,
   marchDuration,
+  maxHelpers,
   placeDefenders,
   placeFoe,
   placeGrowth,
@@ -248,6 +250,10 @@ const foeMana = computed(() => {
 const dangers = computed(() =>
   position.value ? bandsNearPath(props.state, props.state.city, position.value, props.target).map(bandName) : [],
 )
+
+// Les bandes qui accourraient si on l'attaquait maintenant, et combien au plus, selon le nombre d'armées.
+const helpers = computed(() => helpersNear(props.state, props.target, props.now).map(bandName))
+const helpAlone = computed(() => maxHelpers(props.state, 1))
 
 const blocked = computed(() => {
   const slot = checkMarchSlot(props.state, props.target)
@@ -501,6 +507,12 @@ const fieldArmies = computed(() => props.state.armies.filter((army) => army.stat
       <p v-if="dangers.length" class="warning">
         Attention, des monstres rôdent près du chemin depuis la cité : {{ dangers.join(', ') }}. Ils attaqueront ton armée s’ils la voient
         passer.
+      </p>
+
+      <p v-if="helpers.length" class="warning">
+        <span aria-hidden="true">📯</span> À portée de voix : {{ helpers.join(', ') }}.
+        <template v-if="helpAlone > 0">Une bande au plus par armée que tu engages accourra aider les siens.</template>
+        <template v-else>Une seule armée ne les alerte pas ; chaque armée de plus peut en faire accourir une.</template>
       </p>
 
       <FieldArmies :state="state" :armies="fieldArmies" title-id="field-title" @send="emit('order', $event)" />

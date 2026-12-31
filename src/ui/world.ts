@@ -1,11 +1,15 @@
 // Les mots et les icônes de la carte des alentours : le nom des cibles et ce que font les armées.
 
-import { NODE_KINDS, type MonsterId } from '../game/config'
+import { CHASE_SPEED, NODE_KINDS, type MonsterId } from '../game/config'
 import { getPlace } from '../game/holy'
 import { of } from '../game/words'
 import {
+  aggroRadius,
   armyBattle,
+  bandFighting,
+  distance,
   fighterOf,
+  getArmy,
   getBand,
   getCamp,
   getCampKind,
@@ -58,6 +62,28 @@ export function bandName(band: Band): string {
 /** Les bandes lancées à la poursuite de cette armée. */
 export function chasers(state: GameState, armyId: number): Band[] {
   return state.bands.filter((band) => band.chase?.army === armyId)
+}
+
+/** Cette bande court-elle aider les siens contre une de tes armées ? (Arrivée, elle se bat : ce n'est plus un renfort en route.) */
+export function comingToHelp(state: GameState, band: Band): boolean {
+  return band.chase?.help !== undefined && band.chase.army !== null && !bandFighting(state, band.id)
+}
+
+/**
+ * Les bandes qui accourent dans la mêlée où se bat cette armée, de la première arrivée à la dernière, et le temps qu'il
+ * leur faut à peu près (à vol d'oiseau, en millisecondes).
+ */
+export function reinforcements(state: GameState, armyId: number): { band: Band; left: number }[] {
+  const battle = armyBattle(state, armyId)?.battle
+  if (!battle) return []
+  return state.bands
+    .flatMap((band) => {
+      const prey = band.chase?.army == null ? undefined : getArmy(state, band.chase.army)
+      if (!band.chase || band.chase.help !== battle.id || !prey || !comingToHelp(state, band)) return []
+      const gap = distance(band.chase.position, prey.position) - aggroRadius(band.level)
+      return [{ band, left: (Math.max(0, gap) / CHASE_SPEED) * 1000 }]
+    })
+    .sort((a, b) => a.left - b.left)
 }
 
 /**
