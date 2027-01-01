@@ -13,6 +13,7 @@ import MarchingArmies from './MarchingArmies.vue'
 import SpySection from './SpySection.vue'
 import { aimsAtCity } from './duels'
 import { formatDuration } from './format'
+import { foreignRaidText } from './world'
 
 const props = defineProps<{
   state: GameState
@@ -21,7 +22,14 @@ const props = defineProps<{
   /** La guilde du joueur (null : sans guilde, ou sans compte). */
   guild: number | null
 }>()
-const emit = defineEmits<{ attack: [request: WarRequest]; spy: [request: SpyRequest] }>()
+const emit = defineEmits<{ attack: [request: WarRequest]; spy: [request: SpyRequest]; raid: [band: number] }>()
+
+/** Les raids de monstres qui la visent. */
+const raids = computed(() =>
+  props.state.bands
+    .filter((band) => band.victim?.player.account === props.city.id)
+    .map((band) => ({ id: band.id, text: foreignRaidText(band, props.now) })),
+)
 
 /** Une cité de sa propre guilde. */
 const allied = computed(() => props.city.guild !== null && props.city.guild.id === props.guild)
@@ -75,6 +83,11 @@ const respite = formatDuration(WAR_RESPITE_SECONDS * 1000)
     </p>
     <p v-else class="muted">Sans guilde.</p>
 
+    <p v-for="raid in raids" :key="raid.id" class="warning raid" role="status">
+      <span><span aria-hidden="true">🔥</span> Un raid la vise : {{ raid.text }}.</span>
+      <button type="button" class="btn-quiet" @click="emit('raid', raid.id)">Voir</button>
+    </p>
+
     <MarchingArmies :state="state" :now="now" :aims="aimsHere" />
 
     <p v-if="sheltered" class="reason">{{ sheltered }}</p>
@@ -120,6 +133,13 @@ const respite = formatDuration(WAR_RESPITE_SECONDS * 1000)
 
 .guild.allied {
   color: var(--heal);
+}
+
+.raid {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
 .warning {

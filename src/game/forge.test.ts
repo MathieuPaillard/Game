@@ -143,6 +143,18 @@ describe('une partie d’avant la Forge', () => {
     expect(back.techs).toMatchObject({ forge: 3, rank2: 1 })
   })
 
+  it('garde ce que l’autre mise à jour (les raids arrêtés par la guilde) y avait mis, et l’inverse', () => {
+    const rescue = { at: T0, kind: 'wolves', level: 2, assault: false, by: [{ account: 7, name: 'Morgane', tag: 'LYS' }] }
+    const both = JSON.parse(JSON.stringify({ ...rich('elves', { forge: 9 }), gear: allGear(2), rescues: [rescue] }))
+    expect(restoreState(both)).toMatchObject({ gear: allGear(2), rescues: [rescue] })
+    const { gear: _gear, crafting: _crafting, ...beforeForge } = both
+    expect(restoreState(beforeForge)).toMatchObject({ gear: noGear(), crafting: null, rescues: [rescue] })
+    const { rescues: _rescues, ...beforeRescues } = both
+    expect(restoreState(beforeRescues)).toMatchObject({ gear: allGear(2), rescues: [] })
+    const { rescues: _none, ...beforeBoth } = beforeForge
+    expect(restoreState(beforeBoth)).toMatchObject({ gear: noGear(), crafting: null, rescues: [] })
+  })
+
   it('des pièces abîmées repartent de zéro, sans perdre la partie', () => {
     const started = startCrafting({ ...rich('orcs', { forge: 9 }), gear: allGear(2) }, 'archer', 'weapon', T0)
     expect(restoreState(JSON.parse(JSON.stringify(started)))).toMatchObject({ gear: allGear(2), crafting: started.crafting })

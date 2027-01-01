@@ -25,11 +25,13 @@ import {
   type GameState,
   type Monsters,
   type Outrun,
+  type Rescue,
   type Taken,
   type Target,
   type WarPlayer,
 } from '../game/rules'
-import { foeName } from './battleLog'
+import { bandLabel, foeName } from './battleLog'
+import { formatClock } from './format'
 
 /**
  * Ce qui est choisi sur la carte : une cible (camp, bande, gisement), une de tes armées ou plusieurs (`group`), la cité
@@ -60,6 +62,7 @@ export function bandName(band: Band): string {
     raid: band.raid,
     invasion: band.invasion?.theme,
     assault: band.assault,
+    victim: band.victim?.player,
   })
 }
 
@@ -72,6 +75,42 @@ export function playersText(players: WarPlayer[]): string {
 /** Ce que fait une bande occupée par un autre joueur : « se bat contre Arthur ». */
 export function takenText(taken: Taken): string {
   return taken.fighting ? `se bat contre ${playerName(taken.by)}` : `a affaire à l’armée ${of(playerName(taken.by))}`
+}
+
+/** Où en est un raid qui vise un autre joueur : « arrive dans 1:20 », « assiège sa cité », « se bat contre Morgane ». */
+export function foreignRaidText(band: Band, now: number): string {
+  const { victim, taken } = band
+  if (taken) return taken.by.account === victim?.player.account ? 'assiège sa cité' : takenText(taken)
+  const arrival = raidArrival(band)
+  return arrival === null || arrival <= now ? 'à ses portes' : `arrive dans ${formatClock(arrival - now)}`
+}
+
+/** Un raid contre un membre de ta guilde, à annoncer : qui il vise, et où il en est. */
+export interface AllyRaid {
+  band: Band
+  player: WarPlayer
+  /** Il assiège déjà la cité. */
+  siege: boolean
+  /** Quand il l'atteindra (null : il se bat, ou l'assiège). */
+  arrival: number | null
+}
+
+/** Les raids qui visent ta guilde et dont personne ne s'occupe encore, ou contre lesquels une cité se défend : les sièges d'abord. */
+export function allyRaids(state: GameState): AllyRaid[] {
+  return state.bands
+    .flatMap((band) => {
+      if (!band.victim?.ally || bandFighting(state, band.id)) return []
+      const { player } = band.victim
+      const siege = band.taken?.by.account === player.account
+      return band.taken && !siege ? [] : [{ band, player, siege, arrival: raidArrival(band) }]
+    })
+    .sort((a, b) => Number(b.siege) - Number(a.siege) || (a.arrival ?? 0) - (b.arrival ?? 0))
+}
+
+/** « Morgane [LYS] a arrêté un raid qui marchait sur ta cité : Meute de loups (niv. 2) ». */
+export function rescueText(rescue: Rescue): string {
+  const many = rescue.by.length > 1 ? 'ont' : 'a'
+  return `${playersText(rescue.by)} ${many} arrêté un raid qui marchait sur ta cité : ${bandLabel(rescue.kind, rescue.level)}`
 }
 
 /** Les autres joueurs qui combattent en ce moment cet adversaire, par son nom dans la mêlée. */
@@ -107,12 +146,12 @@ export function reinforcements(state: GameState, armyId: number): { band: Band; 
 }
 
 /**
- * Les raids sur la carte, du premier qui atteindra la cité au dernier. `arrival` : l'heure de son
+ * Les raids qui visent ta cité, du premier qui atteindra la cité au dernier. `arrival` : l'heure de son
  * arrivée, ou null s'il se bat (contre une armée, ou aux portes de la cité).
  */
 export function incomingRaids(state: GameState): { band: Band; arrival: number | null }[] {
   return state.bands
-    .filter((band) => band.raid)
+    .filter((band) => band.raid && !band.victim)
     .map((band) => ({ band, arrival: raidArrival(band) }))
     .sort((a, b) => (a.arrival ?? Infinity) - (b.arrival ?? Infinity))
 }

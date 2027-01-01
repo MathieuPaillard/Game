@@ -116,6 +116,7 @@ export function foeName(foe: Foe): string {
     return foe.post.type === 'place' ? `⚔️ Garnison de [${foe.guild.tag}] : ${postText(foe)}` : `⚔️ ${postTitle(foe)}`
   if (foe.type === 'camp') return getCampKind(foe.kind).name
   if (foe.type === 'place') return `Gardiens : ${getPlace(foe.place)?.name ?? 'un lieu saint'}`
+  if (foe.victim) return `Raid sur la cité ${of(playerName(foe.victim))} : ${bandLabel(foe.kind, foe.level)}`
   if (foe.assault) return `Grand assaut : ${bandLabel(foe.kind, foe.level)}`
   if (foe.raid) return `Raid : ${bandLabel(foe.kind, foe.level)}`
   // Un envahisseur porte l'icône de son invasion.

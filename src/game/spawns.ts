@@ -113,13 +113,14 @@ export function newBand(id: number, kind: BandKindId, level: number, home: Point
 /**
  * Une bande vaincue disparaît. Si les zones d'activité étaient pleines, une autre bande viendra prendre
  * sa place, BAND_SPAWN_SECONDS plus tard (un raid, ou une bande d'un grand campement, ne libère aucun
- * repaire).
+ * repaire). `beaten` : un raid vaincu (et non reparti avec son pillage) ; en ligne, le serveur le dit à ceux qui l'aidaient
+ * à le combattre, ou à la cité qu'il visait.
  */
-export function removeBand(state: GameState, id: number, at: number): GameState {
+export function removeBand(state: GameState, id: number, at: number, beaten = false): GameState {
   const band = getBand(state, id)
   const rest = { ...state, bands: state.bands.filter((other) => other.id !== id) }
   // Commune à tous : le serveur la retire de la carte des autres, et la remplacera.
-  if (band && !band.raid && state.commonMonsters) return { ...rest, felled: [...state.felled, id] }
+  if (band && (!band.raid || beaten) && state.commonMonsters) return { ...rest, felled: [...state.felled, id] }
   if (!band || !isPatrol(band)) return rest
   const full = activityAreas(state).every((area) => patrolsIn(state, area) >= area.bands)
   return { ...rest, nextBandAt: full || state.nextBandAt === null ? at + BAND_SPAWN_SECONDS * SECOND : state.nextBandAt }

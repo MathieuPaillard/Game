@@ -123,7 +123,8 @@ function nextEvent(state: GameState): PendingEvent | null {
   const notice = state.spotted[0]
   if (notice) events.push({ at: notice.at, apply: (s) => spotSpy(s, notice) })
   for (const band of state.bands) {
-    const arrival = raidArrival(band)
+    // (Le raid qui vise un autre joueur assiège sa cité dans sa partie à lui.)
+    const arrival = band.victim ? null : raidArrival(band)
     if (arrival !== null) events.push({ at: arrival, apply: (s) => startSiege(s, band.id, arrival) })
   }
   // Les batailles entre joueurs que le serveur a jouées, à l'heure de l'arrivée de l'assaillant : après tout ce qui

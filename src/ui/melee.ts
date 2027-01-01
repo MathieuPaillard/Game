@@ -3,14 +3,17 @@
 
 import { UNIT_IDS, type Army, type Family, type MonsterId, type Point } from '../game/config'
 import {
+  distance,
   fighterHealth,
   fighterOf,
   fighterPosition,
+  getBand,
   getHeroDef,
   getMonster,
   getUnit,
   opponentsOf,
   type AllyFighter,
+  type Band,
   type Battle,
   type FoeFighter,
   type GameState,
@@ -150,6 +153,8 @@ export function battleLayout(state: GameState, battle: Battle, now: number): Map
     const fighter = fighterOf(battle, ref)
     const target = fighter && fighterOf(battle, fighter.target)
     let point = fighterPosition(state, ref, now)
+    const band = fighter && 'band' in fighter && fighter.band !== null ? getBand(state, fighter.band) : undefined
+    if (band?.victim) point = atTheGates(band, point)
     const stays =
       !fighter || !target || ref === 'city' || visiting.has(ref) || (target.target === ref && target.ref !== 'city' && 'foe' in fighter)
     if (!stays) {
@@ -163,6 +168,19 @@ export function battleLayout(state: GameState, battle: Battle, now: number): Map
   }
   for (const fighter of [...battle.allies, ...battle.foes]) place(fighter.ref, new Set())
   return layout
+}
+
+/** Un raid tout près de la cité qu'il vise (ou qui l'assiège) se dessine à cette distance, pour ne pas la cacher. */
+const GATE_DISTANCE = 130
+
+/** Où dessiner un raid qui est à cet endroit : aux portes de la cité, devant elle, du côté d'où il vient. */
+export function atTheGates(raid: Band, position: Point): Point {
+  const city = raid.goal
+  if (!city || distance(position, city) >= GATE_DISTANCE) return position
+  const length = distance(raid.home, city)
+  if (length === 0) return position
+  const along = GATE_DISTANCE / length
+  return { x: city.x + (raid.home.x - city.x) * along, y: city.y + (raid.home.y - city.y) * along }
 }
 
 /** La place de chaque combattant de chaque mêlée, par son nom (`army:12`, `band:34`, `camp:wolfDen`, `city`). */

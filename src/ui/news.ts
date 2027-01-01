@@ -7,7 +7,7 @@ import { armySize, getBuilding, getTech, getUnit, type GameState } from '../game
 import { agree, of, playerName, plural } from '../game/words'
 import { foeName, reportTitle } from './battleLog'
 import { formatAmount } from './format'
-import { bandName, comingToHelp, outrunText } from './world'
+import { bandName, comingToHelp, outrunText, rescueText } from './world'
 import { foundText, scoutGoalText } from './scouting'
 
 /** Une nouvelle : ce qu'elle dit, et si elle est bonne (le message se cerne d'or, sinon de rouge). */
@@ -93,6 +93,9 @@ export function newsBetween(before: GameState, state: GameState): News[] {
       good: report.outcome === 'victory',
     })
   }
+  // Un raid que la guilde a arrêté en chemin.
+  const last = before.rescues[0]?.at ?? -Infinity
+  for (const rescue of state.rescues.filter((one) => one.at > last).slice(0, 2)) news.push({ text: `🤝 ${rescueText(rescue)}`, good: true })
   // Un rapport d'éclaireur : ce qu'il a vu, ou un espion repéré dans la cité.
   const seen = before.scoutReports[0]?.at ?? -Infinity
   const scouting = state.scoutReports.filter((r) => r.at > seen).slice(0, 2)

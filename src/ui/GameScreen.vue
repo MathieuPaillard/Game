@@ -94,7 +94,7 @@ import { getStructure, nearestBuildable } from '../game/territory'
 import type { Point } from './maps'
 import { movable } from '../game/layout'
 import type { Arranging, CitySelection, Panel } from './screen'
-import { incomingRaids, type Selection } from './world'
+import { allyRaids, incomingRaids, type Selection } from './world'
 import { of, playerName, plural } from '../game/words'
 
 // L'écran de jeu, pensé pour le mode paysage : la carte (la cité, ou ses alentours) remplit l'écran.
@@ -639,8 +639,28 @@ const raidAlert = computed(() => {
   return {
     siege: false,
     band: first.band.id,
-    text: left === null ? 'Raid : bataille en chemin' : `Raid dans ${formatClock(left)}`,
+    text: first.band.taken
+      ? `${playerName(first.band.taken.by)} arrête un raid`
+      : left === null
+        ? 'Raid : bataille en chemin'
+        : `Raid dans ${formatClock(left)}`,
     label: left === null ? undefined : `Un raid arrive à la cité dans ${formatDuration(left)}`,
+  }
+})
+
+// Un raid vise un membre de la guilde : où en est le plus pressant. Le toucher le montre, pour lui envoyer une armée.
+const allyAlert = computed(() => {
+  const [first, ...others] = allyRaids(props.state)
+  if (!first) return null
+  const name = playerName(first.player)
+  const left = first.arrival === null ? 0 : Math.max(0, first.arrival - props.now)
+  return {
+    band: first.band.id,
+    siege: first.siege,
+    text: `${first.siege ? `Cité ${of(name)} assiégée` : `Raid sur ${name}${left > 0 ? ` : ${formatClock(left)}` : ''}`}${others.length ? ` (+${others.length})` : ''}`,
+    label: first.siege
+      ? `Un raid assiège la cité ${of(name)}, de ta guilde : le voir`
+      : `Un raid arrive à la cité ${of(name)}, de ta guilde, dans ${formatDuration(left)} : le voir`,
   }
 })
 
@@ -920,6 +940,16 @@ onBeforeUnmount(() => {
               <span class="text">{{ warAlert.text }}</span>
             </button>
             <button
+              v-if="allyAlert"
+              type="button"
+              class="hud-chip alert"
+              :aria-label="allyAlert.label"
+              @click="open({ kind: 'target', target: { type: 'band', band: allyAlert.band } })"
+            >
+              <span aria-hidden="true">🤝</span>
+              <span class="text">{{ allyAlert.text }}</span>
+            </button>
+            <button
               v-if="assaultAlert && !raidAlert"
               type="button"
               class="hud-chip alert"
@@ -1160,6 +1190,7 @@ onBeforeUnmount(() => {
           :guild="guildInfo?.id ?? null"
           @attack="sendFar"
           @spy="(request) => emit('spy', request)"
+          @raid="(band) => open({ kind: 'target', target: { type: 'band', band } })"
         />
 
         <ForeignArmyCard

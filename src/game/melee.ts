@@ -649,6 +649,7 @@ export function bandFoe(band: Band): Foe {
   if (band.raid) foe.raid = true
   if (band.invasion) foe.invasion = band.invasion.theme
   if (band.assault) foe.assault = true
+  if (band.victim) foe.victim = band.victim.player
   return foe
 }
 
@@ -1488,6 +1489,11 @@ export function settleRound(state: GameState, battleId: number, at: number): Gam
   return retarget(next, battleId, at)
 }
 
+/** Un raid du grand assaut qui visait ta cité est repoussé : des heures de production. */
+export function assaultReward(state: GameState, at: number): GameState {
+  return grantReward(state, { kind: 'assault', at, resources: productionReward(state, ASSAULT_REWARD_HOURS) })
+}
+
 /**
  * Un adversaire tombe : il quitte la mêlée, et son butin se partage entre ceux des tiens qui l'ont
  * frappé, selon leurs coups. Une bande ou un camp vaincus disparaissent. Le gardien de la clef la laisse
@@ -1559,9 +1565,9 @@ function foeFalls(state: GameState, battleId: number, ref: string, at: number): 
           ? HUNT_POINTS.chief
           : HUNT_POINTS.band
     next = recordActivity(next, 'hunt', points, at)
-    // Chaque raid du grand assaut repoussé rapporte des heures de production, en plus de son butin.
-    if (kind.assault) next = grantReward(next, { kind: 'assault', at, resources: productionReward(next, ASSAULT_REWARD_HOURS) })
-    if (foe.band !== null) next = removeBand(next, foe.band, at)
+    // Chaque raid du grand assaut repoussé rapporte des heures de production à la cité qu'il visait, en plus de son butin.
+    if (kind.assault && !kind.victim) next = assaultReward(next, at)
+    if (foe.band !== null) next = removeBand(next, foe.band, at, true)
     if (kind.kind === 'keeper' && encampment !== null) {
       const bearers = battle.allies.filter((ally) => ally.army !== null)
       const bearer = bearers.reduce<AllyFighter | undefined>(
@@ -1610,7 +1616,7 @@ export function leave(state: GameState, battleId: number, ref: string, at: numbe
   // Les objets trouvés partent au coffre de la cité ; anéantie, l'armée les perd.
   const items = outcome === 'defeat' ? [] : ally.found
   next = stash(next, items)
-  const report = allyReport(ally, at, outcome, lost, hurt.wounded, enemyLost, loot, heroGain, withDragon.gain, null, items)
+  const report = allyReport(battle, ally, at, outcome, lost, hurt.wounded, enemyLost, loot, heroGain, withDragon.gain, null, items)
   next = { ...next, reports: [report, ...next.reports].slice(0, MAX_REPORTS) }
   if (!army) return next
   if (armySize(survivors) === 0) {
@@ -1637,6 +1643,7 @@ export function leave(state: GameState, battleId: number, ref: string, at: numbe
 
 /** Le rapport d'un des tiens qui quitte la mêlée. */
 function allyReport(
+  battle: Battle,
   ally: AllyFighter,
   at: number,
   outcome: Outcome,
@@ -1671,6 +1678,7 @@ function allyReport(
     dragon,
     ...(ally.routed && outcome === 'retreat' ? { routed: true as const } : {}),
     ...(items.length > 0 ? { items } : {}),
+    ...(battle.comrades ? { comrades: battle.comrades } : {}),
   }
 }
 
@@ -1815,7 +1823,7 @@ function leaveCity(state: GameState, battle: Battle, ally: AllyFighter, at: numb
   const guards = ally.siege?.guards ?? 0
   const siege: SiegeReport = { guards, guardsLost: guards - guardsLeft, healed: emptyArmy(), plunder }
   const items = outcome === 'defeat' ? [] : ally.found
-  const report = allyReport(ally, at, outcome, lost, hurt.wounded, enemyLost, ally.loot, null, withDragon.gain, siege, items)
+  const report = allyReport(battle, ally, at, outcome, lost, hurt.wounded, enemyLost, ally.loot, null, withDragon.gain, siege, items)
   let next: GameState = {
     ...withDragon.state,
     troops,

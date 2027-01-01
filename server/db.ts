@@ -115,6 +115,7 @@ export function openStore(file: string) {
        ON CONFLICT (account_id) DO UPDATE SET state = excluded.state, saved_at = excluded.saved_at,
          city_x = excluded.city_x, city_y = excluded.city_y, castle = excluded.castle`,
     ),
+    raided: db.prepare('SELECT account_id FROM games WHERE castle >= ? AND saved_at >= ?'),
     takenPlaces: db.prepare('SELECT city_x, city_y FROM games WHERE city_x IS NOT NULL'),
     latestPlace: db.prepare('SELECT city_x, city_y FROM games WHERE city_x IS NOT NULL ORDER BY account_id DESC LIMIT 1'),
     placeHolder: db.prepare('SELECT account_id FROM games WHERE city_x = ? AND city_y = ? AND account_id < ? ORDER BY account_id LIMIT 1'),
@@ -260,6 +261,9 @@ export function openStore(file: string) {
         .slice(0, max)
       return near.map(({ distance: _distance, ...city }) => city)
     },
+
+    /** Les joueurs dont la cité attire (ou attirera bientôt) des raids, et dont la partie a été enregistrée depuis cette heure. */
+    raided: (castle: number, since: number): number[] => sql.raided.all(castle, since).map((row) => Number(row.account_id)),
 
     /** Efface la partie d'un joueur, et retient quand. */
     deleteGame(accountId: number, now: number) {

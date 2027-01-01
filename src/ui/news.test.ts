@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { NODE_KINDS, TRAVEL_STONE } from '../game/config'
-import { armyOf, getBuilding, newGame, startMarch, type GameState } from '../game/rules'
+import { armyOf, getBuilding, newGame, startMarch, type Band, type GameState } from '../game/rules'
 import { makeAwayReport } from './away'
 import { newsBetween } from './news'
-import { bandName } from './world'
+import { bandLabel } from './battleLog'
+import { newBand } from '../game/spawns'
+import { MORGANE } from './testReports'
+import { allyRaids, bandName, incomingRaids } from './world'
 
 const T0 = Date.UTC(2026, 0, 1)
 const MINUTE = 60_000
@@ -70,5 +73,29 @@ describe('les nouvelles qui s’annoncent pendant qu’on joue', () => {
     const helping = { ...quiet, bands: [{ ...band, since: null, chase: { army: 1, position: band.home, help: 7 } }] }
     expect(newsBetween(quiet, helping)).toEqual([{ text: `📯 Renforts ennemis : ${bandName(band)} accourt !`, good: false }])
     expect(newsBetween(helping, helping)).toEqual([])
+  })
+
+  it('un raid arrêté par la guilde s’annonce une fois, et se raconte au retour', () => {
+    const before = { ...building(), constructions: [] }
+    const rescue = { at: T0 + 1000, kind: 'wolves' as const, level: 2, assault: false, by: [MORGANE] }
+    const after = { ...before, rescues: [rescue], updatedAt: T0 + 5 * MINUTE }
+    const text = `🤝 Morgane [LYS] a arrêté un raid qui marchait sur ta cité : ${bandLabel('wolves', 2)}`
+    expect(newsBetween(before, after)).toEqual([{ text, good: true }])
+    expect(newsBetween(after, { ...after, updatedAt: after.updatedAt + 1000 })).toEqual([])
+    expect(makeAwayReport(before, after)?.events).toContain(`${text}.`)
+  })
+
+  it('le raid qui vise un allié s’annonce tant que personne ne l’arrête, et ne passe pas pour un raid contre soi', () => {
+    const game = { ...building(), constructions: [] }
+    const home = { x: 900, y: 0 }
+    const band = { ...newBand(7, 'wolves', 2, home, { wolf: 9 }, 1, T0), raid: true, goal: { x: 0, y: 0 } }
+    const raid = { ...band, victim: { player: MORGANE, ally: true } }
+    const seen = (changes: Partial<Band>) => allyRaids({ ...game, bands: [{ ...raid, ...changes }] })
+    expect(seen({})).toMatchObject([{ player: MORGANE, siege: false }])
+    expect(seen({ taken: { by: MORGANE, position: home, fighting: true }, since: null })).toMatchObject([{ siege: true, arrival: null }])
+    expect(seen({ taken: { by: { ...MORGANE, account: 3 }, position: home, fighting: true }, since: null })).toEqual([])
+    expect(seen({ victim: { player: MORGANE, ally: false } })).toEqual([])
+    expect(incomingRaids({ ...game, bands: [raid] })).toEqual([])
+    expect(bandName(raid)).toBe(`Raid sur la cité de Morgane [LYS] : ${bandLabel('wolves', 2)}`)
   })
 })
