@@ -301,10 +301,11 @@ const percent = (ratio: number) => `${Math.max(0, Math.min(1, ratio)) * 100}%`
   text-align: center;
 }
 
+/* Le haut du cadre, vide pour un fantassin, passe sur la ligne du dessus : le texte ne s'écarte pas. */
 .unit-picture {
-  width: 2.36rem;
-  height: 3rem;
-  margin: -0.15rem 0 -0.15rem -0.2rem;
+  width: 2.95rem;
+  height: 3.75rem;
+  margin: -0.95rem -0.1rem -0.1rem -0.4rem;
 }
 
 /* Les pieds des monstres sont à la même hauteur ; les plus gros débordent un peu. */

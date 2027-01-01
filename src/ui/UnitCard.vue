@@ -207,6 +207,7 @@ const homeMana = computed(() =>
   flex: none;
   width: 6.3rem;
   height: 8rem;
+  margin-top: -1.2rem;
 }
 
 .who-text {
