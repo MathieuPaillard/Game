@@ -438,6 +438,8 @@ export function useGame() {
       busy.value = false
     },
     upgrade: (building: BuildingId) => perform({ type: 'upgrade', building }),
+    arrange: (building: BuildingId, x: number, y: number) => perform({ type: 'arrange', building, x, y }),
+    resetPlots: () => perform({ type: 'resetPlots' }),
     research: (tech: TechId) => perform({ type: 'research', tech }),
     train: (unit: UnitId, count: number) => perform({ type: 'train', unit, count }),
     recruit: (hero: HeroId) => perform({ type: 'recruit', hero }),

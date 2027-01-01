@@ -892,6 +892,8 @@ export interface GameState {
   city: Point
   resources: Resources
   levels: Record<BuildingId, number>
+  /** La place des bâtiments que le joueur a déplacés dans la cité ; les autres sont à leur place de départ (layout.ts). */
+  plots: Partial<Record<BuildingId, Point>>
   /** Les chantiers en cours : un seul au début, deux plus tard (maxConstructions). */
   constructions: Construction[]
   /** Niveau atteint dans chaque recherche. */

@@ -103,7 +103,7 @@ La maquette `maquettes/cartes-quatre-pistes.png` montre D7 à D10.
 | D9 | **Le bâtiment grandit avec son niveau**, par paliers (1–4, 5–9, 10 et plus) : socle de terre, puis de pierre, puis terrasse et bannières aux couleurs de la race. | moyen |
 | D10 | **Le jour et la nuit, puis les saisons**, par la seule palette : la nuit, fenêtres et feux de camp s'allument. | petit à moyen |
 | D12 | **Moins de rouge en tirets** aux alentours : cinq tracés rouges ont cinq sens différents. Ronde en pointillés fins, zone d'aggro pleine et dessinée sous les repères, chemin du raid en chevrons. | petit |
-| D13 | **Une cité moins schématique** : routes courbes vers une place, tours sur l'enceinte selon le niveau des Remparts, et plus tard une météo. | moyen |
+| D13 | **Une cité moins schématique** : tours sur l'enceinte selon le niveau des Remparts, et plus tard une météo. | moyen |
 
 ## Serveur, avant la mise en ligne (S)
 

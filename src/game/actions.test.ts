@@ -51,6 +51,8 @@ describe('parseAction', () => {
   it('accepte chaque ordre bien formé', () => {
     const actions: Action[] = [
       { type: 'upgrade', building: 'farm' },
+      { type: 'arrange', building: 'farm', x: 400, y: 500 },
+      { type: 'resetPlots' },
       { type: 'research', tech: 'forge' },
       { type: 'train', unit: 'archer', count: 12 },
       // Les rangs des troupes, et les grandes recherches qui les ouvrent.

@@ -22,9 +22,12 @@ import {
   type UnitId,
 } from './config.ts'
 import { isPlaceId, type PlaceId } from './holy.ts'
+import { CITY_SIZE } from './layout.ts'
 import {
   advance,
+  arrangeBuilding,
   castSpell,
+  checkArrange,
   checkAttribute,
   checkCast,
   checkEquip,
@@ -55,6 +58,7 @@ import {
   orderArmy,
   raiseAttribute,
   recruitHero,
+  resetPlots,
   salvageItem,
   sendScout,
   setPlan,
@@ -72,6 +76,10 @@ import {
 
 export type Action =
   | { type: 'upgrade'; building: BuildingId }
+  /** Poser un bâtiment à cette place de la cité. */
+  | { type: 'arrange'; building: BuildingId; x: number; y: number }
+  /** Remettre tous les bâtiments à leur place de départ. */
+  | { type: 'resetPlots' }
   | { type: 'research'; tech: TechId }
   | { type: 'train'; unit: UnitId; count: number }
   | { type: 'dismiss'; troops: Army }
@@ -144,6 +152,10 @@ export function checkAction(state: GameState, action: Action): Check {
   switch (action.type) {
     case 'upgrade':
       return checkUpgrade(state, action.building)
+    case 'arrange':
+      return checkArrange(state, action.building, { x: action.x, y: action.y })
+    case 'resetPlots':
+      return { ok: true }
     case 'research':
       return checkResearch(state, action.tech)
     case 'train':
@@ -197,6 +209,10 @@ function run(state: GameState, action: Action, now: number): GameState {
   switch (action.type) {
     case 'upgrade':
       return startUpgrade(state, action.building, now)
+    case 'arrange':
+      return arrangeBuilding(state, action.building, { x: action.x, y: action.y }, now)
+    case 'resetPlots':
+      return resetPlots(state, now)
     case 'research':
       return startResearch(state, action.tech, now)
     case 'train':
@@ -262,6 +278,12 @@ export function parseAction(input: unknown): Action | null {
   switch (input.type) {
     case 'upgrade':
       return isOneOf(input.building, BUILDING_IDS) ? { type: 'upgrade', building: input.building } : null
+    case 'arrange':
+      return isOneOf(input.building, BUILDING_IDS) && isCoordinate(input.x, CITY_SIZE.width) && isCoordinate(input.y, CITY_SIZE.height)
+        ? { type: 'arrange', building: input.building, x: input.x, y: input.y }
+        : null
+    case 'resetPlots':
+      return { type: 'resetPlots' }
     case 'research':
       return isOneOf(input.tech, TECH_IDS) ? { type: 'research', tech: input.tech } : null
     case 'train':
