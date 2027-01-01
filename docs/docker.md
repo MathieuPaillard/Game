@@ -22,7 +22,81 @@ docker compose up -d --build
 | lire les messages du serveur | `docker compose logs -f` (Ctrl+C pour quitter) |
 | mettre le jeu à jour après un `git pull` ou un changement du code | `docker compose up -d --build` |
 | arrêter le jeu, en gardant les parties | `docker compose down` |
-| changer de port, si 3000 est déjà pris (à redonner à chaque `up`) | `JEU_PORT=8080 docker compose up -d` |
+| changer de port, si 3000 est déjà pris | dans le fichier `.env` (créé comme ci-dessous), `JEU_PORT=8080`, puis `docker compose up -d` |
+
+## Jouer depuis un autre appareil du Wi-Fi
+
+Par défaut, le jeu ne répond qu'à cet ordinateur. Un réglage l'ouvre aux appareils du même réseau, pour essayer le multijoueur avec un téléphone ou une tablette.
+
+### 1. Ouvrir le jeu
+
+Crée ton fichier de réglages, une seule fois (la commande marche dans PowerShell comme dans Ubuntu). S'il existe déjà, ne la relance pas, elle le remplacerait :
+
+```sh
+cp .env.example .env
+```
+
+Dans `.env`, enlève le `#` devant `JEU_ADRESSE=0.0.0.0`, enregistre, puis relance :
+
+```sh
+docker compose up -d
+```
+
+Docker Compose lit tout seul le fichier `.env` placé à côté de `compose.yaml`. `127.0.0.1` veut dire « cet ordinateur seulement », et `0.0.0.0` « toutes les adresses de l'ordinateur », celle du Wi-Fi comprise. Git ignore `.env` : ton réglage ne part pas sur GitHub.
+
+### 2. Trouver l'adresse de l'ordinateur
+
+Dans PowerShell, `ipconfig` donne l'« Adresse IPv4 » de la carte Wi-Fi (ou Ethernet), souvent de la forme `192.168.1.25`. Ne prends pas celle d'une carte « vEthernet (WSL…) ».
+
+Sur le téléphone, relié au même Wi-Fi (pas en 4G/5G, ni sur un Wi-Fi « invité »), ouvre `http://192.168.1.25:3000` avec ton adresse. Écris bien `http://`, pas `https://`.
+
+### 3. Si la page ne s'ouvre pas
+
+Regarde d'abord quel Docker tu utilises, dans le terminal où tu lances d'habitude `docker compose` :
+
+```sh
+docker info --format "{{.OperatingSystem}}"
+```
+
+- **`Docker Desktop`** : il ouvre lui-même le port sur Windows. Il ne reste que le pare-feu, ci-dessous.
+- **`Ubuntu…`** : Docker est installé dans WSL, une machine virtuelle qui a son propre réseau. Windows ne lui transmet pas ce qui arrive du Wi-Fi : il faut le pare-feu **et** le relais, ci-dessous.
+
+Les commandes qui suivent se tapent dans **PowerShell ouvert en administrateur** (clic droit sur Démarrer > Terminal (administrateur)).
+
+**Le pare-feu.** Cette règle laisse entrer les appareils de ton réseau local, sur le port 3000 seulement, et seulement quand Windows considère le réseau comme « privé » :
+
+```powershell
+New-NetFirewallRule -DisplayName "Royaume Wi-Fi" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3000 -Profile Private -RemoteAddress LocalSubnet
+```
+
+Windows classe souvent un Wi-Fi en « public ». Chez toi, tu peux le passer en « privé » : Paramètres > Réseau et Internet > Wi-Fi > propriétés de ton réseau > Réseau privé. Ne le fais jamais sur un Wi-Fi d'hôtel ou de café.
+
+**Le relais, pour Docker dans WSL seulement.** Il transmet à WSL ce qui arrive sur l'adresse Wi-Fi de l'ordinateur. Mets ton adresse à la place de `192.168.1.25` :
+
+```powershell
+$wsl = (wsl hostname -I).Trim().Split(' ')[0]
+netsh interface portproxy add v4tov4 listenaddress=192.168.1.25 listenport=3000 connectaddress=$wsl connectport=3000
+```
+
+L'adresse de WSL change souvent quand Windows redémarre : si le téléphone ne trouve plus le jeu, relance ces deux lignes. Garde aussi un terminal Ubuntu ouvert, sinon WSL peut s'arrêter, et le jeu avec lui.
+
+Cette méthode vient de la [documentation de Microsoft](https://learn.microsoft.com/fr-fr/windows/wsl/networking). Elle décrit aussi un mode réseau « mirrored » (Windows 11), qui évite le relais, mais qui change le réseau de tout WSL et a connu des problèmes avec les ports de Docker.
+
+### 4. Refermer
+
+Remets le `#` devant `JEU_ADRESSE` dans `.env`, puis `docker compose up -d`. Cela suffit à fermer le jeu. Pour enlever aussi les réglages de Windows, en administrateur :
+
+```powershell
+Remove-NetFirewallRule -DisplayName "Royaume Wi-Fi"
+netsh interface portproxy delete v4tov4 listenaddress=192.168.1.25 listenport=3000
+```
+
+### Ce qu'il faut savoir
+
+- **N'ouvre jamais ce port sur ta box** (« redirection de port », « NAT », « DMZ ») : le jeu serait visible de tout Internet, sans chiffrement.
+- Sans HTTPS, les mots de passe circulent en clair sur le Wi-Fi. Seulement sur un réseau de confiance, et avec un mot de passe qui ne sert nulle part ailleurs.
+- Selon l'installation de Docker, le serveur peut voir tous les appareils sous la même adresse. Ils partagent alors ses limites : dix mots de passe faux pour un nom le bloquent quinze minutes pour tous, et on ne crée que dix comptes par heure en tout.
+- Une partie jouée **sans compte** reste dans le navigateur de l'appareil. Pour se retrouver sur la même carte, il faut un compte chacun.
 
 ## Quand le jeu redémarre-t-il tout seul ?
 
@@ -107,8 +181,8 @@ L'image contient une copie du code : un changement ne se voit qu'après `docker 
 
 ## Ce que Docker apporte à la sécurité, et ce qu'il n'apporte pas
 
-Il limite les dégâts si quelqu'un détournait le serveur : le processus tourne sans droits d'administration, ne peut pas modifier son propre code, ne voit pas les fichiers de l'ordinateur (sauf le dossier `sauvegardes/`), et sa mémoire est plafonnée. Le jeu ne répond qu'à cet ordinateur (`127.0.0.1` dans `compose.yaml`).
+Il limite les dégâts si quelqu'un détournait le serveur : le processus tourne sans droits d'administration, ne peut pas modifier son propre code, ne voit pas les fichiers de l'ordinateur (sauf le dossier `sauvegardes/`), et sa mémoire est plafonnée. Sauf si tu l'ouvres au Wi-Fi, le jeu ne répond qu'à cet ordinateur (`127.0.0.1` par défaut dans `compose.yaml`).
 
 Il ne corrige pas les failles du jeu lui-même, ne chiffre pas les échanges (HTTPS), et un serveur détourné pourrait aussi lire ou effacer le dossier `sauvegardes/` : une raison de plus d'en garder une copie ailleurs. Les données du volume restent accessibles à un serveur détourné, puisqu'il doit s'en servir. L'image se met à jour seulement quand on la reconstruit : `docker compose build --pull` prend la dernière version de Node.
 
-Avant d'ouvrir le jeu à d'autres joueurs, il faudra un serveur HTTPS devant lui, et régler `TRUST_PROXY` (voir `server/main.ts`) : derrière Docker, tous les visiteurs ont sinon la même adresse, et partagent les mêmes limites.
+Avant d'ouvrir le jeu à des joueurs sur Internet, il faudra un serveur HTTPS devant lui, et régler `TRUST_PROXY` (voir `server/main.ts`) : derrière Docker, tous les visiteurs ont sinon la même adresse, et partagent les mêmes limites.

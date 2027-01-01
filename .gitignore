@@ -4,3 +4,5 @@ dist
 .DS_Store
 # La base de données du serveur, quand il tourne sur ta machine
 data/
+# Les réglages de Docker propres à chaque ordinateur (le modèle, .env.example, est suivi)
+.env

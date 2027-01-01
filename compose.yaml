@@ -5,7 +5,7 @@
 #
 # Attention : `docker compose down -v` efface aussi le volume, donc tous les comptes et toutes les parties. Il ne reste alors
 # que les sauvegardes automatiques du dossier sauvegardes/.
-# Le reste (reprendre une ancienne base, restaurer une sauvegarde) est expliqué dans docs/docker.md.
+# Le reste (jouer depuis un téléphone du même Wi-Fi, reprendre une ancienne base, restaurer une sauvegarde) est expliqué dans docs/docker.md.
 
 # Un nom fixe : sans lui, Docker prendrait celui du dossier, et le renommer ferait repartir d'un volume vide.
 name: royaume
@@ -16,8 +16,9 @@ services:
     # Redémarre après une panne et avec Docker, sauf si tu l'as arrêté toi-même.
     restart: unless-stopped
     ports:
-      # 127.0.0.1 : seul cet ordinateur peut ouvrir le jeu. Sans cette adresse, Docker l'ouvrirait à tout le réseau.
-      - '127.0.0.1:${JEU_PORT:-3000}:3000'
+      # 127.0.0.1, par défaut : seul cet ordinateur peut ouvrir le jeu. JEU_ADRESSE=0.0.0.0 l'ouvre à tout le réseau.
+      # Ces deux réglages se mettent dans un fichier .env (modèle : .env.example), sans toucher à celui-ci.
+      - '${JEU_ADRESSE:-127.0.0.1}:${JEU_PORT:-3000}:3000'
     volumes:
       - donnees:/data
       # Les sauvegardes automatiques vont dans un dossier de cet ordinateur, hors du volume qu'elles protègent. Il est dans
