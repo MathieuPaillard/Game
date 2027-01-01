@@ -109,7 +109,7 @@ Pour chaque image : le nom du fichier à utiliser, puis ce qu'il faut écrire ap
 | `troupe-chamans.png` | Personnage en pied : un chaman orc couvert de plumes et d'os peints, un bâton à grelots levé, entouré de fumée d'herbes. |
 | `troupe-runistes.png` | Personnage en pied : un nain à la barbe tressée, un burin à la main, gravant une rune qui s'illumine sur un bouclier. |
 
-Les troupes de base des Elfes, des Nains et des Orcs, et l'éclaireur de chaque peuple, sont modélisés dans `graphismes/scripts/troupes_peuples.py` (`CADRE=jeu` pour le cadre du jeu), puis recadrés par `exporter_peuples.py` dans `src/ui/images/troupes/` et `src/ui/images/eclaireurs/`.
+Les troupes de base des Elfes, des Nains et des Orcs, et l'éclaireur de chaque peuple, sont modélisés dans `graphismes/scripts/troupes_peuples.py` (`CADRE=jeu` pour le cadre du jeu), et leurs attaques dans `gestes_peuples.py` (six images, la première au repos), puis recadrés par `exporter_peuples.py` dans `src/ui/images/troupes/` et `src/ui/images/eclaireurs/`.
 
 ### Rangs des troupes
 
