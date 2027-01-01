@@ -14,6 +14,8 @@ import {
 import {
   allySurvivors,
   armyBattle,
+  checkWithdraw,
+  duelOf,
   attackersOf,
   carryCapacity,
   encircled,
@@ -38,11 +40,13 @@ import {
   type GameState,
   type Target,
 } from '../game/rules'
-import { plural } from '../game/words'
+import { of, plural, playerName } from '../game/words'
 import BattleScene from './BattleScene.vue'
+import DuelScene from './DuelScene.vue'
 import ManaList from './ManaList.vue'
 import MarchPlan from './MarchPlan.vue'
 import { foeName } from './battleLog'
+import { huntersOf } from './duels'
 import { formatAmount, formatArmy, formatDuration, formatMonsters } from './format'
 import { fightingMana, restingMana, tired } from './mana'
 import { heroWords, moraleWord } from './stats'
@@ -91,8 +95,33 @@ const hunters = computed(() =>
 const war = computed(() => {
   const march = props.army.war
   if (!march) return null
-  return { goal: warGoalText(march), post: march.post !== null, left: march.arriveAt > props.now ? march.arriveAt - props.now : null }
+  return {
+    goal: warGoalText(march),
+    post: march.post !== null,
+    hunt: march.prey !== undefined,
+    left: march.arriveAt > props.now ? march.arriveAt - props.now : null,
+  }
 })
+
+// Elle se bat contre l'armée d'un autre joueur ; et celles d'autres joueurs qui la poursuivent.
+const duel = computed(() => {
+  const current = duelOf(props.army)
+  if (!current) return null
+  const retreat = checkWithdraw(current, props.now)
+  return {
+    foe: playerName(current.foe),
+    attacking: current.attacking,
+    leaving: current.then !== null,
+    stuck: retreat.ok ? null : retreat.reason,
+  }
+})
+const pursuers = computed(() =>
+  huntersOf(props.state, props.army.id).map((attack) => ({
+    id: attack.id,
+    name: playerName(attack.attacker),
+    left: attack.arriveAt > props.now ? attack.arriveAt - props.now : null,
+  })),
+)
 
 // En garnison à un poste de sa guilde, ou en chemin (`left` : le temps qu'il lui reste à marcher).
 const posting = computed(() => {
@@ -213,16 +242,43 @@ const load = computed(() =>
           : 'Plus rapide que ton armée, cette bande ne renoncera qu’en s’éloignant trop de son repaire.'
       }}
     </p>
+    <p v-for="one in pursuers" :key="one.id" class="warning" role="status">
+      ⚔️ L’armée {{ of(one.name) }} la poursuit<template v-if="one.left !== null">
+        : elle la rattrape dans environ <strong>{{ formatDuration(one.left) }}</strong></template
+      ><template v-else> et l’a rejointe</template>. Rentrée à la cité, ton armée est à l’abri.
+    </p>
+    <template v-if="duel">
+      <p class="warning" role="status">
+        ⚔️ {{ duel.attacking ? 'Elle a rattrapé' : 'Elle est attaquée par' }} l’armée {{ of(duel.foe) }} : une manche toutes les quelques
+        secondes.
+      </p>
+      <DuelScene :army="army" :now="now" />
+      <p v-if="duel.leaving" class="hint">🏳️ Elle bat en retraite : elle part à la fin de cette manche.</p>
+      <p v-else-if="duel.stuck" class="muted">{{ duel.stuck }}.</p>
+      <p v-else class="muted">
+        Le vainqueur prend ce que l’autre transporte. Tu peux battre en retraite : ton armée part à la fin de la manche, avec ses troupes
+        encore debout, mais laisse son chargement.
+      </p>
+    </template>
     <p v-if="eta !== null">Arrivée dans {{ formatDuration(eta) }}.</p>
     <template v-if="war">
-      <p v-if="war.left !== null" class="warning" role="status">
+      <p v-if="war.hunt" class="warning" role="status">
+        ⚔️ Elle poursuit <strong>{{ war.goal }}</strong><template v-if="war.left !== null">
+          : elle la rattrape dans environ <strong>{{ formatDuration(war.left) }}</strong>. Les bandes la laissent passer.</template
+        ><template v-else> et l’a rejointe : la bataille commence dès qu’elle est libre.</template>
+      </p>
+      <p v-else-if="war.left !== null" class="warning" role="status">
         ⚔️ Elle marche sur <strong>{{ war.goal }}</strong> : arrivée dans <strong>{{ formatDuration(war.left) }}</strong>. Les bandes la
         laissent passer.
       </p>
       <p v-else class="warning" role="status">
         ⚔️ Elle est arrivée : <strong>{{ war.goal }}</strong>. La bataille se joue sur le serveur, son rapport arrive.
       </p>
-      <p v-if="war.post" class="muted">
+      <p v-if="war.hunt" class="muted">
+        Son chemin suit celui de sa proie. Si elle la perd de vue, ou si l’autre armée rentre à sa cité, elle s’arrête là où elle est. D’ici
+        là, tu peux la rappeler.
+      </p>
+      <p v-else-if="war.post" class="muted">
         À son arrivée, la bataille se joue d’un coup, contre toute la garnison du poste. Victorieuse, elle reste devant. D’ici là, tu peux
         la rappeler : elle renonce à son attaque.
       </p>
@@ -245,7 +301,7 @@ const load = computed(() =>
       </p>
     </template>
     <MarchPlan
-      v-if="!war && !posting"
+      v-if="!war && !posting && !duel"
       :state="state"
       :army="army"
       :planning="planning"
@@ -325,8 +381,8 @@ const load = computed(() =>
       </p>
       <p v-if="fight.others" class="hint">Touche un autre adversaire de la mêlée : ton armée se tourne vers lui, sans quitter le combat.</p>
     </div>
-    <p v-else>Troupes : {{ formatArmy(army.troops) }}</p>
-    <template v-if="mana.length">
+    <p v-else-if="!duel">Troupes : {{ formatArmy(army.troops) }}</p>
+    <template v-if="mana.length && !duel">
       <p v-if="fighting" class="muted">Le mana de ses lanceurs de sorts (+ un peu à chaque manche) :</p>
       <p v-else-if="tiredCasters.length" class="muted">
         Ses lanceurs de sorts reprennent leur souffle : leur mana remonte hors combat. Une bataille tout de suite les trouverait épuisés.
@@ -344,20 +400,31 @@ const load = computed(() =>
       </template>
     </p>
 
-    <p v-if="army.status === 'fighting'" class="muted">
+    <p v-if="army.status === 'fighting' && !duel" class="muted">
       Pendant la bataille, ton armée ne reçoit qu’un ordre : battre en retraite. Elle quitte alors le combat, sans butin. Les monstres se
       regroupent quelques secondes, puis la poursuivent : fuis droit loin d’eux, sans longer leur ronde.
     </p>
-    <p v-else-if="!war && !posting && !planning" class="hint">
+    <p v-else-if="!war && !posting && !duel && !planning" class="hint">
       Touche la carte : ton armée y va aussitôt. Touche un camp, une bande ou un gisement pour l’attaquer ou y récolter. Tu peux aussi la
       faire glisser du doigt jusqu’à sa destination.
     </p>
 
     <div class="plaque-foot actions">
-      <button v-if="army.status === 'fighting'" class="btn btn-danger" type="button" @click="emit('order', CITY)">
+      <button
+        v-if="army.status === 'fighting' && !duel?.leaving"
+        class="btn btn-danger"
+        type="button"
+        :disabled="duel?.stuck != null"
+        @click="emit('order', CITY)"
+      >
         Battre en retraite
       </button>
-      <button v-else-if="army.order?.type !== 'city' && (!war || war.left !== null)" class="btn" type="button" @click="emit('order', CITY)">
+      <button
+        v-else-if="!duel && army.order?.type !== 'city' && (!war || war.left !== null)"
+        class="btn"
+        type="button"
+        @click="emit('order', CITY)"
+      >
         {{ war ? 'Renoncer et rentrer' : posting ? 'Quitter la garnison' : 'Rentrer à la cité' }}
       </button>
       <button v-if="state.armies.length > 1" class="btn-quiet" type="button" @click="emit('group')">Choisir plusieurs armées</button>

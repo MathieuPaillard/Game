@@ -176,9 +176,10 @@ export function postText(target: GuildPost): string {
 }
 
 /** Ce que vise une marche de guerre, en quelques mots : « la cité de Morgane », « la tour de [LYS] »… */
-export function warGoalText(war: Pick<WarMarch, 'target' | 'post'>): string {
+export function warGoalText(war: Pick<WarMarch, 'target' | 'post' | 'prey'>): string {
   if (war.post) {
     return war.post.post.type === 'place' ? `la garnison de [${war.post.guild.tag}] (${postText(war.post)})` : postText(war.post)
   }
+  if (war.prey) return `l’armée ${of(war.target?.name ?? 'un autre joueur')}`
   return `la cité ${of(war.target?.name ?? 'un autre joueur')}`
 }

@@ -1,7 +1,7 @@
 // Les mêlées, sur les cartes : où se tient chaque combattant autour de sa cible, ce qui l'anime à chaque manche (sa vie,
 // les coups qu'il reçoit…), et les coups qui volent entre eux. Ce sont des choix d'affichage, à partir des règles.
 
-import { UNIT_IDS, type Family, type MonsterId, type Point } from '../game/config'
+import { UNIT_IDS, type Army, type Family, type MonsterId, type Point } from '../game/config'
 import {
   fighterHealth,
   fighterOf,
@@ -92,6 +92,20 @@ export function strikerFamily(fighter: AllyFighter | FoeFighter): Family {
   } else {
     for (const id of Object.keys(fighter.health) as MonsterId[]) add(getMonster(id).family, fighter.health[id] ?? 0)
   }
+  return strongest(share)
+}
+
+/** La famille qui pèse le plus dans des troupes (celles d'une rencontre entre deux joueurs). */
+export function strikerFamilyOf(troops: Army): Family {
+  const share = new Map<Family, number>()
+  for (const id of UNIT_IDS) {
+    const unit = getUnit(id)
+    share.set(unit.family, (share.get(unit.family) ?? 0) + troops[id] * unit.health)
+  }
+  return strongest(share)
+}
+
+function strongest(share: Map<Family, number>): Family {
   let best: Family = 'warrior'
   for (const [family, health] of share) if (health > (share.get(best) ?? 0)) best = family
   return best

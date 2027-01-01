@@ -308,6 +308,26 @@ describe('le récit d’une bataille contre un autre joueur', () => {
   })
 })
 
+describe('le récit d’une rencontre en pleine carte', () => {
+  const foes = (lost: number) => ({ troops: armyOf({ archer: 5 }), lost: armyOf({ archer: lost }), hero: null, dragon: false })
+  const field = { foe: MORGANE, foes: [MORGANE], enemies: {}, war: foes(2), field: 'attack' as const }
+
+  it('dit qui frappe, et comment elle finit', () => {
+    expect(firstRound({}, field)).toContain('L’armée de Morgane inflige')
+    expect(ending('victory', { ...field, war: foes(5) })).toBe('Victoire en 3 manches : l’armée de Morgane est tombée.')
+    expect(ending('victory', field)).toBe('Victoire en 3 manches : l’armée de Morgane a battu en retraite.')
+    expect(ending('victory', { ...field, rounds: [round({ fled: 1 })] })).toBe('Victoire en 1 manche : l’armée de Morgane a fui.')
+    expect(ending('retreat', { ...field, withdrawn: true })).toContain('Retraite après 3 manches')
+    expect(ending('retreat', { ...field, routed: true })).toContain('Déroute après 3 manches')
+  })
+
+  it('une armée qui s’est échappée n’est pas une cité introuvable', () => {
+    const missed = { ...field, war: { ...foes(0), missed: true as const } }
+    expect(reportTitle(report(missed))).toBe('Armée échappée')
+    expect(ending('draw', missed)).toContain('a échappé à la tienne')
+  })
+})
+
 describe('le récit d’une bataille pour un poste', () => {
   const war = { troops: armyOf({ archer: 30 }), lost: armyOf(), hero: null, dragon: false }
 

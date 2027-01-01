@@ -51,7 +51,7 @@ describe('les armées des autres joueurs', () => {
     const { sees, march } = await neighbours()
     await march()
     const [army] = await sees('Arthur')
-    const fields = ['account', 'arriveAt', 'departAt', 'guild', 'key', 'name', 'route', 'size', 'then']
+    const fields = ['account', 'army', 'arriveAt', 'departAt', 'guild', 'key', 'name', 'route', 'size', 'then']
     expect(Object.keys(army).sort()).toEqual(fields)
   })
 

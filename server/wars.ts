@@ -16,12 +16,24 @@
 // tout le territoire ; il chasse la garnison d'un lieu saint, dont les victoires sur les gardiens comptent de nouveau.
 
 import type { Hono } from 'hono'
-import { parseWar, type PostRequest } from '../src/game/actions.ts'
-import { FORT_HITS, type Point } from '../src/game/config.ts'
+import { parseWar, type PostRequest, type PreyRequest } from '../src/game/actions.ts'
+import { DUEL_REACH, FORT_HITS, HUNT_SLACK, HUNT_WAIT_SECONDS, WAR_CASTLE_LEVEL, type Point } from '../src/game/config.ts'
 import { getPlace } from '../src/game/holy.ts'
 import {
   advance,
+  armyBattle,
+  armyPosition,
   armySize,
+  distance,
+  foeWithdrew,
+  huntJourney,
+  marchSpeed,
+  meet,
+  traceOf,
+  warArrival,
+  warPosition,
+  withDuel,
+  withHuntRoute,
   assault,
   assaultPost,
   checkExplored,
@@ -37,6 +49,9 @@ import {
   withPostDefense,
   withWarResult,
   type Check,
+  type FieldArmy,
+  type IncomingAttack,
+  type Journey,
   type GameState,
   type GuildName,
   type GuildPost,
@@ -66,8 +81,14 @@ function theirs(target: GuildPost): string {
   return `${post.kind === 'fort' ? 'le fort' : 'la tour'} de [${target.guild.tag}]`
 }
 
+/** Les copies vivantes des parties, que tient le cœur du serveur (heart.ts). */
+export interface Lives {
+  peek: (account: number, at: number) => GameState | null
+  patch: (account: number, change: (state: GameState) => GameState, at: number, now: number) => void
+}
+
 /** Les attaques entre joueurs : les jouer à leur heure, et oublier celles dont l'armée a renoncé. */
-export function wars(store: Store, garrisons: Garrisons) {
+export function wars(store: Store, garrisons: Garrisons, lives: Lives) {
   /** Un joueur tel que le connaît une attaque : son compte, son nom, et le sigle de sa guilde. */
   function player(account: Account): WarPlayer {
     const member = store.guilds.memberOf(account.id)
@@ -89,11 +110,12 @@ export function wars(store: Store, garrisons: Garrisons) {
    * bataille, et en écrit l'issue dans chacune, telle qu'elle était enregistrée. Une armée qui ne trouve plus la cité
    * (partie, ou effacée), ou plus le poste (tombé, démoli, repris), rentre sans combattre.
    */
-  function deliver(war: War, now: number) {
+  function deliver(war: War, now: number): boolean | void {
     const attacker = store.loadGame(war.attackerId)
     const army = attacker?.armies.find((candidate) => candidate.war?.id === war.id)
     if (!attacker || !army?.war) return forget(war, now)
     if (army.war.post) return deliverPost(war, attacker, army.id, army.war.post, army.war.arriveAt, now)
+    if (army.war.prey) return catchPrey(war, now)
     const at = army.war.arriveAt
     const defender = war.defenderId === null ? null : store.loadGame(war.defenderId)
     const there =
@@ -109,6 +131,88 @@ export function wars(store: Store, garrisons: Garrisons) {
     const { attack, defense } = assault(advance(attacker, at), army.id, advance(defender, at), at)
     store.saveGame(war.attackerId, withWarResult(attacker, war.id, attack), now)
     store.saveGame(war.defenderId!, withDefense(defender, war.id, defense), now)
+  }
+
+  // --- Les armées qui en poursuivent une autre ---
+
+  /** La partie d'un joueur à l'instant `at` (d'après sa copie vivante, s'il y en a une : rejouer une longue absence coûte cher). */
+  function gameAt(account: number, at: number): GameState | null {
+    const game = lives.peek(account, at) ?? store.loadGame(account)
+    return game && advance(game, at)
+  }
+
+  /** L'armée que poursuit cette attaque, si on peut encore l'attaquer : dehors, et ni en marche sur une cité ou un poste, ni en garnison. */
+  function preyOf(war: War, game: GameState | null): FieldArmy | null {
+    const army = game?.armies.find((candidate) => candidate.id === war.army)
+    return army && huntable(army).ok && !sameGuild(war.attackerId, war.defenderId!) ? army : null
+  }
+
+  function sameGuild(a: number, b: number): boolean {
+    const mine = store.guilds.memberOf(a)
+    return mine !== null && mine.guildId === store.guilds.memberOf(b)?.guildId
+  }
+
+  /** Le nouveau chemin d'une poursuite, d'ici ; null : sa proie lui échappe (elle rentrera avant, ou elle est partie sous la brume). */
+  function pursuit(hunter: GameState, from: Point, game: GameState, prey: FieldArmy, speed: number, at: number): Journey | null {
+    const trace = traceOf(game, prey)
+    const journey = trace && huntJourney(hunter, from, trace, speed, at)
+    return journey && checkExplored(hunter, journey.route.at(-1)!, at).ok ? journey : null
+  }
+
+  /** Écrit le nouveau chemin d'une poursuite : dans la partie de l'armée qui la mène, et (`tell`) dans celle de sa proie. */
+  function redirect(war: War, journey: Journey, at: number, now: number, tell = true) {
+    store.wars.setArrival(war.id, journey.arriveAt, journey.route)
+    lives.patch(war.attackerId, (game) => withHuntRoute(game, war.id, journey), at, now)
+    if (!tell) return
+    const follow = (attack: IncomingAttack) => (attack.id === war.id ? { ...attack, ...journey } : attack)
+    lives.patch(war.defenderId!, (game) => ({ ...game, incoming: game.incoming.map(follow) }), at, now)
+  }
+
+  /**
+   * Une armée arrive là où elle comptait en rattraper une autre. Si sa proie y est, la bataille se joue, et s'écrit dans
+   * les deux parties ; si elle se bat déjà, elle attend qu'elle ait fini ; si elle est ailleurs, elle repart derrière
+   * elle ; si elle n'est plus à sa portée, la poursuite s'arrête là. Vrai : la poursuite continue.
+   */
+  function catchPrey(war: War, now: number): boolean {
+    const at = war.arriveAt
+    const hunter = gameAt(war.attackerId, at)!
+    const army = hunter.armies.find((candidate) => candidate.war?.id === war.id)!
+    const march = army.war!
+    const game = gameAt(war.defenderId!, at)
+    const prey = preyOf(war, game)
+    const hunterAccount = store.accountById(war.attackerId)
+    const preyAccount = store.accountById(war.defenderId!)
+    const escaped = () => {
+      lives.patch(war.attackerId, (state) => withWarResult(state, war.id, missedWar(army)), at, now)
+      forget(war, now)
+      return false
+    }
+    if (!game || !prey || !hunterAccount || !preyAccount) return escaped()
+    if (distance(armyPosition(prey, at), march.place) > DUEL_REACH) {
+      const journey = pursuit(hunter, march.place, game, prey, march.prey!.speed, at)
+      if (!journey) return escaped()
+      redirect(war, { ...journey, arriveAt: Math.max(journey.arriveAt, at + 1000) }, at, now)
+      return true
+    }
+    if (prey.duel || armyBattle(game, prey.id)) {
+      const free = prey.duel ? prey.duel.endAt + 1000 : at + HUNT_WAIT_SECONDS * 1000
+      redirect(war, { route: [march.place], departAt: at, arriveAt: free }, at, now, false)
+      return true
+    }
+    const { attack, defense } = meet(
+      { state: hunter, army: army.id, player: player(hunterAccount) },
+      { state: game, army: prey.id, player: player(preyAccount) },
+      at,
+    )
+    // Elle poursuivait peut-être une autre armée elle-même : elle y renonce.
+    const own = prey.war && store.wars.byAttacker(war.defenderId!).find((other) => other.id === prey.war!.id)
+    if (own) {
+      store.wars.remove(own.id)
+      forget(own, now)
+    }
+    lives.patch(war.attackerId, (state) => withDuel(state, army.id, attack), at, now)
+    lives.patch(war.defenderId!, (state) => withDuel(state, prey.id, defense), at, now)
+    return false
   }
 
   /**
@@ -200,8 +304,33 @@ export function wars(store: Store, garrisons: Garrisons) {
      * espionnages, dans l'ordre de leurs heures (app.ts), avant de faire avancer une partie jusqu'à `now`.
      */
     play(war: War, now: number) {
-      deliver(war, now)
-      store.wars.remove(war.id)
+      // (Une poursuite peut continuer, avec une nouvelle heure d'arrivée.)
+      if (deliver(war, now) !== true) store.wars.remove(war.id)
+    },
+
+    gameAt,
+    pursuit,
+
+    /**
+     * À chaque battement du serveur : les armées qui en poursuivent une autre corrigent leur chemin quand leur proie a
+     * changé le sien. Si elle leur échappe, elles s'arrêtent là (catchPrey le dira à leur joueur).
+     */
+    chase(now: number) {
+      for (const war of store.wars.hunts()) {
+        if (war.arriveAt <= now || !war.route) continue
+        const game = gameAt(war.defenderId!, now)
+        const prey = preyOf(war, game)
+        const trace = game && prey && traceOf(game, prey)
+        if (trace && distance(warPosition(trace, war.arriveAt), war.route.at(-1)!) <= HUNT_SLACK) continue
+        const hunter = gameAt(war.attackerId, now)
+        const march = hunter?.armies.find((army) => army.war?.id === war.id)?.war
+        if (!hunter || !march?.prey) continue
+        const from = warPosition(march, now)
+        const journey = game && prey && pursuit(hunter, from, game, prey, march.prey.speed, now)
+        // (Elle s'est déjà arrêtée : il ne reste qu'à le dire à son joueur.)
+        if (!journey && war.route.length === 1) continue
+        redirect(war, journey ?? { route: [from], departAt: now, arriveAt: warArrival(now, 0, 1) + 1000 }, now, now, journey !== null)
+      }
     },
 
     /**
@@ -234,8 +363,23 @@ export function wars(store: Store, garrisons: Garrisons) {
         store.wars.remove(war.id)
         forget(war, now)
       }
+      // Une armée qui bat en retraite devant celle d'un autre joueur : pour lui, la bataille finit à la même manche.
+      for (const army of game?.armies ?? []) {
+        const duel = army.duel
+        if (!duel?.cut || duel.then === null) continue
+        const foe = store.loadGame(duel.foe.account)?.armies.find((other) => other.id === duel.foeArmy)
+        if (foe?.duel?.id !== duel.id || foe.duel.cut) continue
+        lives.patch(duel.foe.account, (state) => foeWithdrew(state, duel.foeArmy, { duel, load: army.load }), now, now)
+      }
     },
   }
+}
+
+/** Cette armée d'un autre joueur peut-elle être attaquée en pleine carte ? */
+function huntable(army: FieldArmy): Check {
+  if (army.post) return { ok: false, reason: 'Cette armée tient garnison : attaque son poste' }
+  if (army.war && !army.war.prey) return { ok: false, reason: 'Cette armée marche sur une cité ou un poste : rien ne l’arrête en chemin' }
+  return { ok: true }
 }
 
 export type Wars = ReturnType<typeof wars>
@@ -285,6 +429,8 @@ interface Aim {
   target: WarPlayer | null
   post: GuildPost | null
   note: () => number
+  /** Une armée à poursuivre : par où la rattraper, pour l'armée qui part d'ici à cette vitesse ; null : on ne la rattrapera pas. */
+  chase?: { army: number; journey: (state: GameState, from: Point, speed: number) => Journey | null }
   announce: (id: number, march: WarMarch) => void
 }
 
@@ -296,7 +442,7 @@ interface Aim {
  */
 export function warRoutes(
   app: Hono<Env>,
-  { store, wars, garrisons, tick, signedIn, loadGame }: GameRoutes & { wars: Wars; garrisons: Garrisons },
+  { store, wars, garrisons, lives, tick, signedIn, loadGame }: GameRoutes & { wars: Wars; garrisons: Garrisons; lives: Lives },
 ) {
   /** Sur la cité d'un autre joueur, hors de sa guilde, que son Château et un pillage récent n'abritent plus. */
   function cityAim(account: Account, targetId: number, now: number): Aim | Refusal {
@@ -314,6 +460,33 @@ export function warRoutes(
         const { route, departAt, arriveAt } = march
         const incoming = { id, attacker: wars.player(account), route, departAt, arriveAt, result: null }
         store.saveGame(city.enemy.id, withIncoming(city.game, incoming), now)
+      },
+    }
+  }
+
+  /** Sur une armée d'un autre joueur, en pleine carte : le Château des attaques des deux côtés, et pas la même guilde. */
+  function preyAim(account: Account, request: PreyRequest, now: number): Aim | Refusal {
+    const enemy = request.account === account.id ? null : store.accountById(request.account)
+    const game = enemy && wars.gameAt(enemy.id, now)
+    const army = game?.armies.find((candidate) => candidate.id === request.army)
+    if (!enemy || !game || !army) return { error: 'Cette armée n’est plus dehors.', status: 404 }
+    const mine = store.guilds.memberOf(account.id)
+    if (mine && mine.guildId === store.guilds.memberOf(enemy.id)?.guildId) return { error: 'C’est une armée de ta guilde.', status: 409 }
+    return {
+      open: () => {
+        const open = huntable(army)
+        if (!open.ok || game.levels.castle >= WAR_CASTLE_LEVEL) return open
+        return { ok: false, reason: `Ce joueur est encore à l’abri : son Château n’a pas atteint le niveau ${WAR_CASTLE_LEVEL}` }
+      },
+      place: armyPosition(army, now),
+      target: wars.player(enemy),
+      post: null,
+      note: () => store.wars.add(account.id, enemy.id, now, army.id),
+      chase: { army: army.id, journey: (state, from, speed) => wars.pursuit(state, from, game, army, speed, now) },
+      // Son joueur voit venir l'armée.
+      announce: (id, { route, departAt, arriveAt }) => {
+        const incoming = { id, attacker: wars.player(account), route, departAt, arriveAt, army: army.id, result: null }
+        lives.patch(enemy.id, (state) => withIncoming(state, incoming), now, now)
       },
     }
   }
@@ -356,7 +529,12 @@ export function warRoutes(
       const current = advance(game, now)
       // Gardée dès maintenant : si la demande est refusée, la suivante n'aura pas à refaire ce calcul.
       store.saveGame(account.id, current, now)
-      const aim = 'post' in request ? postAim(account, request.post, now) : cityAim(account, request.target, now)
+      const aim =
+        'prey' in request
+          ? preyAim(account, request.prey, now)
+          : 'post' in request
+            ? postAim(account, request.post, now)
+            : cityAim(account, request.target, now)
       if ('error' in aim) return c.json({ error: aim.error }, aim.status)
       // On n'attaque que ce qu'on a vu : une place encore sous la brume, il faut d'abord l'explorer.
       const seen = checkExplored(current, aim.place, now)
@@ -369,15 +547,24 @@ export function warRoutes(
           : checkWarMarch(current, aim.place, request.troops, request.hero, request.dragon)
       if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
 
+      // Une armée qui bouge : il faut pouvoir la rattraper.
+      const sent = 'army' in request ? current.armies.find((army) => army.id === request.army)! : null
+      const from = sent ? armyPosition(sent, now) : current.city
+      const hero = sent ? sent.hero : 'hero' in request ? request.hero : null
+      const journey = aim.chase?.journey(current, from, marchSpeed(current, hero))
+      if (aim.chase && !journey)
+        return c.json({ error: 'Trop loin : cette armée sera hors de portée avant que la tienne la rattrape.' }, 409)
+
       // L'attaque est notée, puis l'armée part ; on sait alors quand elle arrivera (et, sur un poste, par où elle passe).
       const id = aim.note()
-      const order: WarOrder = { id, target: aim.target, post: aim.post, place: aim.place }
+      const order: WarOrder = { id, target: aim.target, post: aim.post, place: journey ? { ...journey.route.at(-1)! } : aim.place }
+      if (aim.chase && journey) order.prey = { army: aim.chase.army, journey }
       const next =
         'army' in request
           ? sendToWar(current, request.army, order, now)
           : startWar(current, order, request.troops, now, request.hero, request.dragon)
       const march = next.armies.find((army) => army.war?.id === id)!.war!
-      store.wars.setArrival(id, march.arriveAt, aim.post ? march.route : null)
+      store.wars.setArrival(id, march.arriveAt, aim.post || march.prey ? march.route : null)
       store.saveGame(account.id, next, now)
       aim.announce(id, march)
       // Une armée qui tenait garnison l'a quittée.

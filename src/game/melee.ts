@@ -4,6 +4,7 @@
 import { counts, roundCap, shareRoom, statsOf, strike, total, type Stack, type StrikeResult } from './battle.ts'
 import {
   ASSAULT_REWARD_HOURS,
+  BATTLE_ROUND_SECONDS,
   DRAGON_BREATH_EVERY,
   DRAGON_BREATH_POWER,
   DRAGON_BREATH_TARGETS,
@@ -56,6 +57,8 @@ import type {
   AllyFighter,
   Band,
   Battle,
+  Check,
+  Duel,
   BattleHero,
   BattleReport,
   BattleRound,
@@ -1810,4 +1813,17 @@ export function countVictory(state: GameState, counter: 'citiesPlundered' | 'att
   const stats = { ...state.stats, victories: state.stats.victories + 1 }
   if (counter) stats[counter] += 1
   return { ...state, stats }
+}
+
+// --- Les rencontres avec l'armée d'un autre joueur (duels.ts) ---
+
+/** Combien de manches de cette bataille sont jouées à l'instant `at`. */
+export function duelRound(duel: Duel, at: number): number {
+  return Math.min(duel.result.rounds.length, Math.max(0, Math.floor((at - duel.startAt) / (BATTLE_ROUND_SECONDS * SECOND))))
+}
+
+/** Cette armée peut-elle battre en retraite ? Pas quand la bataille s'achève. */
+export function checkWithdraw(duel: Duel, at: number): Check {
+  const open = !duel.cut && duelRound(duel, at) + 1 < duel.result.rounds.length
+  return open ? { ok: true } : { ok: false, reason: 'La bataille s’achève : trop tard pour battre en retraite' }
 }

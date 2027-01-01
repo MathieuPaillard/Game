@@ -126,6 +126,7 @@ import {
   activityAreas,
   campsIn,
   fieldArmies,
+  inWorld,
   inActivity,
   isPatrol,
   newBand,
@@ -150,6 +151,7 @@ import {
   playRound,
   siegeOf,
   targetRef,
+  checkWithdraw,
 } from './melee.ts'
 
 // --- La place de la cité, et ce qui peuple ses alentours ---
@@ -186,6 +188,7 @@ export function newGame(race: RaceId, now: number, seed = now, city: Point = sol
     scoutReports: [],
     spotted: [],
     incoming: [],
+    seenAt: null,
     shieldUntil: 0,
     battles: [],
     reports: [],
@@ -258,7 +261,8 @@ export function relocateCity(state: GameState, city: Point): GameState {
   let garrisonMana = state.garrisonMana
   let resources = state.resources
   for (const army of state.armies) {
-    const back = fighting.get(army.id) ?? army
+    // (Aux prises avec l'armée d'un autre joueur, elle rentre avec ceux que la bataille lui laisse.)
+    const back = fighting.get(army.id) ?? (army.duel?.started ? { ...army, troops: army.duel.result.survivors } : army)
     garrisonMana = mergeMana(garrisonMana, troops, back.mana, back.troops, at)
     troops = addArmies(troops, back.troops)
     resources = addResources(resources, army.load)
@@ -562,6 +566,11 @@ export function checkOrder(state: GameState, armyId: number, target: Target): Ch
   if (army.war && state.updatedAt >= army.war.arriveAt) {
     return { ok: false, reason: `Ton armée se bat contre ${warGoalText(army.war)}` }
   }
+  // Aux prises avec l'armée d'un autre joueur, tout ordre est une retraite.
+  if (army.duel) {
+    const open = checkWithdraw(army.duel, state.updatedAt)
+    if (!open.ok) return open
+  }
   const fighting = armyBattle(state, armyId)
   const ref = targetRef(target)
   if (fighting && ref !== null) {
@@ -583,6 +592,7 @@ export function checkOrder(state: GameState, armyId: number, target: Target): Ch
 export function checkPlan(state: GameState, armyId: number, steps: Target[]): Check {
   const army = getArmy(state, armyId)
   if (!army) return { ok: false, reason: 'Cette armée n’est plus dehors' }
+  if (army.duel) return { ok: false, reason: 'Elle se bat : attends la fin, ou fais-la battre en retraite' }
   if (army.war || army.post) return { ok: false, reason: 'Rappelle d’abord cette armée pour lui donner un plan' }
   if (steps.length > PLAN_MAX_STEPS) return { ok: false, reason: `Un plan compte au plus ${PLAN_MAX_STEPS} étapes` }
   // L'armée qui rentre laisse ce retour pour suivre son plan (setPlan).
@@ -717,7 +727,7 @@ function patrolSees(state: GameState, home: Point, point: Point, radius: number)
 function stepArmy(state: GameState, id: number, at: number): GameState {
   const army = getArmy(state, id)
   // Une armée en marche sur une autre cité (ou vers sa garnison) suit son chemin à l'heure dite (armyPosition) : rien ne l'arrête.
-  if (!army || army.war || army.post || army.status === 'fighting' || army.status === 'idle') return state
+  if (!army || !inWorld(army) || army.status === 'fighting' || army.status === 'idle') return state
   if (army.status === 'gathering') return gather(state, army, at)
 
   const order = army.order
@@ -1012,8 +1022,7 @@ function stepChase(state: GameState, band: Band, chase: Chase, at: number): Game
   if (chase.army !== null) {
     const army = getArmy(state, chase.army)
     // Partie sur une autre cité, l'armée est hors d'atteinte : la bande renonce.
-    if (!army || army.war || army.post || army.fought.includes(band.id) || atGates(state, army))
-      return giveUp(state, band, chase, undefined)
+    if (!army || !inWorld(army) || army.fought.includes(band.id) || atGates(state, army)) return giveUp(state, band, chase, undefined)
     // Elle l'a rattrapée : elle attaque (ou attend que l'armée ait fini le combat qu'elle livre).
     if (distance(chase.position, army.position) <= aggroRadius(band.level) && inSight(state, chase.position, army.position)) {
       return state

@@ -28,6 +28,7 @@ import { OUTCOME_NAMES, bandLabel, foeName, foesName } from './battleLog'
 import { agree, of, playerName, plural } from '../game/words'
 import { rewardTitle } from './events'
 import { formatAmount, resourcesText } from './format'
+import { onCity } from './duels'
 import { placeBonusText } from './holy'
 import { dragonOfNature, outrunText } from './world'
 import { foundText, scoutGoalText } from './scouting'
@@ -75,6 +76,11 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
     // Une bataille pour un poste : ton armée contre la garnison d'une autre guilde, ou ta garnison attaquée.
     if (report.foe.type === 'post' || (report.foe.type === 'player' && report.post)) {
       events.push(postWarText(report))
+      continue
+    }
+    // Une rencontre en pleine carte avec l'armée d'un autre joueur.
+    if (report.foe.type === 'player' && report.field) {
+      events.push(fieldText(report, playerName(report.foe)))
       continue
     }
     // Une bataille contre un autre joueur : sa cité attaquée par une de tes armées, ou ta cité attaquée.
@@ -215,7 +221,8 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   if (newBands > 1) events.push(`${newBands} nouvelles bandes de monstres rôdent aux alentours.`)
   // L'armée d'un autre joueur en marche sur la cité.
   for (const attack of after.incoming.filter((entry) => entry.result === null)) {
-    events.push(`⚔️ L’armée ${of(playerName(attack.attacker))} marche sur ta cité !`)
+    const goal = onCity(attack) ? 'marche sur ta cité' : 'poursuit une de tes armées'
+    events.push(`⚔️ L’armée ${of(playerName(attack.attacker))} ${goal} !`)
   }
   // Un raid encore en route : le joueur a peut-être le temps de l'arrêter.
   if (siegeOf(after)) events.push('En ce moment, un raid assiège ta cité !')
@@ -252,6 +259,20 @@ function warText(report: BattleReport, name: string): string {
   }
   if (report.routed) return `⚔️ Déroute devant ${city} : à bout de moral, ton armée a fui.`
   return `⚔️ ${OUTCOME_NAMES[report.outcome]} devant ${city}.`
+}
+
+/** Une rencontre en pleine carte, en une phrase : ton armée en poursuivait une autre, ou a été attaquée. */
+function fieldText(report: BattleReport, name: string): string {
+  if (report.war?.missed) return `⚔️ L’armée ${of(name)} a échappé à la tienne, qui s’est arrêtée en chemin.`
+  const start = report.field === 'attack' ? `Ton armée a attaqué celle ${of(name)}` : `${name} a attaqué une de tes armées`
+  const taken = resourcesText(report.loot)
+  const endings: Record<BattleReport['outcome'], string> = {
+    victory: `victoire${taken ? `, et elle lui prend ${taken}` : ''} !`,
+    defeat: 'elle est tombée, avec ce qu’elle portait.',
+    retreat: report.withdrawn ? 'elle a battu en retraite, sans son chargement.' : 'à bout de moral, elle a fui, sans son chargement.',
+    draw: 'sans vainqueur.',
+  }
+  return `⚔️ ${start} : ${endings[report.outcome]}`
 }
 
 /** Une bataille pour un poste, en une phrase : vue de ton armée qui attaquait sa garnison, ou de ta garnison attaquée. */

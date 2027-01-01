@@ -131,6 +131,7 @@ if (morgane) {
     `La cité de Morgane est à ${seconds} s de marche de celle d’Arthur : connecte-toi en Arthur, et touche-la sur la grande carte.`,
   )
   console.log('Arthur peut d’abord y envoyer un éclaireur (« Espionner ») : Morgane apprendra qu’elle a été espionnée.')
+  console.log('Morgane peut aussi sortir une armée : Arthur la touche sur la carte, puis « Attaquer », pour une bataille en pleine carte.')
   if (tower) console.log('La tour des Lys [LYS] se dresse entre vos deux cités, gardée par une armée de Morgane : Arthur peut l’attaquer.')
 } else {
   console.log('Arthur ne voit pas la cité de Morgane sur sa carte : elles sont trop loin l’une de l’autre.')

@@ -14,6 +14,7 @@ import {
   bandsNearPath,
   canChase,
   distance,
+  duelOf,
   encircled,
   exploredAt,
   getArmy,
@@ -41,7 +42,7 @@ import {
   type Target,
   type WarMarch,
 } from '../game/rules'
-import { of, playerName } from '../game/words'
+import { of, playerName, plural } from '../game/words'
 import { getStructure, standing } from '../game/territory'
 import type { ForeignArmy, HolyView, MapStructure, Neighbour, PostMarch } from './api'
 import ArmySpot, { type ArmyMark } from './ArmySpot.vue'
@@ -78,6 +79,7 @@ import {
   type Lod,
   type Point,
 } from './maps'
+import { duelClashes, duelFoes, duelFx, duelMarks, duelPlaces, duelView, onCity } from './duels'
 import { battleMarks, battlePlaces, clashesOf, fightFx, shotsOf } from './melee'
 import { STATUS_ICONS, comingToHelp, monstersGroup, takenText, type Selection } from './world'
 
@@ -352,6 +354,9 @@ const placed = computed(() => battlePlaces(props.state, props.now))
 function armyPosition(army: FieldArmy): Point {
   const fighting = placed.value.get(`army:${army.id}`)
   if (fighting) return fighting
+  // Face à l'armée d'un autre joueur : à quelques pas d'elle.
+  const duel = duelOf(army)
+  if (duel) return duelPlaces(duel).ours
   // Arrivée à sa garnison, elle se tient à côté de son poste, sans le cacher.
   if (army.post && inGarrison(army, props.now))
     return { x: army.post.place.x + GARRISON_OFFSET.x, y: army.post.place.y + GARRISON_OFFSET.y }
@@ -952,7 +957,9 @@ const armies = computed<ArmyMark[]>(() =>
   props.state.armies.map((army) => {
     const fighting = armyBattle(props.state, army.id)
     const position = armyPosition(army)
-    const foeAt = fighting?.ally.target ? placed.value.get(fighting.ally.target) : undefined
+    const duel = duelOf(army)
+    const view = duelView(army, props.now)
+    const foeAt = duel ? duelPlaces(duel).theirs : fighting?.ally.target ? placed.value.get(fighting.ally.target) : undefined
     const mood = armyMoods.value.get(army.id) ?? null
     return {
       key: army.id,
@@ -960,12 +967,12 @@ const armies = computed<ArmyMark[]>(() =>
       // En marche sur la cité d'un autre joueur (ou un poste) : les épées croisées ; en garnison, le bouclier.
       icon: army.war ? '⚔️' : army.post ? '🛡️' : STATUS_ICONS[army.status],
       hero: army.hero === null ? null : getHeroDef(army.hero),
-      size: armySize(army.troops),
+      size: armySize(view ? view.ours.left : army.troops),
       selected: selectedArmies.value.includes(army),
       dragged: aimed.value.includes(army),
       status: army.status,
       walking: army.status === 'marching' && !inGarrison(army, props.now),
-      fight: fighting ? fightFx(fighting.battle, fighting.ally) : null,
+      fight: view ? duelFx(army, view, 'ours') : fighting ? fightFx(fighting.battle, fighting.ally) : null,
       // Attaquée d'au moins trois côtés : son attaque baisse.
       surrounded: fighting ? encircled(fighting.battle, fighting.ally.ref) : false,
       dragon: army.dragon,
@@ -1032,10 +1039,28 @@ function guildPostText(key: string): string {
   return structure?.kind === 'fort' ? 'le fort de ta guilde' : 'une tour de ta guilde'
 }
 
+/** Celles qui se battent contre une de tes armées : à leur place dans la bataille, même si le serveur ne les montre plus. */
+const duelists = computed(() => duelFoes(props.state, props.now))
+
 /** Les armées des autres joueurs qui passent, là où elles en sont : en bleu, en vert pour ta guilde. */
-const foreigners = computed<ForeignArmyMark[]>(() =>
-  (props.foreignArmies ?? []).flatMap((army) => {
-    if (doing(army, props.now) === 'gone') return []
+const foreigners = computed<ForeignArmyMark[]>(() => [
+  ...duelists.value.map((foe) => {
+    const name = playerName(foe.foe)
+    return {
+      key: foe.key,
+      ...foe.place,
+      name,
+      icon: '⚔️',
+      label: `Armée ${of(name)}, qui se bat contre la tienne : ${plural(foe.size, 'troupe')} debout`,
+      walking: false,
+      startsLeft: foe.foeOnLeft,
+      allied: false,
+      selected: props.selection?.kind === 'foreign' && props.selection.id === foe.key,
+      duel: { fight: foe.fight, foeOnLeft: foe.foeOnLeft },
+    }
+  }),
+  ...(props.foreignArmies ?? []).flatMap((army) => {
+    if (doing(army, props.now) === 'gone' || duelists.value.some((foe) => foe.key === army.key)) return []
     const at = foreignPosition(army, props.now)
     if (!shown(at.x, at.y)) return []
     const name = playerName({ name: army.name, tag: army.guild?.tag ?? null })
@@ -1050,13 +1075,14 @@ const foreigners = computed<ForeignArmyMark[]>(() =>
         startsLeft: army.route[army.route.length - 1].x < army.route[0].x,
         allied: army.guild !== null && army.guild.id === props.guild,
         selected: props.selection?.kind === 'foreign' && props.selection.id === army.key,
+        duel: null,
       },
     ]
   }),
-)
+])
 
 const enemies = computed(() => [
-  ...props.state.incoming.map((attack) => {
+  ...props.state.incoming.filter(onCity).map((attack) => {
     const left = Math.max(0, attack.arriveAt - props.now)
     const name = playerName(attack.attacker)
     return {
@@ -1089,6 +1115,13 @@ const enemies = computed(() => [
     }),
 ])
 
+/** Le chemin des armées d'autres joueurs qui poursuivent une des tiennes (elles-mêmes sont parmi `foreigners`). */
+const huntPaths = computed(() =>
+  props.state.incoming
+    .filter((attack) => !onCity(attack) && attack.arriveAt > props.now)
+    .map((attack) => ({ key: `hunt-${attack.id}`, points: marchLeft(attack) })),
+)
+
 // Pendant un siège, les défenseurs de la cité : leur vie, et les coups qu'ils reçoivent.
 const cityFight = computed(() => {
   const siege = siegeOf(props.state)
@@ -1098,9 +1131,9 @@ const cityFight = computed(() => {
 
 // Les mêlées : une ligne entre chaque combattant et sa cible, les coups qui volent dans les deux sens (la cible riposte),
 // et les épées croisées avec le numéro de la manche.
-const clashes = computed(() => clashesOf(props.state.battles, placed.value))
+const clashes = computed(() => [...clashesOf(props.state.battles, placed.value), ...duelClashes(props.state, props.now)])
 const shots = computed(() => shotsOf(clashes.value))
-const battles = computed(() => battleMarks(props.state.battles, placed.value))
+const battles = computed(() => [...battleMarks(props.state.battles, placed.value), ...duelMarks(props.state, props.now)])
 /** Une de ces mêlées est-elle à l'écran ? La musique de combat en dépend. */
 function seesBattle(): boolean {
   const area = viewport.value?.visible()
@@ -1293,6 +1326,7 @@ defineExpose({ seesBattle })
       <!-- Par-dessus la brume, ce qui vient vers toi ou part de chez toi : le chemin des raids jusqu'à la cité, celui de
          tes armées vers une autre cité ou leur garnison, celui des armées qui marchent sur ta cité, et de tes éclaireurs -->
       <line v-for="raid in raids" :key="`path-${raid.key}`" :x1="raid.x" :y1="raid.y" :x2="city.x" :y2="city.y" class="raid-path" />
+      <polyline v-for="path in huntPaths" :key="path.key" :points="path.points" class="raid-path enemy-path" />
       <polyline v-for="path in warPaths" :key="`war-${path.key}`" :points="path.points" class="war-path" />
       <polyline v-for="path in postPaths" :key="`post-${path.key}`" :points="path.points" class="post-path" />
       <polyline

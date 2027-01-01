@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { armySize, bandFighting, getHeroDef, type GameState } from '../game/rules'
 import { maxArmies } from '../game/rules'
 import { plural } from '../game/words'
+import { huntersOf } from './duels'
 import { STATUS_ICONS, armyStatusText, chasers, reinforcements } from './world'
 
 // Tes armées dehors, en haut à droite de l'écran, aux alentours : une étiquette chacune (ce qu'elle fait, ses troupes, son
@@ -39,6 +40,8 @@ const armies = computed(() =>
     // Une bande la poursuit (sans compter celle qu'elle combat déjà).
     helpers: reinforcements(props.state, army.id).length,
     chased: chasers(props.state, army.id).some((band) => !bandFighting(props.state, band.id)),
+    // L'armée d'un autre joueur la poursuit.
+    hunted: huntersOf(props.state, army.id).length > 0,
   })),
 )
 </script>
@@ -63,6 +66,9 @@ const armies = computed(() =>
           </span>
           <span v-if="army.helpers" class="chased" title="Des renforts ennemis arrivent">
             <span aria-hidden="true">📯</span><span class="sr-only">, des renforts ennemis arrivent</span>
+          </span>
+          <span v-else-if="army.hunted" class="chased" title="L’armée d’un autre joueur la poursuit">
+            <span aria-hidden="true">❗</span><span class="sr-only">, poursuivie par un autre joueur</span>
           </span>
           <span v-else-if="army.chased" class="chased" title="Une bande la poursuit">
             <span aria-hidden="true">❗</span><span class="sr-only">poursuivie</span>

@@ -61,7 +61,7 @@ export function heldBy(state: GameState, army: FieldArmy, to: Target): 'battle' 
 function heldText(state: GameState, army: FieldArmy, to: Target): string | null {
   const held = heldBy(state, army, to)
   if (held === 'battle') return 'elle se bat'
-  if (held === 'war' && army.war) return `elle marche sur ${warGoalText(army.war)}`
+  if (held === 'war' && army.war) return `elle ${army.war.prey ? 'poursuit' : 'marche sur'} ${warGoalText(army.war)}`
   if (held === 'post' && army.post) return `elle est en garnison (${postText(army.post)})`
   return null
 }

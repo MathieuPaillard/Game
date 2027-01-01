@@ -128,19 +128,22 @@ export function useGame() {
   // l'issue, pour la montrer aussitôt (une fois par attaque) : celle de ses armées, de sa cité, des postes de sa guilde
   // (où l'une de ses armées tient peut-être garnison). Un poste a pu tomber : on relit aussi la carte. De même, un
   // éclaireur arrivé là où il espionne : le serveur a écrit ce qu'il a vu.
-  const warsAsked = new Set<number>()
+  // (Une poursuite arrive à une heure qui change : on redemande à chaque arrivée.)
+  const warsAsked = new Set<string>()
+  const askedKey = (war: { id: number; arriveAt: number; prey?: unknown; army?: unknown }) =>
+    war.prey || war.army !== undefined ? `${war.id}@${war.arriveAt}` : `${war.id}`
   const spiesAsked = new Set<number>()
   function syncAfterWars(game: GameState) {
     const due = [
       ...game.armies.flatMap((army) => (army.war && army.war.result === null ? [army.war] : [])),
       ...game.incoming.filter((attack) => attack.result === null),
       ...marches.value,
-    ].filter((war) => now.value >= war.arriveAt + 1000 && !warsAsked.has(war.id))
+    ].filter((war) => now.value >= war.arriveAt + 1000 && !warsAsked.has(askedKey(war)))
     const spies = game.scouts.flatMap((scout) =>
       scout.spy !== null && scout.result === null && now.value >= scout.arriveAt + 1000 && !spiesAsked.has(scout.spy) ? [scout.spy] : [],
     )
     if (due.length === 0 && spies.length === 0) return
-    for (const war of due) warsAsked.add(war.id)
+    for (const war of due) warsAsked.add(askedKey(war))
     for (const spy of spies) spiesAsked.add(spy)
     void sync().then(() => refreshWorld())
   }

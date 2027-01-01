@@ -17,12 +17,12 @@ it('chaque partie passe aux gisements et aux monstres communs à l’heure de la
     const { id } = store.createAccount('Arthur', 'arthur', 'x', now)!
     store.saveGame(id, newGame('humans', now), now)
     store.close()
-    expect(existsSync(`${file}.avant-v13`)).toBe(false)
+    expect(existsSync(`${file}.avant-v14`)).toBe(false)
 
     // La base telle qu'elle était avant les gisements et les monstres communs.
     const old = new DatabaseSync(file)
     old.exec(
-      'DROP TABLE common_nodes; DROP TABLE common_harvests; DROP TABLE common_monsters; DROP TABLE common_gates; PRAGMA user_version = 11;',
+      'DROP TABLE common_nodes; DROP TABLE common_harvests; DROP TABLE common_monsters; DROP TABLE common_gates; ALTER TABLE wars DROP COLUMN army; PRAGMA user_version = 11;',
     )
     old.close()
 
@@ -36,7 +36,7 @@ it('chaque partie passe aux gisements et aux monstres communs à l’heure de la
     expect(game).toMatchObject({ commonMonsters: false })
     expect(Math.abs(game.commonMonstersAt! - now)).toBeLessThan(60_000)
 
-    const copy = new DatabaseSync(`${file}.avant-v13`, { readOnly: true })
+    const copy = new DatabaseSync(`${file}.avant-v14`, { readOnly: true })
     expect(copy.prepare('PRAGMA user_version').get()).toMatchObject({ user_version: 11 })
     expect(copy.prepare('SELECT count(*) AS games FROM games').get()).toMatchObject({ games: 1 })
     copy.close()

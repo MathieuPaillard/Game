@@ -33,6 +33,8 @@ export interface War {
   post: string | null
   guildId: number | null
   route: Point[] | null
+  /** Elle poursuit cette armée du joueur visé, et non sa cité (null). */
+  army: number | null
   sentAt: number
   arriveAt: number
 }
@@ -51,6 +53,7 @@ function warOf(row: Record<string, unknown>): War {
     post: row.post === null ? null : String(row.post),
     guildId: row.guild_id === null ? null : Number(row.guild_id),
     route: row.route === null ? null : (JSON.parse(String(row.route)) as Point[]),
+    army: row.army === null ? null : Number(row.army),
     sentAt: Number(row.sent_at),
     arriveAt: Number(row.arrive_at),
   }
@@ -61,7 +64,7 @@ const NEVER = Number.MAX_SAFE_INTEGER
 
 export function warStore(db: DatabaseSync) {
   const sql = {
-    add: db.prepare('INSERT INTO wars (attacker_id, defender_id, sent_at, arrive_at) VALUES (?, ?, ?, ?) RETURNING id'),
+    add: db.prepare('INSERT INTO wars (attacker_id, defender_id, army, sent_at, arrive_at) VALUES (?, ?, ?, ?, ?) RETURNING id'),
     addPost: db.prepare('INSERT INTO wars (attacker_id, post, guild_id, sent_at, arrive_at) VALUES (?, ?, ?, ?, ?) RETURNING id'),
     setArrival: db.prepare('UPDATE wars SET arrive_at = ?, route = ? WHERE id = ?'),
     nextDue: db.prepare('SELECT * FROM wars WHERE arrive_at <= ? ORDER BY arrive_at, id LIMIT 1'),
@@ -70,12 +73,13 @@ export function warStore(db: DatabaseSync) {
       `SELECT wars.*, accounts.name AS attacker_name FROM wars JOIN accounts ON accounts.id = wars.attacker_id
        WHERE wars.guild_id = ? AND wars.arrive_at > ? AND wars.arrive_at < ? ORDER BY wars.arrive_at, wars.id`,
     ),
+    hunts: db.prepare('SELECT * FROM wars WHERE army IS NOT NULL ORDER BY id'),
     remove: db.prepare('DELETE FROM wars WHERE id = ?'),
   }
   return {
-    /** Note une attaque qui part sur une cité (son arrivée viendra ensuite : setArrival). Renvoie son numéro. */
-    add(attackerId: number, defenderId: number, now: number): number {
-      return Number(sql.add.get(attackerId, defenderId, now, NEVER)?.id)
+    /** Note une attaque qui part sur une cité, ou à la poursuite d'une armée de ce joueur (son arrivée viendra ensuite : setArrival). Renvoie son numéro. */
+    add(attackerId: number, defenderId: number, now: number, army: number | null = null): number {
+      return Number(sql.add.get(attackerId, defenderId, army, now, NEVER)?.id)
     },
     /** Note une attaque qui part sur un poste (`structure:12`, `place:altar`) de cette guilde. Renvoie son numéro. */
     addPost(attackerId: number, post: string, guildId: number, now: number): number {
@@ -101,6 +105,8 @@ export function warStore(db: DatabaseSync) {
         .all(guildId, now, NEVER)
         .map((row) => ({ ...warOf(row), post: String(row.post), attackerName: String(row.attacker_name) }))
     },
+    /** Les poursuites en cours, avec le chemin de chacune. */
+    hunts: (): War[] => sql.hunts.all().map(warOf),
     remove(id: number) {
       sql.remove.run(id)
     },

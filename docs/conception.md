@@ -317,7 +317,7 @@ Boucle de jeu : récolter des ressources → construire et améliorer → entra�
 
 - **[Proposition]** Sur le serveur, chaque nouveau joueur reçoit une **place libre** de la carte commune : parmi celles où les monstres sont les plus faibles (le bord des Marches d'abord, puis de plus en plus près de la barrière), l'une d'elles tirée au hasard. Deux cités ne partagent jamais une place : une partie d'avant le monde partagé qui se trouve à la place d'une cité plus ancienne en reçoit une autre, et elle s'y installe comme une partie des premiers alentours (ses armées rentrent, et la carte change autour d'elle) (le 3 décembre 2026).
 - **[Proposition]** Sur la grande carte, on voit les **cités des autres joueurs** jusqu'à 5 000 de la sienne (les 400 plus proches au plus) : le nom du joueur, le niveau de son Château, le sigle et le blason de sa guilde. Celles de sa propre guilde ressortent en vert ; de très loin, ce ne sont plus que des points. En touchant une cité, on ouvre sa fiche : qui y vit, sa guilde, et le temps de marche depuis sa cité ; dès le Château 10, on peut l'attaquer de là (voir « Les attaques entre joueurs »). On ne peut encore rien lui envoyer d'autre. La liste se relit toutes les minutes. Sans compte, la cité est seule sur la carte.
-- **[Décidé]** On voit aussi **les armées des autres joueurs** marcher sur la grande carte, avec le nom de leur joueur, sur les terres qu'on a explorées, sans pouvoir les attaquer (le 1er janvier 2027). C'est la première étape vers un **monde commun** : les mêmes monstres et les mêmes gisements pour tous, et des combats entre armées en pleine carte, le but du propriétaire à terme.
+- **[Décidé]** On voit aussi **les armées des autres joueurs** marcher sur la grande carte, avec le nom de leur joueur, sur les terres qu'on a explorées, (le 1er janvier 2027). C'était la première étape vers un **monde commun** : les mêmes monstres et les mêmes gisements pour tous, et des combats entre armées en pleine carte, le but du propriétaire à terme.
 - **[Proposition]** Elles sont sur fond bleu, vert pour sa guilde (les tiennes restent sur fond doré, celles qui marchent sur toi en rouge). Leur fiche dit leur joueur, sa guilde, leur taille en gros (petite troupe, armée à partir de 50 troupes, grande armée à partir de 200, immense à partir de 600), et ce qu'elles font : en marche et vers où, à l'arrêt, au combat ou à la récolte. Pas leurs troupes exactes, ni leur héros, ni leur dragon, ni leur but. Les éclaireurs restent invisibles. Elles bougent en direct : le serveur annonce dans la seconde une armée qui sort, change de route, se bat ou rentre, et le navigateur les fait avancer entre deux annonces (sans la connexion en direct, il les relit toutes les 15 secondes).
 - **[Proposition]** Tant que chaque joueur a ses propres monstres, une armée peut sembler se battre seule : sa fiche l'explique. Les armées d'un joueur absent continuent de vivre aux yeux des autres : elles marchent, se battent, récoltent et rentrent à leur heure.
 - **[Proposition]** Chaque place de départ peut accueillir une cité : ni camp, ni repaire de bande, ni gisement ne s'installe à moins de 120 d'elle (110 pour un camp, 115 pour un gisement commun). Il en reste bien assez autour de chaque cité, et les cités voisines ne disparaissent jamais sous un monstre ou un gisement.
@@ -434,6 +434,19 @@ Faites le 5 décembre 2026, en ligne seulement. Les questions qui restaient (la 
 - **[Proposition]** Dans le premier essai, Arthur (5 300 troupes et Ysolde, au Château 12) bat Morgane (1 380 troupes, 64 gardes et un dragon de niveau 4, au Château 11) en 17 manches : il perd 556 troupes, elle toutes les siennes (dont 200 blessés à l'Hôpital), et il emporte 91 893 ressources.
 - **[À trancher]** Faut-il protéger les petites cités des très grandes (pas d'attaque au-delà d'un écart de niveaux du Château) ? Pour l'instant, non : seul le premier palier protège.
 - **[À trancher]** La bataille entre joueurs se joue d'un coup à l'arrivée. Faut-il un jour la jouer en direct, manche par manche comme contre les monstres, pour que les alliés puissent venir aider ?
+
+### Les combats entre armées, en pleine carte
+
+Faits le 1er janvier 2027, en ligne seulement : l'étape 5 du monde commun.
+
+- **[Décidé]** On peut attaquer l'armée d'un autre joueur **partout** sur la carte, si les deux cités ont le **Château 10** et ne sont pas de la même guilde. Aucune autre protection.
+- **[Décidé]** Les armées d'un joueur absent sont **attaquables**, mais une armée qui attend sans ordre **rentre seule à la cité après 30 minutes d'absence**. Celles qui marchent, récoltent ou se battent finissent d'abord ce qu'elles font.
+- **[Proposition]** On touche l'armée visée, puis « Attaquer » : une nouvelle armée, ou une déjà dehors, part à sa **poursuite**. Son chemin suit celui de sa proie, et les bandes la laissent passer. Le joueur visé est prévenu, avec le temps qu'il lui reste. Si la proie rentre à sa cité, entre en garnison ou passe sous la brume, l'armée s'arrête là où elle est.
+- **[Proposition]** La bataille commence quand elles se touchent, et se déroule **à la même heure chez les deux joueurs**, une manche toutes les 3 secondes. Chacun peut **battre en retraite** : son armée part à la fin de la manche.
+- **[Proposition]** Le **butin** : le vainqueur prend ce que l'armée battue transportait (autant que portent ses survivants), plus de l'expérience pour son héros. Qui tombe, fuit ou bat en retraite laisse son chargement. Victorieuse, une armée reprend l'ordre et le plan qu'elle avait.
+- **[Proposition]** Une armée **en marche sur une cité ou un poste**, ou **en garnison**, ne peut pas être rattrapée. Une armée déjà au combat (contre des monstres ou un joueur) finit d'abord ; la poursuivante attend à côté.
+- **[Proposition]** Ces batailles sont des **face-à-face** : ni les alliés ni les bandes ne s'y joignent.
+- **[À trancher]** Faut-il pouvoir venir aider un allié dans une bataille en cours ? Et pouvoir intercepter une armée en marche sur une cité ?
 
 ### Les garnisons, et les attaques des tours, des forts et des lieux saints
 
@@ -576,7 +589,7 @@ Puis, à la demande du propriétaire (le 1er janvier 2027), un **monde commun**,
 2. Le cœur du serveur : il bat chaque seconde, et prévient les joueurs connectés. *Fait*.
 3. Des gisements communs à tous les joueurs. *Fait* (le 1er janvier 2027) : le premier arrivé récolte, les autres voient qu'il est pris ; des places plus serrées, des gisements plus gros, qui reviennent à leur place ; les parties en cours converties.
 4. Des monstres communs. *Fait* (le 1er janvier 2027) : leur force suit l'endroit ; les bandes, les camps et les grands campements sont les mêmes pour tous, et se combattent à plusieurs joueurs.
-5. Les combats entre armées en pleine carte. Décidé (le 1er janvier 2027) : on peut attaquer une armée partout, si les deux cités ont le Château 10 et ne sont pas de la même guilde. À confirmer : le butin, et ce qui arrive aux armées d'un joueur absent.
+5. Les combats entre armées en pleine carte. *Fait* (règles détaillées avec les attaques entre joueurs). À confirmer après essai : le butin.
 6. La mise en ligne chez un hébergeur.
 
 La suite, choisie par le propriétaire le 2 décembre 2026 parmi de nouvelles suggestions (voir `pistes.md`), dans l'ordre :

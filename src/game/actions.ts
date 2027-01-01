@@ -138,8 +138,15 @@ export type PostRequest = { structure: number } | { place: PlaceId }
 /** L'armée d'une attaque ou d'une garnison : une nouvelle, qui sort de la cité, ou une armée déjà dehors. */
 export type ArmyRequest = { troops: Army; hero: HeroId | null; dragon: boolean } | { army: number }
 
-/** Une attaque : sur la cité d'un autre joueur (`target`, son compte), ou sur le poste d'une autre guilde (`post`). */
-export type WarRequest = ({ target: number } | { post: PostRequest }) & ArmyRequest
+/**
+ * Une attaque : sur la cité d'un autre joueur (`target`, son compte), sur le poste d'une autre guilde (`post`), ou sur
+ * l'armée d'un autre joueur (`prey` : son compte, et son numéro chez lui).
+ */
+export type WarRequest = ({ target: number } | { post: PostRequest } | { prey: PreyRequest }) & ArmyRequest
+export interface PreyRequest {
+  account: number
+  army: number
+}
 
 /** Une garnison : le poste de sa guilde, et l'armée qui va le tenir. */
 export type GarrisonRequest = { post: PostRequest } & ArmyRequest
@@ -355,9 +362,15 @@ export function parseAction(input: unknown): Action | null {
 /** Une attaque envoyée au serveur, si elle est bien formée (sinon null) : les règles vérifient ensuite qu'elle est possible. */
 export function parseWar(input: unknown): WarRequest | null {
   if (!isRecord(input)) return null
-  const { target, post, ...rest } = input
+  const { target, post, prey, ...rest } = input
   const army = parseArmyRequest(rest)
   if (!army) return null
+  if (prey !== undefined) {
+    if (target !== undefined || post !== undefined || !isRecord(prey) || Object.keys(prey).length !== 2) return null
+    return isCount(prey.account) && prey.account > 0 && isCount(prey.army)
+      ? { prey: { account: prey.account, army: prey.army }, ...army }
+      : null
+  }
   if (target !== undefined && post === undefined) return isCount(target) && target > 0 ? { target, ...army } : null
   const parsed = post !== undefined && target === undefined ? parsePost(post) : null
   return parsed && { post: parsed, ...army }

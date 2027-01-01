@@ -3078,6 +3078,20 @@ export const WAR_RESPITE_SECONDS = 2 * 60 * 60
  */
 export const WAR_XP_DIVISOR = 4.4
 
+// --- Les batailles entre armées, en pleine carte (en ligne) ---
+// Une armée attaque celle d'un autre joueur partout, si les deux cités ont le Château WAR_CASTLE_LEVEL et ne sont pas de
+// la même guilde : elle la poursuit, et la bataille commence quand elle la touche.
+/** À cette distance, elle l'a rattrapée. */
+export const DUEL_REACH = 60
+/** L'écart entre les deux armées pendant la bataille. */
+export const DUEL_GAP = 46
+/** Sa proie s'écarte de plus que cela de l'endroit où elle comptait la rattraper : le serveur corrige son chemin. */
+export const HUNT_SLACK = 20
+/** Elle attend que sa proie ait fini le combat qu'elle livre : elle regarde de nouveau à ce rythme. */
+export const HUNT_WAIT_SECONDS = 3
+/** Une armée qui attend sans ordre rentre seule à la cité quand son joueur n'est pas passé depuis ce temps. */
+export const IDLE_RETURN_SECONDS = 30 * 60
+
 // --- Le brouillard de guerre et les éclaireurs ---
 // La grande carte est sous la brume, sauf là où la cité, ses armées et ses éclaireurs sont passés : une terre
 // explorée le reste. Sous la brume, on ne voit ni les lieux saints, ni les grands campements, ni les cités des autres,

@@ -206,6 +206,7 @@ export function armyStatusText(state: GameState, army: FieldArmy): string {
   // En marche sur la cité d'un autre joueur (ou un poste), puis aux portes, le temps que la bataille se joue.
   if (army.war) {
     const goal = warGoalText(army.war)
+    if (army.war.prey) return `${state.updatedAt < army.war.arriveAt ? 'Poursuit' : 'A rejoint'} ${goal}`
     return state.updatedAt < army.war.arriveAt ? `Marche sur ${goal}` : `À l’assaut : ${goal}`
   }
   // En garnison à un poste de sa guilde, ou en chemin.
@@ -222,6 +223,7 @@ export function armyStatusText(state: GameState, army: FieldArmy): string {
     case 'idle':
       return 'Attend tes ordres'
     case 'fighting': {
+      if (army.duel) return `Au combat contre : ${playerName(army.duel.foe)}`
       const foe = armyFoeName(state, army.id)
       return foe ? `Au combat contre : ${foe}` : 'Au combat, attend une place'
     }

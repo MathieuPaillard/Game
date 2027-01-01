@@ -180,8 +180,53 @@ export interface WarMarch extends Journey {
   post: GuildPost | null
   /** La place de la cité ou du poste. Son chemin (`route`) y mène, montagnes contournées. */
   place: Point
+  /**
+   * Elle poursuit une armée du joueur visé, et non sa cité : le numéro de cette armée dans la partie de son joueur, et
+   * l'allure de la poursuite. `place` est alors l'endroit où elle compte la rattraper : le serveur change son chemin
+   * quand sa proie change le sien, et, une fois au contact, la marche devient une rencontre (`Duel`).
+   */
+  prey?: Prey
   /** L'issue de la bataille, une fois que le serveur l'a jouée ; null avant. */
   result: WarResult | null
+}
+
+export interface Prey {
+  army: number
+  /** En unités de carte par seconde. */
+  speed: number
+}
+
+/**
+ * Une rencontre : ton armée et celle d'un autre joueur se battent en pleine carte. Le serveur joue toute la bataille
+ * quand elles se touchent, et l'écrit dans les deux parties ; elle se déroule ensuite à la même heure chez les deux, une
+ * manche toutes les BATTLE_ROUND_SECONDS. Chacun peut battre en retraite avant la fin : la bataille s'arrête alors à la
+ * manche en cours.
+ */
+export interface Duel {
+  /** Le numéro de l'attaque, le même dans les deux parties. */
+  id: number
+  foe: WarPlayer
+  foeArmy: number
+  /** C'est ton armée qui attaquait. */
+  attacking: boolean
+  /** Commencée : avant `startAt`, l'armée vit encore sa vie (une partie enregistrée peut être en retard sur la rencontre). */
+  started: boolean
+  startAt: number
+  endAt: number
+  /** Où se tiennent ton armée et l'autre. */
+  place: Point
+  foePlace: Point
+  /** L'issue pour ton armée, telle qu'elle sera à la fin, avec ce qu'elle prendra à l'autre. */
+  result: ArmyResult
+  foes: WarReport
+  loot: Partial<Resources>
+  /** Les troupes debout après chaque manche, des deux côtés. */
+  ours: Partial<Army>[]
+  theirs: Partial<Army>[]
+  /** L'un des deux a battu en retraite : plus personne ne peut changer la fin. */
+  cut: boolean
+  /** Ton armée bat en retraite : où elle ira ensuite. */
+  then: Target | null
 }
 
 /**
@@ -265,7 +310,9 @@ export interface IncomingAttack {
   route: Point[]
   departAt: number
   arriveAt: number
-  /** L'issue de la bataille, une fois que le serveur l'a jouée ; null avant. */
+  /** Celle de tes armées qu'elle poursuit ; absent : elle marche sur la cité. */
+  army?: number
+  /** L'issue de la bataille, une fois que le serveur l'a jouée ; null avant (et toujours pour une poursuite : voir Duel). */
   result: DefenseResult | null
 }
 
@@ -605,6 +652,8 @@ export interface FieldArmy {
   war: WarMarch | null
   /** La garnison qu'elle tient à un poste de sa guilde (ou vers laquelle elle marche), ou null. Sa place se lit de même. */
   post: Posting | null
+  /** La bataille contre l'armée d'un autre joueur, en pleine carte, ou null. Commencée, elle sort l'armée du monde : les bandes la laissent. */
+  duel: Duel | null
   /** Le dernier gisement qu'un autre joueur a pris avant elle, jusqu'à son prochain ordre ; sinon null. */
   outrun: Outrun | null
 }
@@ -915,6 +964,10 @@ export interface BattleReport {
   war?: WarReport
   /** La garnison d'une de tes armées attaquée : le poste qu'elle gardait. */
   post?: GuildPost
+  /** Une bataille en pleine carte contre l'armée de `foe` : la tienne l'attaquait, ou se défendait (absent : une cité, un poste). */
+  field?: 'attack' | 'defense'
+  /** Elle a battu en retraite sur ton ordre (et non en fuite, `routed`). */
+  withdrawn?: true
   /** Ton armée l'a emporté sur un poste : ce qu'il est devenu. */
   fate?: PostFate
 }
@@ -998,6 +1051,11 @@ export interface GameState {
   spotted: SpyNotice[]
   /** Les armées d'autres joueurs en marche sur la cité (le serveur les y inscrit), de la plus proche à la plus lointaine. */
   incoming: IncomingAttack[]
+  /**
+   * La dernière visite du joueur (en ligne ; null sans compte). Passé IDLE_RETURN_SECONDS sans lui, une armée qui attend
+   * sans ordre rentre seule à la cité : en pleine carte, d'autres joueurs peuvent l'attaquer.
+   */
+  seenAt: number | null
   /** Pillée par un autre joueur, la cité est à l'abri des attaques jusqu'à cette heure (0 : elle ne l'est pas). */
   shieldUntil: number
   /** Les batailles en cours. */

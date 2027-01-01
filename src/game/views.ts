@@ -120,6 +120,7 @@ export interface ForeignArmy extends ArmySighting {
   /** Son joueur et son numéro chez lui : « 12-3 ». */
   key: string
   account: number
+  army: number
   name: string
   guild: GuildBadge | null
 }

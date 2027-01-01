@@ -41,21 +41,24 @@ export function armyTraces(state: GameState): ArmyTrace[] {
   return state.armies.flatMap((army) => traceOf(state, army) ?? [])
 }
 
-function traceOf(state: GameState, army: FieldArmy): ArmyTrace | null {
+/** La trace d'une armée dehors, ou null. */
+export function traceOf(state: GameState, army: FieldArmy): ArmyTrace | null {
   const now = state.updatedAt
   const base = { army: army.id, troops: armySize(army.troops), againstPlayer: null, againstGuild: null }
   const journey = army.war ?? army.post
   if (journey) {
     // Son heure d'arrivée est sûre ; après, l'issue de la bataille (ou son poste) dira où elle est.
     if (journey.arriveAt <= now) return null
+    // À la poursuite d'une autre armée, elle se battra au bout (ou attendra) ; et on peut l'attaquer, elle se montre donc à tous.
+    const hunting = army.war?.prey !== undefined
     return {
       ...base,
       route: journey.route,
       departAt: journey.departAt,
       arriveAt: journey.arriveAt,
-      halt: 'gone',
-      until: journey.arriveAt,
-      againstPlayer: army.war?.target?.account ?? null,
+      halt: hunting ? 'fighting' : 'gone',
+      until: hunting ? journey.arriveAt + TRACE_SECONDS * SECOND : journey.arriveAt,
+      againstPlayer: hunting ? null : (army.war?.target?.account ?? null),
       againstGuild: army.war?.post?.guild.id ?? null,
     }
   }

@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
-import { FORT_HITS, FORT_HIT_GAP_SECONDS, GARRISON_MAX_ARMIES, WAR_CASTLE_LEVEL, type Army, type Point } from '../src/game/config.ts'
+import {
+  FORT_HITS,
+  FORT_HIT_GAP_SECONDS,
+  IDLE_RETURN_SECONDS,
+  GARRISON_MAX_ARMIES,
+  WAR_CASTLE_LEVEL,
+  type Army,
+  type Point,
+} from '../src/game/config.ts'
 import { GEOGRAPHY } from '../src/game/geography.ts'
 import { getPlace } from '../src/game/holy.ts'
 import { advance, armySize, type GameState } from '../src/game/rules.ts'
@@ -209,7 +217,11 @@ describe('les garnisons', () => {
           await server.call('GET', '/api/game', { token: tokens.Arthur })
           expect(server.store.guilds.findStructure(fort)).toMatchObject({ hits: 1 })
         }
-        server.wait(FORT_HIT_GAP_SECONDS * 1000)
+        // (Il repasse entre-temps : sinon, son armée qui attend rentrerait d'elle-même.)
+        for (let waited = 0; waited < FORT_HIT_GAP_SECONDS; waited += IDLE_RETURN_SECONDS / 2) {
+          server.wait((IDLE_RETURN_SECONDS / 2) * 1000)
+          await server.call('GET', '/api/game', { token: tokens.Arthur })
+        }
       }
     }
     expect(server.store.guilds.structuresOf(guild)).toEqual([])

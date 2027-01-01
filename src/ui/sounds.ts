@@ -2,8 +2,9 @@
 // sans navigateur. Jouer les sons, c'est l'affaire d'audio.ts.
 
 import type { MonsterId } from '../game/config'
-import type { GameState } from '../game/rules'
-import { strikerFamily } from './melee'
+import { duelOf, type GameState } from '../game/rules'
+import { duelView } from './duels'
+import { strikerFamily, strikerFamilyOf } from './melee'
 
 /** Les effets sonores ; chacun a son fichier dans sons/. */
 export type SoundId =
@@ -50,17 +51,30 @@ function playedBattles(before: GameState, state: GameState, all: boolean) {
     .filter((battle) => all || battle.allies.some((ally) => ally.army === null))
 }
 
+/** Les rencontres avec l'armée d'un autre joueur qui viennent de jouer une manche (seulement sur la grande carte). */
+function playedDuels(before: GameState, state: GameState, all: boolean) {
+  if (!all || caughtUp(before, state)) return []
+  return state.armies.flatMap((army) => {
+    const view = duelView(army, state.updatedAt)
+    const was = before.armies.find((other) => other.id === army.id)
+    const round = (was && duelView(was, before.updatedAt)?.round) ?? 0
+    return view?.last && view.round > round ? [{ last: view.last, family: strikerFamilyOf(view.ours.left) }] : []
+  })
+}
+
 /**
  * Le son de la dernière manche jouée, parmi les batailles qu'on voit (`all` : la grande carte). Le souffle du dragon passe
  * avant les soins, et les soins avant les coups.
  */
 export function battleSound(before: GameState, state: GameState, all: boolean): SoundId | null {
   const fighters = playedBattles(before, state, all).flatMap((battle) => battle.allies)
-  if (fighters.length === 0) return null
-  const last = fighters.map((ally) => ally.rounds[ally.rounds.length - 1])
+  const duels = playedDuels(before, state, all)
+  if (fighters.length + duels.length === 0) return null
+  const last = [...fighters.map((ally) => ally.rounds[ally.rounds.length - 1]), ...duels.map((duel) => duel.last)]
   if (last.some((round) => round?.breath)) return 'feu'
   if (last.some((round) => round?.raised && Object.values(round.raised).some((count) => count > 0))) return 'soins'
-  return fighters.some((ally) => strikerFamily(ally) === 'archer') ? 'fleches' : 'epees'
+  const families = [...fighters.map(strikerFamily), ...duels.map((duel) => duel.family)]
+  return families.includes('archer') ? 'fleches' : 'epees'
 }
 
 // --- Les cris ---
@@ -127,6 +141,10 @@ export function battleVoices(before: GameState, state: GameState, all: boolean):
       if (ally.dragon && ally.dragon.health > 0) voices.add('geants')
     }
   }
+  for (const { last } of playedDuels(before, state, all)) {
+    voices.add('soldats')
+    if (Object.keys(last.lost).length > 0) voices.add('tombes')
+  }
   return [...voices]
 }
 
@@ -141,7 +159,7 @@ const LINGER_MS = 8_000
  */
 export function fightMusic(state: GameState, seenAt: number, now: number): boolean {
   if (state.battles.some((battle) => battle.allies.some((ally) => ally.army === null))) return true
-  return state.battles.length > 0 && now - seenAt < LINGER_MS
+  return (state.battles.length > 0 || state.armies.some((army) => duelOf(army) !== null)) && now - seenAt < LINGER_MS
 }
 
 /** Les deux musiques de paix : la harpe, qui ne joue que devant la cité, et la brume du matin. */

@@ -75,7 +75,7 @@ const GARRISON_OUTCOME_NAMES: Record<Outcome, string> = {
  */
 export function reportTitle(report: BattleReport): string {
   if (report.foe.type === 'trap') return 'Piège'
-  if (report.war?.missed) return report.foe.type === 'post' ? 'Poste disparu' : 'Cité introuvable'
+  if (report.war?.missed) return report.foe.type === 'post' ? 'Poste disparu' : report.field ? 'Armée échappée' : 'Cité introuvable'
   if (report.routed) return 'Déroute'
   if (report.siege && report.foe.type === 'player') return DEFENSE_OUTCOME_NAMES[report.outcome]
   if (report.post && report.foe.type === 'player') return GARRISON_OUTCOME_NAMES[report.outcome]
@@ -132,6 +132,22 @@ export interface BattleStory {
   advantages: string
   rounds: { title: string; text: string }[]
   ending: string
+}
+
+/** La fin d'une rencontre en pleine carte avec l'armée d'un autre joueur. */
+function fieldEnding(report: BattleReport, name: string, length: string): string {
+  if (report.war?.missed) return `L’armée ${of(name)} a échappé à la tienne, qui s’est arrêtée là où elle était.`
+  const fled = report.rounds.some((round) => round.fled)
+  const fallen = report.war ? UNIT_IDS.every((id) => report.war!.lost[id] >= report.war!.troops[id]) : false
+  const endings: Record<Outcome, string> = {
+    victory: `Victoire en ${length} : l’armée ${of(name)} ${fallen ? 'est tombée' : fled ? 'a fui' : 'a battu en retraite'}.`,
+    defeat: `Défaite en ${length} : ton armée est tombée face à celle ${of(name)}.`,
+    retreat: report.withdrawn
+      ? `Retraite après ${length} : ton armée laisse son chargement à celle ${of(name)}.`
+      : `Déroute après ${length} : à bout de moral, ton armée fuit vers la cité et laisse son chargement.`,
+    draw: `Après ${length}, aucun camp ne l’emporte : chacun repart de son côté.`,
+  }
+  return endings[report.outcome]
 }
 
 /** La fin d'une bataille contre un autre joueur, vue de ton armée qui l'attaquait ou de ta cité qu'il attaquait. */
@@ -388,7 +404,7 @@ export function describeBattle(report: BattleReport): BattleStory {
         ? `Les ${round.attackers} armées de la garnison infligent`
         : 'La garnison inflige'
       : opponent
-        ? siege || report.post
+        ? siege || report.post || report.field
           ? `L’armée ${of(opponent.name)} inflige`
           : `La cité ${of(opponent.name)} inflige`
         : `${round.attackers ? `Les ${round.attackers} troupes de monstres qui la frappent` : 'Les monstres'} infligent`
@@ -431,6 +447,7 @@ export function describeBattle(report: BattleReport): BattleStory {
   const count = report.rounds.length
   const length = plural(count, 'manche')
   if (garrison || (opponent && report.post)) return { advantages, rounds, ending: postEnding(report, opponent?.name ?? '', count, length) }
+  if (opponent && report.field) return { advantages, rounds, ending: fieldEnding(report, opponent.name, length) }
   if (opponent) return { advantages, rounds, ending: warEnding(report, opponent.name, count, length) }
   const endings: Record<Outcome, string> = siege
     ? {
