@@ -10,6 +10,9 @@ import type { ForeignArmy } from './api'
 import ArmySender from './ArmySender.vue'
 import MarchingArmies from './MarchingArmies.vue'
 import { doing, doingIcon, doingText, foreignPosition, sizeName } from './foreignArmies'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 const props = defineProps<{
   state: GameState
@@ -39,7 +42,7 @@ const sheltered = computed(() => {
     return `Son joueur est encore à l’abri des attaques : son Château n’a pas atteint le niveau ${WAR_CASTLE_LEVEL}.`
   }
   if (props.state.levels.castle < WAR_CASTLE_LEVEL) {
-    return `Il te faut le Château niveau ${WAR_CASTLE_LEVEL} pour attaquer un autre joueur : d’ici là, on ne t’attaque pas non plus.`
+    return `${say('Il te faut le Château')} niveau ${WAR_CASTLE_LEVEL} pour attaquer un autre joueur : d’ici là, on ne t’attaque pas non plus.`
   }
   return null
 })

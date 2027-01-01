@@ -21,6 +21,9 @@ import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration, formatRate } from './format'
 import { fightingMana, restingMana, tired } from './mana'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // La garnison : les troupes au repos dans la cité. On y voit ce qu'elles mangent, et on peut en renvoyer.
 const props = defineProps<{ state: GameState; now: number }>()
@@ -77,8 +80,8 @@ function confirmDismiss() {
       du siège.
     </p>
     <p class="muted">
-      Les troupes au repos dans la cité. Elles la défendent contre les raids, avec les gardes des Remparts. Pour les envoyer en campagne,
-      touche une cible aux alentours.
+      Les troupes au repos dans la cité. Elles la défendent contre les raids, avec {{ say('les gardes des Remparts') }}. Pour les envoyer en
+      campagne, touche une cible aux alentours.
     </p>
 
     <ul v-if="home.length" class="troops" aria-label="Troupes dans la cité">
@@ -94,7 +97,7 @@ function confirmDismiss() {
       <ManaList :casters="resting" />
     </template>
     <p v-if="wounded">
-      <span aria-hidden="true">🩹</span> {{ plural(wounded, 'blessé') }} à l’Hôpital.
+      <span aria-hidden="true">🩹</span> {{ plural(wounded, 'blessé') }} {{ say('à l’Hôpital') }}.
       <button class="btn-quiet" type="button" @click="emit('openHospital')">Les soigner</button>
     </p>
 
@@ -112,7 +115,7 @@ function confirmDismiss() {
         <strong>Famine.</strong> Tes réserves de nourriture sont vides ({{ formatRate(foodRate) }}) : tes troupes ont faim et perdent
         {{ malusPercent }} % de leur attaque.
       </template>
-      Améliore ta Ferme, ou renvoie des troupes.
+      {{ say('Améliore ta Ferme') }}, ou renvoie des troupes.
     </p>
 
     <div class="plaque-foot">
@@ -124,7 +127,7 @@ function confirmDismiss() {
           </label>
           <CountPicker :id="`dismiss-${id}`" v-model="toDismiss[id]" :max="state.troops[id]" :label="`${getUnit(id).name} à renvoyer`" />
         </div>
-        <p v-if="!dismissCheck.ok" class="reason">{{ dismissCheck.reason }}</p>
+        <p v-if="!dismissCheck.ok" class="reason">{{ say(dismissCheck.reason) }}</p>
         <div class="actions">
           <button class="btn btn-danger" type="submit" :disabled="!dismissCheck.ok">Renvoyer</button>
           <button class="btn-quiet" type="button" @click="dismissing = false">Annuler</button>

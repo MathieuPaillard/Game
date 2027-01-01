@@ -19,6 +19,9 @@ import {
 } from '../game/rules'
 import { formatAmount, formatDuration } from './format'
 import CostList from './CostList.vue'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // Ce qu'un bâtiment fait et ce que son amélioration apporte ; son coût et son bouton dans la barre d'action, collée en
 // bas du panneau. Son nom et son niveau sont dans l'en-tête du panneau.
@@ -74,7 +77,7 @@ const palier = computed(() => {
 
 <template>
   <article class="plaque" :class="{ empty: level === 0, working: works }">
-    <p class="muted">{{ building.description }}</p>
+    <p class="muted">{{ say(building.description) }}</p>
     <p v-if="level === 0" class="plaque-level">Pas encore construit</p>
 
     <p v-if="building.produces" class="plaque-output">
@@ -82,9 +85,9 @@ const palier = computed(() => {
       <span v-if="!maxed" class="muted">→ {{ formatAmount(outputNext) }}/h au niveau {{ target }}</span>
     </p>
     <p v-if="palier" class="palier">
-      <span aria-hidden="true">🎖️</span> Palier : pour dépasser le niveau {{ palier.level }}, le Château attend la grande recherche «
-      {{ palier.tech.name }} », à l’Académie niveau {{ palier.level }}, avec la Caserne et la Forge au même niveau. Elle ouvre le rang
-      {{ rankNumeral(palier.rank) }} de tes troupes.
+      <span aria-hidden="true">🎖️</span> Palier : pour dépasser le niveau {{ palier.level }}, {{ say('le Château') }} attend la grande
+      recherche « {{ palier.tech.name }} », {{ say('à l’Académie') }} niveau {{ palier.level }}, {{ say('avec la Caserne et la Forge') }} au
+      même niveau. Elle ouvre le rang {{ rankNumeral(palier.rank) }} de tes troupes.
     </p>
     <template v-if="building.id === 'guildHall'">
       <p class="plaque-output">
@@ -106,7 +109,7 @@ const palier = computed(() => {
         Chantiers en cours :
         <strong>{{ state.constructions.length }} / {{ maxConstructions(state) }}</strong
         ><template v-if="maxConstructions(state) === 1">
-          · un second chantier s’ouvrira au Château niveau {{ SECOND_CONSTRUCTION_CASTLE_LEVEL }}</template
+          · un second chantier s’ouvrira {{ say('au Château') }} niveau {{ SECOND_CONSTRUCTION_CASTLE_LEVEL }}</template
         >.
       </p>
       <p class="muted">{{ race.name }} : {{ race.bonuses.join(' · ') }}</p>
@@ -124,7 +127,7 @@ const palier = computed(() => {
       <template v-else>
         <div class="action-info">
           <CostList :cost="cost" :reserves="state.resources" :duration="duration" />
-          <p v-if="reason" class="reason">{{ reason }}</p>
+          <p v-if="reason" class="reason">{{ say(reason) }}</p>
         </div>
         <button class="btn" type="button" :disabled="!check.ok" @click="emit('upgrade')">
           {{ level === 0 ? 'Construire' : `Améliorer au niveau ${target}` }}

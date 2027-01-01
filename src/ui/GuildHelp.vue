@@ -7,6 +7,9 @@ import { plural } from '../game/words'
 import { guildServer, type GuildPage } from './api'
 import { formatDuration } from './format'
 import { useGuild, workName } from './guild'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 type InGuild = Extract<GuildPage, { guild: object }>
 
@@ -25,7 +28,7 @@ const works = computed(() => {
     list.push({
       key: `construction-${c.building}`,
       work: { kind: 'construction', building: c.building },
-      label: `🏗️ ${getBuilding(c.building).name}, niveau ${c.targetLevel}`,
+      label: `🏗️ ${say(getBuilding(c.building).name)}, niveau ${c.targetLevel}`,
       startedAt: c.startedAt,
       endsAt: c.endsAt,
     })

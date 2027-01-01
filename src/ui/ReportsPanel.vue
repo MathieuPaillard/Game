@@ -9,6 +9,9 @@ import { playersText } from './world'
 import { heroWords } from './stats'
 import ItemLine from './ItemLine.vue'
 import ScoutReports from './ScoutReports.vue'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // Les derniers rapports de bataille, du plus récent au plus ancien, avec le journal de chaque combat.
 // Un siège se raconte du point de vue de la cité : ses défenseurs, ses gardes, ses blessés soignés. Un second onglet
@@ -63,7 +66,7 @@ function fallen(report: BattleReport): Army {
 /** Qui défendait la cité : « 🛡️ Guerriers 30 + 🧱 16 gardes des Remparts ». */
 function defendersText(report: BattleReport): string {
   const troops = formatArmy(report.sent)
-  const guards = report.siege?.guards ? `🧱 ${report.siege.guards} gardes des Remparts` : ''
+  const guards = report.siege?.guards ? `🧱 ${report.siege.guards} ${say('gardes des Remparts')}` : ''
   return [troops, guards].filter(Boolean).join(' + ') || 'personne'
 }
 
@@ -81,7 +84,7 @@ function opponentText(report: BattleReport): string {
       )
       .join(' ; ')
   }
-  const guards = war.guards ? `🧱 ${war.guards} gardes des Remparts` : ''
+  const guards = war.guards ? `🧱 ${war.guards} ${say('gardes des Remparts')}` : ''
   const hero = war.hero ? `${getHeroDef(war.hero).icon} ${getHeroDef(war.hero).name}` : ''
   const dragon = war.dragon ? '🐉 son dragon' : ''
   return [formatArmy(war.troops), guards, hero, dragon].filter(Boolean).join(' + ') || 'personne'
@@ -106,7 +109,7 @@ function fateText(report: BattleReport): string {
 function opponentLosses(report: BattleReport): string {
   const war = report.war
   if (!war) return ''
-  const guards = war.guardsLost ? `🧱 ${war.guardsLost} gardes des Remparts` : ''
+  const guards = war.guardsLost ? `🧱 ${war.guardsLost} ${say('gardes des Remparts')}` : ''
   return [formatArmy(war.lost), guards].filter(Boolean).join(' + ') || 'aucune'
 }
 </script>
@@ -140,7 +143,9 @@ function opponentLosses(report: BattleReport): string {
             <p>Ton armée est tombée dans un piège caché du grand campement. Il est désarmé jusqu’au repeuplement.</p>
             <p>Troupes : {{ formatArmy(report.sent) }}</p>
             <p>Pertes : {{ formatArmy(report.lost) || 'aucune' }}</p>
-            <p v-if="armySize(report.wounded)" class="muted">🩹 Dont blessés, partis à l’Hôpital : {{ formatArmy(report.wounded) }}</p>
+            <p v-if="armySize(report.wounded)" class="muted">
+              🩹 Dont blessés, {{ say('partis à l’Hôpital') }} : {{ formatArmy(report.wounded) }}
+            </p>
             <p v-if="armySize(report.lost) >= armySize(report.sent)" class="lost">Toute l’armée est tombée.</p>
             <p v-if="report.dragon?.wounded" class="lost">🐉 Resté seul, le dragon regagne son aire pour s’y reposer.</p>
           </template>
@@ -173,7 +178,7 @@ function opponentLosses(report: BattleReport): string {
               </template>
             </p>
             <p v-else-if="report.siege && report.rounds.length === 0" class="muted">
-              Personne ne défendait la cité : ni troupes, ni gardes sur les Remparts.
+              Personne ne défendait la cité : ni troupes, ni {{ say('gardes sur les Remparts') }}.
             </p>
             <p v-else-if="report.field" class="muted">
               {{ report.field === 'attack' ? 'Ton armée a rattrapé la sienne' : 'Son armée a attaqué la tienne' }} en pleine carte :
@@ -198,7 +203,9 @@ function opponentLosses(report: BattleReport): string {
                 </span>
               </p>
               <p v-else>Pertes : {{ formatArmy(report.lost) || 'aucune' }}</p>
-              <p v-if="armySize(report.wounded)" class="muted">🩹 Dont blessés, partis à l’Hôpital : {{ formatArmy(report.wounded) }}</p>
+              <p v-if="armySize(report.wounded)" class="muted">
+                🩹 Dont blessés, {{ say('partis à l’Hôpital') }} : {{ formatArmy(report.wounded) }}
+              </p>
               <p v-if="report.siege.guardsLost">
                 Gardes tombés : {{ report.siege.guardsLost }}
                 <span class="muted">· d’autres les remplacent pour le prochain siège</span>
@@ -207,7 +214,9 @@ function opponentLosses(report: BattleReport): string {
             <template v-else>
               <p>Envoyés : {{ formatArmy(report.sent) }}</p>
               <p>Pertes : {{ formatArmy(report.lost) || 'aucune' }}</p>
-              <p v-if="armySize(report.wounded)" class="muted">🩹 Dont blessés, partis à l’Hôpital : {{ formatArmy(report.wounded) }}</p>
+              <p v-if="armySize(report.wounded)" class="muted">
+                🩹 Dont blessés, {{ say('partis à l’Hôpital') }} : {{ formatArmy(report.wounded) }}
+              </p>
             </template>
             <template v-if="report.war">
               <template v-if="!report.war.missed && (report.foe.type !== 'post' || report.rounds.length > 0)">

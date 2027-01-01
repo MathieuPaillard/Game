@@ -7,6 +7,9 @@ import { checkSpy, type GameState, type ScoutTarget } from '../game/rules'
 import type { Point } from '../game/config'
 import { formatAgo, formatDuration } from './format'
 import { lastSpyReport, spyLines } from './scouting'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 const props = defineProps<{
   state: GameState
@@ -39,7 +42,7 @@ const coming = computed(() =>
     </template>
     <p v-else class="muted">Aucun de tes éclaireurs n’est encore venu voir ce qui l’attend.</p>
     <p v-for="(left, i) in coming" :key="i" class="coming" role="status">🔭 Ton éclaireur y arrive dans {{ formatDuration(left) }}.</p>
-    <p v-if="!check.ok" class="muted">{{ check.reason }}.</p>
+    <p v-if="!check.ok" class="muted">{{ say(check.reason) }}.</p>
     <button class="btn spy-button" type="button" :disabled="!check.ok" @click="emit('spy')">🔍 Envoyer un éclaireur l’espionner</button>
   </section>
 </template>

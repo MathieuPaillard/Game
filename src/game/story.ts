@@ -171,7 +171,7 @@ export const TALES: Record<string, Tale> = {
   },
   castle5: {
     speaker: 'ombeline',
-    text: 'La cité déborde de ses murs. Un Château plus grand, et nous pourrons mener deux chantiers à la fois.',
+    text: 'La cité déborde de ses murs. Agrandissons le Château, et nous pourrons mener deux chantiers à la fois.',
   },
   victories: {
     speaker: 'corbin',
@@ -221,7 +221,7 @@ export const TALES: Record<string, Tale> = {
   },
   castle7: {
     speaker: 'ombeline',
-    text: 'Les marchands des autres cités viennent désormais jusqu’ici. Un Château plus haut, pour qu’on le voie de loin.',
+    text: 'Les marchands des autres cités viennent désormais jusqu’ici. Montons encore le Château, qu’on nous voie de loin.',
   },
   forge: {
     speaker: 'corbin',

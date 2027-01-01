@@ -6,6 +6,7 @@
 // Comme news.ts, c'est une fonction pure de deux états de la partie, qu'on teste sans navigateur.
 
 import { currentQuest, getHeroDef, type BattleReport, type GameState } from '../game/rules'
+import { inWordsOf } from '../game/peoples'
 import { chapterOf } from '../game/story'
 import { foeName } from './battleLog'
 
@@ -64,7 +65,7 @@ export function momentsBetween(before: GameState, state: GameState): Moment[] {
       key: `castle-${state.levels.castle}`,
       icon: '🏰',
       title: `Niveau ${state.levels.castle} !`,
-      subtitle: 'Le Château grandit',
+      subtitle: inWordsOf(state.race, 'Le Château grandit'),
       tone: 'gold',
     })
   // Un héros grandit (le premier qui l'a fait, s'ils sont plusieurs).

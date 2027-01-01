@@ -3,6 +3,9 @@ import { computed, ref, useSlots } from 'vue'
 import type { BuildingDef } from '../game/config'
 import { checkUpgrade, maxLevelOf, type GameState } from '../game/rules'
 import BuildingCard from './BuildingCard.vue'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // Le panneau d'un bâtiment : sa fonction d'abord (entraîner, rechercher, lancer un sort…), puis son amélioration,
 // dans deux onglets. Le coût et le bouton de l'action principale restent collés en bas du panneau.
@@ -30,7 +33,7 @@ const canUpgrade = computed(() => checkUpgrade(props.state, props.building.id).o
 
 <template>
   <div class="building-panel">
-    <div v-if="hasTask" class="tabs" role="tablist" :aria-label="building.name">
+    <div v-if="hasTask" class="tabs" role="tablist" :aria-label="say(building.name)">
       <button
         id="tab-task"
         type="button"

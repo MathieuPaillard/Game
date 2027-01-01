@@ -257,7 +257,7 @@ describe('les armées pendant l’absence', () => {
     const beds = hospitalBeds(hospital)
     expect(events(hospital, { wounded: armyOf({ warrior: beds }) })).toEqual([
       `${beds} blessés attendent à l’Hôpital : soigne-les pour qu’ils reprennent du service.`,
-      'L’Hôpital est plein : les prochains blessés mourront.',
+      'Plus un lit de libre à l’Hôpital : les prochains blessés mourront.',
     ])
   })
 

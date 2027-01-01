@@ -96,6 +96,8 @@ import { movable } from '../game/layout'
 import type { Arranging, CitySelection, Panel } from './screen'
 import { allyRaids, incomingRaids, type Selection } from './world'
 import { of, playerName, plural } from '../game/words'
+import { inWordsOf } from '../game/peoples'
+import { speakAs } from './speech'
 
 // L'écran de jeu, pensé pour le mode paysage : la carte (la cité, ou ses alentours) remplit l'écran.
 // Par-dessus : les ressources en haut, des boutons aux coins, et ce qui est en cours sur les côtés.
@@ -119,6 +121,9 @@ const props = defineProps<{
   /** Les armées des autres joueurs qu'on voit passer (en ligne). */
   foreignArmies: ForeignArmy[]
 }>()
+// Les panneaux parlent comme le peuple du joueur : « Fosse de guerre » pour la Caserne des orcs.
+speakAs(() => props.state.race)
+const say = (text: string) => inWordsOf(props.state.race, text)
 const emit = defineEmits<{
   upgrade: [building: BuildingId]
   arrange: [building: BuildingId, x: number, y: number]
@@ -263,7 +268,11 @@ const panelTitle = computed(() => {
   if (!id) return null
   const building = getBuilding(id)
   const level = props.state.levels[id]
-  return { title: `${building.icon} ${building.name}`, badge: level > 0 ? `niv. ${level}` : 'à construire' }
+  return {
+    title: `${building.icon} ${say(building.name)}`,
+    role: say(building.name) === building.name ? undefined : building.name,
+    badge: level > 0 ? `niv. ${level}` : 'à construire',
+  }
 })
 
 /** Ouvre un panneau, et montre la carte qui va avec. */
@@ -370,8 +379,14 @@ function resetAll() {
 const toast = ref<{ text: string; good: boolean } | null>(null)
 let toastTimer = 0
 /** `silent` : une nouvelle, bonne ou mauvaise, a déjà son propre son ; un refus, lui, sonne toujours. */
-function flash(text: string, good = false, silent = good) {
-  if (!silent) playSound('refus')
+/** Un message, dans les mots du peuple du joueur. */
+function flash(text: string, good = false) {
+  if (!good) playSound('refus')
+  announce(say(text), good)
+}
+
+/** Le même, tel quel et sans son : les nouvelles parlent déjà comme il faut, et d'autres choses que de ses bâtiments. */
+function announce(text: string, good: boolean) {
   toast.value = { text, good }
   window.clearTimeout(toastTimer)
   toastTimer = window.setTimeout(() => (toast.value = null), 4000)
@@ -756,7 +771,7 @@ watch(
   () => props.state,
   (state, before) => {
     if (!before || state === before) return
-    for (const news of newsBetween(before, state)) flash(news.text, news.good, true)
+    for (const news of newsBetween(before, state)) announce(news.text, news.good)
     // Un son au plus : ce qui vient d'arriver, sinon la manche des batailles qu'on a sous les yeux.
     // Quand les coups se taisent, une manche sur deux environ, ce sont les combattants qui crient.
     const event = eventSound(before, state)
@@ -922,7 +937,7 @@ onBeforeUnmount(() => {
               @click="onQuestChip"
             >
               <span aria-hidden="true">{{ quest.done ? '🎁' : '🎯' }}</span>
-              <span class="text">{{ quest.done ? 'Recevoir la récompense' : quest.def.action }}</span>
+              <span class="text">{{ quest.done ? 'Recevoir la récompense' : say(quest.def.action) }}</span>
               <span v-if="!quest.done" class="tag">{{ formatAmount(quest.current) }}/{{ formatAmount(quest.goal) }}</span>
             </button>
             <button v-if="raidAlert" type="button" class="hud-chip alert raid-alert" :aria-label="raidAlert.label" @click="onRaidAlert">
@@ -1002,7 +1017,7 @@ onBeforeUnmount(() => {
             </p>
             <div v-if="arranging" class="toast good plan-toast arrange-toast" role="status">
               <template v-if="arranging.build && arranging.building">
-                <span>{{ getBuilding(arranging.building).name }} : tire-le, ou touche sa place</span>
+                <span>{{ say(getBuilding(arranging.building).name) }} : tire-le, ou touche sa place</span>
                 <span class="arrange-buttons">
                   <button class="btn-quiet" type="button" @click="cancelBuild">Annuler</button>
                   <button class="btn btn-small" type="button" @click="buildHere">Construire ici</button>
@@ -1105,6 +1120,7 @@ onBeforeUnmount(() => {
         :label="PANEL_LABELS[panel.kind]"
         :title="panelTitle?.title"
         :badge="panelTitle?.badge"
+        :role="panelTitle?.role"
         @close="open(null)"
       >
         <!-- Un bâtiment : sa fonction d'abord, puis son amélioration, dans deux onglets -->

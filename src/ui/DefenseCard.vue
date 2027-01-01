@@ -20,6 +20,9 @@ import { playerName } from '../game/words'
 import { formatAmount, formatArmy, formatDuration, formatMonsters } from './format'
 import { onCity } from './duels'
 import { bandName, incomingRaids, monstersIcon } from './world'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // La défense de la cité, sous la fiche des Remparts : ses gardes, ce qui est à l'abri des pillards,
 // le prochain raid, et le siège quand il a lieu.
@@ -121,7 +124,8 @@ const aegis = computed(() => Math.round(spellBonus(props.state, 'siegeHealth') *
         siège ({{ WALL_GUARDS_PER_LEVEL }} de plus à chaque niveau).
       </li>
       <li v-else>
-        <span aria-hidden="true">🧱</span> Aucun garde : construis les Remparts, chaque niveau en ajoute {{ WALL_GUARDS_PER_LEVEL }}.
+        <span aria-hidden="true">🧱</span> Aucun garde : {{ say('construis les Remparts') }}, chaque niveau en ajoute
+        {{ WALL_GUARDS_PER_LEVEL }}.
       </li>
       <li v-if="healthBonus > 0">
         <span aria-hidden="true">❤️</span> Tes troupes ont <strong>+{{ healthBonus }} % de vie</strong> quand elles défendent la cité.
@@ -131,8 +135,8 @@ const aegis = computed(() => Math.round(spellBonus(props.state, 'siegeHealth') *
         portes.
       </li>
       <li>
-        <span aria-hidden="true">📦</span> L’Entrepôt met <strong>{{ formatAmount(safe) }}</strong> de chaque ressource à l’abri des
-        pillards.
+        <span aria-hidden="true">📦</span> {{ say('Dans l’Entrepôt') }}, <strong>{{ formatAmount(safe) }}</strong> de chaque ressource à
+        l’abri des pillards.
       </li>
     </ul>
 
@@ -169,17 +173,19 @@ const aegis = computed(() => Math.round(spellBonus(props.state, 'siegeHealth') *
       <span aria-hidden="true">🛡️</span> L’Égide des remparts veille : +{{ aegis }} % de vie pour les défenseurs pendant les sièges.
     </p>
     <p v-if="nextRaid !== null && !siege">Prochain raid : il partira dans {{ formatDuration(nextRaid) }}.</p>
-    <p v-else-if="nextRaid === null" class="muted">Les raids commenceront quand le Château atteindra le niveau {{ RAID_CASTLE_LEVEL }}.</p>
+    <p v-else-if="nextRaid === null" class="muted">
+      Les raids commenceront {{ say('quand le Château') }} atteindra le niveau {{ RAID_CASTLE_LEVEL }}.
+    </p>
 
     <p class="muted">
       Un raid marche droit sur la cité : arrête-le en chemin avec une armée, ou laisse tes troupes et les gardes le repousser aux portes.
       Repoussé, il laisse son butin dans tes réserves. Victorieux, il emporte
       {{ plunderPercent }} % de ce qui n’est pas à l’abri. {{ woundedPercent }} % des défenseurs qui tombent ne sont que blessés : ils vont
-      à l’Hôpital, s’il y reste des lits.
+      {{ say('à l’Hôpital') }}, s’il y reste des lits.
     </p>
     <p class="muted">
       <template v-if="sheltered">
-        Les autres joueurs ne peuvent pas attaquer ta cité avant le Château niveau {{ WAR_CASTLE_LEVEL }} (ni toi les leurs).
+        Les autres joueurs ne peuvent pas attaquer ta cité {{ say('avant le Château') }} niveau {{ WAR_CASTLE_LEVEL }} (ni toi les leurs).
       </template>
       <template v-else>
         En ligne, d’autres joueurs peuvent aussi attaquer ta cité : à l’arrivée de leur armée, tes troupes, tes gardes et ton dragon s’y

@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { RaceId } from '../game/config'
 import type { GuildBadge } from '../game/views'
 
 /** La cité d'un autre joueur, telle que la grande carte la montre (voir `neighbourCities`, dans WorldMap). */
@@ -9,6 +10,8 @@ export interface NeighbourMark {
   y: number
   name: string
   castle: number
+  /** Le peuple de son joueur : son Château a le dessin de ce peuple. */
+  race: RaceId
   guild: GuildBadge | null
   /** Une cité de la guilde du joueur. */
   allied: boolean
@@ -17,10 +20,11 @@ export interface NeighbourMark {
 </script>
 
 <script setup lang="ts">
+import { inWordsOf } from '../game/peoples'
 import { of } from '../game/words'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
-import MapPicture, { CASTLE } from './MapPicture'
+import MapPicture, { castlePicture } from './MapPicture'
 import type { Lod } from './maps'
 import type { Selection } from './world'
 
@@ -35,14 +39,14 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
     class="spot neighbour"
     :class="{ selected: city.selected, allied: city.allied }"
     :transform="`translate(${city.x} ${city.y})`"
-    :aria-label="`Cité ${of(city.name)}${city.guild ? `, guilde ${city.guild.name}` : ''}, Château niveau ${city.castle}`"
+    :aria-label="`Cité ${of(city.name)}${city.guild ? `, guilde ${city.guild.name}` : ''}, ${inWordsOf(city.race, 'Château')} niveau ${city.castle}`"
     :aria-pressed="city.selected"
     :data-selection="JSON.stringify({ kind: 'neighbour', id: city.key })"
     @press="emit('select', { kind: 'neighbour', id: city.key })"
   >
     <ellipse class="spot-base neighbour-base" rx="60" ry="23" cy="34" />
     <ellipse class="spot-ring" rx="72" ry="30" cy="34" />
-    <MapPicture :picture="CASTLE" :size="118" :y="24" />
+    <MapPicture :picture="castlePicture(city.race)" :size="118" :y="24" />
     <g transform="translate(40 -30)">
       <circle r="15" class="badge neighbour-badge" />
       <text class="badge-text">{{ city.castle }}</text>

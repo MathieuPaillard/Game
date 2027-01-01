@@ -4,6 +4,9 @@ import { SPELLS, type SpellId } from '../game/config'
 import { checkCast, type GameState } from '../game/rules'
 import { formatDuration } from './format'
 import CostList from './CostList.vue'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // Les sorts de la Tour des mages : ceux qu'on peut lancer, ceux qui agissent, ceux à débloquer.
 const props = defineProps<{ state: GameState; now: number }>()
@@ -58,9 +61,9 @@ const groups = computed(() => [
                 · <span class="duration">{{ formatDuration(item.spell.durationSeconds * 1000) }}</span></span
               >
             </p>
-            <p class="muted">{{ item.spell.description }}</p>
+            <p class="muted">{{ say(item.spell.description) }}</p>
             <p v-if="item.left !== null" class="left" role="status">Agit encore {{ formatDuration(item.left) }}</p>
-            <p v-else-if="item.locked" class="reason">Se débloque à la Tour des mages niveau {{ item.spell.towerLevel }}</p>
+            <p v-else-if="item.locked" class="reason">{{ say('Se débloque à la Tour des mages') }} niveau {{ item.spell.towerLevel }}</p>
             <p v-else-if="item.recharge !== null" class="reason">Se recharge : de nouveau prêt dans {{ formatDuration(item.recharge) }}</p>
             <CostList v-else :cost="item.cost" :reserves="state.resources" />
           </div>

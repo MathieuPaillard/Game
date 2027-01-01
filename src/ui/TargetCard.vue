@@ -74,6 +74,9 @@ import { useNewArmy } from './newArmy'
 import { monsterMana, tired } from './mana'
 import { statLines, traitLines } from './stats'
 import { bandName, comradesOf, foreignRaidText, playersText, takenText } from './world'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // La fiche d'une cible : un camp, une bande de monstres (ou un raid en marche vers la cité), un gisement, ou
 // les gardiens d'un lieu saint. On y compose une nouvelle armée, qui part aussitôt de la cité, ou on y envoie
@@ -403,7 +406,7 @@ const verb = computed(() => {
         </template>
         <template v-else-if="info.kind === 'band' && info.raid">
           <p v-if="info.besieging" class="warning" role="status">
-            Ce raid assiège ta cité : tes troupes et les gardes des Remparts se battent aux portes.
+            Ce raid assiège ta cité : tes troupes et {{ say('les gardes des Remparts') }} se battent aux portes.
           </p>
           <p v-else-if="info.arrival !== null" class="warning" role="status">
             Ce raid marche sur ta cité : il l’atteindra dans <strong>{{ formatDuration(info.arrival - now) }}</strong>.
@@ -415,8 +418,8 @@ const verb = computed(() => {
             Un raid du grand assaut de la semaine : le repousser rapporte 2 heures de production, en plus de son butin.
           </p>
           <p class="muted">
-            Arrête-le en chemin avec une armée, ou laisse tes troupes et les gardes des Remparts le repousser aux portes. En chemin, il
-            attaque toute armée qui entre dans sa zone d’aggro.<template v-if="info.weakened">
+            Arrête-le en chemin avec une armée, ou laisse tes troupes et {{ say('les gardes des Remparts') }} le repousser aux portes. En
+            chemin, il attaque toute armée qui entre dans sa zone d’aggro.<template v-if="info.weakened">
               Une bataille l’a affaibli : il n’est plus au complet.</template
             >
           </p>
@@ -577,11 +580,13 @@ const verb = computed(() => {
           </p>
         </NewArmyPicks>
       </form>
-      <p v-else class="reason">{{ blocked }}</p>
+      <p v-else class="reason">{{ say(blocked) }}</p>
 
       <!-- Le départ de la nouvelle armée, collé en bas du panneau : on le voit sans défiler -->
       <div v-if="!blocked" class="action-bar">
-        <p class="reason">{{ check.ok ? `${formatAmount(newArmy.sentCount)} ${agree(newArmy.sentCount, 'troupe')}` : check.reason }}</p>
+        <p class="reason">
+          {{ check.ok ? `${formatAmount(newArmy.sentCount)} ${agree(newArmy.sentCount, 'troupe')}` : say(check.reason) }}
+        </p>
         <button class="btn" type="submit" :form="`send-${info.key}`" :disabled="!check.ok">
           {{ verb }}
         </button>

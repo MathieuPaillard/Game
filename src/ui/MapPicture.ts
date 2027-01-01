@@ -1,5 +1,5 @@
 import { h, type FunctionalComponent } from 'vue'
-import type { CampKindId, ResourceId } from '../game/config'
+import type { CampKindId, RaceId, ResourceId } from '../game/config'
 import type { DecorItem } from './maps'
 import armeeAttaque from './images/armee-attaque.webp'
 import armeeMarcheDos from './images/armee-marche-dos.webp'
@@ -16,6 +16,9 @@ import carriere from './images/carriere.webp'
 import champ1 from './images/champ1.webp'
 import champ2 from './images/champ2.webp'
 import champs from './images/champs.webp'
+import chateauElfe from './images/chateau-elfe.webp'
+import chateauNain from './images/chateau-nain.webp'
+import chateauOrc from './images/chateau-orc.webp'
 import chateau from './images/chateau.webp'
 import feuillu1 from './images/feuillu1.webp'
 import feuillu2 from './images/feuillu2.webp'
@@ -59,7 +62,12 @@ export interface Film {
   ground?: number
 }
 
-export const CASTLE: Picture = { href: chateau, ground: 0.78 }
+/** Le Château de chaque peuple, tous posés pareil. */
+const CASTLES: Record<RaceId, string> = { humans: chateau, elves: chateauElfe, dwarves: chateauNain, orcs: chateauOrc }
+
+export function castlePicture(race: RaceId): Picture {
+  return { href: CASTLES[race], ground: 0.78 }
+}
 
 /** Une armée du joueur : neuf soldats autour de leur bannière. */
 export const ARMY: Picture = { href: armee, ground: 0.78 }

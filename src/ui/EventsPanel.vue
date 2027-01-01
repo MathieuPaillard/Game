@@ -15,6 +15,9 @@ import { challengeProgress, productionReward, type GameState } from '../game/rul
 import { plural } from '../game/words'
 import { formatAmount, formatDuration, resourcesText } from './format'
 import { CONTRACT_TEXTS, formatDate, rewardTitle } from './events'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // La page des événements : le défi en cours (et celui d'une fête), les contrats du jour, l'invasion,
 // le grand assaut de la semaine, et les dernières récompenses reçues.
@@ -186,7 +189,7 @@ const rewards = computed(() => props.state.eventRewards.slice(0, 8))
         repoussé (aux portes ou en chemin) rapporte 2 heures de production, en plus de son butin.
       </p>
       <p v-else class="muted">
-        Le grand assaut ne vise que les cités qui attirent déjà les raids : dès le Château niveau {{ RAID_CASTLE_LEVEL }}.
+        Le grand assaut ne vise que les cités qui attirent déjà les raids : {{ say('dès le Château') }} niveau {{ RAID_CASTLE_LEVEL }}.
       </p>
     </article>
 

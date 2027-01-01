@@ -3,6 +3,9 @@ import { computed } from 'vue'
 import { MAX_RANK, TECHS, type TechId } from '../game/config'
 import { rankNumeral, type GameState } from '../game/rules'
 import TechCard from './TechCard.vue'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // Les recherches de l'Académie, cercle par cercle : le premier, puis un nouveau tous les 10 niveaux.
 const props = defineProps<{ state: GameState; now: number }>()
@@ -34,19 +37,19 @@ const next = computed(() => circles.value.find((c) => !c.open) ?? null)
     <h2 id="research-title" class="section-title">Recherches</h2>
 
     <p v-if="state.levels.academy === 0" class="notice">
-      Pour faire des recherches, construis d’abord l’Académie dans la cité. Elle se débloque au Château niveau 3.
+      Pour faire des recherches, {{ say('construis d’abord l’Académie') }} dans la cité. {{ say('Il faut le Château') }} niveau 3.
     </p>
 
     <template v-else>
       <p class="muted">
-        Académie niveau {{ state.levels.academy }} : une recherche à la fois. Au premier cercle, aucune recherche ne dépasse le niveau de
-        l’Académie ; dans les suivants, chaque niveau en demande deux de plus.
+        {{ say('Académie') }} niveau {{ state.levels.academy }} : une recherche à la fois. Au premier cercle, aucune recherche ne dépasse
+        {{ say('le niveau de l’Académie') }} ; dans les suivants, chaque niveau en demande deux de plus.
       </p>
 
       <details v-for="c in opened" :key="c.circle" class="circle" :open="!c.done">
         <summary>
           <span class="circle-name">{{ c.name }}</span>
-          <span class="muted">{{ c.circle === 1 ? 'Académie 1' : `Académie ${c.opensAt}` }}{{ c.done ? ' · terminé' : '' }}</span>
+          <span class="muted">{{ say('Académie') }} {{ c.circle === 1 ? 1 : c.opensAt }}{{ c.done ? ' · terminé' : '' }}</span>
         </summary>
         <div class="grid">
           <TechCard v-for="tech in c.techs" :key="tech.id" :tech="tech" :state="state" :now="now" @research="emit('research', tech.id)" />
@@ -54,7 +57,7 @@ const next = computed(() => circles.value.find((c) => !c.open) ?? null)
       </details>
 
       <p v-if="next" class="next muted">
-        Le {{ next.name.toLowerCase() }} s’ouvre à l’Académie niveau {{ next.opensAt }} : la grande recherche du rang
+        Le {{ next.name.toLowerCase() }} {{ say('s’ouvre à l’Académie') }} niveau {{ next.opensAt }} : la grande recherche du rang
         {{ rankNumeral(next.circle) }}, et {{ next.techs.length - 1 }} recherches plus puissantes.
       </p>
     </template>

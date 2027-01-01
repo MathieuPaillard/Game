@@ -31,6 +31,9 @@ import { formatAmount, formatDuration } from './format'
 import { heroWords, statLines } from './stats'
 import { armyStatusText } from './world'
 import CostList from './CostList.vue'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // La plaque d'un héros : à recruter, ou déjà à ton service, avec son expérience, sa force au combat,
 // sa compétence active, ses attributs, ses talents et son équipement.
@@ -170,7 +173,7 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
         <span aria-hidden="true">📣</span> Mène jusqu’à <strong>{{ formatAmount(command) }} troupes</strong
         ><template v-if="nextCommand !== null"> ({{ formatAmount(nextCommand) }} au niveau {{ shown.level + 1 }})</template>.
       </p>
-      <p class="muted">Grandit aussi avec ton Château, la recherche Autorité et ses talents.</p>
+      <p class="muted">Grandit aussi {{ say('avec ton Château') }}, la recherche Autorité et ses talents.</p>
     </section>
 
     <section class="block" aria-label="Au combat">
@@ -263,7 +266,7 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
 
     <div v-if="!recruited" class="plaque-foot">
       <CostList :cost="hero.cost" :reserves="state.resources" />
-      <p v-if="!recruitCheck.ok" class="reason">{{ recruitCheck.reason }}</p>
+      <p v-if="!recruitCheck.ok" class="reason">{{ say(recruitCheck.reason) }}</p>
       <button class="btn" type="button" :disabled="!recruitCheck.ok" @click="emit('recruit')">Recruter</button>
     </div>
   </article>

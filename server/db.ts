@@ -6,7 +6,7 @@
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { armyTraces, type GameState } from '../src/game/rules.ts'
-import type { Point } from '../src/game/config.ts'
+import type { Point, RaceId } from '../src/game/config.ts'
 import { restoreState } from '../src/game/save.ts'
 import type { Neighbour } from '../src/game/views.ts'
 import { ARMY_TABLES, armyStore } from './armyStore.ts'
@@ -76,6 +76,9 @@ const MIGRATIONS = [
   MONSTER_TABLES,
   // Les attaques qui poursuivent une armée, et non une cité : le numéro de cette armée chez le joueur visé.
   'ALTER TABLE wars ADD COLUMN army INTEGER;',
+  // Le peuple de chaque cité, tiré de sa partie : la grande carte montre son Château à tous.
+  `ALTER TABLE games ADD COLUMN race TEXT NOT NULL DEFAULT 'humans';
+   UPDATE games SET race = coalesce(json_extract(state, '$.race'), 'humans');`,
 ]
 
 export interface Account {
@@ -111,9 +114,9 @@ export function openStore(file: string) {
     deleteOldSessions: db.prepare('DELETE FROM sessions WHERE used_at < ?'),
     loadGame: db.prepare('SELECT state FROM games WHERE account_id = ?'),
     saveGame: db.prepare(
-      `INSERT INTO games (account_id, state, saved_at, city_x, city_y, castle) VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO games (account_id, state, saved_at, city_x, city_y, castle, race) VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (account_id) DO UPDATE SET state = excluded.state, saved_at = excluded.saved_at,
-         city_x = excluded.city_x, city_y = excluded.city_y, castle = excluded.castle`,
+         city_x = excluded.city_x, city_y = excluded.city_y, castle = excluded.castle, race = excluded.race`,
     ),
     raided: db.prepare('SELECT account_id FROM games WHERE castle >= ? AND saved_at >= ?'),
     takenPlaces: db.prepare('SELECT city_x, city_y FROM games WHERE city_x IS NOT NULL'),
@@ -121,7 +124,7 @@ export function openStore(file: string) {
     placeHolder: db.prepare('SELECT account_id FROM games WHERE city_x = ? AND city_y = ? AND account_id < ? ORDER BY account_id LIMIT 1'),
     placeOf: db.prepare('SELECT city_x, city_y FROM games WHERE account_id = ? AND city_x IS NOT NULL'),
     neighbours: db.prepare(
-      `SELECT accounts.id, accounts.name, games.city_x, games.city_y, games.castle,
+      `SELECT accounts.id, accounts.name, games.city_x, games.city_y, games.castle, games.race,
          guilds.id AS guild_id, guilds.name AS guild_name, guilds.tag, guilds.emblem
        FROM games
        JOIN accounts ON accounts.id = games.account_id
@@ -212,7 +215,7 @@ export function openStore(file: string) {
 
     /** Enregistre une partie. `visit` : elle n'a fait qu'avancer jusqu'à maintenant (voir changes.ts). */
     saveGame(accountId: number, state: GameState, now: number, visit = false) {
-      sql.saveGame.run(accountId, JSON.stringify(state), now, state.city.x, state.city.y, state.levels.castle)
+      sql.saveGame.run(accountId, JSON.stringify(state), now, state.city.x, state.city.y, state.levels.castle, state.race)
       armies.replace(accountId, armyTraces(state))
       if (visit) changes.visited(accountId)
       else changes.touchGame(accountId)
@@ -250,6 +253,7 @@ export function openStore(file: string) {
           x: Number(row.city_x),
           y: Number(row.city_y),
           castle: Number(row.castle),
+          race: String(row.race) as RaceId,
           guild:
             row.guild_id === null
               ? null

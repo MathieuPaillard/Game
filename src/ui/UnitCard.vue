@@ -10,6 +10,9 @@ import { formatAmount, formatClock, formatDuration } from './format'
 import { castRhythm, restingMana, tired } from './mana'
 import { statLines } from './stats'
 import { affordable } from './training'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // Une troupe de la Caserne, sur une ligne : son nom, qui ouvre ses détails (ses rangs, ses caractéristiques), puis
 // son curseur, le temps qu'il reste à son entraînement, ou ce qui manque pour l'entraîner.
@@ -87,7 +90,7 @@ const homeMana = computed(() =>
         <div class="progress"><span class="progress-fill" :style="{ width: `${progress * 100}%` }"></span></div>
         <p class="works-label">+{{ formatAmount(training.count) }} · ⏱ {{ formatClock(training.endsAt - now) }}</p>
       </div>
-      <p v-else-if="!check.ok" class="closed"><span aria-hidden="true">🔒</span> {{ check.reason }}</p>
+      <p v-else-if="!check.ok" class="closed"><span aria-hidden="true">🔒</span> {{ say(check.reason) }}</p>
       <CountPicker v-else :id="`train-${line}`" v-model="count" class="count" :max="max" :label="`${trained.name} à entraîner`" />
     </div>
 
@@ -109,7 +112,7 @@ const homeMana = computed(() =>
         </li>
       </ul>
       <p v-if="unit.id !== trained.id" class="muted">
-        <strong>{{ unit.name }}</strong> : Caserne niveau {{ unit.barracksLevel }}, après la grande recherche du rang
+        <strong>{{ unit.name }}</strong> : {{ say('Caserne') }} niveau {{ unit.barracksLevel }}, après la grande recherche du rang
         {{ rankNumeral(unit.rank) }}.
       </p>
       <!-- Le rang regardé : son image, l'essentiel, puis ses caractéristiques -->
@@ -138,7 +141,7 @@ const homeMana = computed(() =>
       <ul class="stats combat" aria-label="Caractéristiques de combat">
         <li v-for="stat in statLines(unit)" :key="stat">{{ stat }}</li>
       </ul>
-      <p v-if="forged"><span aria-hidden="true">⚒️</span> Forge : {{ forged }}</p>
+      <p v-if="forged"><span aria-hidden="true">⚒️</span> {{ say('Forge') }} : {{ forged }}</p>
       <p v-if="spell" class="spell">
         <span aria-hidden="true">✨</span>
         <template v-if="spell.healer">
