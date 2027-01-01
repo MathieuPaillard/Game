@@ -13,6 +13,8 @@ Une bande se montre en petit groupe, trois monstres au plus, selon ce qui la com
 
 Une armée du joueur est un groupe de neuf soldats autour de sa bannière, toujours le même ; un insigne dit ce qu'elle fait. De près, elle marche dans quatre directions, bannière au vent (`ARMY_FILMS`, dans `MapPicture.ts`), et les loups aussi (`MONSTER_FILMS`). Les gobelins servent de modèle aux autres monstres : ils ont quatre gestes dessinés (la marche, l'attaque, la mort, la victoire) et un film sur place ; la fuite, la course au secours, l'apparition et la disparition reprennent ces films avec un effet (`BandSpot.vue`, `BandGhost.vue`). Un monstre sans film fait les mêmes gestes avec son image entière. Les troupes ont une image chacune (`src/ui/unitPictures.ts`, 160 pixels, sans ombre), pour la Caserne, la garnison et les combats.
 
+Dans la cité, chaque bâtiment a cinq images de 400 pixels, dans `src/ui/images/cite/` : le bâtiment fini (`ferme.webp`), puis les quatre étapes de son chantier (`ferme-0.webp` à `ferme-3.webp`). Une construction passe par les quatre ; une amélioration garde la dernière, le bâtiment entier sous son échafaudage. Chaque image se suffit à elle-même, sans rien de ses voisins, puisque le joueur place ses bâtiments où il veut. Les ouvriers (`ouvrier-cloue.webp`, `ouvrier-porte.webp`) sont les mêmes partout ; `buildingPictures.ts` dit où ils se tiennent.
+
 Le sol se fait en deux couches :
 
 - ses couleurs : une seule image pour toute la carte, que le jeu calcule au premier affichage (`src/ui/ground.ts`), avec deux teintes par terrain ; c'est là qu'on change la couleur d'un terrain ;

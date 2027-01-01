@@ -20,24 +20,17 @@ import {
 } from '../game/rules'
 import { festivalAt } from '../game/events'
 import { CITY_MOUNTAINS, CITY_SIEGE, CITY_SPOTS, footprint, movable, occupant } from '../game/layout'
+import BuildingWorkers from './BuildingWorkers.vue'
+import { buildingPicture, workStage } from './buildingPictures'
 import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import MapGround from './MapGround.vue'
+import MapPicture, { fieldPicture, peakPicture, treePicture } from './MapPicture'
+import MapPuff from './MapPuff.vue'
 import MapViewport from './MapViewport.vue'
 import { formatShort } from './format'
-import {
-  CITY_DECOR,
-  CITY_FESTIVE_SPOTS,
-  CITY_MAP,
-  CITY_WALL,
-  mountainLight,
-  mountainPoints,
-  mountainSnow,
-  type Point,
-  treesAround,
-  fieldsAround,
-} from './maps'
+import { CITY_DECOR, CITY_FESTIVE_SPOTS, CITY_MAP, CITY_WALL, type Point, treesAround, fieldsAround } from './maps'
 import type { Arranging, CitySelection } from './screen'
 import { fightFx } from './melee'
 import { monstersIcon } from './world'
@@ -60,7 +53,9 @@ const places = computed(() => {
   return mode?.building && mode.at ? { ...plots, [mode.building]: mode.at } : plots
 })
 const trees = computed(() => treesAround(places.value))
-const fields = computed(() => fieldsAround(places.value))
+const fields = computed(() =>
+  fieldsAround(places.value).map(({ x, y, w, h }) => ({ picture: fieldPicture(x, y), size: w * 1.3, x: x + w / 2, y: y + h / 2 })),
+)
 
 // Ce qu'on vient de choisir vient au milieu de la carte (une fois le panneau ouvert à côté), y compris
 // quand la carte s'affiche pour la première fois avec un choix déjà fait.
@@ -90,23 +85,36 @@ const plots = computed(() =>
     const level = props.state.levels[building.id]
     const works = constructionOf(props.state, building.id) ?? null
     const progress = works ? Math.min(1, Math.max(0, (props.now - works.startedAt) / (works.endsAt - works.startedAt))) : 0
-    const big = building.id === 'castle'
+    const stage = works ? workStage(level, progress) : null
     return {
       building,
       ...places.value[building.id],
       level,
       works,
       progress,
+      stage,
+      ...buildingPicture(building.id, stage),
       locked: level === 0 && props.state.levels.castle < building.unlockedAtCastleLevel,
       ready: checkUpgrade(props.state, building.id).ok,
-      // Le Château est plus grand que les autres bâtiments.
-      size: big ? 1.45 : 1,
       // La vie du bâtiment : ce qu'il produit s'envole de temps en temps, et ce qui s'y fait se voit.
       puff: level > 0 && building.produces ? RESOURCES[building.produces].icon : null,
       puffDelay: `${-index * 1.3}s`,
       busy: busy.value[building.id] ?? null,
     }
   }).sort((a, b) => a.y - b.y),
+)
+
+/** Les bâtiments dont l'image vient de changer (une étape de plus, ou la fin du chantier) : un nuage de poussière s'en lève. */
+const dusty = ref(new Set<BuildingId>())
+watch(
+  () => Object.fromEntries(plots.value.map((plot) => [plot.building.id, plot.stage])) as Record<BuildingId, number | null>,
+  (stages, before) => {
+    for (const { id } of BUILDINGS) {
+      if (stages[id] === before[id] || dusty.value.has(id)) continue
+      dusty.value.add(id)
+      window.setTimeout(() => dusty.value.delete(id), 1200)
+    }
+  },
 )
 
 // --- Aménager : tirer un bâtiment du doigt ---
@@ -276,6 +284,15 @@ const siege = computed(() => {
   }
 })
 
+/** La place d'un bâtiment sur la carte ; celui qu'on tire suit le doigt. */
+function placeOf(plot: (typeof plots.value)[number]): string {
+  const at = drag.value?.id === plot.building.id ? drag.value.at : plot
+  return `translate(${at.x} ${at.y})`
+}
+
+/** Où se pose l'image d'un bâtiment, sous le milieu de sa place : juste au-dessus de son nom. */
+const GROUND = 20
+
 /** La largeur d'une étiquette de nombre, selon le nombre de chiffres. */
 function pill(text: string | number): number {
   return 20 + 10 * String(text).length
@@ -310,28 +327,12 @@ function lairText(id: string): string {
     label="Carte de la cité"
     @tap="onTap"
   >
-    <defs>
-      <pattern id="city-field" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(-14)">
-        <rect width="16" height="16" class="field" />
-        <line x1="0" y1="8" x2="16" y2="8" class="field-line" />
-      </pattern>
-    </defs>
-
     <!-- Le décor -->
     <MapGround id="city" :width="CITY_MAP.width" :height="CITY_MAP.height" :patches="CITY_DECOR.patches" />
     <ellipse :cx="CITY_WALL.cx" :cy="CITY_WALL.cy" :rx="CITY_WALL.rx + 30" :ry="CITY_WALL.ry + 25" class="meadow" />
     <path :d="CITY_DECOR.river" class="river" />
     <path :d="CITY_DECOR.river" class="river-light" />
-    <rect
-      v-for="(field, i) in fields"
-      :key="`field-${i}`"
-      :x="field.x"
-      :y="field.y"
-      :width="field.w"
-      :height="field.h"
-      rx="6"
-      fill="url(#city-field)"
-    />
+    <MapPicture v-for="(field, i) in fields" :key="`field-${i}`" v-bind="field" aria-hidden="true" />
     <ellipse
       v-if="siege"
       :cx="CITY_WALL.cx"
@@ -359,16 +360,24 @@ function lairText(id: string): string {
       class="merlons"
       :style="{ strokeWidth: walls.width / 2 }"
     />
-    <g v-for="(mountain, i) in CITY_MOUNTAINS" :key="`mountain-${i}`" aria-hidden="true">
-      <ellipse :cx="mountain.x + 10" :cy="mountain.y" :rx="mountain.w * 0.55" :ry="12" class="shade" />
-      <polygon :points="mountainPoints(mountain)" class="rock" />
-      <polygon :points="mountainLight(mountain)" class="rock-light" />
-      <polygon :points="mountainSnow(mountain)" class="snow" />
-    </g>
-    <g v-for="(tree, i) in trees" :key="`tree-${i}`" aria-hidden="true">
-      <ellipse :cx="tree.x + 5" :cy="tree.y + 18 * tree.size" :rx="15 * tree.size" :ry="6 * tree.size" class="shade" />
-      <MapEmoji class="emoji" :icon="tree.icon" :size="40 * tree.size" :x="tree.x" :y="tree.y" />
-    </g>
+    <MapPicture
+      v-for="(mountain, i) in CITY_MOUNTAINS"
+      :key="`mountain-${i}`"
+      :picture="peakPicture(mountain.x, mountain.y)"
+      :size="mountain.w * 1.3"
+      :x="mountain.x"
+      :y="mountain.y"
+      aria-hidden="true"
+    />
+    <MapPicture
+      v-for="(tree, i) in trees"
+      :key="`tree-${i}`"
+      :picture="treePicture(tree.icon, tree.x, tree.y)"
+      :size="72 * tree.size"
+      :x="tree.x"
+      :y="tree.y + 22 * tree.size"
+      aria-hidden="true"
+    />
 
     <!-- Une fête : ses décorations entre les bâtiments -->
     <g v-for="(deco, i) in festive" :key="`festive-${i}`" :transform="`translate(${deco.x} ${deco.y})`" aria-hidden="true">
@@ -396,21 +405,27 @@ function lairText(id: string): string {
       :class="{
         selected: plot.building.id === (arranging ? arranging.building : selectedBuilding),
         locked: plot.locked,
-        empty: plot.level === 0,
+        empty: plot.level === 0 && !plot.works,
         movable: canMove(plot.building.id),
       }"
-      :transform="`translate(${drag?.id === plot.building.id ? `${drag.at.x} ${drag.at.y}` : `${plot.x} ${plot.y}`}) scale(${plot.size})`"
+      :transform="placeOf(plot)"
       :aria-label="describe(plot)"
       :aria-pressed="plot.building.id === (arranging ? arranging.building : selectedBuilding)"
       @pointerdown="grab(plot.building.id, $event)"
       @press="press(plot.building.id)"
     >
-      <ellipse class="spot-base" rx="66" ry="26" cy="32" />
-      <ellipse class="spot-ring" rx="78" ry="33" cy="32" />
+      <ellipse class="spot-ring" :rx="plot.size * 0.42" :ry="plot.size * 0.2" :cy="GROUND + 4" />
+      <!-- L'image déborde sur les voisins : c'est ce rectangle qu'on touche -->
+      <rect class="touch" x="-62" :y="-plot.size * 0.4" width="124" :height="plot.size * 0.4 + 56" />
       <circle v-if="plot.building.id === 'manaWell' && plot.level > 0" r="46" cy="-4" class="mana-glow" />
-      <MapEmoji class="emoji spot-icon" :icon="plot.building.icon" :size="70" />
+      <g class="building">
+        <MapPicture class="spot-icon" :picture="plot.picture" :size="plot.size" :y="GROUND" />
+        <g v-if="plot.stage !== null" :transform="`translate(0 ${GROUND})`">
+          <BuildingWorkers :id="plot.building.id" :stage="plot.stage" />
+        </g>
+        <MapPuff v-if="dusty.has(plot.building.id)" />
+      </g>
       <MapEmoji v-if="plot.locked" class="emoji" icon="🔒" :size="32" />
-      <MapEmoji v-if="plot.works" class="emoji hammer" icon="🔨" :size="30" :x="-44" :y="-34" />
       <MapEmoji
         v-if="plot.puff"
         class="emoji puff"
@@ -421,24 +436,10 @@ function lairText(id: string): string {
         :style="{ animationDelay: plot.puffDelay }"
       />
       <MapEmoji v-if="plot.busy" class="emoji busy" :icon="plot.busy" :size="28" :x="-42" :y="-30" />
-      <g v-if="plot.building.id === 'dragonRoost' && lair" class="lair" transform="translate(-62 0)">
+      <g v-if="plot.building.id === 'dragonRoost' && lair" class="lair" transform="translate(4 -46)">
         <MapEmoji class="emoji" :class="lair.egg ? 'wobble' : 'breathe'" :icon="lair.icon" :size="lair.egg ? 34 : 48" />
         <MapEmoji v-if="lair.resting" class="emoji zzz" icon="💤" :size="22" :x="20" :y="-28" />
       </g>
-      <g v-if="plot.level > 0 || plot.ready" transform="translate(38 -36)">
-        <circle r="16" class="badge" :class="{ ready: plot.ready }" />
-        <text class="badge-text">{{ plot.level > 0 ? plot.level : '+' }}</text>
-      </g>
-      <text class="map-label" y="74">{{ plot.building.name }}</text>
-      <g v-if="plot.works" transform="translate(-50 88)">
-        <rect width="100" height="9" rx="4.5" class="bar" />
-        <rect :width="100 * plot.progress" height="9" rx="4.5" class="bar-fill" />
-      </g>
-      <g v-else-if="plot.building.id === 'dragonRoost' && lair?.progress != null" transform="translate(-50 88)">
-        <rect width="100" height="9" rx="4.5" class="bar" />
-        <rect :width="100 * lair.progress" height="9" rx="4.5" class="bar-fill hatch" />
-      </g>
-      <text v-else-if="plot.locked" class="map-sublabel" y="96"> Château niv. {{ plot.building.unlockedAtCastleLevel }} </text>
     </MapButton>
 
     <!-- La garnison : les troupes au repos dans la cité -->
@@ -478,6 +479,24 @@ function lairText(id: string): string {
       </g>
       <text class="map-label" y="56">Héros</text>
     </MapButton>
+
+    <!-- Les noms, les niveaux et l'avancement, par-dessus tous les bâtiments : un toit ne cache pas le nom d'un autre -->
+    <g v-for="plot in plots" :key="`tag-${plot.building.id}`" class="tag" :transform="placeOf(plot)" aria-hidden="true">
+      <g v-if="plot.level > 0 || plot.ready" :transform="`translate(56 ${-plot.size * 0.24})`">
+        <circle r="16" class="badge" :class="{ ready: plot.ready }" />
+        <text class="badge-text">{{ plot.level > 0 ? plot.level : '+' }}</text>
+      </g>
+      <text class="map-label" y="74">{{ plot.building.name }}</text>
+      <g v-if="plot.works" transform="translate(-50 88)">
+        <rect width="100" height="9" rx="4.5" class="bar" />
+        <rect :width="100 * plot.progress" height="9" rx="4.5" class="bar-fill" />
+      </g>
+      <g v-else-if="plot.building.id === 'dragonRoost' && lair?.progress != null" transform="translate(-50 88)">
+        <rect width="100" height="9" rx="4.5" class="bar" />
+        <rect :width="100 * lair.progress" height="9" rx="4.5" class="bar-fill hatch" />
+      </g>
+      <text v-else-if="plot.locked" class="map-sublabel" y="96"> Château niv. {{ plot.building.unlockedAtCastleLevel }} </text>
+    </g>
 
     <!-- Le siège : les monstres devant la porte sud. Le toucher ouvre la défense de la cité. -->
     <MapButton
@@ -546,6 +565,16 @@ function lairText(id: string): string {
 </template>
 
 <style scoped>
+/* Ni l'image d'un bâtiment, qui déborde sur ses voisins, ni son nom ne se touchent : c'est `.touch`, en dessous. */
+.building,
+.tag {
+  pointer-events: none;
+}
+
+.touch {
+  fill: transparent;
+}
+
 /* L'enceinte : une palissade en pointillés, puis un mur plein quand les Remparts sont construits. */
 .wall {
   fill: none;
@@ -627,23 +656,6 @@ function lairText(id: string): string {
 
 .movable {
   cursor: move;
-}
-
-/* Le marteau d'un chantier frappe sans relâche. */
-.hammer {
-  transform-box: fill-box;
-  transform-origin: 85% 85%;
-  animation: hammer 0.7s ease-in-out infinite;
-}
-
-@keyframes hammer {
-  0%,
-  100% {
-    transform: rotate(0deg);
-  }
-  45% {
-    transform: rotate(-38deg);
-  }
 }
 
 /* Ce qu'un bâtiment produit s'envole de temps en temps. */
@@ -777,14 +789,5 @@ function lairText(id: string): string {
     transform: rotate(12deg) scale(1.1);
     opacity: 1;
   }
-}
-
-.field {
-  fill: var(--map-field);
-}
-
-.field-line {
-  stroke: var(--map-field-line);
-  stroke-width: 3;
 }
 </style>
