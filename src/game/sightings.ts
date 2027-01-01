@@ -45,7 +45,13 @@ export function armyTraces(state: GameState): ArmyTrace[] {
 export function traceOf(state: GameState, army: FieldArmy): ArmyTrace | null {
   const now = state.updatedAt
   const base = { army: army.id, troops: armySize(army.troops), againstPlayer: null, againstGuild: null }
-  const journey = army.war ?? army.post ?? army.rally
+  // Au rassemblement d'un ralliement, elle attend le départ, sous les yeux de tous ; parti (le serveur l'a écrit), c'est
+  // déjà le chemin commun. Sa trace dit aussi au serveur qu'il doit faire vivre cette partie, son joueur fût-il absent.
+  const rally = army.rally
+  if (rally && !rally.started && !rally.next && rally.arriveAt <= now) {
+    return { ...base, route: [rally.meet], departAt: now, arriveAt: now, halt: 'idle', until: rally.leavesAt + TRACE_SECONDS * SECOND }
+  }
+  const journey = army.war ?? army.post ?? rally?.next ?? rally
   if (journey) {
     // Son heure d'arrivée est sûre ; après, l'issue de la bataille (ou son poste) dira où elle est.
     if (journey.arriveAt <= now) return null

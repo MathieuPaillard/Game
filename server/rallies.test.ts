@@ -124,6 +124,24 @@ describe('les ralliements', () => {
     expect(live.reports.length).toBeGreaterThan(0)
   })
 
+  it('un participant absent, au petit Château, se bat quand même à l’heure avec les autres', async () => {
+    const { server, tokens, launch, join, seen, beat } = await guildmates()
+    // Trop petit pour attirer des raids : le serveur n'a pas d'autre raison de faire vivre sa partie.
+    const merlin = server.savedGame('Merlin')
+    server.giveGame('Merlin', { ...merlin, levels: { ...merlin.levels, castle: 1 } })
+    await launch('Arthur', { delay: 5 })
+    expect((await join('Merlin', (await seen())[0].id)).status).toBe(200)
+    // Il revient voir sa partie pendant que son armée attend au rassemblement, puis s'en va.
+    beat(4 * 60)
+    await server.call('GET', '/api/game', { token: tokens.Merlin })
+    beat(60 + 400)
+    const live = server.heart.peek(server.accountId('Merlin'), server.now())
+    expect(live?.reports[0] ?? advance(server.savedGame('Merlin'), server.now()).reports[0]).toMatchObject({
+      outcome: 'victory',
+      comrades: [{ name: 'Arthur' }],
+    })
+  })
+
   it('un joueur envoie autant d’armées qu’il a de héros, en plus de celle qu’il peut avoir dehors', async () => {
     const { server, tokens, launch, join, seen, now } = await guildmates()
     const away = { type: 'point', x: Math.round(HOME.x) + 40, y: Math.round(HOME.y) }
