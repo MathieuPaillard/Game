@@ -80,8 +80,8 @@ import {
   type Point,
 } from './maps'
 import { duelClashes, duelFoes, duelFx, duelMarks, duelPlaces, duelView, onCity } from './duels'
-import { battleMarks, battlePlaces, clashesOf, fightFx, shotsOf } from './melee'
-import { STATUS_ICONS, comingToHelp, monstersGroup, takenText, type Selection } from './world'
+import { atTheGates, battleMarks, battlePlaces, clashesOf, fightFx, shotsOf } from './melee'
+import { STATUS_ICONS, comingToHelp, foreignRaidText, monstersGroup, takenText, type Selection } from './world'
 
 // Les alentours de la cité : les camps, les gisements, les bandes qui patrouillent (avec la zone où
 // elles voient venir une armée, et leur poursuite), les raids qui marchent sur la cité, tes armées et
@@ -328,20 +328,10 @@ function placeFlames(id: string): number | null {
 
 const viewport = ref<InstanceType<typeof MapViewport> | null>(null)
 
-/** Un raid tout près de la cité (ou qui l'assiège) se dessine à cette distance, pour ne pas la cacher. */
-const GATE_DISTANCE = 130
-
 /** Où dessiner une bande : là où elle est ; un raid aux portes, devant la cité, du côté d'où il vient. */
 function drawnPosition(band: Band, at: number): Point {
   const position = bandPosition(band, at)
-  const home = city.value
-  if (!band.raid || distance(position, home) >= GATE_DISTANCE) return position
-  const length = distance(band.home, home)
-  if (length === 0) return position
-  return {
-    x: home.x + ((band.home.x - home.x) / length) * GATE_DISTANCE,
-    y: home.y + ((band.home.y - home.y) / length) * GATE_DISTANCE,
-  }
+  return band.raid ? atTheGates(band, position) : position
 }
 
 /** La place de chaque combattant de chaque mêlée, par son nom (`army:12`, `band:34`, `camp:wolfDen`, `city`). */
@@ -815,7 +805,7 @@ const bands = computed<BandMark[]>(() => {
     // Sous la brume, seulement celles qui s'en prennent à tes armées.
     const busy = band.chase !== null || fighting !== undefined
     const seen =
-      band.raid ||
+      (band.raid && (!band.victim || band.victim.ally)) ||
       ((lod.value !== 'far' || busy) &&
         (busy || explored(position)) &&
         (shown(position.x, position.y, Math.max(SPOT_REACH, radius)) || (hasLoop && shown(band.home.x, band.home.y, PATROL_RADIUS))))
@@ -831,7 +821,13 @@ const bands = computed<BandMark[]>(() => {
     const left = arrival === null ? null : Math.max(0, arrival - props.now)
     // Un raid : son état en quelques mots, sous son nom.
     const raidState =
-      siege && besieging ? `Siège · manche ${siege.round + 1}` : left === null ? 'au combat' : `arrive dans ${formatClock(left)}`
+      band.victim && !battle
+        ? foreignRaidText(band, props.now)
+        : siege && besieging
+          ? `Siège · manche ${siege.round + 1}`
+          : left === null
+            ? 'au combat'
+            : `arrive dans ${formatClock(left)}`
     // Une bande qui a quitté sa ronde : elle poursuit une de tes armées, ou elle y retourne.
     const hunting = !battle && band.chase !== null && band.chase.army !== null
     const returning = !battle && band.chase !== null && band.chase.army === null
@@ -852,13 +848,14 @@ const bands = computed<BandMark[]>(() => {
     const chief = band.kind === 'watchtower' ? 'tour de guet du grand campement' : 'chef du grand campement'
     // Un envahisseur porte l'insigne de son invasion ; un raid du grand assaut est nommé.
     const invasion = band.invasion ? getInvasionTheme(band.invasion.theme) : null
-    const raidName = band.assault ? `Grand assaut : ${name}` : `Raid : ${name}`
+    const raidName = band.victim ? `Raid sur ${playerName(band.victim.player)}` : band.assault ? `Grand assaut : ${name}` : `Raid : ${name}`
     return [
       {
         key: `band-${band.id}`,
         target,
         ...position,
         raid: band.raid,
+        goal: band.raid ? band.goal : null,
         // Un chef du grand campement garde sa place : pas de ronde, mais un insigne.
         still: band.still,
         chief: band.still ? (CHIEF_BADGES[band.kind] ?? null) : null,
@@ -882,7 +879,7 @@ const bands = computed<BandMark[]>(() => {
                   ? 'Regagne sa ronde'
                   : null,
         label: band.raid
-          ? `${raidName}, niveau ${level}, ${besieging ? 'assiège la cité' : left === null ? 'au combat' : `arrive à la cité dans ${formatDuration(left)}`}`
+          ? `${raidName}, niveau ${level}, ${band.victim ? raidState : besieging ? 'assiège la cité' : left === null ? 'au combat' : `arrive à la cité dans ${formatDuration(left)}`}`
           : band.still
             ? `${name}, ${chief}, niveau ${level}${battle ? ', au combat' : ''}`
             : `${name}, ${invasion ? `envahisseurs (${invasion.name})` : 'bande'} de niveau ${level}, ${doing}`,
@@ -1325,7 +1322,15 @@ defineExpose({ seesBattle })
 
       <!-- Par-dessus la brume, ce qui vient vers toi ou part de chez toi : le chemin des raids jusqu'à la cité, celui de
          tes armées vers une autre cité ou leur garnison, celui des armées qui marchent sur ta cité, et de tes éclaireurs -->
-      <line v-for="raid in raids" :key="`path-${raid.key}`" :x1="raid.x" :y1="raid.y" :x2="city.x" :y2="city.y" class="raid-path" />
+      <line
+        v-for="raid in raids"
+        :key="`path-${raid.key}`"
+        :x1="raid.x"
+        :y1="raid.y"
+        :x2="(raid.goal ?? city).x"
+        :y2="(raid.goal ?? city).y"
+        class="raid-path"
+      />
       <polyline v-for="path in huntPaths" :key="path.key" :points="path.points" class="raid-path enemy-path" />
       <polyline v-for="path in warPaths" :key="`war-${path.key}`" :points="path.points" class="war-path" />
       <polyline v-for="path in postPaths" :key="`post-${path.key}`" :points="path.points" class="post-path" />

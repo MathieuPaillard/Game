@@ -329,7 +329,8 @@ export function useGame() {
     const game = state.value
     if (!game) return
     if (all || !monstersSeen) {
-      monstersSeen = { ...changes, blows: [] }
+      const { bands, camps, encampments, own } = changes
+      monstersSeen = { bands, camps, gone: [], encampments, blows: [], own }
       state.value = withCommonMonsters(game, changes)
       return
     }

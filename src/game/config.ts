@@ -3050,6 +3050,10 @@ export const SIEGE_WAIT_SECONDS = 10
 
 /** Un raid victorieux emporte cette part des réserves… */
 export const RAID_PLUNDER_SHARE = 0.2
+/** En ligne, les raids d'une cité se montrent aux autres joueurs tant que le sien est venu depuis moins de tant de jours. */
+export const RAID_SHOWN_DAYS = 14
+/** Combien de raids arrêtés par la guilde la partie retient. */
+export const MAX_RESCUES = 10
 /**
  * … sauf ce que l'Entrepôt met à l'abri : autant de chaque ressource sans Entrepôt, puis autant de plus
  * que grandissent les coûts, à chaque niveau (au niveau L, PROTECTED_BASE × levelScale(L + 1, COST_POWER)).

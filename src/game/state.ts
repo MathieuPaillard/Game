@@ -129,6 +129,8 @@ export type Foe =
       /** Une bande d'invasion (son thème), ou un raid du grand assaut. */
       invasion?: InvasionThemeId
       assault?: boolean
+      /** Un raid qui visait la cité de cet autre joueur, qu'on est allé aider. */
+      victim?: WarPlayer
     }
   | { type: 'trap' }
   /** Un autre joueur : la cité qu'une de tes armées a attaquée, ou l'armée qui a attaqué ta cité (ou ta garnison). */
@@ -527,6 +529,23 @@ export interface Band {
   assault: boolean
   /** En ligne, elle a affaire aux armées d'un autre joueur (absent : non) : voir commonMonsters.ts. */
   taken?: Taken
+  /** En ligne, un raid qui vise la cité d'un autre joueur (absent : la tienne). Il vit dans sa partie ; on peut l'aider à l'arrêter. */
+  victim?: RaidVictim
+}
+
+/** La cité que vise le raid d'un autre : son joueur, et s'il est de ta guilde (seuls ses membres se portent secours). */
+export interface RaidVictim {
+  player: WarPlayer
+  ally: boolean
+}
+
+/** Un raid qui marchait sur ta cité, arrêté en chemin par des membres de ta guilde. */
+export interface Rescue {
+  at: number
+  kind: BandKindId
+  level: number
+  assault: boolean
+  by: WarPlayer[]
 }
 
 /** Un autre joueur a affaire à cette bande : où elle est, et si elle se bat contre lui, ou le poursuit (ou en revient). */
@@ -560,6 +579,12 @@ export interface MonsterChanges {
   blows: (Comrades & { ref: string; over: boolean })[]
   /** Les bandes que fait vivre cette partie (elles la combattent, la poursuivent) : elle les connaît mieux que personne. */
   own?: number[]
+  /** Ses propres raids, que d'autres membres de la guilde arrêtent en chemin, ou laissent repartir. */
+  raids?: Band[]
+  /** Ceux qu'ils ont vaincus sans elle, et qui les a vaincus. */
+  rescued?: { band: number; by: WarPlayer[] }[]
+  /** Les raids d'un autre qu'elle combattait, et qui s'en vont (la cité est tombée) : ses batailles contre eux cessent. */
+  left?: number[]
 }
 
 /** Ce que le serveur a prévu de dire des monstres communs à une partie, à cette heure. */
@@ -905,6 +930,8 @@ export interface Battle {
   round: number
   /** Les bandes déjà parties aider les leurs dans cette bataille, arrivées ou non (absent : aucune). */
   helpers?: number
+  /** Les autres joueurs qui y ont combattu les mêmes adversaires, chacun dans sa partie (absent : aucun). */
+  comrades?: WarPlayer[]
   /** Ton camp (tes armées, ou la cité et les armées venues l'aider), et celui des monstres. */
   allies: AllyFighter[]
   foes: FoeFighter[]
@@ -960,6 +987,8 @@ export interface BattleReport {
   routed?: true
   /** Les objets trouvés, envoyés au coffre de la cité (absent : aucun). */
   items?: Item[]
+  /** Les autres joueurs qui ont combattu ces monstres avec toi (absent : aucun). */
+  comrades?: WarPlayer[]
   /** Une bataille contre un autre joueur (`foe` le nomme) : ses troupes, ses pertes, son héros, son dragon et ses gardes. */
   war?: WarReport
   /** La garnison d'une de tes armées attaquée : le poste qu'elle gardait. */
@@ -1120,6 +1149,8 @@ export interface GameState {
   monsterNews: MonsterNews[]
   /** Les monstres communs que cette partie a vaincus depuis la dernière visite (leurs numéros) : le serveur les retire à tous. */
   felled: number[]
+  /** Les raids qu'ont arrêtés pour toi les membres de ta guilde, le plus récent d'abord (MAX_RESCUES au plus). */
+  rescues: Rescue[]
   /** Les camps de monstres sur la carte des alentours. */
   camps: Camp[]
   /** Quand le prochain camp s'installera, ou null si la carte en a assez. */

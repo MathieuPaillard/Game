@@ -29,7 +29,7 @@ function broughtLoot(before: GameState, state: GameState): boolean {
 /** Le son de ce qui vient d'arriver : un seul, le plus important, pour que deux fanfares ne se marchent pas dessus. */
 export function eventSound(before: GameState, state: GameState): SoundId | null {
   if (caughtUp(before, state)) return null
-  const raid = state.bands.some((band) => band.raid && !before.bands.some((other) => other.id === band.id))
+  const raid = state.bands.some((band) => band.raid && band.victim?.ally !== false && !before.bands.some((other) => other.id === band.id))
   const attack = state.incoming.some((one) => one.result === null && !before.incoming.some((other) => other.id === one.id))
   if (raid || attack) return 'cor'
   if (state.levels.castle > before.levels.castle) return 'niveau'

@@ -8,6 +8,10 @@
 // Deux parties peuvent prendre la même bande à la même seconde : si l'une se bat, c'est elle qui la garde, sinon la
 // première ; l'autre apprend que la bande est occupée, et sa poursuite cesse. Si les deux se battent, c'est une bataille à
 // deux joueurs, comme si l'un avait rejoint l'autre.
+//
+// Les raids, eux, vivent dans la partie du joueur qu'ils visent (`raids`, relevés à chaque lecture de sa partie) : les
+// autres les voient, et les membres de sa guilde peuvent les combattre. Ce qui en change pour lui est écrit dans sa partie
+// comme le reste : arrêté en chemin, reparti, ou vaincu sans lui.
 
 import {
   COMMON_BAND_CITY_CLEAR,
@@ -23,7 +27,9 @@ import {
 import { isExplored } from '../src/game/fog.ts'
 import { bandBlocksNear, campBlocksNear, ENCAMPMENTS, levelOf } from '../src/game/geography.ts'
 import {
+  bandFighting,
   bandPosition,
+  bandRef,
   bandSpot,
   campNumber,
   campSpot,
@@ -46,6 +52,8 @@ import {
   monsterOf,
   monsterRef,
   pressureOn,
+  raidNumber,
+  raidOf,
   withCommonMonsters,
   type Band,
   type Battle,
@@ -67,6 +75,8 @@ const NEWS_RADIUS = 560
 const ASTRAY = 15
 /** Les places des cités sont relues à ce rythme. */
 const CITIES_EVERY_MS = 10 * SECOND
+/** Un raid fini, on retient comment pendant ce temps : ceux qui le combattaient l'apprennent. */
+const ENDS_KEPT_MS = 60 * SECOND
 
 /** Un monstre que fait vivre la partie d'un joueur. */
 interface Hold {
@@ -84,17 +94,41 @@ interface Hold {
   presence: number
 }
 
+/** Un raid en route vers la cité de ce joueur, ou qui l'assiège, sous son numéro dans sa partie. */
+interface RaidRow {
+  account: number
+  band: Band
+  /** La bande lue dans sa partie (pour voir si elle a changé). */
+  read: Band
+  /** Ceux qui le combattaient l'ont laissé repartir, et la partie de ce joueur ne le sait pas encore. */
+  loose: boolean
+}
+
 export type Realm = ReturnType<typeof monsters>
 
 export function monsters(store: Store) {
   const holds = new Map<number, Map<number, Hold>>()
   /** Ce que lui ont pris, dans la bataille en cours, les joueurs qui l'ont quittée. */
   const past = new Map<number, Monsters>()
+  /** Les raids de toutes les cités, par leur numéro commun (raidNumber) ; et ceux qui viennent de finir : vaincus (par qui), ou repartis. */
+  const raids = new Map<number, RaidRow>()
+  const ends = new Map<number, { at: number; beaten: boolean; by: WarPlayer[] }>()
+  /** Les joueurs dont on a lu la partie depuis le démarrage : des autres, on ne sait pas encore s'ils ont un raid. */
+  const known = new Set<number>()
 
   // Les joueurs cités à cette heure : le même revient pour chacun de ceux qui le voient.
-  let named = { now: 0, players: new Map<number, WarPlayer | null>() }
+  let named = { now: 0, players: new Map<number, WarPlayer | null>(), guilds: new Map<number, number | null>() }
+  function guildNow(account: number, now: number): number | null {
+    if (named.now !== now) named = { now, players: new Map(), guilds: new Map() }
+    if (!named.guilds.has(account)) named.guilds.set(account, store.guilds.memberOf(account)?.guildId ?? null)
+    return named.guilds.get(account)!
+  }
+  function allies(a: number, b: number, now: number): boolean {
+    const guild = guildNow(a, now)
+    return guild !== null && guild === guildNow(b, now)
+  }
   function playerNow(account: number, now: number): WarPlayer | null {
-    if (named.now !== now) named = { now, players: new Map() }
+    if (named.now !== now) named = { now, players: new Map(), guilds: new Map() }
     if (!named.players.has(account)) named.players.set(account, playerOf(store, account))
     return named.players.get(account)!
   }
@@ -122,6 +156,7 @@ export function monsters(store: Store) {
   }
 
   const alive = (id: number, now: number): boolean => {
+    if (raidOf(id)) return raids.has(id)
     const { spot, times } = monsterOf(id)
     const lair = lairNow(spot, now)
     return lair.times === times && !lair.dead
@@ -194,14 +229,110 @@ export function monsters(store: Store) {
     holds.delete(id)
     past.delete(id)
     if (!hold.band || !alive(id, now)) return
+    const raid = raids.get(id)
+    if (raid) {
+      // Il reprend sa marche, avec ses pertes. (Celui qu'il vise en sait plus que nous sur ses propres batailles.)
+      if (hold.account === raid.account) return
+      const { monsters, mana, regroupUntil } = left ?? { ...hold.band, monsters: hold.monsters }
+      raid.band = { ...raid.band, monsters, mana, regroupUntil, phase: hold.band.phase, since: now }
+      raid.loose = true
+      return
+    }
     const back = left && !left.taken && !left.chase ? left : { ...hold.band, monsters: hold.monsters, chase: null, since: now }
     const { spot, times } = monsterOf(id)
     store.monsters.save({ spot, times, dead: false, band: back, renewsAt: now + COMMON_BAND_HEAL_SECONDS * SECOND })
   }
 
-  /** Ce monstre est vaincu, pour tous. (Déjà vaincu, ou remplacé depuis : rien ne change.) */
-  function fell(id: number, now: number) {
+  /** Ce raid est fini : vaincu (par ces joueurs, si celui qu'il visait n'y était pas), ou reparti. */
+  function endRaid(id: number, beaten: boolean, by: WarPlayer[], now: number) {
+    raids.delete(id)
+    holds.delete(id)
+    past.delete(id)
+    ends.set(id, { at: now, beaten, by })
+    store.monsters.touch()
+  }
+
+  /** Relève les raids qui visent cette cité, d'après sa partie à l'heure. */
+  function readRaids(account: number, game: GameState, now: number) {
+    known.add(account)
+    const here = new Set<number>()
+    for (const band of game.bands) {
+      if (!band.raid || band.victim) continue
+      const id = raidNumber(account, band.id)
+      here.add(id)
+      if (ends.has(id)) continue
+      const row = raids.get(id)
+      const fighting = bandFighting(game, band.id)
+      const helped = helpersOf(id, account).length > 0
+      // D'autres l'ont arrêté, ou laissé repartir : tant que sa partie ne le sait pas, elle se trompe.
+      if (row && !fighting && (helped || (row.loose && !knows(band, row.band, now)))) continue
+      if (row?.read === band) continue
+      const { taken, ...own } = band
+      // (Après un redémarrage : elle le croit encore aux prises avec quelqu'un qui n'y est plus.)
+      const loose = taken !== undefined && !fighting && !helped
+      raids.set(id, { account, band: loose ? { ...own, since: now } : own, read: band, loose })
+      store.monsters.touch()
+    }
+    for (const [id, row] of [...raids]) {
+      if (row.account === account && !here.has(id)) endRaid(id, game.felled.includes(row.band.id), [], now)
+    }
+    for (const [id, end] of ends) {
+      if (raidOf(id)!.account === account && !here.has(id) && now - end.at > ENDS_KEPT_MS) ends.delete(id)
+    }
+  }
+
+  /** Ceux qui combattent ce monstre, à part ce joueur. */
+  function helpersOf(id: number, account: number): Hold[] {
+    return [...(holds.get(id)?.values() ?? [])].filter((hold) => hold.account !== account && hold.battle !== null)
+  }
+
+  /** Ce raid tel qu'il est : en marche, ou arrêté par l'un de ceux-là. */
+  function raidNow(row: RaidRow, fighters: Hold[], now: number): Band | null {
+    const fighter = fighters[0]
+    const by = fighter && playerNow(fighter.account, now)
+    if (!fighter?.band || !by) return row.band
+    return { ...row.band, phase: fighter.band.phase, since: null, taken: { by, position: fighter.position, fighting: true } }
+  }
+
+  /** Ce raid, aux yeux d'un autre joueur que celui qu'il vise. */
+  function raidSeenBy(account: number, id: number, now: number): Band | 'own' | null {
+    const row = raids.get(id)
+    if (!row || row.account === account) return null
+    if ((holds.get(id)?.get(account)?.battle ?? null) !== null) return 'own'
+    const band = raidNow(row, helpersOf(id, account), now)
+    const player = playerNow(row.account, now)
+    return band && player && { ...band, id, victim: { player, ally: allies(account, row.account, now) } }
+  }
+
+  /** Ce que la partie de ce joueur ne sait pas encore de ses propres raids. */
+  function ownRaidNews(account: number, game: GameState, now: number): Pick<MonsterChanges, 'raids' | 'rescued'> {
+    const changed: Band[] = []
+    const rescued: NonNullable<MonsterChanges['rescued']> = []
+    for (const band of game.bands) {
+      if (!band.raid || band.victim || bandFighting(game, band.id)) continue
+      const id = raidNumber(account, band.id)
+      const end = ends.get(id)
+      const row = raids.get(id)
+      if (end?.beaten && end.by.length > 0) rescued.push({ band: band.id, by: end.by })
+      const truth = row && raidNow(row, helpersOf(id, account), now)
+      if (truth && !knows(band, truth, now)) changed.push(truth)
+    }
+    return { ...(changed.length > 0 && { raids: changed }), ...(rescued.length > 0 && { rescued }) }
+  }
+
+  /** Ce monstre est vaincu, pour tous, par ce joueur et ceux qui le combattaient avec lui. (Déjà vaincu, ou remplacé depuis : rien ne change.) */
+  function fell(id: number, account: number, now: number) {
     if (!alive(id, now)) return
+    if (raidOf(id)) {
+      const victors = new Set([account, ...helpersOf(id, account).map((hold) => hold.account)])
+      endRaid(
+        id,
+        true,
+        [...victors].flatMap((one) => playerNow(one, now) ?? []),
+        now,
+      )
+      return
+    }
     const { spot, times } = monsterOf(id)
     const lair = lairOf(spot)
     const wait = lair.type === 'camp' ? COMMON_CAMP_RETURN_SECONDS : COMMON_BAND_RETURN_SECONDS
@@ -230,6 +361,9 @@ export function monsters(store: Store) {
     }
   }
 
+  /** Le numéro de cette bande aux yeux de tous : le sien, sauf pour les raids qui visent ce joueur. */
+  const numberOf = (account: number, band: Band) => (band.raid && !band.victim ? raidNumber(account, band.id) : band.id)
+
   /** Les monstres communs que fait vivre cette partie en ce moment. */
   function heldBy(account: number, game: GameState, now: number): Map<number, Hold> {
     const held = new Map<number, Hold>()
@@ -237,7 +371,7 @@ export function monsters(store: Store) {
       for (const foe of battle.foes) {
         const band = foe.band === null ? null : (getBand(game, foe.band) ?? null)
         const camp = foe.camp === null ? null : (getCamp(game, foe.camp) ?? null)
-        const id = band ? band.id : camp ? campNumber(camp.id) : 0
+        const id = band ? numberOf(account, band) : camp ? campNumber(camp.id) : 0
         if (isCommonMonster(id)) held.set(id, holdOf(account, game, battle, foe, band, camp, now))
       }
     }
@@ -257,9 +391,11 @@ export function monsters(store: Store) {
   }
 
   /** Lit cette partie, à l'heure : ses victoires, les monstres qu'elle tient (et ceux qu'elle laisse), les portes ouvertes, les pièges déclenchés. */
-  function report(account: number, game: GameState, now: number) {
+  function report(account: number, game: GameState, now: number, late = false) {
     if (!game.commonMonsters) return
-    for (const id of game.felled) fell(id, now)
+    for (const id of game.felled) if (isCommonMonster(id)) fell(id, account, now)
+    // (Une partie qui rattrape son retard ne montre pas les raids d'hier.)
+    if (!late) readRaids(account, game, now)
     const held = heldBy(account, game, now)
     for (const [id, all] of [...holds]) {
       const hold = all.get(account)
@@ -288,6 +424,7 @@ export function monsters(store: Store) {
   // --- Ce que voit un joueur ---
 
   function bandSeenBy(account: number, id: number, now: number): Band | 'own' | null {
+    if (raidOf(id)) return raidSeenBy(account, id, now)
     const owner = ownerOf(id)
     if (!owner) {
       const { spot, times } = monsterOf(id)
@@ -329,6 +466,7 @@ export function monsters(store: Store) {
       const camp = commonCamp(id)
       if (camp && distance(camp.position, center) <= radius) camps.add(id)
     }
+    for (const [id, { band }] of raids) if (distance(bandPosition(band, now), center) <= radius) bands.add(id)
     // Ceux qu'une poursuite a menés là.
     for (const id of holds.keys()) {
       const owner = ownerOf(id)
@@ -343,8 +481,11 @@ export function monsters(store: Store) {
   function blowsFor(account: number, game: GameState, now: number): MonsterChanges['blows'] {
     return game.battles.flatMap((battle) =>
       battle.foes.flatMap((foe) => {
-        const id = foe.band ?? (foe.camp === null ? 0 : campNumber(foe.camp))
+        const band = foe.band === null ? undefined : getBand(game, foe.band)
+        const id = band ? numberOf(account, band) : foe.camp === null ? 0 : campNumber(foe.camp)
         if (!isCommonMonster(id)) return []
+        // (Un raid peut aussi repartir, la cité pillée : voir `left`, dans newsFor.)
+        if (raidOf(id) && !alive(id, now) && !ends.get(id)?.beaten) return []
         const over = !alive(id, now)
         const others = [...(holds.get(id)?.values() ?? [])].filter((hold) => hold.account !== account && hold.battle !== null)
         const known = foe.comrades
@@ -360,7 +501,7 @@ export function monsters(store: Store) {
           known.presence === presence &&
           JSON.stringify(known.players) === JSON.stringify(players) &&
           (Object.keys(dealt) as MonsterId[]).every((kind) => (dealt[kind] ?? 0) <= (known.dealt[kind] ?? 0) + 1e-6)
-        return over || !same ? [{ ref: monsterRef(id), dealt, armies, presence, players, over }] : []
+        return over || !same ? [{ ref: band ? bandRef(band.id) : monsterRef(id), dealt, armies, presence, players, over }] : []
       }),
     )
   }
@@ -398,6 +539,11 @@ export function monsters(store: Store) {
     }
     look(game.city, COMMON_MONSTERS_CITY_RADIUS, (point) => isExplored(fog, point))
     for (const army of fieldArmies(game)) look(army.position, COMMON_MONSTERS_ARMY_RADIUS, () => true)
+    // Les raids qui visent la guilde, où qu'ils soient : on peut aller aider.
+    for (const [id, row] of raids) {
+      const band = bands.has(id) || !allies(account, row.account, now) ? null : raidSeenBy(account, id, now)
+      if (band && band !== 'own') bands.set(id, band)
+    }
     ENCAMPMENTS.forEach((def, index) => (seen.encampments[def.id as EncampmentId] = gateNow(index, now)))
     return { ...seen, bands: [...bands.values()], camps: [...camps.values()], own }
   }
@@ -417,9 +563,9 @@ export function monsters(store: Store) {
 
     /** Ce que cette partie (sa copie vivante, à l'heure) ne sait pas encore des monstres autour de ses armées ; null : rien. */
     newsFor(account: number, game: GameState, now: number, margin = 0): MonsterChanges | null {
+      if (!game.commonMonsters) return null
       const armies = fieldArmies(game)
-      if (!game.commonMonsters || armies.length === 0) return null
-      const news = nothing()
+      const news = { ...nothing(), ...ownRaidNews(account, game, now) }
       const bands = new Set<number>()
       const camps = new Set<number>()
       const encampments = new Set<number>()
@@ -438,8 +584,18 @@ export function monsters(store: Store) {
       for (const camp of game.camps) if (close(camp.position)) camps.add(campNumber(camp.id))
 
       const fighting = new Set(game.battles.flatMap((battle) => battle.foes.map((foe) => foe.ref)))
+      // Les raids d'un autre que combattent ses armées, et qui s'en vont sans être vaincus.
+      const left = game.battles.flatMap((battle) =>
+        battle.foes.flatMap(({ band }) => {
+          const raid = band === null ? null : raidOf(band)
+          return raid && known.has(raid.account) && !alive(band!, now) && !ends.get(band!)?.beaten ? [band!] : []
+        }),
+      )
+      if (left.length > 0) news.left = left
       for (const id of bands) {
         if (fighting.has(monsterRef(id))) continue
+        const raid = raidOf(id)
+        if (raid && !known.has(raid.account)) continue
         const copy = getBand(game, id)
         const truth = bandSeenBy(account, id, now)
         if (truth === 'own') continue
@@ -465,7 +621,8 @@ export function monsters(store: Store) {
         if (!sameGate(game.encampments[id], gate)) news.encampments[id] = gate
       }
       news.blows = blowsFor(account, game, now)
-      const some = news.bands.length + news.camps.length + news.gone.length + news.blows.length + Object.keys(news.encampments).length
+      const lists = [news.bands, news.camps, news.gone, news.blows, news.raids, news.rescued, news.left]
+      const some = lists.reduce((sum, list) => sum + (list?.length ?? 0), Object.keys(news.encampments).length)
       return some > 0 ? news : null
     },
 
@@ -492,6 +649,7 @@ export function monsters(store: Store) {
     /** Les monstres que tenaient des parties qui ne vivent plus (partie effacée, ou que les règles refusent) sont à tous. */
     sweep(lives: (account: number) => boolean, now: number) {
       for (const [id, all] of [...holds]) for (const hold of [...all.values()]) if (!lives(hold.account)) release(id, hold, undefined, now)
+      for (const [id, raid] of [...raids]) if (!lives(raid.account)) endRaid(id, false, [], now)
     },
   }
 }
