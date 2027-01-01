@@ -56,8 +56,8 @@ import HospitalCard from './HospitalCard.vue'
 import HudWorks from './HudWorks.vue'
 import MenuPanel from './MenuPanel.vue'
 import MomentBanner from './MomentBanner.vue'
-import { playSound, setScene } from './audio'
-import { battleSound, eventSound } from './sounds'
+import { playCry, playSound, setScene } from './audio'
+import { battleSound, battleVoices, eventSound } from './sounds'
 import { momentsBetween, type Moment } from './moments'
 import NoticeBar from './NoticeBar.vue'
 import QuestBanner from './QuestBanner.vue'
@@ -618,8 +618,11 @@ watch(
     if (!before || state === before) return
     for (const news of newsBetween(before, state)) flash(news.text, news.good, true)
     // Un son au plus : ce qui vient d'arriver, sinon la manche des batailles qu'on a sous les yeux.
-    const heard = eventSound(before, state) ?? battleSound(before, state, view.value === 'world')
-    if (heard) playSound(heard)
+    // Quand les coups se taisent, une manche sur deux environ, ce sont les combattants qui crient.
+    const event = eventSound(before, state)
+    const blows = event ? null : battleSound(before, state, view.value === 'world')
+    if (event) playSound(event)
+    else if (blows && !playSound(blows)) playCry(battleVoices(before, state, view.value === 'world'))
     // Les moments forts (un nouveau niveau du Château, une victoire, un chapitre…) ont leur bannière, une à la fois.
     // La file reste courte : trois au plus, les autres attendent le prochain moment, ou le « Bon retour ».
     for (const moment of momentsBetween(before, state))

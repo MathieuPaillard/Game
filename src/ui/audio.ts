@@ -1,18 +1,19 @@
-// Joue les sons du jeu, avec l'API Web Audio du navigateur : les effets, la campagne en fond, et la harpe dans la cité.
+// Joue les sons du jeu, avec l'API Web Audio du navigateur : les effets, les cris, la campagne en fond, et la harpe dans la cité.
 // Les réglages (Menu) vivent dans ce navigateur, comme celui des animations.
 //
 // Un navigateur n'autorise le son qu'après un premier geste du joueur : rien n'est chargé ni créé avant (`unlock`).
 // Une panne de son ne doit jamais gêner le jeu : elle se tait, et le jeu continue.
 
 import { reactive, watch } from 'vue'
-import type { SoundId } from './sounds'
+import { CRIES, type Cry, type SoundId, type Voice } from './sounds'
 
 type TrackId = 'campagne' | 'harpe'
-export type Channel = 'effects' | 'nature' | 'music'
+export type Channel = 'effects' | 'voices' | 'nature' | 'music'
 
-/** Les trois volumes du Menu, de 0 à 100. */
+/** Les volumes du Menu, de 0 à 100. */
 export const CHANNELS: { id: Channel; label: string }[] = [
   { id: 'effects', label: 'Effets' },
+  { id: 'voices', label: 'Cris' },
   { id: 'nature', label: 'Campagne' },
   { id: 'music', label: 'Harpe' },
 ]
@@ -20,7 +21,7 @@ export const CHANNELS: { id: Channel; label: string }[] = [
 export interface SoundSettings extends Record<Channel, number> {
   on: boolean
 }
-const DEFAULTS: SoundSettings = { on: true, effects: 70, nature: 60, music: 50 }
+const DEFAULTS: SoundSettings = { on: true, effects: 70, voices: 60, nature: 60, music: 50 }
 const KEY = 'royaume-sons'
 
 /** Les réglages gardés, champ par champ : ce qui manque ou n'a pas de sens prend sa valeur d'origine. */
@@ -38,6 +39,7 @@ export function readSettings(text: string | null): SoundSettings {
   return {
     on: typeof saved.on === 'boolean' ? saved.on : DEFAULTS.on,
     effects: volume('effects'),
+    voices: volume('voices'),
     nature: volume('nature'),
     music: volume('music'),
   }
@@ -56,7 +58,7 @@ export const sound = reactive<SoundSettings>(readSettings(stored()))
 
 // `no-inline` : Vite glisserait les plus petits fichiers dans le code, en « data: », que la politique de sécurité de la
 // page (server/app.ts) interdit de lire.
-const FILES = import.meta.glob<string>('./sons/*.mp3', { query: '?url&no-inline', import: 'default', eager: true })
+const FILES = import.meta.glob<string>('./sons/**/*.mp3', { query: '?url&no-inline', import: 'default', eager: true })
 
 /** Ce qu'il faut attendre avant de rejouer un même effet, en secondes (les autres : 0,08). */
 const REST: Partial<Record<SoundId, number>> = { epees: 5, fleches: 5, feu: 5, soins: 9, cor: 6, pieces: 0.6 }
@@ -94,21 +96,50 @@ function load(id: string): Promise<AudioBuffer> {
   return buffer
 }
 
-/** Joue un effet, à moins qu'il vienne de jouer, que les sons soient coupés, ou que l'onglet soit caché. */
-export function playSound(id: SoundId): void {
-  const ctx = context
-  if (!ctx || ctx.state !== 'running' || gainOf('effects') === 0) return
-  if (ctx.currentTime - (playedAt.get(id) ?? -Infinity) < (REST[id] ?? 0.08)) return
-  playedAt.set(id, ctx.currentTime)
-  load(id)
+/** Joue un fichier une fois, à une vitesse qui change un peu à chaque fois (`varies`). */
+function playOnce(ctx: AudioContext, file: string, channel: Channel, speed: number, varies: number) {
+  load(file)
     .then((buffer) => {
       const source = ctx.createBufferSource()
       source.buffer = buffer
-      source.playbackRate.value = 1 + (Math.random() * 2 - 1) * (VARIES[id] ?? 0)
-      source.connect(outputs.effects)
+      source.playbackRate.value = speed * (1 + (Math.random() * 2 - 1) * varies)
+      source.connect(outputs[channel])
       source.start()
     })
     .catch(() => undefined)
+}
+
+/** La sortie audio, si ce qu'on y jouerait s'entend : ouverte, l'onglet visible, et ce volume pas à zéro. */
+const audible = (channel: Channel) => (context?.state === 'running' && gainOf(channel) > 0 ? context : null)
+
+/** Joue un effet, à moins qu'il vienne de jouer ou qu'on ne puisse pas l'entendre ; dit s'il l'a joué. */
+export function playSound(id: SoundId): boolean {
+  const ctx = audible('effects')
+  if (!ctx || ctx.currentTime - (playedAt.get(id) ?? -Infinity) < (REST[id] ?? 0.08)) return false
+  playedAt.set(id, ctx.currentTime)
+  playOnce(ctx, id, 'effects', 1, VARIES[id] ?? 0)
+  return true
+}
+
+/** Entre deux cris, en secondes : de quoi laisser les coups s'entendre une manche sur deux. */
+const CRY_REST = 5
+const CRY_VARIES = 0.05
+/** Deux cris sur trois viennent des monstres (ou du dragon), les autres des soldats, présents à toutes les batailles. */
+const BEAST_SHARE = 2 / 3
+const isSoldier = (voice: Voice) => voice === 'soldats' || voice === 'tombes'
+const pick = <T>(list: T[]): T => list[Math.floor(Math.random() * list.length)]
+let criedAt = -Infinity
+let lastCry: Cry | null = null
+
+/** Fait crier un des combattants, tiré au sort ; jamais deux fois de suite le même cri. */
+export function playCry(voices: Voice[]): void {
+  const ctx = audible('voices')
+  if (!ctx || voices.length === 0 || ctx.currentTime - criedAt < CRY_REST) return
+  const soldiers = Math.random() >= BEAST_SHARE
+  const side = voices.filter((voice) => isSoldier(voice) === soldiers)
+  lastCry = pick(CRIES[pick(side.length > 0 ? side : voices)].filter((cry) => cry !== lastCry))
+  criedAt = ctx.currentTime
+  playOnce(ctx, `cris/${lastCry.file}`, 'voices', lastCry.speed, CRY_VARIES)
 }
 
 // --- Les fonds sonores ---
@@ -160,8 +191,8 @@ function settle() {
   const ctx = context
   if (!ctx) return
   for (const id of ['campagne', 'harpe'] as const) {
-    const audible = () => wanted[id] && gainOf(channelOf(id)) > 0
-    if (!audible()) fadeOut(id)
+    const heard = () => wanted[id] && gainOf(channelOf(id)) > 0
+    if (!heard()) fadeOut(id)
     else if (playing[id]) continue
     else if (id === 'harpe' && Date.now() < harpRestsUntil) {
       clearTimeout(harpTimer)
@@ -170,7 +201,7 @@ function settle() {
       // Pendant le chargement, on a pu changer d'écran, ou couper le son.
       load(id)
         .then((buffer) => {
-          if (audible() && !playing[id]) startTrack(id, buffer, ctx)
+          if (heard() && !playing[id]) startTrack(id, buffer, ctx)
         })
         .catch(() => undefined)
     }
