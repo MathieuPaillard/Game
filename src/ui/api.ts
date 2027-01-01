@@ -114,6 +114,9 @@ export const guildServer = {
   help: (token: string, id: number) => call<WithGame>('POST', `guild/helps/${id}`, { token, body: {} }),
   helpAll: (token: string) => call<WithGame & { helped: number }>('POST', 'guild/help-all', { token, body: {} }),
   give: (token: string, resources: Partial<Resources>) => call<WithGame>('POST', 'guild/treasury', { token, body: { resources } }),
+  /** Envoyer un convoi de ressources à un membre ; la réponse dit quand il arrivera. */
+  convoy: (token: string, account: number, resources: Partial<Resources>) =>
+    call<WithGame & { arriveAt: number }>('POST', `guild/members/${account}/convoy`, { token, body: { resources } }),
   research: (token: string, tech: GuildTechId) => call<WithGame>('POST', 'guild/research', { token, body: { tech } }),
   /** Mettre en chantier le fort ou une tour, à cet endroit. */
   build: (token: string, kind: StructureKind, place: Point) =>

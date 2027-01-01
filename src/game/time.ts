@@ -15,6 +15,7 @@ import { defendPost, defendWar, endWar, leavePost } from './wars.ts'
 import { endDuel, idleReturn, idleReturnAt, startDuel } from './duels.ts'
 import { joinCommonNodes, nodeNewsArrives } from './commons.ts'
 import { joinCommonMonsters, monsterNewsArrives } from './commonMonsters.ts'
+import { convoyArrives } from './convoys.ts'
 import { scoutArrives, scoutReturns, spotSpy } from './scouts.ts'
 
 // --- Le temps qui passe ---
@@ -119,6 +120,8 @@ function nextEvent(state: GameState): PendingEvent | null {
     }
     events.push({ at: scout.returnAt, apply: (s) => scoutReturns(s, scout.id) })
   }
+  // Un convoi d'un membre de la guilde.
+  for (const convoy of state.convoys) if (!convoy.arrived) events.push({ at: convoy.arriveAt, apply: (s) => convoyArrives(s, convoy) })
   // Un espion d'un autre joueur, que le serveur a vu passer dans la cité.
   const notice = state.spotted[0]
   if (notice) events.push({ at: notice.at, apply: (s) => spotSpy(s, notice) })

@@ -73,6 +73,7 @@ import {
   type PostOrder,
   type WarOrder,
 } from './wars.ts'
+import { checkConvoy } from './convoys.ts'
 import { withdraw } from './duels.ts'
 import { checkScout, checkSpy, copyScoutTarget, scoutLeaves, type SpyOrder } from './scouts.ts'
 import { advance, settle } from './time.ts'
@@ -239,6 +240,13 @@ export function giveResources(state: GameState, gift: Partial<Resources>, now: n
   const current = advance(state, now)
   if (!checkGift(current, gift).ok) return current
   return { ...current, resources: addResources(current.resources, gift, -1) }
+}
+
+/** La cité envoie un convoi à un membre de sa guilde : ces ressources quittent ses réserves. */
+export function sendConvoy(state: GameState, sent: Partial<Resources>, now: number): GameState {
+  const current = advance(state, now)
+  if (!checkConvoy(current, sent).ok) return current
+  return { ...current, resources: addResources(current.resources, sent, -1) }
 }
 
 // --- Le dragon : faire éclore son œuf ---

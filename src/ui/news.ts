@@ -7,7 +7,7 @@ import { armySize, getBuilding, getTech, getUnit, type GameState } from '../game
 import { buildingNameOf, inWordsOf } from '../game/peoples'
 import { agree, of, playerName, plural } from '../game/words'
 import { foeName, reportTitle } from './battleLog'
-import { formatAmount } from './format'
+import { formatAmount, formatDuration, resourcesText } from './format'
 import { bandName, comingToHelp, outrunText, rescueText } from './world'
 import { foundText, scoutGoalText } from './scouting'
 
@@ -97,6 +97,16 @@ export function newsBetween(before: GameState, state: GameState): News[] {
   // Un raid que la guilde a arrêté en chemin.
   const last = before.rescues[0]?.at ?? -Infinity
   for (const rescue of state.rescues.filter((one) => one.at > last).slice(0, 2)) news.push({ text: `🤝 ${rescueText(rescue)}`, good: true })
+  // Un convoi de la guilde : il part, puis il arrive.
+  for (const convoy of state.convoys) {
+    const old = before.convoys.find((one) => one.id === convoy.id && one.sentAt === convoy.sentAt)
+    if (old?.arrived === false && convoy.arrived) {
+      news.push({ text: `🐎 Le convoi ${of(convoy.from)} est arrivé : ${resourcesText(convoy.resources)}`, good: true })
+    } else if (!old && !convoy.arrived) {
+      const left = formatDuration(Math.max(0, convoy.arriveAt - state.updatedAt))
+      news.push({ text: `🐎 ${convoy.from} t’envoie un convoi : ${resourcesText(convoy.resources)}, dans ${left}`, good: true })
+    }
+  }
   // Un rapport d'éclaireur : ce qu'il a vu, ou un espion repéré dans la cité.
   const seen = before.scoutReports[0]?.at ?? -Infinity
   const scouting = state.scoutReports.filter((r) => r.at > seen).slice(0, 2)

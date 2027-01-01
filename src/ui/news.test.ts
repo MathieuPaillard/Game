@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { NODE_KINDS, TRAVEL_STONE } from '../game/config'
 import { armyOf, getBuilding, newGame, startMarch, type Band, type GameState } from '../game/rules'
 import { makeAwayReport } from './away'
+import { resourcesText } from './format'
 import { newsBetween } from './news'
 import { bandLabel } from './battleLog'
 import { newBand } from '../game/spawns'
@@ -21,6 +22,22 @@ describe('les nouvelles qui s’annoncent pendant qu’on joue', () => {
   it('rien de neuf : rien à annoncer', () => {
     const game = building()
     expect(newsBetween(game, { ...game, updatedAt: T0 + 1000 })).toEqual([])
+  })
+
+  it('un convoi de la guilde s’annonce à son départ, puis à son arrivée, et au « Bon retour »', () => {
+    const game = newGame('humans', T0)
+    const convoy = { id: 1, from: 'Arthur', resources: { wood: 900 }, sentAt: T0, arriveAt: T0 + 60 * MINUTE, arrived: false }
+    const coming = { ...game, convoys: [convoy] }
+    const load = resourcesText(convoy.resources)
+    expect(newsBetween(game, coming)).toEqual([{ text: `🐎 Arthur t’envoie un convoi : ${load}, dans 1 h`, good: true }])
+    expect(newsBetween(coming, coming)).toEqual([])
+    const arrived = { ...coming, convoys: [{ ...convoy, arrived: true }] }
+    expect(newsBetween(coming, arrived)).toEqual([{ text: `🐎 Le convoi d’Arthur est arrivé : ${load}`, good: true }])
+    const later = { ...arrived, updatedAt: T0 + 120 * MINUTE }
+    expect(makeAwayReport(coming, later)?.events).toContain(`🐎 Un convoi d’Arthur est arrivé : ${load}.`)
+    expect(makeAwayReport(later, { ...later, updatedAt: T0 + 240 * MINUTE })?.events ?? []).not.toContainEqual(
+      expect.stringContaining('convoi'),
+    )
   })
 
   it('un chantier terminé s’annonce, en bonne nouvelle', () => {

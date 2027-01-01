@@ -11,6 +11,7 @@
 //   - heroes.ts : les héros, leur équipement, et le dragon ;
 //   - power.ts : la puissance, le score de la cité ;
 //   - armies.ts : les armées dehors (vitesse, chemin, charge, marches que les bandes laissent passer) ;
+//   - convoys.ts : les ressources qu'un membre d'une guilde envoie à un autre ;
 //   - commons.ts : les gisements communs à tous les joueurs (en ligne) ;
 //   - spawns.ts : les zones d'activité, où vivent bandes, camps et gisements ;
 //   - melee.ts : les batailles, des mêlées manche par manche ;
@@ -346,6 +347,7 @@ export {
   equipItem,
   finishNow,
   giveResources,
+  sendConvoy,
   hatchEgg,
   learnTalent,
   orderArmy,
@@ -371,3 +373,4 @@ export {
 } from './orders.ts'
 
 export { campNumber, fieldArmies, inWorld } from './spawns.ts'
+export { checkConvoy, checkReceive, convoyDuration, convoyLoad, convoyRoom, withConvoy } from './convoys.ts'

@@ -425,6 +425,14 @@ Un score, calculé par le jeu, qui dit en un nombre où en est une cité (le 1er
 - **[Proposition]** Les **pierres de passage** 🌀, l'objet de voyage : une avec l'objectif « La cité s'étend » (le Château 3, quand on peut fonder une guilde), une avec « Le dragon grandit » et une avec « Le premier palier » ; une au dernier palier de chaque défi ; et parfois une sur un camp vaincu (4 %), un chef (10 %) ou le seigneur d'un grand campement (50 %). Elles rejoignent aussitôt la cité. Le Menu en dit le compte, et un message annonce chaque pierre gagnée.
 - **[Proposition]** La **Maison de la guilde** (dès le Château 3, jusqu'au niveau 20) ne sert qu'en guilde : chaque niveau donne une aide de plus à chacune de ses demandes d'entraide, et renforce de 2,5 % ce que lui apportent les recherches de la guilde (+50 % au niveau 20). Les renforts envoyés par les alliés viendront avec les attaques entre joueurs.
 
+### Les convois entre membres
+
+- **[Décidé]** Deux membres d'une même guilde peuvent **se donner des ressources** (demandé par le propriétaire le 1er janvier 2027, avec les règles ci-dessous).
+- **[Décidé]** Un **convoi** part d'une cité à l'autre, à la vitesse d'une armée, et arrive même si son destinataire est absent. Personne ne peut l'attaquer pour l'instant. **10 %** des ressources se perdent en route.
+- **[Décidé]** Il faut le **Château 5** pour en envoyer, aucun niveau pour en recevoir, et que les deux joueurs soient membres depuis **24 heures**. Une cité reçoit par jour au plus **12 heures de sa propre production**, toutes ressources confondues : un coup de main, sans remplacer le jeu, et sans intérêt pour des comptes secondaires.
+- **[Proposition]** Vingt convois reçus par jour au plus. Un joueur qui recommence sa partie attend 24 heures avant de donner, comme pour le trésor. On les envoie depuis l'onglet Membres ; un convoi en route y est annoncé, et le résumé « Bon retour » dit ceux qui sont arrivés.
+- **[À trancher]** Faudra-t-il pouvoir piller les convois en chemin ?
+
 ### Le brouillard de guerre et les éclaireurs
 
 - **[Décidé]** La brume cache les **terres inexplorées** : la grande carte en est couverte, sauf autour de la cité et là où ses armées et ses éclaireurs sont passés ; une terre explorée le reste. Sous la brume, on ne voit ni les lieux saints, ni les grands campements, ni les cités des autres joueurs, ni leurs territoires (le 6 décembre 2026).

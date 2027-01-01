@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
+import { computed, ref } from 'vue'
 import {
   GIFT_CASTLE_LEVEL,
   GIFT_PER_CONTRIBUTION,
@@ -10,10 +10,11 @@ import {
   type GuildTechId,
 } from '../game/config'
 import { can, checkGuildResearch, getGuildTech, guildTechCost, guildTechDuration } from '../game/guilds'
-import type { GameState } from '../game/rules'
+import { emptyResources, type GameState } from '../game/rules'
 import { guildServer, type GuildPage } from './api'
 import { formatAmount, formatDuration } from './format'
 import { useGuild } from './guild'
+import ResourcePicks from './ResourcePicks.vue'
 import { useSpeech } from './speech'
 
 const say = useSpeech()
@@ -29,20 +30,16 @@ const info = computed(() => props.page.guild)
 const canResearch = computed(() => can(props.page.me.rank, 'research'))
 
 // --- Donner ---
-const gift = reactive<Record<string, number>>(Object.fromEntries(RESOURCE_IDS.map((id) => [id, 0])))
-const giftTotal = computed(() => RESOURCE_IDS.reduce((sum, id) => sum + (gift[id] || 0), 0))
+const gift = ref(emptyResources())
+const giftTotal = computed(() => RESOURCE_IDS.reduce((sum, id) => sum + gift.value[id], 0))
 
 /** Un trop petit Château ne donne pas encore (le serveur le vérifie aussi). */
 const tooSmall = computed(() => props.state.levels.castle < GIFT_CASTLE_LEVEL)
 
-function owned(id: (typeof RESOURCE_IDS)[number]): number {
-  return Math.floor(props.state.resources[id])
-}
-
 async function give() {
-  const resources = Object.fromEntries(RESOURCE_IDS.filter((id) => gift[id] > 0).map((id) => [id, Math.floor(gift[id])]))
+  const resources = Object.fromEntries(RESOURCE_IDS.filter((id) => gift.value[id] > 0).map((id) => [id, gift.value[id]]))
   const done = await guild?.send((token) => guildServer.give(token, resources))
-  if (done) for (const id of RESOURCE_IDS) gift[id] = 0
+  if (done) gift.value = emptyResources()
 }
 
 // --- Les recherches de guilde ---
@@ -97,13 +94,7 @@ function start(tech: GuildTechId) {
       <p class="muted">Chaque centaine de ressources données rapporte un point de contribution.</p>
       <p v-if="tooSmall" class="muted">Tu pourras donner {{ say('à partir du Château') }} niveau {{ GIFT_CASTLE_LEVEL }}.</p>
       <form v-else class="give" @submit.prevent="give">
-        <label v-for="id in RESOURCE_IDS" :key="id" class="field">
-          <span
-            ><span aria-hidden="true">{{ RESOURCES[id].icon }}</span> {{ RESOURCES[id].name }}
-            <span class="muted">(tu as {{ formatAmount(owned(id)) }})</span></span
-          >
-          <input v-model.number="gift[id]" type="number" min="0" :max="owned(id)" step="1" inputmode="numeric" />
-        </label>
+        <ResourcePicks v-model="gift" :resources="state.resources" />
         <button class="btn" type="submit" :disabled="giftTotal <= 0">
           Donner<template v-if="giftTotal > 0"> (+{{ Math.floor(giftTotal / GIFT_PER_CONTRIBUTION) }} pts)</template>
         </button>
