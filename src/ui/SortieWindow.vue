@@ -10,6 +10,9 @@ import NewArmyPicks from './NewArmyPicks.vue'
 import { formatAmount, formatDuration } from './format'
 import { useNewArmy } from './newArmy'
 import { bandName, orderText } from './world'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 const props = defineProps<{ state: GameState; now: number; target: Target }>()
 const emit = defineEmits<{
@@ -54,7 +57,7 @@ onMounted(() => root.value?.focus({ preventScroll: true }))
     </form>
 
     <footer class="sortie-foot">
-      <p class="reason">{{ check.ok ? `${formatAmount(newArmy.sentCount)} ${agree(newArmy.sentCount, 'troupe')}` : check.reason }}</p>
+      <p class="reason">{{ check.ok ? `${formatAmount(newArmy.sentCount)} ${agree(newArmy.sentCount, 'troupe')}` : say(check.reason) }}</p>
       <button class="btn" type="submit" form="sortie-form" :disabled="!check.ok">Partir</button>
     </footer>
   </section>

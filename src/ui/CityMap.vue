@@ -30,13 +30,26 @@ import MapPicture, { fieldPicture, peakPicture, treePicture } from './MapPicture
 import MapPuff from './MapPuff.vue'
 import MapViewport from './MapViewport.vue'
 import { formatShort } from './format'
-import { CITY_DECOR, CITY_FESTIVE_SPOTS, CITY_MAP, CITY_MOUNTAINS, type Point, treesAround, fieldsAround, wallPath } from './maps'
+import {
+  CITY_DECOR,
+  CITY_FESTIVE_SPOTS,
+  CITY_MAP,
+  CITY_MOUNTAINS,
+  type Point,
+  treesAround,
+  fieldsAround,
+  nameLines,
+  wallPath,
+} from './maps'
 import type { Arranging, CitySelection } from './screen'
 import { fightFx, shotsOf, strikerFamily } from './melee'
 import MonsterFigure from './MonsterFigure.vue'
 import { bandFigures, type Figure, type Move } from './monsterPictures'
 import ShotFlight from './ShotFlight.vue'
 import { monstersGroup } from './world'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // La cité vue d'en haut : chaque bâtiment sur son emplacement, la garnison et les héros. Toucher
 // l'un d'eux le choisit ; toucher le fond de la carte ne choisit rien. L'enceinte montre le niveau
@@ -101,12 +114,13 @@ const plots = computed(() =>
     const stage = works ? workStage(level, progress) : null
     return {
       building,
+      name: nameLines(say(building.name)),
       ...places.value[building.id],
       level,
       works,
       progress,
       stage,
-      ...buildingPicture(building.id, stage),
+      ...buildingPicture(building.id, stage, props.state.race),
       locked: level === 0 && props.state.levels.castle < building.unlockedAtCastleLevel,
       ready: checkUpgrade(props.state, building.id).ok,
       // La vie du bâtiment : ce qu'il produit s'envole de temps en temps, et ce qui s'y fait se voit.
@@ -358,9 +372,14 @@ function pill(text: string | number): number {
   return 20 + 10 * String(text).length
 }
 
+/** Ce qui s'écrit sous le nom d'un bâtiment : plus bas, quand le nom a deux lignes. */
+function underName(plot: (typeof plots.value)[number]): number {
+  return plot.name.length > 1 ? 95 : 88
+}
+
 function describe(plot: (typeof plots.value)[number]): string {
-  const name = plot.building.name
-  if (plot.locked) return `${name} : se débloque au Château niveau ${plot.building.unlockedAtCastleLevel}`
+  const name = say(plot.building.name)
+  if (plot.locked) return `${name} : ${say('se débloque au Château')} niveau ${plot.building.unlockedAtCastleLevel}`
   if (plot.level === 0) return `${name} : pas encore construit${lairText(plot.building.id)}`
   return `${name} : niveau ${plot.level}${plot.works ? ', en construction' : ''}${lairText(plot.building.id)}`
 }
@@ -521,16 +540,22 @@ function lairText(id: string): string {
         <circle r="16" class="badge" :class="{ ready: plot.ready }" />
         <text class="badge-text">{{ plot.level > 0 ? plot.level : '+' }}</text>
       </g>
-      <text class="map-label" y="74">{{ plot.building.name }}</text>
-      <g v-if="plot.works" transform="translate(-50 88)">
+      <text v-if="plot.name.length === 1" class="map-label" y="74">{{ plot.name[0] }}</text>
+      <text v-else class="map-label long">
+        <tspan x="0" y="62">{{ plot.name[0] }}</tspan>
+        <tspan x="0" y="81">{{ plot.name[1] }}</tspan>
+      </text>
+      <g v-if="plot.works" :transform="`translate(-50 ${underName(plot)})`">
         <rect width="100" height="9" rx="4.5" class="bar" />
         <rect :width="100 * plot.progress" height="9" rx="4.5" class="bar-fill" />
       </g>
-      <g v-else-if="plot.building.id === 'dragonRoost' && lair?.progress != null" transform="translate(-50 88)">
+      <g v-else-if="plot.building.id === 'dragonRoost' && lair?.progress != null" :transform="`translate(-50 ${underName(plot)})`">
         <rect width="100" height="9" rx="4.5" class="bar" />
         <rect :width="100 * lair.progress" height="9" rx="4.5" class="bar-fill hatch" />
       </g>
-      <text v-else-if="plot.locked" class="map-sublabel" y="96"> Château niv. {{ plot.building.unlockedAtCastleLevel }} </text>
+      <text v-else-if="plot.locked" class="map-sublabel" :y="underName(plot) + 8">
+        {{ say('Château') }} niv. {{ plot.building.unlockedAtCastleLevel }}
+      </text>
     </g>
 
     <!-- Le siège : les monstres devant la porte sud. Le toucher ouvre la défense de la cité. -->
@@ -847,5 +872,8 @@ function lairText(id: string): string {
     transform: rotate(12deg) scale(1.1);
     opacity: 1;
   }
+}
+.tag .long {
+  font-size: 19px;
 }
 </style>

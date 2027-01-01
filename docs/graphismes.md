@@ -15,6 +15,8 @@ Une armée du joueur est un groupe de neuf soldats autour de sa bannière, toujo
 
 Dans la cité, chaque bâtiment a cinq images de 400 pixels, dans `src/ui/images/cite/` : le bâtiment fini (`ferme.webp`), puis les quatre étapes de son chantier (`ferme-0.webp` à `ferme-3.webp`). Une construction passe par les quatre ; une amélioration garde la dernière, le bâtiment entier sous son échafaudage. Chaque image se suffit à elle-même, sans rien de ses voisins, puisque le joueur place ses bâtiments où il veut. Les ouvriers (`ouvrier-cloue.webp`, `ouvrier-porte.webp`) sont les mêmes partout ; `buildingPictures.ts` dit où ils se tiennent.
 
+Chaque peuple a ses propres dessins : ceux des elfes finissent par `-elfe`, ceux des nains par `-nain`, ceux des orcs par `-orc` (`ferme-orc.webp`, puis `ferme-orc-0.webp` à `ferme-orc-3.webp`), et ceux des humains n'ajoutent rien. Un bâtiment a la même taille, le même sol et le même échafaudage chez les quatre, pour que les ouvriers y tiennent. Un joueur ne télécharge que ceux de son peuple. Sur la grande carte, chaque cité a le Château du sien : `chateau.webp`, `chateau-elfe.webp`, `chateau-nain.webp`, `chateau-orc.webp` (512 pixels). Leurs matières : pierre claire, arbres vivants et argent pour les elfes ; granit, bronze et braises pour les nains ; troncs, peaux, os et rouge pour les orcs.
+
 Le même dossier garde le reste de la cité : la garnison et la statue des héros (300 pixels), l'enceinte d'une seule pièce (`palissade.webp`, `muraille.webp` dès le niveau 1 des Remparts, `muraille-haute.webp` dès le niveau 10) et la rivière. L'enceinte et la rivière suivent les courbes de `CITY_WALL` et `CITY_RIVER` : si l'on change ces courbes, il faut refaire les images.
 
 Le sol se fait en deux couches :

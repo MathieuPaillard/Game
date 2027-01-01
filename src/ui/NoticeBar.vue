@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 // Les messages du serveur : une connexion perdue, ou un ordre refusé.
 defineProps<{ notice: string | null; offline: boolean }>()
 const emit = defineEmits<{ dismiss: [] }>()
@@ -12,7 +15,7 @@ const emit = defineEmits<{ dismiss: [] }>()
     </span>
   </p>
   <p v-if="notice" class="notice" role="alert">
-    <span>{{ notice }}</span>
+    <span>{{ say(notice) }}</span>
     <button class="btn-quiet" type="button" @click="emit('dismiss')">Fermer</button>
   </p>
 </template>

@@ -7,6 +7,9 @@ import CountPicker from './CountPicker.vue'
 import UnitCard from './UnitCard.vue'
 import { formatAmount } from './format'
 import { evenShare, totalCost } from './training'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // Les troupes que la Caserne peut entraîner : celles des quatre familles, et celles qui sont propres à ta race (sa
 // troupe de combat et ses soigneurs), une ligne et un curseur chacune. Le curseur général, au-dessus, les règle toutes
@@ -136,8 +139,8 @@ const counterPercent = Math.round((COUNTER_BONUS - 1) * 100)
         continuent : l’ensemble reste toujours payable. Les troupes s’entraînent toutes en même temps (la durée affichée est celle de la
         plus longue), un rang à la fois, jusqu’à
         {{ batch }} troupes à la fois. Touche son nom pour voir ses rangs et ses forces : elle inflige {{ counterPercent }} % de dégâts en
-        plus à la famille qu’elle domine. Tous les {{ RANK_STEP }} niveaux de Caserne, un nouveau rang s’ouvre, après sa grande recherche à
-        l’Académie (qui demande aussi la Forge au même niveau) : deux fois plus fort.
+        plus à la famille qu’elle domine. Tous les {{ RANK_STEP }} {{ say('niveaux de Caserne') }}, un nouveau rang s’ouvre, après sa grande
+        recherche {{ say('à l’Académie') }} (qui demande aussi {{ say('la Forge') }} au même niveau) : deux fois plus fort.
       </p>
     </details>
 
@@ -145,7 +148,7 @@ const counterPercent = Math.round((COUNTER_BONUS - 1) * 100)
     <div v-if="ready.length" class="action-bar">
       <div class="action-info">
         <CostList v-if="total > 0" :cost="cost" :reserves="state.resources" :duration="duration" label="Coût total" />
-        <p v-if="reason" class="reason">{{ reason }}</p>
+        <p v-if="reason" class="reason">{{ say(reason) }}</p>
       </div>
       <button class="btn" type="button" :disabled="reason !== null" @click="train">
         Entraîner {{ total > 0 ? formatAmount(total) : '' }}

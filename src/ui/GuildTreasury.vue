@@ -14,6 +14,9 @@ import type { GameState } from '../game/rules'
 import { guildServer, type GuildPage } from './api'
 import { formatAmount, formatDuration } from './format'
 import { useGuild } from './guild'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 type InGuild = Extract<GuildPage, { guild: object }>
 
@@ -92,7 +95,7 @@ function start(tech: GuildTechId) {
     <section aria-labelledby="give-title">
       <h3 id="give-title" class="sub-title">Donner au trésor</h3>
       <p class="muted">Chaque centaine de ressources données rapporte un point de contribution.</p>
-      <p v-if="tooSmall" class="muted">Tu pourras donner à partir du Château niveau {{ GIFT_CASTLE_LEVEL }}.</p>
+      <p v-if="tooSmall" class="muted">Tu pourras donner {{ say('à partir du Château') }} niveau {{ GIFT_CASTLE_LEVEL }}.</p>
       <form v-else class="give" @submit.prevent="give">
         <label v-for="id in RESOURCE_IDS" :key="id" class="field">
           <span
@@ -134,7 +137,7 @@ function start(tech: GuildTechId) {
               <p class="plaque-level">Niveau {{ item.level }} / {{ GUILD_TECH_MAX_LEVEL }}</p>
             </div>
           </header>
-          <p>{{ item.tech.description }}</p>
+          <p>{{ say(item.tech.description) }}</p>
           <div v-if="item.cost" class="plaque-foot">
             <ul class="cost" aria-label="Coût du niveau suivant">
               <li v-for="id in RESOURCE_IDS" :key="id" :class="{ short: item.short.includes(id) }">
@@ -146,7 +149,7 @@ function start(tech: GuildTechId) {
             <button v-if="canResearch" class="btn" type="button" :disabled="item.problem !== null" @click="start(item.tech.id)">
               Lancer le niveau {{ item.level + 1 }}
             </button>
-            <p v-if="canResearch && item.problem && !research" class="reason">{{ item.problem }}</p>
+            <p v-if="canResearch && item.problem && !research" class="reason">{{ say(item.problem) }}</p>
           </div>
           <p v-else class="reason">Dernier niveau atteint.</p>
         </li>

@@ -5,6 +5,9 @@ import { checkCost, type GameState } from '../game/rules'
 import { guildServer, type GuildSummary } from './api'
 import { resourcesText } from './format'
 import { useGuild } from './guild'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // Sans guilde : les demandes d'entrée qui attendent, chercher une guilde, ou fonder la sienne.
 const props = defineProps<{ state: GameState; requests: { guild: GuildSummary; at: number }[] }>()
@@ -137,8 +140,8 @@ async function found() {
           <input v-model="form.open" type="checkbox" />
           Ouverte à tous (sinon, on y entre sur demande)
         </label>
-        <p class="muted">Coût : {{ cost }} · Château niveau {{ GUILD_CASTLE_LEVEL }}. Tu en deviens le Suzerain.</p>
-        <p v-if="blocked" class="reason">{{ blocked }}</p>
+        <p class="muted">Coût : {{ cost }} · {{ say('Château') }} niveau {{ GUILD_CASTLE_LEVEL }}. Tu en deviens le Suzerain.</p>
+        <p v-if="blocked" class="reason">{{ say(blocked) }}</p>
         <button class="btn" type="submit" :disabled="blocked !== null">Fonder la guilde</button>
       </form>
     </section>

@@ -217,7 +217,7 @@ export const BUILDINGS: BuildingDef[] = [
     id: 'walls',
     name: 'Remparts',
     icon: '🧱',
-    description: 'Ils défendent la cité contre les raids : des gardes y veillent, et tes troupes s’y battent mieux.',
+    description: 'La cité s’y défend contre les raids : des gardes y veillent, et tes troupes s’y battent mieux.',
     unlockedAtCastleLevel: 3,
     baseCost: { wood: 200, stone: 350, gold: 60 },
     baseDurationSeconds: 10,
@@ -237,8 +237,7 @@ export const BUILDINGS: BuildingDef[] = [
     id: 'warehouse',
     name: 'Entrepôt',
     icon: '📦',
-    description:
-      'Il met une part de tes réserves à l’abri des pillards : ce qu’il protège, un raid ne peut pas l’emporter. Chaque niveau protège davantage.',
+    description: 'Une part de tes réserves y est à l’abri des pillards : un raid ne peut pas l’emporter. Chaque niveau protège davantage.',
     unlockedAtCastleLevel: 1,
     baseCost: { wood: 120, stone: 100 },
     baseDurationSeconds: 4,
@@ -258,7 +257,7 @@ export const BUILDINGS: BuildingDef[] = [
     name: 'Maison de la guilde',
     icon: '🏛️',
     description:
-      'Elle ne sert qu’en guilde : chaque niveau donne une aide de plus à chacune de tes demandes d’entraide, et renforce ce que t’apportent les recherches de ta guilde.',
+      'Ne sert qu’en guilde : chaque niveau donne une aide de plus à chacune de tes demandes d’entraide, et renforce ce que t’apportent les recherches de ta guilde.',
     // Le niveau du Château qu'il faut pour fonder une guilde (GUILD_CASTLE_LEVEL).
     unlockedAtCastleLevel: 3,
     baseCost: { wood: 250, stone: 250, gold: 120 },
@@ -3404,7 +3403,7 @@ export const QUESTS: QuestDef[] = [
     id: 'warehouse',
     name: 'Un entrepôt pour tes réserves',
     action: 'Construis l’Entrepôt',
-    description: 'Construis l’Entrepôt : il met une part de tes réserves à l’abri des pillards.',
+    description: 'Construis l’Entrepôt : une part de tes réserves y sera à l’abri des pillards.',
     goal: { kind: 'building', building: 'warehouse', level: 1 },
     reward: { wood: 200, stone: 200 },
   },

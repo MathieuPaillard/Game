@@ -4,6 +4,9 @@ import { DRAGON_EGG_ICON, QUESTS, RESOURCES, RESOURCE_IDS, TRAVEL_STONE } from '
 import { QUEST_COUNTED_FROM_START, currentQuest, questDone, questProgress, type GameState } from '../game/rules'
 import { CHARACTERS, EPILOGUE, chapterOf, chronicle, originOf, taleOf } from '../game/story'
 import { formatAmount } from './format'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // L'objectif du moment : ce qu'il faut faire, où on en est, et la récompense à recevoir. Son bouton, « Y aller » puis
 // « Recevoir la récompense », reste collé en bas du panneau : l'histoire est longue sur un petit écran.
@@ -36,20 +39,20 @@ const reward = computed(() => {
   <section v-if="quest && progress" class="quest" :class="{ done }" aria-labelledby="quest-title">
     <p v-if="chapter" class="chapter">Chapitre {{ chapter.number }} · {{ chapter.title }}</p>
     <p v-if="opening" class="opening">
-      {{ opening.number === 1 ? `${origin} ${opening.intro}` : opening.intro }}
+      {{ say(opening.number === 1 ? `${origin} ${opening.intro}` : opening.intro) }}
     </p>
     <p class="eyebrow">Objectif {{ number }} sur {{ QUESTS.length }}</p>
-    <h2 id="quest-title" class="quest-name">{{ quest.name }}</h2>
+    <h2 id="quest-title" class="quest-name">{{ say(quest.name) }}</h2>
     <figure v-if="tale" class="tale">
       <span class="speaker-icon" aria-hidden="true">{{ tale.who.icon }}</span>
       <div>
-        <blockquote>« {{ tale.text }} »</blockquote>
+        <blockquote>« {{ say(tale.text) }} »</blockquote>
         <figcaption>
           <strong>{{ tale.who.name }}</strong>, <span>{{ tale.who.title.toLowerCase() }}</span>
         </figcaption>
       </div>
     </figure>
-    <p>{{ quest.description }}</p>
+    <p>{{ say(quest.description) }}</p>
     <p v-if="QUEST_COUNTED_FROM_START.includes(quest.goal.kind)" class="since">
       Seul compte ce que tu accomplis depuis l’arrivée de cet objectif.
     </p>
@@ -86,7 +89,7 @@ const reward = computed(() => {
   <section v-else class="quest done" aria-labelledby="quest-title">
     <p class="chapter">Épilogue</p>
     <h2 id="quest-title" class="quest-name">Le premier livre s’achève</h2>
-    <p class="opening">{{ EPILOGUE }}</p>
+    <p class="opening">{{ say(EPILOGUE) }}</p>
   </section>
 
   <!-- La chronique : les chapitres ouverts, et la page de chaque objectif déjà accompli -->
@@ -95,17 +98,17 @@ const reward = computed(() => {
     <section v-for="part in book" :key="part.chapter.number" class="chronicle-chapter">
       <h3>Chapitre {{ part.chapter.number }} · {{ part.chapter.title }}</h3>
       <p class="opening">
-        {{ part.chapter.number === 1 ? `${origin} ${part.chapter.intro}` : part.chapter.intro }}
+        {{ say(part.chapter.number === 1 ? `${origin} ${part.chapter.intro}` : part.chapter.intro) }}
       </p>
       <p v-for="page in part.pages" :key="page.questId" class="chronicle-page">
         <span aria-hidden="true">{{ CHARACTERS[page.tale.speaker].icon }}</span>
-        <strong>{{ page.quest }}.</strong> {{ CHARACTERS[page.tale.speaker].name }} : « {{ page.tale.text }} »
+        <strong>{{ say(page.quest) }}.</strong> {{ CHARACTERS[page.tale.speaker].name }} : « {{ say(page.tale.text) }} »
       </p>
     </section>
   </details>
 
   <div v-if="quest" class="action-bar">
-    <strong>{{ quest.action }}</strong>
+    <strong>{{ say(quest.action) }}</strong>
     <button v-if="done" class="btn" type="button" @click="emit('claim', quest.id)">Recevoir la récompense</button>
     <button v-else class="btn" type="button" @click="emit('go')">Y aller</button>
   </div>

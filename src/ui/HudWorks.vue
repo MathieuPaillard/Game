@@ -17,6 +17,9 @@ import { plural } from '../game/words'
 import { gearName } from './forge'
 import { formatClock, formatDuration } from './format'
 import { scoutGoalText } from './scouting'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // Ce qui est en cours dans la cité, en haut à gauche de l'écran : une étiquette qui le résume (dépliée, une étiquette par
 // travail, qui ouvre son bâtiment), les chantiers libres, et en mode d'essai « Tout terminer ». Leur allure, celle des
@@ -33,7 +36,7 @@ const activities = computed(() => {
     list.push({
       key: `build-${building.id}`,
       icon: `🔨${building.icon}`,
-      label: `${building.name} : niveau ${works.targetLevel} en construction`,
+      label: `${say(building.name)} : niveau ${works.targetLevel} en construction`,
       endsAt: works.endsAt,
       building: building.id,
     })
@@ -61,7 +64,13 @@ const activities = computed(() => {
   // La pièce sur l'enclume de la Forge.
   if (state.crafting) {
     const { family, piece, targetLevel, endsAt } = state.crafting
-    list.push({ key: 'craft', icon: '⚒️', label: `Forge : ${gearName(family, piece)}, niveau ${targetLevel}`, endsAt, building: 'forge' })
+    list.push({
+      key: 'craft',
+      icon: '⚒️',
+      label: `${say('Forge')} : ${gearName(family, piece)}, niveau ${targetLevel}`,
+      endsAt,
+      building: 'forge',
+    })
   }
   // Les blessés en soins à l'hôpital.
   if (state.healing) {
@@ -129,7 +138,7 @@ const works = computed(() => {
   if (state.trainings.length)
     parts.push({ icon: '⚔️', count: `${state.trainings.length}`, words: plural(state.trainings.length, 'entraînement') })
   if (state.research) parts.push({ icon: '📜', count: '', words: 'une recherche' })
-  if (state.crafting) parts.push({ icon: '⚒️', count: '', words: 'une pièce à la Forge' })
+  if (state.crafting) parts.push({ icon: '⚒️', count: '', words: say('une pièce à la Forge') })
   if (state.healing) parts.push({ icon: '🩹', count: '', words: 'des soins' })
   if (state.dragon?.stage === 'hatching') parts.push({ icon: DRAGON_EGG_ICON, count: '', words: 'une éclosion' })
   if (state.spells.length) parts.push({ icon: '🪄', count: `${state.spells.length}`, words: plural(state.spells.length, 'sort') })

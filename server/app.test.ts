@@ -484,6 +484,7 @@ describe('le monde partagé', () => {
       x: merlin.city.x,
       y: merlin.city.y,
       castle: 5,
+      race: merlin.race,
       guild: { name: 'Les Compagnons', tag: 'ABC', emblem: '🦁' },
     })
     expect(cities.find((city) => city.name === 'Viviane')?.guild).toBeNull()

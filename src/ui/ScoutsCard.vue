@@ -5,6 +5,9 @@ import { computed } from 'vue'
 import { MARCH_SPEED, SCOUT_EXPLORE_RADIUS, SCOUT_LEVEL_STEP, SPY_CASTLE_LEVEL, type Point } from '../game/config'
 import { freeScouts, getBuilding, scoutCount, scoutSpeed, type GameState } from '../game/rules'
 import { scoutGoalText, scoutStatus } from './scouting'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 const props = defineProps<{ state: GameState; now: number }>()
 const emit = defineEmits<{ show: [place: Point]; reports: [] }>()
@@ -32,10 +35,10 @@ const out = computed(() =>
 <template>
   <article class="plaque scouts">
     <p>
-      Éclaireurs au Relais : <strong>{{ free }}</strong> sur {{ count }}.
+      Éclaireurs {{ say('au Relais des éclaireurs') }} : <strong>{{ free }}</strong> sur {{ count }}.
       <span class="muted">Ils vont {{ pace }} fois plus vite qu’une armée, et les bandes les laissent passer.</span>
     </p>
-    <p v-if="nextLevel" class="muted">Un éclaireur de plus au niveau {{ nextLevel }} du Relais.</p>
+    <p v-if="nextLevel" class="muted">Un éclaireur de plus au niveau {{ nextLevel }} {{ say('du Relais des éclaireurs') }}.</p>
 
     <h3 class="sub-title">Dehors</h3>
     <ul v-if="out.length" class="out">
@@ -47,7 +50,7 @@ const out = computed(() =>
         <button class="btn-quiet" type="button" @click="emit('show', scout.place)">Voir</button>
       </li>
     </ul>
-    <p v-else class="muted">Aucun : tous attendent au Relais.</p>
+    <p v-else class="muted">Aucun : tous attendent {{ say('au Relais des éclaireurs') }}.</p>
 
     <h3 class="sub-title">Les envoyer</h3>
     <p>
@@ -56,9 +59,9 @@ const out = computed(() =>
       s’y cachent.
     </p>
     <p>
-      🔍 <strong>Espionner</strong> (Château {{ SPY_CASTLE_LEVEL }}, en ligne) : touche la cité d’un autre joueur, ou le fort, une tour ou
-      le lieu saint d’une autre guilde. L’éclaireur voit ses troupes, ses gardes, son dragon et ce qu’elle a à piller ; l’autre joueur
-      apprend qu’il a été espionné.
+      🔍 <strong>Espionner</strong> ({{ say('Château') }} {{ SPY_CASTLE_LEVEL }}, en ligne) : touche la cité d’un autre joueur, ou le fort,
+      une tour ou le lieu saint d’une autre guilde. L’éclaireur voit ses troupes, ses gardes, son dragon et ce qu’elle a à piller ; l’autre
+      joueur apprend qu’il a été espionné.
     </p>
     <button class="btn-quiet reports" type="button" @click="emit('reports')">📜 Lire les rapports d’éclaireurs</button>
   </article>

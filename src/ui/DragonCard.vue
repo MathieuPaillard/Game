@@ -24,6 +24,9 @@ import {
 import { formatAmount, formatDuration } from './format'
 import { dragonOfNature } from './world'
 import CostList from './CostList.vue'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // Le dragon, sous la fiche de l'Aire du dragon : l'œuf à couver, l'éclosion, puis le dragon lui-même
 // (son niveau, son expérience, ses forces, ce qu'il mange, et où il se trouve).
@@ -87,7 +90,7 @@ const rest = computed(() => {
         <span aria-hidden="true">{{ DRAGON_EGG_ICON }}</span> Un œuf de dragon attend d’être couvé.
       </p>
       <CostList :cost="DRAGON_HATCH_COST" :reserves="state.resources" :duration="DRAGON_HATCH_SECONDS * 1000" />
-      <p v-if="!hatch.ok" class="reason">{{ hatch.reason }}</p>
+      <p v-if="!hatch.ok" class="reason">{{ say(hatch.reason) }}</p>
       <button class="btn" type="button" :disabled="!hatch.ok" @click="emit('hatch')">Couver l’œuf</button>
     </template>
 
@@ -135,7 +138,7 @@ const rest = computed(() => {
         </p>
       </div>
       <p v-else-if="growth?.kind === 'held'" class="hint">
-        Il a l’expérience du niveau suivant, mais son aire le retient au niveau {{ roost }} : agrandis l’Aire du dragon.
+        Il a l’expérience du niveau suivant : pour dépasser le niveau {{ roost }}, {{ say('agrandis l’Aire du dragon') }}.
       </p>
       <p v-else class="muted">Il a atteint le niveau maximum.</p>
       <p class="muted">

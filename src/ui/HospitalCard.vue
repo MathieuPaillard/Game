@@ -16,6 +16,9 @@ import { plural } from '../game/words'
 import CountPicker from './CountPicker.vue'
 import { formatArmy, formatDuration } from './format'
 import CostList from './CostList.vue'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // L'hôpital, sous sa fiche : ses lits, les blessés qui attendent, et leurs soins.
 const props = defineProps<{ state: GameState; now: number }>()
@@ -81,7 +84,7 @@ function heal() {
       </div>
     </div>
     <p v-if="beds > 0 && occupied >= beds" class="reason">
-      L’hôpital est plein : les prochains blessés mourront. Soigne ceux qui attendent, ou agrandis l’Hôpital.
+      Plus un lit de libre : les prochains blessés mourront. Soigne ceux qui attendent, ou {{ say('agrandis l’Hôpital') }}.
     </p>
 
     <div v-if="healing" class="works" role="status">
@@ -105,7 +108,7 @@ function heal() {
     <div v-if="woundedIds.length" class="action-bar">
       <div class="action-info">
         <CostList v-if="count > 0" :cost="cost" :reserves="state.resources" :duration="duration" label="Coût des soins" />
-        <p v-if="!check.ok" class="reason">{{ check.reason }}</p>
+        <p v-if="!check.ok" class="reason">{{ say(check.reason) }}</p>
       </div>
       <button class="btn" type="submit" form="heal-form" :disabled="!check.ok">
         Soigner{{ count > 0 ? ` ${plural(count, 'blessé')}` : '' }}

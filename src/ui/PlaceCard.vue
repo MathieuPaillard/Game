@@ -16,6 +16,9 @@ import { formatDuration } from './format'
 import { useGuild } from './guild'
 import TravelStones from './TravelStones.vue'
 import CostList from './CostList.vue'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 const props = defineProps<{ state: GameState; now: number; place: Point; structures: MapStructure[] }>()
 const emit = defineEmits<{ flash: [text: string, good: boolean]; scout: [place: Point]; sortie: [place: Point] }>()
@@ -104,7 +107,7 @@ async function settle() {
       <template v-else>Il dissipe la brume sur son chemin, et tout autour de l’endroit, puis il rentre.</template>
       <template v-if="travel !== null"> Le voyage : {{ formatDuration(travel) }} pour y aller, autant pour rentrer.</template>
     </p>
-    <p v-if="!scouting.ok" class="muted">{{ scouting.reason }}.</p>
+    <p v-if="!scouting.ok" class="muted">{{ say(scouting.reason) }}.</p>
 
     <template v-if="canBuild">
       <h3 class="sub-title">{{ kind === 'fort' ? 'Bâtir le fort de la guilde' : 'Élever une tour de la guilde' }}</h3>
@@ -121,7 +124,7 @@ async function settle() {
       <TravelStones :count="state.travelStones" />
       <p class="muted">Ta cité prend la place libre du territoire la plus proche d’ici. Tes armées doivent être rentrées.</p>
       <p v-if="settled" class="muted">Ta cité est déjà sur ce territoire : une pierre la déplacerait vers une autre place libre.</p>
-      <p v-if="!teleport.ok" class="muted">{{ teleport.reason }}.</p>
+      <p v-if="!teleport.ok" class="muted">{{ say(teleport.reason) }}.</p>
     </template>
 
     <p v-if="page && !canBuild && !settleable" class="muted">

@@ -6,6 +6,9 @@ import CostList from './CostList.vue'
 import { gearEffect, gearName, specialtyEffect } from './forge'
 import { formatDuration } from './format'
 import { unitPicture } from './unitPictures'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // La Forge : une arme et une armure par famille de troupes. On touche une pièce, et la barre du bas dit ce que donne son
 // niveau suivant, son prix, et la fabrique. Au-dessus, le savoir-faire du peuple.
@@ -78,7 +81,7 @@ const next = computed(() => {
 <template>
   <section class="plaque forge" aria-labelledby="forge-title">
     <h3 id="forge-title" class="sr-only">Armes et armures</h3>
-    <ul class="families" aria-label="Pièces de la Forge">
+    <ul class="families" :aria-label="say('Pièces de la Forge')">
       <li v-for="row in families" :key="row.family" class="family">
         <p class="family-name"><img :src="row.picture" alt="" /> {{ row.name }}</p>
         <button
@@ -130,7 +133,7 @@ const next = computed(() => {
           <strong>{{ next.name }}</strong> : {{ next.maxed ? `${next.now}, niveau maximum` : next.step }}
         </p>
         <CostList v-if="!next.maxed" :cost="next.cost" :reserves="state.resources" :duration="next.duration" />
-        <p v-if="next.reason && !next.maxed" class="reason">{{ next.reason }}</p>
+        <p v-if="next.reason && !next.maxed" class="reason">{{ say(next.reason) }}</p>
       </div>
       <button
         v-if="!next.maxed && !crafting"

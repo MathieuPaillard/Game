@@ -744,6 +744,7 @@ const neighbourCities = computed<NeighbourMark[]>(() =>
           y: city.y,
           name: city.name,
           castle: city.castle,
+          race: city.race,
           guild: city.guild,
           allied: allied(city),
           selected: props.selection?.kind === 'neighbour' && props.selection.id === city.id,
@@ -1381,6 +1382,7 @@ defineExpose({ seesBattle })
       <CitySpot
         :place="city"
         :name="cityName"
+        :race="state.race"
         :ordered="isOrdered(CITY_TARGET)"
         :army-selected="selectedArmies.length > 0"
         :fight="cityFight"

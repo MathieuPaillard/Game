@@ -236,6 +236,17 @@ export function treesAround(plots: Record<BuildingId, Point>) {
   return CITY_DECOR.trees.filter(clear)
 }
 
+/** Au-delà, un nom déborderait sur celui du bâtiment d'à côté. */
+const NAME_LENGTH = 15
+
+/** Le nom d'un bâtiment sous son image : d'un trait, ou sur deux lignes, coupé de préférence avant un petit mot (« de », « à »…). */
+export function nameLines(name: string): string[] {
+  if (name.length <= NAME_LENGTH) return [name]
+  const small = name.search(/ (d’|des? |du |à )/)
+  const cut = small > 0 ? small : name.indexOf(' ')
+  return cut > 0 ? [name.slice(0, cut), name.slice(cut + 1)] : [name]
+}
+
 /** Les champs labourés suivent la Ferme ; un champ qui n'a pas la place ne se montre pas. */
 export function fieldsAround(plots: Record<BuildingId, Point>): { x: number; y: number; w: number; h: number }[] {
   const { x, y } = plots.farm

@@ -12,6 +12,9 @@ import FieldArmies from './FieldArmies.vue'
 import NewArmyPicks from './NewArmyPicks.vue'
 import { formatAmount, formatDuration } from './format'
 import { useNewArmy } from './newArmy'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 const props = defineProps<{
   state: GameState
@@ -60,11 +63,11 @@ function send() {
       <p class="muted">Les troupes qui partent ne défendront pas ta cité pendant leur absence.</p>
     </NewArmyPicks>
   </form>
-  <p v-else class="reason">Aucune troupe dans la cité : entraîne-en à la Caserne.</p>
+  <p v-else class="reason">{{ say('Aucune troupe dans la cité : entraîne-en à la Caserne.') }}</p>
 
   <!-- Le départ de la nouvelle armée, collé en bas du panneau : on le voit sans défiler -->
   <div v-if="newArmy.available.length" class="action-bar">
-    <p class="reason">{{ check.ok ? `${formatAmount(newArmy.sentCount)} ${agree(newArmy.sentCount, 'troupe')}` : check.reason }}</p>
+    <p class="reason">{{ check.ok ? `${formatAmount(newArmy.sentCount)} ${agree(newArmy.sentCount, 'troupe')}` : say(check.reason) }}</p>
     <button class="btn" type="submit" :form="formId" :disabled="!check.ok">{{ verb }}</button>
   </div>
 </template>

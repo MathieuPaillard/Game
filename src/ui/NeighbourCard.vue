@@ -14,6 +14,12 @@ import SpySection from './SpySection.vue'
 import { aimsAtCity } from './duels'
 import { formatDuration } from './format'
 import { foreignRaidText } from './world'
+import { inWordsOf } from '../game/peoples'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
+/** Les mots du peuple de cette cité. */
+const theirs = (text: string) => inWordsOf(props.city.race, text)
 
 const props = defineProps<{
   state: GameState
@@ -39,10 +45,10 @@ const place = computed(() => ({ x: props.city.x, y: props.city.y }))
 const sheltered = computed(() => {
   if (allied.value) return 'C’est une cité de ta guilde : on ne s’attaque pas entre membres.'
   if (props.city.castle < WAR_CASTLE_LEVEL) {
-    return `Cette cité est encore à l’abri des attaques : son Château n’a pas atteint le niveau ${WAR_CASTLE_LEVEL}.`
+    return `Cette cité est encore à l’abri des attaques : ${theirs('son Château')} n’a pas atteint le niveau ${WAR_CASTLE_LEVEL}.`
   }
   if (props.state.levels.castle < WAR_CASTLE_LEVEL) {
-    return `Il te faut le Château niveau ${WAR_CASTLE_LEVEL} pour attaquer un autre joueur : d’ici là, on ne t’attaque pas non plus.`
+    return `${say('Il te faut le Château')} niveau ${WAR_CASTLE_LEVEL} pour attaquer un autre joueur : d’ici là, on ne t’attaque pas non plus.`
   }
   return null
 })
@@ -71,7 +77,7 @@ const respite = formatDuration(WAR_RESPITE_SECONDS * 1000)
       <span class="plaque-icon" aria-hidden="true">🏰</span>
       <div>
         <h2 class="plaque-name">{{ city.name }}</h2>
-        <p class="plaque-level">Château niveau {{ city.castle }} · {{ formatDuration(march) }} de marche</p>
+        <p class="plaque-level">{{ theirs('Château') }} niveau {{ city.castle }} · {{ formatDuration(march) }} de marche</p>
       </div>
     </header>
 
@@ -93,10 +99,10 @@ const respite = formatDuration(WAR_RESPITE_SECONDS * 1000)
     <p v-if="sheltered" class="reason">{{ sheltered }}</p>
     <template v-else>
       <p class="muted">
-        La bataille se joue d’un coup, à l’arrivée de ton armée : contre les troupes présentes dans la cité, les gardes de ses Remparts et
-        son dragon, avec les mêmes règles qu’un siège. Victorieuse, ton armée pille {{ plunderPercent }} % de ce que son Entrepôt ne protège
-        pas, autant qu’elle peut porter ; la cité est ensuite à l’abri des attaques pendant {{ respite }}. Les bandes laissent passer une
-        armée qui marche sur une cité.
+        La bataille se joue d’un coup, à l’arrivée de ton armée : contre les troupes présentes dans la cité,
+        {{ theirs('les gardes de ses Remparts') }} et son dragon, avec les mêmes règles qu’un siège. Victorieuse, ton armée pille
+        {{ plunderPercent }} % de ce qui n’est pas à l’abri {{ theirs('dans son Entrepôt') }}, autant qu’elle peut porter ; la cité est
+        ensuite à l’abri des attaques pendant {{ respite }}. Les bandes laissent passer une armée qui marche sur une cité.
       </p>
       <SpySection
         :state="state"

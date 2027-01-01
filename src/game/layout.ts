@@ -105,7 +105,7 @@ export function movable(id: BuildingId): boolean {
 
 /** Peut-on poser ce bâtiment ici ? Sinon, pourquoi ? */
 export function checkArrange(state: GameState, id: BuildingId, at: Point): Check {
-  if (!movable(id)) return { ok: false, reason: `${getBuilding(id).name} : ils gardent la porte de l’enceinte et ne se déplacent pas` }
+  if (!movable(id)) return { ok: false, reason: `${getBuilding(id).name} : c’est la porte de l’enceinte, elle ne se déplace pas` }
   const area = footprint(id, at)
   if (!insideWall(area)) return { ok: false, reason: 'Les bâtiments se dressent à l’intérieur de l’enceinte' }
   const taken = occupant(cityPlots(state), area, id)

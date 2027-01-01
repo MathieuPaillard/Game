@@ -4,6 +4,7 @@
 import { GEAR_NAMES, TRAVEL_STONE } from '../game/config'
 import { getPlace } from '../game/holy'
 import { armySize, getBuilding, getTech, getUnit, type GameState } from '../game/rules'
+import { buildingNameOf } from '../game/peoples'
 import { agree, of, playerName, plural } from '../game/words'
 import { foeName, reportTitle } from './battleLog'
 import { formatAmount } from './format'
@@ -24,7 +25,7 @@ function worksOf(state: GameState): { key: string; endsAt: number; done: string 
     list.push({
       key: `build-${building.id}-${works.targetLevel}`,
       endsAt: works.endsAt,
-      done: `🔨 ${building.name} : niveau ${works.targetLevel} terminé`,
+      done: `🔨 ${buildingNameOf(state.race, building.id)} : niveau ${works.targetLevel} terminé`,
     })
   }
   if (state.research) {

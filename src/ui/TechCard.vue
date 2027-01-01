@@ -5,6 +5,9 @@ import { checkResearch, rankNumeral, researchCost, researchDuration, type GameSt
 import { plural } from '../game/words'
 import { formatDuration } from './format'
 import CostList from './CostList.vue'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 const props = defineProps<{ tech: TechDef; state: GameState; now: number }>()
 const emit = defineEmits<{ research: [] }>()
@@ -52,7 +55,7 @@ const effectNow = computed(() => {
       </div>
     </header>
 
-    <p class="muted">{{ tech.description }}.</p>
+    <p class="muted">{{ say(tech.description) }}.</p>
     <p v-if="level > 0 && !great">
       Effet actuel : <strong>{{ effectNow }}</strong>
     </p>
@@ -67,7 +70,7 @@ const effectNow = computed(() => {
 
       <template v-else>
         <CostList :cost="cost" :reserves="state.resources" :duration="duration" />
-        <p v-if="reason" class="reason">{{ reason }}</p>
+        <p v-if="reason" class="reason">{{ say(reason) }}</p>
         <button class="btn" type="button" :disabled="!check.ok" @click="emit('research')">
           {{ great ? 'Lancer la grande recherche' : `Rechercher le niveau ${target}` }}
         </button>

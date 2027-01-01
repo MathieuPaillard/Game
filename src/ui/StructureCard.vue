@@ -38,6 +38,9 @@ import SpySection from './SpySection.vue'
 import TravelStones from './TravelStones.vue'
 import { formatAmount, formatClock, formatDuration } from './format'
 import { useGuild } from './guild'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 const props = defineProps<{
   state: GameState
@@ -224,7 +227,7 @@ async function demolish() {
       </p>
       <p v-if="settled" class="muted">Ta cité est déjà sur ce territoire : une pierre la déplacerait vers une autre place libre.</p>
       <p v-if="!built" class="muted">Attends que le chantier soit fini.</p>
-      <p v-else-if="!teleport.ok" class="muted">{{ teleport.reason }}.</p>
+      <p v-else-if="!teleport.ok" class="muted">{{ say(teleport.reason) }}.</p>
       <p v-if="confirming" class="warning" role="alert">
         {{
           structure.kind === 'fort'
@@ -262,7 +265,7 @@ async function demolish() {
         :matches="(target) => target.type === 'post' && samePost(target.post, post)"
         @spy="emit('spy', { post: { structure: structure.id } })"
       />
-      <p v-if="blocked" class="reason">{{ blocked }}</p>
+      <p v-if="blocked" class="reason">{{ say(blocked) }}</p>
       <ArmySender
         v-else
         :state="state"

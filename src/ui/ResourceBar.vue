@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { RESOURCES, RESOURCE_IDS, type ResourceId, type Resources } from '../game/config'
 import { formatAmount, formatRate, formatShort } from './format'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 // Le registre des ressources, en haut de l'écran de jeu.
 // `rates` : ce que la cité gagne vraiment par heure (production moins entretien des troupes).
@@ -20,7 +23,7 @@ function sheltered(id: ResourceId): number {
       :key="id"
       class="res"
       :class="{ exposed: sheltered(id) < 1 }"
-      :title="`${RESOURCES[id].name} : ${formatAmount(resources[id])}, dont ${formatAmount(Math.min(safe, resources[id]))} à l’abri des pillards (Entrepôt)`"
+      :title="`${RESOURCES[id].name} : ${formatAmount(resources[id])}, dont ${formatAmount(Math.min(safe, resources[id]))} à l’abri des pillards (${say('Entrepôt')})`"
     >
       <span class="res-icon" aria-hidden="true">{{ RESOURCES[id].icon }}</span>
       <span class="res-text">

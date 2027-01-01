@@ -11,6 +11,9 @@ import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration } from './format'
 import { HERO_PICTURES } from './heroPictures'
 import type { NewArmy } from './newArmy'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 const props = defineProps<{ state: GameState; army: NewArmy; formId: string; march: number; compact?: boolean }>()
 
@@ -52,7 +55,7 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
       Emmener le dragon
       <span class="chip-tag">niv. {{ army.dragon.level }}</span>
     </button>
-    <p v-if="army.dragon.reason" class="muted">{{ army.dragon.reason }}.</p>
+    <p v-if="army.dragon.reason" class="muted">{{ say(army.dragon.reason) }}.</p>
     <p v-else-if="army.takeDragon" class="muted">Parti avec l’armée, il ne défendra pas ta cité.</p>
   </div>
 

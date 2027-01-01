@@ -3,7 +3,7 @@
 // navigateur les lit (src/ui/api.ts) : tous deux prennent leurs types ici, pour qu'un champ ne puisse pas changer d'un
 // côté sans que l'autre le sache. Rien que des types : ce fichier ne contient pas de code.
 
-import type { GuildRankId, GuildTechId, Point, Resources } from './config.ts'
+import type { GuildRankId, GuildTechId, Point, RaceId, Resources } from './config.ts'
 import type { GuildResearch } from './guilds.ts'
 import type { PlaceId } from './holy.ts'
 import type { ArmySighting } from './sightings.ts'
@@ -26,7 +26,7 @@ export interface GuildBadge {
   emblem: string
 }
 
-/** La cité d'un autre joueur, sur la grande carte : où elle est, son Château, sa guilde. */
+/** La cité d'un autre joueur, sur la grande carte : où elle est, son Château, son peuple, sa guilde. */
 export interface Neighbour {
   /** Le compte de son joueur. */
   id: number
@@ -34,6 +34,7 @@ export interface Neighbour {
   x: number
   y: number
   castle: number
+  race: RaceId
   guild: GuildBadge | null
 }
 

@@ -8,7 +8,6 @@ import {
   dragonNature,
   emptyResources,
   freeBeds,
-  getBuilding,
   getCampKind,
   getHeroDef,
   getRarity,
@@ -25,6 +24,7 @@ import {
 } from '../game/rules'
 import { getPlace } from '../game/holy'
 import { OUTCOME_NAMES, bandLabel, foeName, foesName } from './battleLog'
+import { buildingNameOf, inWordsOf } from '../game/peoples'
 import { agree, of, playerName, plural } from '../game/words'
 import { rewardTitle } from './events'
 import { formatAmount, resourcesText } from './format'
@@ -56,7 +56,7 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   const events: string[] = []
   for (const works of before.constructions) {
     const finished = !after.constructions.some((c) => c.building === works.building && c.startedAt === works.startedAt)
-    if (finished) events.push(`${getBuilding(works.building).name} : le niveau ${works.targetLevel} est terminé.`)
+    if (finished) events.push(`${buildingNameOf(after.race, works.building)} : le niveau ${works.targetLevel} est terminé.`)
   }
   const research = before.research
   if (research && !after.research) {
@@ -68,7 +68,9 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   }
   const crafting = before.crafting
   if (crafting && after.crafting?.startedAt !== crafting.startedAt) {
-    events.push(`La Forge a fini : ${GEAR_NAMES[crafting.family][crafting.piece].name}, niveau ${crafting.targetLevel}.`)
+    events.push(
+      `${inWordsOf(after.race, 'La Forge')} a fini : ${GEAR_NAMES[crafting.family][crafting.piece].name}, niveau ${crafting.targetLevel}.`,
+    )
   }
   // Les soins finis à l'hôpital.
   const cared = before.healing
@@ -127,10 +129,12 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   // Les blessés de ces combats, qui attendent à l'hôpital, et ses lits.
   const waiting = armySize(after.wounded)
   if (waiting > armySize(before.wounded)) {
-    events.push(`${waiting} blessé${waiting > 1 ? 's attendent' : ' attend'} à l’Hôpital : soigne-les pour qu’ils reprennent du service.`)
+    events.push(
+      `${waiting} blessé${waiting > 1 ? 's attendent' : ' attend'} ${inWordsOf(after.race, 'à l’Hôpital')} : soigne-les pour qu’ils reprennent du service.`,
+    )
   }
   if (hospitalBeds(after) > 0 && freeBeds(after) === 0) {
-    events.push('L’Hôpital est plein : les prochains blessés mourront.')
+    events.push(inWordsOf(after.race, 'Plus un lit de libre à l’Hôpital : les prochains blessés mourront.'))
   }
   for (const hero of after.heroes) {
     const was = before.heroes.find((h) => h.id === hero.id)
@@ -218,7 +222,9 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   // Un objectif atteint pendant l'absence : sa récompense attend en haut de l'écran.
   const quest = currentQuest(after)
   if (quest && questDone(after, quest) && !questDone(before, quest)) {
-    events.push(`Objectif atteint : ${quest.name}. Touche l’objectif, en haut de l’écran, pour recevoir ta récompense.`)
+    events.push(
+      `Objectif atteint : ${inWordsOf(after.race, quest.name)}. Touche l’objectif, en haut de l’écran, pour recevoir ta récompense.`,
+    )
   }
   // Les raids que la guilde a arrêtés sans toi.
   for (const rescue of after.rescues.filter((one) => one.at > before.updatedAt).reverse()) events.push(`🤝 ${rescueText(rescue)}.`)

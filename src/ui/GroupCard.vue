@@ -7,6 +7,9 @@ import { plural } from '../game/words'
 import { formatAmount } from './format'
 import { armyName, type Refusal } from './group'
 import { STATUS_ICONS, armyStatusText } from './world'
+import { useSpeech } from './speech'
+
+const say = useSpeech()
 
 const props = defineProps<{
   state: GameState
@@ -78,7 +81,7 @@ const canReturn = computed(() => armies.value.some((army) => !army.held && !army
               <span aria-hidden="true">{{ army.statusIcon }}</span> {{ army.status }}
               <template v-if="army.steps"> (+ {{ plural(army.steps, 'étape') }})</template>
             </span>
-            <span v-if="army.refusal" class="refusal">N’a pas suivi : {{ army.refusal }}.</span>
+            <span v-if="army.refusal" class="refusal">N’a pas suivi : {{ say(army.refusal) }}.</span>
           </span>
         </button>
         <button class="remove" type="button" :aria-label="`Retirer du groupe : ${army.name}`" @click="emit('toggle', army.id)">✕</button>

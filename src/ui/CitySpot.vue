@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { RaceId } from '../game/config'
 import type { Target } from '../game/rules'
 
 /** La cité, comme cible d'un ordre : y rentrer. */
@@ -9,7 +10,7 @@ export const CITY_TARGET: Target = { type: 'city' }
 import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
-import MapPicture, { CASTLE } from './MapPicture'
+import MapPicture, { castlePicture } from './MapPicture'
 import { formatShort } from './format'
 import type { Point } from './maps'
 import type { FightFx } from './melee'
@@ -21,6 +22,7 @@ import type { Selection } from './world'
 defineProps<{
   place: Point
   name: string
+  race: RaceId
   /** L'armée choisie a ordre d'y rentrer. */
   ordered: boolean
   /** Une armée est choisie : toucher la cité l'y fait rentrer. */
@@ -44,7 +46,7 @@ const emit = defineEmits<{ select: [selection: Selection]; grab: [event: Pointer
     <g class="far-scale steady">
       <ellipse class="spot-ring" rx="96" ry="40" cy="46" />
       <g :key="`city-${fight?.round ?? 0}`" :class="{ hit: (fight?.round ?? 0) > 0 }">
-        <MapPicture :picture="CASTLE" :size="165" :y="31" />
+        <MapPicture :picture="castlePicture(race)" :size="165" :y="31" />
       </g>
       <text class="map-label" y="100">{{ name }}</text>
       <template v-if="fight">
