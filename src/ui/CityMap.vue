@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { BUILDINGS, DRAGON_EGG_ICON, DRAGON_HATCH_SECONDS, DRAGON_ICON, RESOURCES } from '../game/config'
+import { computed, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+import { BUILDINGS, DRAGON_EGG_ICON, DRAGON_HATCH_SECONDS, DRAGON_ICON, RESOURCES, type BuildingId } from '../game/config'
 import {
   armySize,
   fighterHealth,
   foeSurvivors,
+  checkArrange,
   checkUpgrade,
+  cityPlots,
   constructionOf,
   dragonArmy,
   dragonLevel,
@@ -17,6 +19,7 @@ import {
   type GameState,
 } from '../game/rules'
 import { festivalAt } from '../game/events'
+import { CITY_MOUNTAINS, CITY_SIEGE, CITY_SPOTS, footprint, movable, occupant } from '../game/layout'
 import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
@@ -27,32 +30,43 @@ import {
   CITY_DECOR,
   CITY_FESTIVE_SPOTS,
   CITY_MAP,
-  CITY_PLOTS,
-  CITY_SIEGE,
-  CITY_SPOTS,
   CITY_WALL,
   mountainLight,
   mountainPoints,
   mountainSnow,
+  type Point,
+  treesAround,
+  fieldsAround,
 } from './maps'
-import type { CitySelection } from './screen'
+import type { Arranging, CitySelection } from './screen'
 import { fightFx } from './melee'
 import { monstersIcon } from './world'
 
 // La cité vue d'en haut : chaque bâtiment sur son emplacement, la garnison et les héros. Toucher
 // l'un d'eux le choisit ; toucher le fond de la carte ne choisit rien. L'enceinte montre le niveau
 // des Remparts ; pendant un siège, les monstres se pressent devant la porte sud.
-const props = defineProps<{ state: GameState; now: number; selection: CitySelection | null }>()
-const emit = defineEmits<{ select: [selection: CitySelection]; tap: [] }>()
+// Quand on aménage (`arranging`), un bâtiment se tire du doigt jusqu'à sa nouvelle place ; ou on le touche (`pick`), puis
+// on touche sa place. `put` dit où on l'a posé : c'est l'écran de jeu qui vérifie, et qui donne l'ordre.
+const props = defineProps<{ state: GameState; now: number; selection: CitySelection | null; arranging: Arranging | null }>()
+const emit = defineEmits<{ select: [selection: CitySelection]; tap: []; pick: [id: BuildingId]; put: [id: BuildingId, at: Point] }>()
 
 const viewport = ref<InstanceType<typeof MapViewport> | null>(null)
 const selectedBuilding = computed(() => (props.selection?.kind === 'building' ? props.selection.id : null))
+
+// La place de chaque bâtiment ; celui qu'on va construire est déjà là où l'on vient de le poser, avant d'avoir confirmé.
+const places = computed(() => {
+  const plots = cityPlots(props.state)
+  const mode = props.arranging
+  return mode?.building && mode.at ? { ...plots, [mode.building]: mode.at } : plots
+})
+const trees = computed(() => treesAround(places.value))
+const fields = computed(() => fieldsAround(places.value))
 
 // Ce qu'on vient de choisir vient au milieu de la carte (une fois le panneau ouvert à côté), y compris
 // quand la carte s'affiche pour la première fois avec un choix déjà fait.
 function focus(selection: CitySelection | null) {
   if (!selection) return
-  viewport.value?.centerOn(selection.kind === 'building' ? CITY_PLOTS[selection.id] : CITY_SPOTS[selection.kind])
+  viewport.value?.centerOn(selection.kind === 'building' ? places.value[selection.id] : CITY_SPOTS[selection.kind])
 }
 watch(() => props.selection, focus, { flush: 'post' })
 
@@ -60,9 +74,13 @@ watch(() => props.selection, focus, { flush: 'post' })
 // (Sinon, au cadrage de départ, on ne voyait que leurs barres de vie dépasser au bas de l'écran.)
 const siegeId = computed(() => siegeOf(props.state)?.id ?? null)
 function focusSiege() {
-  const wall = CITY_PLOTS.walls
+  const wall = places.value.walls
   viewport.value?.centerOn({ x: (wall.x + CITY_SIEGE.x) / 2, y: (wall.y + CITY_SIEGE.y) / 2 })
 }
+// On va construire un bâtiment : on le montre, pour lui choisir sa place.
+const building = computed(() => (props.arranging?.build ? props.arranging.building : null))
+watch(building, (id) => id && viewport.value?.centerOn(places.value[id]), { flush: 'post' })
+
 watch(siegeId, (id, before) => id !== null && before === null && focusSiege(), { flush: 'post' })
 onMounted(() => (props.selection ? focus(props.selection) : siegeId.value !== null && focusSiege()))
 
@@ -75,7 +93,7 @@ const plots = computed(() =>
     const big = building.id === 'castle'
     return {
       building,
-      ...CITY_PLOTS[building.id],
+      ...places.value[building.id],
       level,
       works,
       progress,
@@ -91,11 +109,97 @@ const plots = computed(() =>
   }).sort((a, b) => a.y - b.y),
 )
 
-const roads = BUILDINGS.filter((b) => b.id !== 'castle').map((b) => ({
-  id: b.id,
-  from: CITY_PLOTS.castle,
-  to: CITY_PLOTS[b.id],
-}))
+// --- Aménager : tirer un bâtiment du doigt ---
+
+/** Le bâtiment qu'on tire : sa place sous le doigt, et l'écart entre le doigt et son milieu. */
+const drag = ref<{ id: BuildingId; at: Point; dx: number; dy: number; fromX: number; fromY: number; moved: boolean } | null>(null)
+/** On vient de lâcher un bâtiment : le « clic » qui suit n'est pas un toucher. */
+let justDropped = false
+
+/** Peut-on déplacer ce bâtiment en ce moment ? Avant une construction, seulement celui qu'on va construire. */
+function canMove(id: BuildingId): boolean {
+  const mode = props.arranging
+  return mode !== null && movable(id) && (!mode.build || mode.building === id)
+}
+
+function grab(id: BuildingId, e: PointerEvent) {
+  // Un seul doigt tire ; les autres (pincer) restent à la carte.
+  if (!canMove(id) || !viewport.value || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return
+  // La carte ne doit pas glisser : c'est le bâtiment qu'on tire.
+  e.stopPropagation()
+  const finger = viewport.value.toWorld(e.clientX, e.clientY)
+  const at = places.value[id]
+  drag.value = { id, at, dx: at.x - finger.x, dy: at.y - finger.y, fromX: e.clientX, fromY: e.clientY, moved: false }
+  emit('pick', id)
+  window.addEventListener('pointermove', onDrag)
+  window.addEventListener('pointerup', onDrop)
+  window.addEventListener('pointercancel', stopDrag)
+}
+
+function onDrag(e: PointerEvent) {
+  const current = drag.value
+  if (!current || !viewport.value || !e.isPrimary) return
+  // En dessous de quelques pixels, c'est un simple toucher.
+  if (!current.moved && Math.hypot(e.clientX - current.fromX, e.clientY - current.fromY) < 8) return
+  const finger = viewport.value.toWorld(e.clientX, e.clientY)
+  drag.value = { ...current, at: { x: Math.round(finger.x + current.dx), y: Math.round(finger.y + current.dy) }, moved: true }
+}
+
+function onDrop(e: PointerEvent) {
+  if (!e.isPrimary) return
+  const current = drag.value
+  stopDrag()
+  if (!current?.moved) return
+  justDropped = true
+  window.setTimeout(() => (justDropped = false), 0)
+  emit('put', current.id, current.at)
+}
+
+function stopDrag() {
+  window.removeEventListener('pointermove', onDrag)
+  window.removeEventListener('pointerup', onDrop)
+  window.removeEventListener('pointercancel', stopDrag)
+  drag.value = null
+}
+onBeforeUnmount(stopDrag)
+onDeactivated(stopDrag)
+
+/** Un bâtiment touché : on le choisit pour le déplacer, ou on ouvre sa fiche. */
+function press(id: BuildingId) {
+  if (justDropped) return
+  if (!props.arranging) emit('select', { kind: 'building', id })
+  else if (canMove(id)) emit('pick', id)
+}
+
+/** La garnison, les héros, le siège : pendant qu'on aménage, ils n'ouvrent rien. */
+function open(selection: CitySelection) {
+  if (!props.arranging) emit('select', selection)
+}
+
+/** Le sol touché : le bâtiment choisi s'y pose. */
+function onTap(point: Point) {
+  if (justDropped) return
+  const mode = props.arranging
+  if (!mode) emit('tap')
+  else if (mode.building) emit('put', mode.building, { x: Math.round(point.x), y: Math.round(point.y) })
+}
+
+/** Le terrain de chaque bâtiment, montré pendant qu'on aménage : vert ou rouge sous celui qu'on tire. */
+const grounds = computed(() => {
+  const mode = props.arranging
+  if (!mode) return []
+  return BUILDINGS.map(({ id }) => {
+    const held = drag.value?.id === id ? drag.value : null
+    const area = footprint(id, held?.at ?? places.value[id])
+    return {
+      id,
+      area,
+      picked: mode.building === id,
+      fixed: !canMove(id),
+      refused: held !== null && !checkArrange(props.state, id, held.at).ok,
+    }
+  })
+})
 
 // Les troupes au repos dans la cité, et les héros à ton service.
 const garrison = computed(() => formatShort(armySize(props.state.troops)))
@@ -133,7 +237,10 @@ const festive = computed(() => {
   const festival = festivalAt(props.now)
   if (!festival) return []
   const icons = festival.def.decorations
-  return CITY_FESTIVE_SPOTS.map((spot, i) => ({ ...spot, icon: icons[i % icons.length], delay: `${-i * 0.7}s` }))
+  return CITY_FESTIVE_SPOTS.map((spot, i) => ({ ...spot, icon: icons[i % icons.length], delay: `${-i * 0.7}s` })).filter(
+    // Un bâtiment posé là prend la place de la décoration.
+    (spot) => !occupant(places.value, { x: spot.x, y: spot.y, halfWidth: 0, halfHeight: 0 }),
+  )
 })
 
 // L'enceinte : une palissade tant que les Remparts ne sont pas construits, puis un mur de pierre,
@@ -201,7 +308,7 @@ function lairText(id: string): string {
     :span="800"
     :span-height="600"
     label="Carte de la cité"
-    @tap="emit('tap')"
+    @tap="onTap"
   >
     <defs>
       <pattern id="city-field" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(-14)">
@@ -216,7 +323,7 @@ function lairText(id: string): string {
     <path :d="CITY_DECOR.river" class="river" />
     <path :d="CITY_DECOR.river" class="river-light" />
     <rect
-      v-for="(field, i) in CITY_DECOR.fields"
+      v-for="(field, i) in fields"
       :key="`field-${i}`"
       :x="field.x"
       :y="field.y"
@@ -252,19 +359,15 @@ function lairText(id: string): string {
       class="merlons"
       :style="{ strokeWidth: walls.width / 2 }"
     />
-    <g v-for="road in roads" :key="`road-${road.id}`">
-      <line :x1="road.from.x" :y1="road.from.y" :x2="road.to.x" :y2="road.to.y" class="road-edge" />
-      <line :x1="road.from.x" :y1="road.from.y" :x2="road.to.x" :y2="road.to.y" class="road" />
-    </g>
-    <g v-for="(mountain, i) in CITY_DECOR.mountains" :key="`mountain-${i}`" aria-hidden="true">
+    <g v-for="(mountain, i) in CITY_MOUNTAINS" :key="`mountain-${i}`" aria-hidden="true">
       <ellipse :cx="mountain.x + 10" :cy="mountain.y" :rx="mountain.w * 0.55" :ry="12" class="shade" />
       <polygon :points="mountainPoints(mountain)" class="rock" />
       <polygon :points="mountainLight(mountain)" class="rock-light" />
       <polygon :points="mountainSnow(mountain)" class="snow" />
     </g>
-    <g v-for="(tree, i) in CITY_DECOR.trees" :key="`tree-${i}`" aria-hidden="true">
+    <g v-for="(tree, i) in trees" :key="`tree-${i}`" aria-hidden="true">
       <ellipse :cx="tree.x + 5" :cy="tree.y + 18 * tree.size" :rx="15 * tree.size" :ry="6 * tree.size" class="shade" />
-      <MapEmoji class="emoji" :icon="i % 3 === 0 ? '🌳' : '🌲'" :size="40 * tree.size" :x="tree.x" :y="tree.y" />
+      <MapEmoji class="emoji" :icon="tree.icon" :size="40 * tree.size" :x="tree.x" :y="tree.y" />
     </g>
 
     <!-- Une fête : ses décorations entre les bâtiments -->
@@ -272,16 +375,35 @@ function lairText(id: string): string {
       <MapEmoji class="emoji festive" :icon="deco.icon" :size="30" :style="{ animationDelay: deco.delay }" />
     </g>
 
+    <!-- Aménager : le terrain de chaque bâtiment -->
+    <rect
+      v-for="ground in grounds"
+      :key="`ground-${ground.id}`"
+      class="ground"
+      :class="{ picked: ground.picked, refused: ground.refused, fixed: ground.fixed }"
+      :x="ground.area.x - ground.area.halfWidth"
+      :y="ground.area.y - ground.area.halfHeight + 20"
+      :width="2 * ground.area.halfWidth"
+      :height="2 * ground.area.halfHeight"
+      rx="14"
+    />
+
     <!-- Les bâtiments -->
     <MapButton
       v-for="plot in plots"
       :key="plot.building.id"
       class="spot"
-      :class="{ selected: plot.building.id === selectedBuilding, locked: plot.locked, empty: plot.level === 0 }"
-      :transform="`translate(${plot.x} ${plot.y}) scale(${plot.size})`"
+      :class="{
+        selected: plot.building.id === (arranging ? arranging.building : selectedBuilding),
+        locked: plot.locked,
+        empty: plot.level === 0,
+        movable: canMove(plot.building.id),
+      }"
+      :transform="`translate(${drag?.id === plot.building.id ? `${drag.at.x} ${drag.at.y}` : `${plot.x} ${plot.y}`}) scale(${plot.size})`"
       :aria-label="describe(plot)"
-      :aria-pressed="plot.building.id === selectedBuilding"
-      @press="emit('select', { kind: 'building', id: plot.building.id })"
+      :aria-pressed="plot.building.id === (arranging ? arranging.building : selectedBuilding)"
+      @pointerdown="grab(plot.building.id, $event)"
+      @press="press(plot.building.id)"
     >
       <ellipse class="spot-base" rx="66" ry="26" cy="32" />
       <ellipse class="spot-ring" rx="78" ry="33" cy="32" />
@@ -326,7 +448,7 @@ function lairText(id: string): string {
       :transform="`translate(${CITY_SPOTS.garrison.x} ${CITY_SPOTS.garrison.y})`"
       :aria-label="`Garnison : ${garrison} troupes dans la cité`"
       :aria-pressed="selection?.kind === 'garrison'"
-      @press="emit('select', { kind: 'garrison' })"
+      @press="open({ kind: 'garrison' })"
     >
       <ellipse class="spot-base" rx="44" ry="17" cy="24" />
       <ellipse class="spot-ring" rx="54" ry="23" cy="24" />
@@ -345,7 +467,7 @@ function lairText(id: string): string {
       :transform="`translate(${CITY_SPOTS.heroes.x} ${CITY_SPOTS.heroes.y})`"
       :aria-label="`Héros : ${heroes.count} à ton service${heroes.ready ? ', des points à placer' : ''}`"
       :aria-pressed="selection?.kind === 'heroes'"
-      @press="emit('select', { kind: 'heroes' })"
+      @press="open({ kind: 'heroes' })"
     >
       <ellipse class="spot-base" rx="44" ry="17" cy="24" />
       <ellipse class="spot-ring" rx="54" ry="23" cy="24" />
@@ -363,7 +485,7 @@ function lairText(id: string): string {
       class="spot siege"
       :transform="`translate(${CITY_SIEGE.x} ${CITY_SIEGE.y})`"
       :aria-label="`La cité est assiégée : manche ${siege.round}. Voir la défense de la cité.`"
-      @press="emit('select', { kind: 'building', id: 'walls' })"
+      @press="open({ kind: 'building', id: 'walls' })"
     >
       <ellipse class="spot-base siege-base" rx="70" ry="24" cy="26" />
       <ellipse class="spot-ring" rx="82" ry="31" cy="26" />
@@ -475,19 +597,36 @@ function lairText(id: string): string {
   fill: var(--ember);
 }
 
-.road {
-  stroke: var(--map-road);
-  stroke-width: 14;
-  stroke-linecap: round;
-  opacity: 0.85;
+/* Aménager : le terrain de chaque bâtiment, en pointillés ; celui qu'on déplace est vert, ou rouge s'il n'a pas la place. */
+.ground {
+  fill: var(--parchment);
+  fill-opacity: 0.07;
+  stroke: var(--parchment);
+  stroke-opacity: 0.45;
+  stroke-width: 2;
+  stroke-dasharray: 8 7;
+  pointer-events: none;
 }
 
-/* Les bas-côtés des routes. */
-.road-edge {
-  stroke: var(--map-road-edge);
-  stroke-width: 22;
-  stroke-linecap: round;
-  opacity: 0.5;
+.ground.fixed {
+  stroke-opacity: 0.18;
+}
+
+.ground.picked {
+  fill: var(--regen);
+  fill-opacity: 0.22;
+  stroke: var(--regen);
+  stroke-opacity: 1;
+}
+
+.ground.refused {
+  fill: var(--ember);
+  fill-opacity: 0.3;
+  stroke: var(--ember);
+}
+
+.movable {
+  cursor: move;
 }
 
 /* Le marteau d'un chantier frappe sans relâche. */

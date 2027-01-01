@@ -41,7 +41,6 @@
   --map-water-light: #4a7491;
   --map-glint: #d4eef5;
   --map-marsh: #3a5a4e;
-  --map-road: #9a8661;
   --map-dirt: #6b5a40;
   --map-camp: #4a3a33;
   --map-rock: #676b75;
@@ -64,7 +63,6 @@
   --map-patch-dark: #2f3a29;
   --map-snow: #e9e6dd;
   --map-shade: rgba(8, 10, 6, 0.32);
-  --map-road-edge: #4f4430;
   /* Les zones d'aggro des bandes de monstres. */
   --map-aggro: rgba(240, 139, 112, 0.22);
   --map-aggro-badge: #4a2a24;

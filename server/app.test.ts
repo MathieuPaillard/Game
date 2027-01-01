@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { CITY_PLOTS } from '../src/game/layout.ts'
 import { RAID_SPEED, type Point } from '../src/game/config.ts'
 import { GEOGRAPHY, freeStart, levelOf, placeKey, raidGatesAround } from '../src/game/geography.ts'
 import {
@@ -207,6 +208,18 @@ describe('la partie', () => {
     const third = await server.call('POST', '/api/game/actions', { token, body: { type: 'upgrade', building: 'quarry' } })
     expect(third.data.ok).toBe(true)
     expect(third.data.game.levels.farm).toBe(2)
+  })
+
+  it('garde la place choisie pour un bâtiment, et refuse celle d’un autre', async () => {
+    const server = testServer()
+    const token = await server.register()
+    server.giveGame('Arthur', richGame())
+    const act = (at: { x: number; y: number }) =>
+      server.call('POST', '/api/game/actions', { token, body: { type: 'arrange', building: 'hospital', ...at } })
+
+    expect((await act({ x: 560, y: 720 })).data).toMatchObject({ ok: true, game: { plots: { hospital: { x: 560, y: 720 } } } })
+    expect((await act(CITY_PLOTS.farm)).data.ok).toBe(false)
+    expect((await server.call('GET', '/api/game', { token })).data.game.plots).toEqual({ hospital: { x: 560, y: 720 } })
   })
 
   it('envoie une armée attaquer une bande de monstres', async () => {

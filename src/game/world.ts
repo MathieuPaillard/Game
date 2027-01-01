@@ -156,6 +156,7 @@ export function newGame(race: RaceId, now: number, seed = now, city: Point = sol
     city: { ...city },
     resources: { ...START_RESOURCES },
     levels: { ...START_LEVELS },
+    plots: {},
     constructions: [],
     techs: emptyTechs(),
     research: null,

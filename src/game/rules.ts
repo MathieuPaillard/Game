@@ -4,6 +4,7 @@
 // Elles sont rangées par thème, dans des fichiers qui s'empilent sans boucle (chacun n'utilise que ceux d'en dessous) :
 //   - basics.ts : les briques de base (le temps, les nombres, les fiches, les distances, le hasard) ;
 //   - mana.ts : le mana des lanceurs de sorts ;
+//   - layout.ts : le plan de la cité (la place des bâtiments, et où l'on peut les poser) ;
 //   - city.ts : la cité (production, chantiers, recherches, entraînement, hôpital, sorts, objectifs, événements, guilde) ;
 //   - monsters.ts : la taille, le niveau et le butin des bandes, des camps et des raids ;
 //   - heroes.ts : les héros, leur équipement, et le dragon ;
@@ -42,6 +43,7 @@ export {
   random,
   trialBoost,
 } from './basics.ts'
+export { checkArrange, cityPlots } from './layout.ts'
 export { CASTER_IDS, fullMana, manaAt } from './mana.ts'
 export {
   addResources,
@@ -286,6 +288,8 @@ export {
 } from './scouts.ts'
 export { advance } from './time.ts'
 export {
+  arrangeBuilding,
+  resetPlots,
   castSpell,
   claimQuest,
   dismissTroops,
