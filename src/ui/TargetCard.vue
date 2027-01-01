@@ -73,7 +73,7 @@ import { holyOf, ownProgress, placeBonusText } from './holy'
 import { useNewArmy } from './newArmy'
 import { monsterMana, tired } from './mana'
 import { statLines, traitLines } from './stats'
-import { bandName, comradesOf, playersText, takenText } from './world'
+import { bandName, comradesOf, foreignRaidText, playersText, takenText } from './world'
 
 // La fiche d'une cible : un camp, une bande de monstres (ou un raid en marche vers la cité), un gisement, ou
 // les gardiens d'un lieu saint. On y compose une nouvelle armée, qui part aussitôt de la cité, ou on y envoie
@@ -141,11 +141,13 @@ const info = computed(() => {
     return {
       key: `band-${band.id}`,
       kind: 'band' as const,
-      name: band.assault
-        ? `Grand assaut : ${getBandKind(band.kind).name}`
-        : band.raid
-          ? `Raid : ${getBandKind(band.kind).name}`
-          : getBandKind(band.kind).name,
+      name: band.victim
+        ? `Raid sur ${playerName(band.victim.player)}`
+        : band.assault
+          ? `Grand assaut : ${getBandKind(band.kind).name}`
+          : band.raid
+            ? `Raid : ${getBandKind(band.kind).name}`
+            : getBandKind(band.kind).name,
       // Le niveau que voit le joueur : son palier compris.
       level: foeLevel(band.kind, band.level),
       monsters: band.monsters,
@@ -153,6 +155,10 @@ const info = computed(() => {
       loot: foeLoot(bandFoe(band)),
       weakened: total(band.monsters) < total(full),
       raid: band.raid,
+      // Un raid qui vise un autre joueur : qui, et où il en est.
+      victim: band.victim ?? null,
+      progress: band.victim ? foreignRaidText(band, props.now) : '',
+      allySiege: band.victim !== undefined && band.taken?.by.account === band.victim?.player.account,
       arrival: raidArrival(band),
       besieging: siegeOf(props.state)?.foes.some((foe) => foe.band === band.id) ?? false,
       // Elle se bat contre une de tes armées : une autre armée peut la prendre à revers.
@@ -230,6 +236,8 @@ const newArmy = useNewArmy(props, gathering.value)
 
 const position = computed(() => targetPosition(props.state, props.target))
 const march = computed(() => (position.value ? marchDuration(props.state, props.state.city, position.value, newArmy.hero) : 0))
+/** Le nom de la sorte de cette bande. */
+const bandKindName = computed(() => (info.value?.kind === 'band' ? getBandKind(info.value.bandKind).name : ''))
 /** Les autres joueurs qui le combattent avec tes armées. */
 const comrades = computed(() => playersText(comradesOf(props.state, targetRef(props.target))))
 const foes = computed(() =>
@@ -329,6 +337,14 @@ function assaultGarrison(request: ArmyRequest) {
 // --- Les armées déjà dehors : un geste suffit pour les envoyer ici ---
 
 const fieldArmies = computed(() => props.state.armies.filter((army) => army.status !== 'fighting'))
+
+/** Le mot du bouton : un raid s'arrête en chemin, ou devant la cité d'un allié qu'il assiège déjà. */
+const verb = computed(() => {
+  const target = info.value
+  if (target?.kind === 'node') return 'Récolter'
+  if (target?.kind !== 'band' || !target.raid) return 'Attaquer'
+  return target.allySiege ? 'Porter secours' : 'Intercepter'
+})
 </script>
 
 <template>
@@ -373,14 +389,28 @@ const fieldArmies = computed(() => props.state.armies.filter((army) => army.stat
         </p>
       </template>
       <template v-else>
-        <template v-if="info.kind === 'band' && info.raid">
+        <template v-if="info.kind === 'band' && info.victim">
+          <p v-if="comrades" class="hint" role="status">⚔️ {{ comrades }} : vous le combattez ensemble.</p>
+          <p v-else-if="!info.fighting" class="warning" role="status">
+            {{ bandKindName }} en raid contre la cité {{ of(playerName(info.victim.player)) }} : {{ info.progress }}.
+          </p>
+          <p v-if="info.victim.ally" class="muted">
+            {{ playerName(info.victim.player) }} est de ta guilde : tu peux l’aider, même en son absence. Arrête ce raid en chemin, ou viens
+            le combattre aux portes de sa cité. Son butin se partage d’après les coups de chacun. Il n’en veut ni à ta cité, ni à tes armées
+            qui passent.
+          </p>
+          <p v-else class="muted">Seule sa guilde peut l’aider. Ce raid n’en veut ni à ta cité, ni à tes armées qui passent.</p>
+        </template>
+        <template v-else-if="info.kind === 'band' && info.raid">
           <p v-if="info.besieging" class="warning" role="status">
             Ce raid assiège ta cité : tes troupes et les gardes des Remparts se battent aux portes.
           </p>
           <p v-else-if="info.arrival !== null" class="warning" role="status">
             Ce raid marche sur ta cité : il l’atteindra dans <strong>{{ formatDuration(info.arrival - now) }}</strong>.
           </p>
+          <p v-else-if="info.taken && !info.fighting" class="warning" role="status">Ce raid {{ info.taken }}, qui vient t’aider.</p>
           <p v-else class="warning" role="status">Ce raid se bat en chemin contre une de tes armées.</p>
+          <p v-if="comrades" class="hint" role="status">⚔️ {{ comrades }} : vous le combattez ensemble.</p>
           <p v-if="info.assault" class="hint">
             Un raid du grand assaut de la semaine : le repousser rapporte 2 heures de production, en plus de son butin.
           </p>
@@ -553,7 +583,7 @@ const fieldArmies = computed(() => props.state.armies.filter((army) => army.stat
       <div v-if="!blocked" class="action-bar">
         <p class="reason">{{ check.ok ? `${formatAmount(newArmy.sentCount)} ${agree(newArmy.sentCount, 'troupe')}` : check.reason }}</p>
         <button class="btn" type="submit" :form="`send-${info.key}`" :disabled="!check.ok">
-          {{ info.kind === 'node' ? 'Récolter' : info.kind === 'band' && info.raid ? 'Intercepter' : 'Attaquer' }}
+          {{ verb }}
         </button>
       </div>
     </template>

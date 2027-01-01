@@ -9,12 +9,17 @@
 //
 // Le serveur (server/monsters.ts) écrit d'avance dans chaque partie ce qui change autour de ses armées, à son heure
 // (`monsterNews`) : rejouée plus tard, une absence donne le même résultat.
+//
+// Les raids restent à la cité qu'ils visent, et vivent dans la partie de son joueur ; les autres les voient marcher sur
+// elle et l'assiéger (`Band.victim`, sous un numéro à part : raidNumber), et les membres de sa guilde peuvent les
+// combattre, en chemin ou à ses portes, comme n'importe quel monstre commun.
 
 import {
   BAND_KINDS,
   CAMP_RESPAWN_SECONDS,
   COMMON_BAND_CALM_SECONDS,
   INVASION_SHARE,
+  MAX_RESCUES,
   MONSTER_COUNT_SCALE,
   type CampId,
   type EncampmentId,
@@ -22,11 +27,24 @@ import {
 import { chance } from './chance.ts'
 import { invasionAt } from './events.ts'
 import { campKindAt, commonCampAt, commonLairsAt, ENCAMPMENTS, levelAround } from './geography.ts'
-import type { Band, BandInvasion, Battle, Camp, FoeFighter, GameState, MonsterChanges, MonsterNews, Monsters } from './state.ts'
-import { SECOND } from './basics.ts'
-import { bandGrowth, bandMonsters, bandTierLevel, campGrowth, patrolOf } from './monsters.ts'
-import { campNumber, newBand } from './spawns.ts'
+import type {
+  Band,
+  BandInvasion,
+  Battle,
+  Camp,
+  FoeFighter,
+  GameState,
+  MonsterChanges,
+  MonsterNews,
+  Monsters,
+  Rescue,
+  WarPlayer,
+} from './state.ts'
+import { getBand, SECOND } from './basics.ts'
+import { bandGrowth, bandMonsters, bandTierLevel, campGrowth, patrolOf, updateBand } from './monsters.ts'
+import { campNumber, newBand, removeBand } from './spawns.ts'
 import {
+  assaultReward,
   bandFighting,
   bandRef,
   campRef,
@@ -48,14 +66,21 @@ const RETURNS = 1e9
 const BANDS = 1
 const CAMPS = 1e5
 const CHIEFS = 2e5
+/** Après elles, une « place » par joueur : celle des raids qui visent sa cité. */
+const RAIDS = 1e6
 /** Le numéro de place de chaque grand campement avance de tant ; et chaque repeuplement compte pour tant de retours. */
 const CHIEFS_EACH = 100
 const LIVES = 10
 
 /** Une place de monstres, telle que son numéro la dit. */
-export type Lair = { type: 'band'; block: number } | { type: 'camp'; block: number } | { type: 'chief'; encampment: number; index: number }
+export type Lair =
+  | { type: 'band'; block: number }
+  | { type: 'camp'; block: number }
+  | { type: 'chief'; encampment: number; index: number }
+  | { type: 'raid'; account: number }
 
 export function lairOf(spot: number): Lair {
+  if (spot >= RAIDS) return { type: 'raid', account: spot - RAIDS }
   if (spot >= CHIEFS) return { type: 'chief', encampment: Math.floor((spot - CHIEFS) / CHIEFS_EACH), index: (spot - CHIEFS) % CHIEFS_EACH }
   if (spot >= CAMPS) return { type: 'camp', block: spot - CAMPS }
   return { type: 'band', block: spot - BANDS }
@@ -64,6 +89,15 @@ export function lairOf(spot: number): Lair {
 export const bandSpot = (block: number) => BANDS + block
 export const campSpot = (block: number) => CAMPS + block
 export const chiefSpot = (encampment: number, index: number) => CHIEFS + encampment * CHIEFS_EACH + index
+
+/** Le numéro, chez les autres joueurs, du raid `band` de la partie de ce joueur. */
+export const raidNumber = (account: number, band: number) => monsterId(RAIDS + account, band)
+
+/** Le joueur que vise le raid de ce numéro, et son numéro dans sa partie ; null si ce n'est pas celui d'un raid. */
+export function raidOf(id: number): { account: number; band: number } | null {
+  const { spot, times } = monsterOf(id)
+  return spot >= RAIDS ? { account: spot - RAIDS, band: times } : null
+}
 
 export function monsterId(spot: number, times: number): number {
   return spot * RETURNS + times
@@ -115,7 +149,7 @@ function currentInvasion(now: number) {
 export function commonBand(id: number, now: number, bornAt: number | null = null): Band | null {
   const { spot, times } = monsterOf(id)
   const lair = lairOf(spot)
-  if (lair.type === 'camp') return null
+  if (lair.type === 'camp' || lair.type === 'raid') return null
   const invasion = lair.type === 'band' ? currentInvasion(now) : null
   const key = `${id}:${invasion?.id ?? ''}:${bornAt ?? ''}`
   let band = fresh.get(key)
@@ -255,7 +289,38 @@ export function withMonsterChanges(state: GameState, changes: MonsterChanges, at
     next = { ...next, encampments: { ...next.encampments, [id]: camp } }
   }
   for (const blow of changes.blows) next = takeBlows(next, blow, at)
+  // Tes raids, que ta guilde combat en chemin : arrêtés un moment, ou vaincus.
+  for (const raid of changes.raids ?? []) if (!bandFighting(next, raid.id)) next = updateBand(next, raid)
+  for (const { band, by } of changes.rescued ?? []) next = rescued(next, band, by, at)
+  for (const id of changes.left ?? []) next = raidLeaves(next, id, at)
   return next
+}
+
+/** Des membres de la guilde ont vaincu ce raid sans toi : il est repoussé, comme si tu l'avais fait (son butin est à eux). */
+function rescued(state: GameState, id: number, by: WarPlayer[], at: number): GameState {
+  const band = getBand(state, id)
+  if (!band || bandFighting(state, id)) return state
+  const rescue: Rescue = { at, kind: band.kind, level: band.level, assault: band.assault, by }
+  const next: GameState = {
+    ...removeBand(state, id, at),
+    stats: { ...state.stats, raidsRepelled: state.stats.raidsRepelled + 1 },
+    rescues: [rescue, ...state.rescues].slice(0, MAX_RESCUES),
+  }
+  return band.assault ? assaultReward(next, at) : next
+}
+
+/** Le raid d'un autre que combattaient tes armées s'en va, la cité pillée : elles cessent le combat, sans vainqueur. */
+function raidLeaves(state: GameState, id: number, at: number): GameState {
+  const battle = state.battles.find((other) => other.foes.some((foe) => foe.band === id))
+  let next = state
+  if (battle && battle.foes.length > 1) {
+    const rest: Battle = { ...battle, foes: battle.foes.filter((foe) => foe.band !== id) }
+    next = retarget({ ...next, battles: next.battles.map((other) => (other.id === battle.id ? rest : other)) }, battle.id, at)
+  } else if (battle) {
+    for (const ally of battle.allies) next = leave(next, battle.id, ally.ref, at, 'draw')
+    next = closeBattle(next, battle.id, at)
+  }
+  return { ...next, bands: next.bands.filter((band) => band.id !== id) }
 }
 
 /** La partie, avec les monstres communs tels que le serveur les connaît en ce moment (`view` : tous ceux que voit le joueur). */
@@ -263,7 +328,7 @@ export function withCommonMonsters(state: GameState, view: MonsterChanges): Game
   const joined = state.commonMonsters ? state : joinCommonMonsters(state)
   const seen = new Set([...(view.own ?? []), ...view.bands.map((band) => band.id), ...view.camps.map((camp) => campNumber(camp.id))])
   const gone = [
-    ...joined.bands.filter((band) => !band.raid && !holdsBand(joined, band)).map((band) => band.id),
+    ...joined.bands.filter((band) => (!band.raid || band.victim) && !holdsBand(joined, band)).map((band) => band.id),
     ...joined.camps.map((camp) => campNumber(camp.id)),
   ].filter((id) => !seen.has(id))
   return withMonsterChanges(joined, { ...view, gone: [...view.gone, ...gone] })
@@ -305,10 +370,14 @@ function takeBlows(state: GameState, blow: MonsterChanges['blows'][number], at: 
   const struck: FoeFighter = { ...foe, health, comrades: { dealt, armies, presence, players } }
   // (À bout de moral, il fuira à la fin de la manche suivante.)
   if (lost > 0 && !fearless(state, struck)) struck.morale = Math.max(1, moraleAfter(foe.morale, lost / foe.start, false, false))
+  const met = battle.comrades ?? []
+  const comrades = [...met, ...players.filter((player) => !met.some((other) => other.account === player.account))]
   const next: GameState = {
     ...state,
     battles: state.battles.map((other) =>
-      other.id === battle.id ? { ...battle, foes: battle.foes.map((one) => (one.ref === foe.ref ? struck : one)) } : other,
+      other.id === battle.id
+        ? { ...battle, ...(comrades.length > 0 && { comrades }), foes: battle.foes.map((one) => (one.ref === foe.ref ? struck : one)) }
+        : other,
     ),
   }
   const fallen = Object.values(foeSurvivors(struck)).every((count) => !count)

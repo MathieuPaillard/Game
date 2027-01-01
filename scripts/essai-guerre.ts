@@ -84,6 +84,8 @@ change('Morgane', (game) => ({
   levels: { ...game.levels, castle: 11, walls: 8, hospital: 6, warehouse: 4, farm: 11, dragonRoost: 4, scoutRelay: 1 },
   troops: { ...game.troops, warrior: 700, archer: 500, mage: 120, druid: 60 },
   dragon: { stage: 'grown', hatchAt: null, xp: dragonXpForLevel(4), restUntil: null, nature: 'frost' },
+  // Un raid part bientôt vers sa cité : Arthur, s'il rejoint sa guilde, peut venir l'aider.
+  nextRaidAt: Date.now() + 3 * 60_000,
 }))
 store.close()
 
@@ -131,6 +133,8 @@ if (morgane) {
     `La cité de Morgane est à ${seconds} s de marche de celle d’Arthur : connecte-toi en Arthur, et touche-la sur la grande carte.`,
   )
   console.log('Arthur peut d’abord y envoyer un éclaireur (« Espionner ») : Morgane apprendra qu’elle a été espionnée.')
+  console.log('Un raid de monstres partira vers la cité de Morgane dans 3 minutes : Arthur le verra, et pourra l’arrêter s’il rejoint')
+  console.log('sa guilde, Les Lys (mais il ne pourra alors plus attaquer Morgane), même si Morgane n’est pas connectée.')
   console.log('Morgane peut aussi sortir une armée : Arthur la touche sur la carte, puis « Attaquer », pour une bataille en pleine carte.')
   if (tower) console.log('La tour des Lys [LYS] se dresse entre vos deux cités, gardée par une armée de Morgane : Arthur peut l’attaquer.')
 } else {

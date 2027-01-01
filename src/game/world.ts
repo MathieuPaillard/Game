@@ -216,6 +216,7 @@ export function newGame(race: RaceId, now: number, seed = now, city: Point = sol
     commonMonsters: false,
     monsterNews: [],
     felled: [],
+    rescues: [],
     camps: [],
     nextCampAt: null,
     seed: seed | 0,
@@ -482,8 +483,14 @@ function checkTargetKind(state: GameState, target: Target, armyId: number | null
       return getCamp(state, target.camp) ? { ok: true } : { ok: false, reason: 'Ce camp n’est plus là' }
     case 'place':
       return getPlace(target.place) ? { ok: true } : { ok: false, reason: 'Ce lieu saint n’existe pas' }
-    case 'band':
-      return getBand(state, target.band) ? { ok: true } : { ok: false, reason: 'Cette bande n’est plus là' }
+    case 'band': {
+      const band = getBand(state, target.band)
+      if (!band) return { ok: false, reason: 'Cette bande n’est plus là' }
+      if (band.victim && !band.victim.ally) {
+        return { ok: false, reason: `Ce raid vise la cité ${of(playerName(band.victim.player))} : seule sa guilde peut l’aider` }
+      }
+      return { ok: true }
+    }
     case 'node': {
       const node = getNode(state, target.node)
       if (!node) return { ok: false, reason: 'Ce gisement est épuisé' }
@@ -624,7 +631,7 @@ export function bandsNearPath(state: GameState, from: Point, to: Point, except?:
   const route = routeBetween(state, from, to) ?? [from, to]
   const near = (band: Band) => route.some((point, i) => i > 0 && distanceToSegment(center(band), route[i - 1], point) <= reach(band))
   return state.bands
-    .filter((band) => !(except?.type === 'band' && except.band === band.id))
+    .filter((band) => !band.victim && !(except?.type === 'band' && except.band === band.id))
     .filter(near)
     .sort((a, b) => distance(from, center(a)) - distance(from, center(b)))
 }
@@ -677,7 +684,7 @@ export function worldIsQuiet(state: GameState): boolean {
   const armies = fieldArmies(state)
   if (armies.length === 0) return true
   // Un raid en marche peut croiser une armée, même immobile.
-  if (state.bands.some((band) => band.raid)) return false
+  if (state.bands.some((band) => band.raid && !band.victim)) return false
   const towers = towersByEncampment(state)
   return armies.every((army) => army.status === 'idle' && state.bands.every((band) => !threatens(state, band, army, towers)))
 }
@@ -696,7 +703,7 @@ function revealAroundArmies(state: GameState): GameState {
  * tant que personne ne donne d'ordre.
  */
 function threatens(state: GameState, band: Band, army: FieldArmy, towers: Map<EncampmentId | null, Band>): boolean {
-  if (army.fought.includes(band.id) || band.taken || atGates(state, army)) return false
+  if (army.fought.includes(band.id) || band.taken || band.victim || atGates(state, army)) return false
   const hunts = canChase(band) && !army.escaped.includes(band.id)
   const tower = band.encampment === null ? undefined : towers.get(band.encampment)
   if (hunts && tower && towerSees(state, tower, army.position)) return true
@@ -844,8 +851,9 @@ function checkAggro(state: GameState, at: number): GameState {
       const position = bandPosition(band, at)
       if (distance(army.position, position) > aggroRadius(band.level) || !inSight(next, position, army.position)) continue
       const targeted = army.status !== 'fighting' && army.order?.type === 'band' && army.order.band === band.id
-      // (Elle se regroupe, ou a affaire à un autre joueur ; ou l'armée est à l'abri, aux portes de la cité.)
-      if ((regrouping(band, at) || band.taken || (!band.raid && atGates(next, army))) && !targeted) continue
+      // (Elle se regroupe, ou a affaire à un autre joueur ; un raid n'en veut qu'à la cité qu'il vise, et à ses armées ; ou
+      // l'armée est à l'abri, aux portes de la cité.)
+      if ((regrouping(band, at) || band.taken || band.victim || (!band.raid && atGates(next, army))) && !targeted) continue
       next = targeted ? engage(next, armyRef(id), bandRef(band.id), at) : engage(next, bandRef(band.id), armyRef(id), at, true)
     }
   }

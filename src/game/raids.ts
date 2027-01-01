@@ -101,6 +101,12 @@ export function launchAssault(state: GameState, at: number): GameState {
   return { ...next, bands: [...next.bands, ...bands], seed, nextId: state.nextId + ASSAULT_RAIDS }
 }
 
+/** Quand un prochain raid pourra partir vers cette cité, grand assaut compris : d'ici là, il ne s'y passe rien que d'autres puissent voir. */
+export function raidWakesAt(state: GameState): number {
+  const castle = state.constructions.find((works) => works.building === 'castle')
+  return Math.min(state.nextRaidAt ?? castle?.endsAt ?? Infinity, state.assaultAt - ASSAULT_MARCH)
+}
+
 /** Une bande d'invasion peut-elle s'en aller ? Pas pendant un combat, une poursuite, ni quand une armée marche sur elle. */
 function canLeave(state: GameState, band: Band): boolean {
   return band.chase === null && !bandFighting(state, band.id) && !isAimed(state, { type: 'band', band: band.id })

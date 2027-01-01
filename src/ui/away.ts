@@ -30,7 +30,7 @@ import { rewardTitle } from './events'
 import { formatAmount, resourcesText } from './format'
 import { onCity } from './duels'
 import { placeBonusText } from './holy'
-import { dragonOfNature, outrunText } from './world'
+import { dragonOfNature, outrunText, playersText, rescueText } from './world'
 import { foundText, scoutGoalText } from './scouting'
 
 // En dessous d'une minute d'absence, pas de résumé.
@@ -89,7 +89,9 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
       continue
     }
     if (report.siege) {
-      events.push(siegeText(report))
+      events.push(
+        siegeText(report) + (report.comrades ? ` ${playersText(report.comrades)} t’${report.comrades.length > 1 ? 'ont' : 'a'} aidé.` : ''),
+      )
       continue
     }
     if (report.foe.type === 'trap') {
@@ -214,6 +216,8 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   if (quest && questDone(after, quest) && !questDone(before, quest)) {
     events.push(`Objectif atteint : ${quest.name}. Touche l’objectif, en haut de l’écran, pour recevoir ta récompense.`)
   }
+  // Les raids que la guilde a arrêtés sans toi.
+  for (const rescue of after.rescues.filter((one) => one.at > before.updatedAt).reverse()) events.push(`🤝 ${rescueText(rescue)}.`)
   const fresh = after.bands.filter((band) => !before.bands.some((b) => b.id === band.id))
   // (En ligne, les monstres sont à tous, comme les gisements, et reviennent d'eux-mêmes : rien à annoncer.)
   const newBands = after.commonMonsters ? 0 : fresh.filter((band) => !band.raid).length
@@ -226,7 +230,7 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   }
   // Un raid encore en route : le joueur a peut-être le temps de l'arrêter.
   if (siegeOf(after)) events.push('En ce moment, un raid assiège ta cité !')
-  else if (after.bands.some((band) => band.raid)) events.push('Un raid de monstres marche sur ta cité !')
+  else if (after.bands.some((band) => band.raid && !band.victim)) events.push('Un raid de monstres marche sur ta cité !')
   const newNodes = after.commonNodes ? 0 : after.nodes.filter((node) => !before.nodes.some((n) => n.id === node.id)).length
   if (newNodes === 1) events.push('Un nouveau gisement de ressources est apparu.')
   if (newNodes > 1) events.push(`${newNodes} nouveaux gisements de ressources sont apparus.`)

@@ -65,6 +65,7 @@ const raids = computed(() =>
       id: band.id,
       name: bandName(band),
       icon: monstersIcon(band.monsters),
+      held: band.taken ? playerName(band.taken.by) : null,
       left: arrival === null ? null : Math.max(0, arrival - props.now),
     })),
 )
@@ -154,7 +155,8 @@ const aegis = computed(() => Math.round(spellBonus(props.state, 'siegeHealth') *
         <span aria-hidden="true">{{ raid.icon }}</span>
         <span class="raid-text">
           <strong>{{ raid.name }}</strong>
-          <span v-if="raid.left !== null"> · arrive dans {{ formatDuration(raid.left) }}</span>
+          <span v-if="raid.held"> · {{ raid.held }} le combat</span>
+          <span v-else-if="raid.left !== null"> · arrive dans {{ formatDuration(raid.left) }}</span>
           <span v-else> · se bat en chemin</span>
         </span>
         <button type="button" class="btn-quiet" @click="emit('showRaid', raid.id)">Voir</button>

@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { MonsterId } from '../game/config'
+import type { MonsterId, Point } from '../game/config'
 import type { Target } from '../game/rules'
 import type { FightFx } from './melee'
 
@@ -13,6 +13,8 @@ export interface BandMark {
   x: number
   y: number
   raid: boolean
+  /** La cité que vise un raid. */
+  goal: Point | null
   /** Un chef du grand campement garde sa place : pas de ronde, mais un insigne (`chief`). */
   still: boolean
   chief: string | null

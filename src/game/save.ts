@@ -3,6 +3,7 @@
 
 import {
   ARMY_SIGHT,
+  BAND_KINDS,
   CAMP_KINDS,
   CAMP_LOOT,
   CITY_SIGHT,
@@ -78,6 +79,7 @@ import {
   type Duel,
   type Monsters,
   type Posting,
+  type Rescue,
   type Scout,
   type ScoutReport,
   type ScoutTarget,
@@ -431,6 +433,7 @@ export function restoreState(saved: unknown): GameState | null {
       commonMonsters: state.commonMonsters ?? false,
       monsterNews: (state.monsterNews ?? []).filter(isMonsterNews),
       felled: state.felled ?? [],
+      rescues: (state.rescues ?? []).filter(isRescue),
       nextNodeAt: state.nextNodeAt === undefined ? state.updatedAt : state.nextNodeAt,
       // Avant les camps qui apparaissent au hasard, ils avaient leur place sur la carte : les nouveaux
       // s'installent dès la reprise, un à un. Un camp d'une sorte qui n'existe plus a disparu.
@@ -594,7 +597,20 @@ function isBand(band: Band): boolean {
     finite(band.growth) &&
     band.growth > 0 &&
     (band.invasion === null || (isObject(band.invasion) && finite(band.invasion.endsAt))) &&
-    (band.taken === undefined || (isObject(band.taken) && isPoint(band.taken.position) && isWarPlayer(band.taken.by)))
+    (band.taken === undefined || (isObject(band.taken) && isPoint(band.taken.position) && isWarPlayer(band.taken.by))) &&
+    (band.victim === undefined || (isObject(band.victim) && isWarPlayer(band.victim.player)))
+  )
+}
+
+/** Un raid arrêté par la guilde. */
+function isRescue(value: unknown): value is Rescue {
+  return (
+    isObject(value) &&
+    finite(value.at) &&
+    finite(value.level) &&
+    BAND_KINDS.some((kind) => kind.id === value.kind) &&
+    Array.isArray(value.by) &&
+    value.by.every(isWarPlayer)
   )
 }
 
@@ -606,6 +622,11 @@ function isMonsterNews(value: unknown): boolean {
     [value.bands, value.camps, value.gone, value.blows].every(Array.isArray) &&
     isObject(value.encampments) &&
     (value.bands as unknown[]).every((band) => isObject(band) && isBand(band as unknown as Band)) &&
+    ((value.raids ?? []) as unknown[]).every((band) => isObject(band) && isBand(band as unknown as Band)) &&
+    ((value.rescued ?? []) as unknown[]).every(
+      (one) => isObject(one) && finite(one.band) && Array.isArray(one.by) && one.by.every(isWarPlayer),
+    ) &&
+    ((value.left ?? []) as unknown[]).every(finite) &&
     (value.camps as unknown[]).every((camp) => isObject(camp) && isPoint(camp.position) && isCampKind(camp.kind)) &&
     (value.blows as unknown[]).every((blow) => isObject(blow) && isCounts(blow.dealt) && finite(blow.armies) && finite(blow.presence))
   )
@@ -1149,8 +1170,10 @@ function namesFoes(report: BattleReport): boolean {
         (foe.type !== 'camp' || isCampKind(foe.kind)) &&
         (foe.type !== 'place' || isPlaceId(foe.place)) &&
         (foe.type !== 'player' || isWarPlayer(foe)) &&
-        (foe.type !== 'post' || isGuildPost(foe)),
+        (foe.type !== 'post' || isGuildPost(foe)) &&
+        (foe.type !== 'band' || foe.victim === undefined || isWarPlayer(foe.victim)),
     ) &&
+    (report.comrades === undefined || report.comrades.every(isWarPlayer)) &&
     (report.post === undefined || isGuildPost(report.post))
   )
 }

@@ -2,7 +2,8 @@
 // 1. Il joue les attaques et les espionnages arrivés à leur heure (`tick`, d'app.ts).
 // 2. Il fait vivre les parties qui comptent pour les autres, celles qui ont une armée dehors, et celles des joueurs
 //    connectés : leurs armées marchent, se battent et rentrent, et les voisins les voient faire. (Et celles dont une
-//    bande lancée à la poursuite n'a pas encore regagné sa ronde.)
+//    bande lancée à la poursuite n'a pas encore regagné sa ronde.) Et celles qu'un raid attaque, même si leur joueur est
+//    absent : sa guilde peut lui porter secours. Entre deux raids, leur copie dort.
 // 3. Il envoie aux joueurs connectés ce qui a changé (GET /api/live, une connexion SSE qui reste ouverte).
 //
 // Il fait vivre des copies, en mémoire : la partie enregistrée reste celle de la dernière visite de son joueur, d'où le
@@ -10,11 +11,13 @@
 // copies ne sont donc qu'une avance sur ce que le joueur trouvera. Il n'y a rien à enregistrer à l'arrêt, et au démarrage
 // elles rattrapent le temps perdu.
 
+import { RAID_CASTLE_LEVEL, RAID_SHOWN_DAYS } from '../src/game/config.ts'
 import {
   advance,
   campNumber,
   distance,
   gatheredNodes,
+  raidWakesAt,
   warPosition,
   withMonsterNews,
   withNodeNews,
@@ -32,6 +35,10 @@ import type { Store } from './db.ts'
 const SECOND = 1000
 /** Une partie en retard rattrape son temps par tranches d'une minute de jeu… */
 const SLICE_MS = 60 * SECOND
+/** (d'une heure, si elle n'a pas d'armée dehors : il ne s'y passe presque rien) */
+const QUIET_SLICE_MS = 60 * SLICE_MS
+/** Les cités qui peuvent attirer un raid sont relues à ce rythme. */
+const RAIDED_EVERY_MS = 30 * SECOND
 /** … et toutes ensemble, celles en retard ne prennent pas plus que cela par battement : les demandes passent entre deux. */
 const CATCH_UP_BUDGET_MS = 100
 /** Les traces d'une partie sont revues quand ses armées changent d'ordre ou d'état, et sinon à ce rythme. */
@@ -73,6 +80,8 @@ interface Life {
   /** Les gisements communs que ses armées récoltaient au dernier compte, et son heure (null : jamais compté). */
   gathering: string | null
   countedAt: number
+  /** Rien à y voir avant cette heure, où un raid pourra partir vers sa cité : d'ici là, on n'y touche pas. */
+  asleepUntil: number
 }
 
 /** Un joueur connecté. */
@@ -84,6 +93,10 @@ export interface Watcher {
   send: (message: LiveMessage) => Promise<unknown>
   close: () => void
 }
+
+/** Ce qu'une partie apprend une seule fois des monstres communs (le reste est une vue, envoyée quand elle change). */
+type Told = Required<Pick<MonsterChanges, 'blows' | 'raids' | 'rescued' | 'left'>>
+const nothingTold = (): Told => ({ blows: [], raids: [], rescued: [], left: [] })
 
 interface Link extends Watcher {
   /** Le dernier message envoyé, son heure, et les dernières armées envoyées. */
@@ -100,8 +113,8 @@ interface Link extends Watcher {
   monsters: Map<number, string> | null
   monstersAt: number
   monstersSeen: number
-  /** Les coups des autres joueurs, et le reste de ce qui change autour de ses armées, pas encore envoyés. */
-  pending: MonsterChanges['blows']
+  /** Les coups des autres joueurs, et ce qui arrive aux raids qu'ils combattent ensemble, pas encore envoyés. */
+  pending: Told
   /** Un message est en route depuis cette heure. */
   sending: number | null
 }
@@ -126,17 +139,32 @@ export function createHeart({
 }) {
   const lives = new Map<number, Life>()
   const links = new Set<Link>()
+  let raided: number[] = []
+  let raidedAt = -Infinity
 
   // --- Faire vivre les parties ---
 
   /** Les copies à faire vivre : relues si la partie a été enregistrée depuis, oubliées quand elles ne comptent plus. */
-  function gather(): [number, Life][] {
-    const accounts = new Set([...store.armies.accounts(), ...realm.holders(), ...[...links].map((link) => link.account)])
+  function gather(now: number): [number, Life][] {
+    if (Math.abs(now - raidedAt) >= RAIDED_EVERY_MS) {
+      raided = store.raided(RAID_CASTLE_LEVEL - 1, now - RAID_SHOWN_DAYS * 24 * 60 * 60 * SECOND)
+      raidedAt = now
+    }
+    const accounts = new Set([...raided, ...store.armies.accounts(), ...realm.holders(), ...[...links].map((link) => link.account)])
     for (const account of lives.keys()) if (!accounts.has(account)) lives.delete(account)
     for (const account of accounts) {
       const save = store.changes.save(account)
       if (lives.get(account)?.save === save) continue
-      lives.set(account, { save, state: store.loadGame(account), doing: '', tracedAt: 0, traces: null, gathering: null, countedAt: 0 })
+      lives.set(account, {
+        save,
+        state: store.loadGame(account),
+        doing: '',
+        tracedAt: 0,
+        traces: null,
+        gathering: null,
+        countedAt: 0,
+        asleepUntil: 0,
+      })
     }
     return [...lives]
   }
@@ -152,7 +180,8 @@ export function createHeart({
   }
 
   function advanceAll(now: number) {
-    const all = gather()
+    const awake = new Set([...realm.holders(), ...[...links].map((link) => link.account)])
+    const all = gather(now).filter(([account, life]) => now >= life.asleepUntil || awake.has(account))
     const late: [number, Life][] = []
     for (const [account, life] of all) {
       if (!life.state || life.state.updatedAt >= now) continue
@@ -165,10 +194,11 @@ export function createHeart({
     for (const [account, life] of late) {
       while (life.state && life.state.updatedAt < now && performance.now() < deadline) {
         catchUp(account, life)
-        live(account, life, Math.min(now, life.state.updatedAt + SLICE_MS))
+        live(account, life, Math.min(now, life.state.updatedAt + (life.state.armies.length > 0 ? SLICE_MS : QUIET_SLICE_MS)))
       }
     }
     const current = all.filter(([, life]) => life.state?.updatedAt === now)
+    for (const [, life] of current) life.asleepUntil = sleepsUntil(life.state!)
     const traced = current.filter(([, life]) => retrace(life, now))
     if (traced.length > 0) {
       store.transaction(() => {
@@ -183,10 +213,16 @@ export function createHeart({
     )
   }
 
+  /** Jusqu'à quand cette partie peut dormir : ni armée dehors, ni raid en route. (Sauf si son joueur est connecté.) */
+  function sleepsUntil(state: GameState): number {
+    const busy = state.armies.length > 0 || state.battles.length > 0 || state.bands.some((band) => band.raid && !band.victim)
+    return busy ? 0 : raidWakesAt(state)
+  }
+
   /** Une partie en retard (le serveur s'est arrêté) : avant chaque tranche, ses victoires sont comptées, et elle apprend quels monstres attendent ses armées. */
   function catchUp(account: number, life: Life) {
     const at = life.state!.updatedAt
-    store.transaction(() => realm.report(account, life.state!, at))
+    store.transaction(() => realm.report(account, life.state!, at, true))
     tellMonsters(account, life, at, SLICE_REACH)
   }
 
@@ -223,7 +259,14 @@ export function createHeart({
     for (const link of links) {
       if (link.account !== account) continue
       const refs = new Set(news.blows.map((blow) => blow.ref))
-      link.pending = [...link.pending.filter((blow) => !refs.has(blow.ref)), ...news.blows]
+      const raids = news.raids ?? []
+      const { pending } = link
+      link.pending = {
+        blows: [...pending.blows.filter((blow) => !refs.has(blow.ref)), ...news.blows],
+        raids: [...pending.raids.filter((raid) => !raids.some((other) => other.id === raid.id)), ...raids],
+        rescued: [...pending.rescued, ...(news.rescued ?? [])],
+        left: [...pending.left, ...(news.left ?? [])],
+      }
     }
   }
 
@@ -372,10 +415,11 @@ export function createHeart({
   function monstersFor(link: Link, state: GameState, answered: boolean, now: number): LiveMessage['monsters'] | null {
     const all = answered || !link.monsters
     const stale = all || link.monstersSeen !== store.monsters.changes() || now - link.monstersAt >= MONSTERS_EVERY_MS
-    const blows = link.pending
-    if (!stale && blows.length === 0) return null
-    link.pending = []
-    if (!stale) return { all: false, bands: [], camps: [], gone: [], encampments: {}, blows }
+    const told = link.pending
+    const some = Object.values(told).some((list) => list.length > 0)
+    if (!stale && !some) return null
+    link.pending = nothingTold()
+    if (!stale) return { all: false, bands: [], camps: [], gone: [], encampments: {}, ...told }
     link.monstersAt = now
     link.monstersSeen = store.monsters.changes()
     const view = realm.view(link.account, state, now)
@@ -394,8 +438,8 @@ export function createHeart({
     for (const id of view.own ?? []) written.set(id, 'own')
     const gone = all ? [] : [...before.keys()].filter((id) => !written.has(id))
     link.monsters = written
-    if (!all && !gates && !own && bands.length + camps.length + gone.length + blows.length === 0) return null
-    return { all, bands, camps, gone, encampments: gates ? view.encampments : {}, blows, ...(own && { own: view.own }) }
+    if (!all && !gates && !own && !some && bands.length + camps.length + gone.length === 0) return null
+    return { all, bands, camps, gone, encampments: gates ? view.encampments : {}, ...told, ...(own && { own: view.own }) }
   }
 
   function end(link: Link) {
@@ -463,7 +507,7 @@ export function createHeart({
         monsters: null,
         monstersAt: 0,
         monstersSeen: -1,
-        pending: [],
+        pending: nothingTold(),
         sending: null,
       }
       links.add(link)

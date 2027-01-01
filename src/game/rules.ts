@@ -224,6 +224,7 @@ export {
   placeRef,
   plunderOf,
   relativeSlot,
+  bandRef,
   siegeOf,
   targetRef,
   pressureOn,
@@ -244,6 +245,8 @@ export {
   monsterId,
   monsterOf,
   monsterRef,
+  raidNumber,
+  raidOf,
   withCommonMonsters,
   withMonsterChanges,
   withMonsterNews,
@@ -267,7 +270,7 @@ export {
   targetPosition,
   watchtowers,
 } from './world.ts'
-export { raidArrival } from './raids.ts'
+export { raidArrival, raidWakesAt } from './raids.ts'
 export {
   armyPosition,
   assault,
