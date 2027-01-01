@@ -54,7 +54,7 @@ import { bandFatesBetween } from './bandFates'
 import CampSpot, { type CampMark } from './CampSpot.vue'
 import CitySpot, { CITY_TARGET } from './CitySpot.vue'
 import MapEmoji from './MapEmoji'
-import MapPicture, { decorPicture, grovePicture, peakPicture, treePicture } from './MapPicture'
+import MapPicture, { decorPicture, grovePicture, peakPicture, scoutPicture, treePicture } from './MapPicture'
 import MapViewport from './MapViewport.vue'
 import ForeignArmySpot, { type ForeignArmyMark } from './ForeignArmySpot.vue'
 import { doing, doingIcon, doingText, foreignPosition, sizeName } from './foreignArmies'
@@ -1488,8 +1488,7 @@ defineExpose({ seesBattle })
       >
         <g class="far-scale steady">
           <g class="walker walking">
-            <circle r="22" class="scout-dot" />
-            <MapEmoji class="emoji" icon="🧭" :size="28" />
+            <MapPicture :picture="scoutPicture(state.race)" :size="92" :y="26" />
           </g>
         </g>
       </g>
@@ -1717,12 +1716,6 @@ defineExpose({ seesBattle })
 
 .scout {
   pointer-events: none;
-}
-
-.scout-dot {
-  fill: var(--stone);
-  stroke: var(--parchment);
-  stroke-width: 3;
 }
 
 /* Le chemin d'une de tes armées vers sa garnison. */

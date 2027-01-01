@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { BUILDINGS, QUESTS, RACES } from './config.ts'
-import { buildingNameOf, inWordsOf } from './peoples.ts'
+import { BUILDINGS, FAMILIES, MONSTERS, QUESTS, RACES, UNITS } from './config.ts'
+import { buildingNameOf, hasOwnLook, inWordsOf, unitDescriptionOf } from './peoples.ts'
+import { getUnit } from './rules.ts'
 
 describe('les noms des bâtiments de chaque peuple', () => {
   it('les humains gardent les noms des règles', () => {
@@ -36,5 +37,42 @@ describe('les noms des bâtiments de chaque peuple', () => {
     for (const quest of QUESTS)
       for (const text of [quest.name, quest.action, quest.description])
         for (const { name } of BUILDINGS) expect(inWordsOf('orcs', text)).not.toMatch(new RegExp(`${name}(?!\\p{L})`, 'u'))
+  })
+})
+
+describe('les troupes de base de chaque peuple', () => {
+  const others = RACES.filter(({ id }) => id !== 'humans').map(({ id }) => id)
+
+  it('un texte les nomme avec les mots du peuple', () => {
+    expect(inWordsOf('humans', 'Rassemble 20 Guerriers')).toBe('Rassemble 20 Guerriers')
+    expect(inWordsOf('elves', 'Rassemble 20 Guerriers')).toBe('Rassemble 20 Danselames')
+    expect(inWordsOf('dwarves', 'la famille des Archers')).toBe('la famille des Lanceurs de haches')
+    expect(inWordsOf('orcs', 'Tes Mages et tes Cavaliers')).toBe('Tes Crache-braises et tes Cavaliers de sanglier')
+  })
+
+  it('les troupes adverses, les noms communs et la Tour des mages ne s’y trompent pas', () => {
+    expect(inWordsOf('orcs', 'tes Archers dominent les Mages adverses')).toBe('tes Lanceurs de javelots dominent les Mages adverses')
+    expect(inWordsOf('elves', 'les archers et les mages')).toBe('les archers et les mages')
+    expect(inWordsOf('elves', 'la Tour des mages')).toBe('la Flèche des étoiles')
+  })
+
+  it('chacune a son nom et sa description, et redire un texte ne le change plus', () => {
+    const names = others.flatMap((race) => FAMILIES.map((family) => inWordsOf(race, getUnit(family).name)))
+    expect(new Set([...names, ...FAMILIES.map((family) => getUnit(family).name)]).size).toBe(names.length + FAMILIES.length)
+    for (const race of others) {
+      for (const family of FAMILIES) {
+        const unit = getUnit(family)
+        const name = inWordsOf(race, unit.name)
+        expect(inWordsOf(race, name)).toBe(name)
+        expect(unitDescriptionOf(race, unit)).not.toBe(unit.description)
+      }
+    }
+  })
+
+  it('les rangs suivants, les troupes propres et les monstres gardent leur nom', () => {
+    for (const race of others) {
+      for (const unit of UNITS.filter((one) => !hasOwnLook(race, one))) expect(inWordsOf(race, unit.name)).toBe(unit.name)
+      for (const monster of MONSTERS) expect(inWordsOf(race, monster.name)).toBe(monster.name)
+    }
   })
 })

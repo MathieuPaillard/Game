@@ -79,7 +79,7 @@ const shown = computed<Hero>(
 )
 const fighting = computed(() => heroFighting(shown.value))
 const stats = computed(() => statLines({ family: fighting.value.family, stats: fighting.value.stats }))
-const familyName = computed(() => getUnit(props.hero.family).name)
+const familyName = computed(() => say(getUnit(props.hero.family).name))
 /** Les troupes qu'il peut mener, aujourd'hui et au niveau suivant. */
 const command = computed(() => commandAt(props.state, shown.value))
 const nextCommand = computed(() =>

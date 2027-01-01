@@ -3,16 +3,18 @@ import { MANA_MAX } from '../game/config'
 import { of } from '../game/words'
 import { formatDuration } from './format'
 import type { CasterMana } from './mana'
+import { useSpeech } from './speech'
 
 // Le mana de quelques sortes de lanceurs de sorts : une barre bleue chacune, et quand ils auront retrouvé le plein.
 defineProps<{ casters: CasterMana[]; label?: string }>()
+const say = useSpeech()
 </script>
 
 <template>
   <ul class="mana-list" :aria-label="label ?? 'Mana des lanceurs de sorts'">
     <li v-for="caster in casters" :key="caster.key" class="mana-row">
       <span class="mana-name"
-        ><span aria-hidden="true">{{ caster.icon }}</span> {{ caster.name }}</span
+        ><span aria-hidden="true">{{ caster.icon }}</span> {{ say(caster.name) }}</span
       >
       <span
         class="mana-bar"
@@ -20,7 +22,7 @@ defineProps<{ casters: CasterMana[]; label?: string }>()
         :aria-valuenow="Math.floor(caster.points)"
         aria-valuemin="0"
         :aria-valuemax="MANA_MAX"
-        :aria-label="`Mana ${of(caster.name)}`"
+        :aria-label="`Mana ${of(say(caster.name))}`"
       >
         <span class="mana-fill" :style="{ width: `${(caster.points / MANA_MAX) * 100}%` }"></span>
       </span>

@@ -50,7 +50,7 @@ const siege = computed(() => {
     raids: battle.foes.flatMap((foe) => (foe.band === null ? [] : [foe.band])),
     round: battle.round + 1,
     foe: battle.foes.map((foe) => foeName(foe.foe)).join(', '),
-    troops: formatArmy(troops),
+    troops: say(formatArmy(troops)),
     guards: guardsLeft,
     foes: battle.foes
       .map((foe) => formatMonsters(foeSurvivors(foe)))

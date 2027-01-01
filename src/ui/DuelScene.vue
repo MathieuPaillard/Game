@@ -5,19 +5,24 @@ import { computed } from 'vue'
 import { MORALE_MAX, UNIT_IDS } from '../game/config'
 import { duelOf, getHeroDef, getUnit, type FieldArmy } from '../game/rules'
 import { plural, playerName } from '../game/words'
+import { useRace, useSpeech } from './speech'
 import UnitFigure from './UnitFigure.vue'
 import { duelView, type DuelSide } from './duels'
 import { formatShort } from './format'
 
 const props = defineProps<{ army: FieldArmy; now: number }>()
 
+const say = useSpeech()
+const race = useRace()
+
 const duel = computed(() => duelOf(props.army))
 const view = computed(() => duelView(props.army, props.now))
 
-const rowsOf = (side: DuelSide) =>
+/** Les troupes d'un camp. Le peuple de l'autre joueur n'est pas connu ici : les siennes ont les noms et les images des humains. */
+const rowsOf = (side: DuelSide, mine: boolean) =>
   UNIT_IDS.filter((id) => side.sent[id] > 0).map((id) => ({
     id,
-    name: getUnit(id).name,
+    name: mine ? say(getUnit(id).name) : getUnit(id).name,
     count: side.left[id],
     of: side.sent[id],
     lost: side.fallen[id] ?? 0,
@@ -26,8 +31,15 @@ const sides = computed(() => {
   if (!duel.value || !view.value) return []
   const { ours, theirs } = view.value
   return [
-    { key: 'ours', name: 'Ton armée', rows: rowsOf(ours), hero: props.army.hero, dragon: props.army.dragon },
-    { key: 'theirs', name: playerName(duel.value.foe), rows: rowsOf(theirs), hero: duel.value.foes.hero, dragon: duel.value.foes.dragon },
+    { key: 'ours', name: 'Ton armée', race: race(), rows: rowsOf(ours, true), hero: props.army.hero, dragon: props.army.dragon },
+    {
+      key: 'theirs',
+      name: playerName(duel.value.foe),
+      race: 'humans' as const,
+      rows: rowsOf(theirs, false),
+      hero: duel.value.foes.hero,
+      dragon: duel.value.foes.dragon,
+    },
   ]
 })
 const morale = computed(() => (view.value?.last?.morale ?? MORALE_MAX) / MORALE_MAX)
@@ -66,7 +78,7 @@ const events = computed(() => {
           </p>
           <ul class="rows">
             <li v-for="row in side.rows" :key="row.id" class="unit-row" :class="{ down: row.count === 0 }">
-              <UnitFigure :id="row.id" class="row-icon unit-picture" :blow="row.count > 0 ? view.round : 0" />
+              <UnitFigure :id="row.id" :race="side.race" class="row-icon unit-picture" :blow="row.count > 0 ? view.round : 0" />
               <div class="row-body">
                 <p class="row-head">
                   <span class="row-name">{{ row.name }}</span>

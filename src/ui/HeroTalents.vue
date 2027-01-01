@@ -3,10 +3,12 @@ import { computed, ref } from 'vue'
 import type { TalentDef } from '../game/config'
 import { checkTalent, getHero, talentBarrier, talentPoints, talentRank, talentTrees, type GameState, type Hero } from '../game/rules'
 import { plural } from '../game/words'
+import { useSpeech } from './speech'
 import { talentProgress } from './talents'
 
 // Les trois arbres de talents d'un héros, un par onglet : la racine en haut, deux branches, et un sommet au bout de
 // chacune. Toucher un talent montre ce qu'il fait ; un bouton à part (+1) y place un point, pour ne pas le faire par erreur.
+const say = useSpeech()
 const props = defineProps<{ hero: Hero; state: GameState }>()
 const emit = defineEmits<{ learn: [talent: string] }>()
 
@@ -117,7 +119,7 @@ function learn() {
           <strong>{{ shown.talent.name }}</strong>
           <span class="muted"> · rang {{ shown.rank }} / {{ shown.talent.maxRank }}</span>
         </p>
-        <p>{{ talentProgress(shown.talent, shown.rank) }}.</p>
+        <p>{{ say(talentProgress(shown.talent, shown.rank)) }}.</p>
         <p v-if="recruited && !shown.full && !check.ok" class="reason">{{ check.reason }}</p>
       </div>
       <button

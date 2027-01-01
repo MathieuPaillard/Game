@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { MANA_MAX, MANA_PER_ROUND, MANA_REFILL_SECONDS, STAFF_ATTACK, UNITS, type LineId } from '../game/config'
 import { unitPicture } from './unitPictures'
+import { unitDescriptionOf } from '../game/peoples'
 import { checkTraining, getRace, getUnit, lineTraining, maxTrainingBatch, rankNumeral, rankOpen, type GameState } from '../game/rules'
 import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
@@ -10,9 +11,10 @@ import { formatAmount, formatClock, formatDuration } from './format'
 import { castRhythm, restingMana, tired } from './mana'
 import { statLines } from './stats'
 import { affordable } from './training'
-import { useSpeech } from './speech'
+import { useRace, useSpeech } from './speech'
 
 const say = useSpeech()
+const race = useRace()
 
 // Une troupe de la Caserne, sur une ligne : son nom, qui ouvre ses détails (ses rangs, ses caractéristiques), puis
 // son curseur, le temps qu'il reste à son entraînement, ou ce qui manque pour l'entraîner.
@@ -76,9 +78,9 @@ const homeMana = computed(() =>
   <li class="troop" :class="{ open }">
     <div class="troop-row">
       <button type="button" class="who" :aria-expanded="open" :aria-controls="`unit-${line}`" @click="open = !open">
-        <img class="who-icon" :src="unitPicture(trained.id)" alt="" />
+        <img class="who-icon" :src="unitPicture(trained.id, race())" alt="" />
         <span class="who-text">
-          <span class="who-name">{{ trained.name }}</span>
+          <span class="who-name">{{ say(trained.name) }}</span>
           <span class="who-count">
             {{ formatAmount(atHome) }} ici<template v-if="trained.rank > 1"> · {{ rankNumeral(trained.rank) }}</template>
             <span class="sr-only">, voir ses détails</span>
@@ -91,7 +93,7 @@ const homeMana = computed(() =>
         <p class="works-label">+{{ formatAmount(training.count) }} · ⏱ {{ formatClock(training.endsAt - now) }}</p>
       </div>
       <p v-else-if="!check.ok" class="closed"><span aria-hidden="true">🔒</span> {{ say(check.reason) }}</p>
-      <CountPicker v-else :id="`train-${line}`" v-model="count" class="count" :max="max" :label="`${trained.name} à entraîner`" />
+      <CountPicker v-else :id="`train-${line}`" v-model="count" class="count" :max="max" :label="`${say(trained.name)} à entraîner`" />
     </div>
 
     <div v-if="open" :id="`unit-${line}`" class="more">
@@ -102,7 +104,7 @@ const homeMana = computed(() =>
             class="chip"
             :class="{ closed: !trainable(one.rank) }"
             :aria-pressed="viewed === one.rank"
-            :title="one.name"
+            :title="say(one.name)"
             @click="choose(one.rank)"
           >
             {{ rankNumeral(one.rank) }}
@@ -112,25 +114,25 @@ const homeMana = computed(() =>
         </li>
       </ul>
       <p v-if="unit.id !== trained.id" class="muted">
-        <strong>{{ unit.name }}</strong> : {{ say('Caserne') }} niveau {{ unit.barracksLevel }}, après la grande recherche du rang
+        <strong>{{ say(unit.name) }}</strong> : {{ say('Caserne') }} niveau {{ unit.barracksLevel }}, après la grande recherche du rang
         {{ rankNumeral(unit.rank) }}.
       </p>
       <!-- Le rang regardé : son image, l'essentiel, puis ses caractéristiques -->
       <div class="viewed">
-        <img class="portrait" :src="unitPicture(unit.id)" alt="" />
+        <img class="portrait" :src="unitPicture(unit.id, race())" alt="" />
         <div>
           <p class="summary">
             <template v-if="unit.heal"
               >soigne <strong>{{ unit.heal }}</strong> par sort ·
             </template>
             attaque <strong>{{ unit.attack }}</strong> · vie <strong>{{ unit.health }}</strong> · forts contre les
-            <strong>{{ getUnit(unit.strongAgainst).name }}</strong> · mangent {{ unit.upkeepPerHour }} <span aria-hidden="true">🌾</span
-            ><span class="sr-only">de nourriture</span>/h
+            <strong>{{ getUnit(unit.strongAgainst).name.toLowerCase() }}</strong> · mangent {{ unit.upkeepPerHour }}
+            <span aria-hidden="true">🌾</span><span class="sr-only">de nourriture</span>/h
           </p>
           <p v-if="unit.race" class="race-unit">
-            Troupe propre aux {{ getRace(unit.race).name }} · se bat comme les {{ getUnit(unit.family).name }}
+            Troupe propre aux {{ getRace(unit.race).name }} · se bat comme les {{ say(getUnit(unit.family).name) }}
           </p>
-          <p class="muted">{{ unit.description }}</p>
+          <p class="muted">{{ unitDescriptionOf(race(), unit) }}</p>
         </div>
       </div>
       <p class="muted">

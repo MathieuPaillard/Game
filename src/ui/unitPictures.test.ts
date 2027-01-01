@@ -1,12 +1,19 @@
 import { expect, it } from 'vitest'
-import { UNIT_IDS } from '../game/config'
+import { FAMILIES, RACES, UNIT_IDS } from '../game/config'
 import { STRIKE_FRAMES, STRIKE_WIDE, unitPicture, unitStrike } from './unitPictures'
 
 // Une image mal nommée ne se verrait qu'en jeu : la troupe n'aurait plus de dessin.
 it('chaque troupe a une image et une attaque à chacun de ses rangs, et aucune ne sert deux fois', () => {
-  const files = [...UNIT_IDS.map(unitPicture), ...UNIT_IDS.map(unitStrike)]
+  const files = [...UNIT_IDS.map((id) => unitPicture(id, 'humans')), ...UNIT_IDS.map((id) => unitStrike(id, 'humans'))]
   expect(files).not.toContain('')
   expect(new Set(files).size).toBe(files.length)
+})
+
+it('chaque peuple a ses propres images pour ses quatre troupes de base, et les mêmes que tous pour les autres', () => {
+  const own = RACES.flatMap(({ id }) => FAMILIES.map((family) => unitPicture(family, id)))
+  expect(own).not.toContain('')
+  expect(new Set(own).size).toBe(RACES.length * FAMILIES.length)
+  for (const { id } of RACES) expect(unitPicture('warrior2', id)).toBe(unitPicture('warrior2', 'humans'))
 })
 
 // Une image d'une autre taille montrerait sa troupe à une autre échelle, ou déformée.

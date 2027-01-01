@@ -56,7 +56,7 @@ const activities = computed(() => {
     list.push({
       key: `train-${unit.id}`,
       icon: `⚔️${unit.icon}`,
-      label: `Entraînement : ${unit.name} +${training.count}`,
+      label: `Entraînement : ${say(unit.name)} +${training.count}`,
       endsAt: training.endsAt,
       building: 'barracks',
     })
