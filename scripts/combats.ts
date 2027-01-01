@@ -34,6 +34,7 @@ import {
   bandMonsters,
   campDefenders,
   campGrowth,
+  foeLevel,
   commandLimit,
   placeGrowth,
   distance,
@@ -244,11 +245,11 @@ function setup(stage: Stage, troops: Partial<Army>, seed: number): GameState {
 }
 
 /**
- * Un camp de cette sorte, installé tout près de la cité de la partie, avec la force qu'il y prendrait ; ou, pour des
- * gardiens, avec la force d'une compagnie du sanctuaire contre cette cité (le combat est le même).
+ * Un camp de cette sorte, installé tout près de la cité de la partie, avec la force de sa sorte ; ou, pour des
+ * gardiens, avec la force d'une compagnie du sanctuaire (le combat est le même).
  */
 function placeCamp(game: GameState, kind: CampKindId, guardians = false): Camp {
-  const growth = guardians ? placeGrowth(game, SHRINE) : campGrowth(game)
+  const growth = guardians ? placeGrowth(SHRINE) : campGrowth(kind)
   return { id: 'camp-9000', kind, position: { x: game.city.x + 300, y: game.city.y }, growth }
 }
 
@@ -266,7 +267,7 @@ function split(troops: Partial<Army>, parts: number): Partial<Army>[] {
 /** Une bande des alentours (ou un raid aux portes de la cité), de la taille que lui donne la partie. */
 function band(game: GameState, kind: BandKindId, level: number, raid: boolean): Band {
   const home = raid ? raidGatesAround(game.city)[0] : { x: game.city.x + 260, y: game.city.y }
-  const growth = raid ? raidGrowth(game) : bandGrowth(game)
+  const growth = raid ? raidGrowth(game) : bandGrowth(foeLevel(kind, level))
   const base = raid ? raidMonsters(kind, level) : bandMonsters(kind, level)
   const monsters: Monsters = {}
   for (const [id, count] of Object.entries(base) as [keyof Monsters, number][]) monsters[id] = Math.max(1, Math.round(count * growth))

@@ -12,6 +12,7 @@ import {
   START_INNER,
   RIDGE_COLS,
   START_SPACING,
+  LEVEL_SPREAD,
   ZONES,
   ZONE_LEVELS,
   type Point,
@@ -23,7 +24,9 @@ import {
   campKindAt,
   campSpotsNear,
   freeStart,
+  levelAround,
   levelOf,
+  levelRange,
   nodeSpotsNear,
   placeKey,
   radiusOf,
@@ -225,11 +228,28 @@ describe('la carte commune', () => {
     // Au-delà de la première barrière, aucune place (les camps des zones profondes viendront plus tard).
     const deeper = at(BARRIERS[0].inner - 600, 0.3)
     expect(campSpotsNear(deeper, 400)).toEqual([])
-    // La sorte d'un camp : celle du niveau de l'endroit, jusqu'au Nid de la vouivre.
+    // La sorte d'un camp : d'un niveau proche de celui de l'endroit, jusqu'au Nid de la vouivre.
     for (const point of [soloStart(1), at(BARRIERS[0].outer + 10, 0.3), at(BARRIERS[0].outer + 1500, 0.6)]) {
-      const kind = CAMP_KINDS.find((def) => def.id === campKindAt(point))!
-      expect(kind.level).toBe(Math.min(5, levelOf(point)))
+      for (const draw of [0, 0.3, 0.6, 0.99]) {
+        const kind = CAMP_KINDS.find((def) => def.id === campKindAt(point, draw))!
+        expect(kind.level).toBe(Math.min(5, levelAround(point, draw)))
+      }
     }
+  })
+
+  it('autour d’un même endroit vivent des monstres faibles et des forts, sans sortir des niveaux de sa zone', () => {
+    expect(LEVEL_SPREAD.reduce((sum, [, share]) => sum + share, 0)).toBeCloseTo(1)
+    const edge = soloStart(1)
+    const steps = LEVEL_SPREAD.map(([step]) => step)
+    for (const point of [edge, at(BARRIERS[0].outer + 1500, 0.6), at(BARRIERS[0].inner - 600, 0.3)]) {
+      const [min, max] = levelRange(point)
+      const levels = Array.from({ length: 100 }, (_, k) => levelAround(point, k / 100))
+      expect(Math.min(...levels)).toBe(Math.max(min, levelOf(point) + Math.min(...steps)))
+      expect(Math.max(...levels)).toBe(Math.min(max, levelOf(point) + Math.max(...steps)))
+    }
+    // Au bord de la carte, où naissent les cités, le niveau 1 est le plus courant.
+    const around = Array.from({ length: 100 }, (_, k) => levelAround(edge, k / 100))
+    expect(around.filter((level) => level === 1).length).toBeGreaterThan(40)
   })
 
   it('chaque passage a son grand campement : ses bandes et ses pièges dans son cirque, et au-delà de sa porte, la zone suivante', () => {

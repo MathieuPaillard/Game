@@ -5,7 +5,6 @@ import {
   ACTIVITY_MARGIN,
   ARMY_SIGHT,
   BAND_KINDS,
-  BAND_LEVEL_UP_CHANCE,
   BAND_SIGHT_FACTOR,
   BAND_SPAWN_SECONDS,
   CAMP_RESPAWN_SECONDS,
@@ -22,6 +21,7 @@ import {
   HELP_RADIUS,
   INVASION_SHARE,
   MAX_ATTACKERS,
+  MAX_BAND_LEVEL,
   MAX_REPORTS,
   NODE_SPAWN_SECONDS,
   PATROL_RADIUS,
@@ -46,7 +46,16 @@ import {
 } from './config.ts'
 import { assaultAfter, invasionAt } from './events.ts'
 import { emptyFog, reveal } from './fog.ts'
-import { bandSpotsNear, campKindAt, campSpotsNear, ENCAMPMENTS, nodeSpotsNear, sideOf as barrierSide, soloStart } from './geography.ts'
+import {
+  bandSpotsNear,
+  campKindAt,
+  campSpotsNear,
+  ENCAMPMENTS,
+  levelAround,
+  nodeSpotsNear,
+  sideOf as barrierSide,
+  soloStart,
+} from './geography.ts'
 import { getPlace } from './holy.ts'
 import type { Band, BandInvasion, BattleReport, Camp, Chase, Check, FieldArmy, GameState, ManaPool, ResourceNode, Target } from './state.ts'
 import { clear, insideAny, routeLength, walk } from './terrain.ts'
@@ -78,7 +87,6 @@ import { addResources, dragonLevel, recordActivity, woundFallen } from './city.t
 import {
   aggroRadius,
   bandGrowth,
-  bandLevelAt,
   bandMonsters,
   bandPhase,
   bandPosition,
@@ -1034,8 +1042,8 @@ function despawnBands(state: GameState, areas: ActivityArea[]): GameState {
 /**
  * Une nouvelle bande s'installe sur un repaire libre, tiré au sort, dans la zone d'activité qui a le
  * plus de place (d'abord, les grands campements tout proches se peuplent, et les bandes qui se sont
- * trop éloignées du joueur disparaissent). Son niveau est celui de l'endroit (parfois un de plus, dans
- * les limites de sa zone) : il dit son palier, et sa sorte est tirée parmi celles de ce palier et de ce
+ * trop éloignées du joueur disparaissent). Son niveau est proche de celui de l'endroit (levelAround, dans
+ * les limites de sa zone) : il dit sa force et son palier, et sa sorte est tirée parmi celles de ce palier et de ce
  * niveau. Elle ne s'installe jamais assez près d'une armée pour l'attaquer aussitôt. Tant qu'une zone a
  * de la place, ou qu'une armée est dehors (elle peut s'éloigner), une autre viendra plus tard.
  */
@@ -1043,12 +1051,13 @@ export function spawnBand(state: GameState, at: number): GameState {
   const areas = activityAreas(state)
   let next = despawnBands(wakeEncampments(state, at), areas)
   const current = next
+  // Quel que soit le niveau de la bande qui s'y installera.
+  const radius = sightRadius(MAX_BAND_LEVEL)
   const freeIn = (area: ActivityArea) =>
     spotsIn(current, area, bandSpotsNear).filter((spot) => {
       if (current.bands.some((band) => distance(band.home, spot) < 1)) return false
       // Sa ronde ne passe pas sur un camp.
       if (nearCampOf(current, spot)) return false
-      const radius = sightRadius(bandTierLevel(bandLevelAt(spot, true)).level)
       // De sa ronde, elle ne voit pas les portes de la cité : une armée qui sort n'est pas aussitôt prise en chasse.
       if (patrolDistance(spot, current.city) <= radius) return false
       return fieldArmies(current).every((army) => patrolDistance(spot, army.position) > radius)
@@ -1064,8 +1073,9 @@ export function spawnBand(state: GameState, at: number): GameState {
   if (free.length > 0) {
     const { values, seed } = draws(current.seed, 5)
     const home = free[Math.floor(values[0] * free.length)]
-    // Le niveau de l'endroit (parfois un de plus), qui dit son palier et son niveau dans ce palier.
-    const { tier, level } = bandTierLevel(bandLevelAt(home, values[1] < BAND_LEVEL_UP_CHANCE))
+    // Un niveau proche de celui de l'endroit, qui dit sa force, son palier et son niveau dans ce palier.
+    const seen = levelAround(home, values[1])
+    const { tier, level } = bandTierLevel(seen)
     const kinds = BAND_KINDS.filter((kind) => kind.tier === tier && kind.minLevel <= level)
     let kind = kinds[Math.floor(values[2] * kinds.length)].id
     // Pendant une invasion, une bande sur deux est un envahisseur, d'une sorte de son thème s'il y en a une à ce palier.
@@ -1083,7 +1093,7 @@ export function spawnBand(state: GameState, at: number): GameState {
       }
     }
     const band: Band = {
-      ...newBand(current.nextId, kind, level, home, bandMonsters(kind, level), bandGrowth(current), at),
+      ...newBand(current.nextId, kind, level, home, bandMonsters(kind, level), bandGrowth(seen), at),
       phase: values[3] * patrolOf(home).length,
       direction: values[4] < 0.5 ? 1 : -1,
       invasion: invader,
@@ -1222,8 +1232,7 @@ function nearCampOf(state: GameState, point: Point): boolean {
 /**
  * Un nouveau camp s'installe sur une place libre, tirée au sort, dans la zone d'activité qui a le plus de
  * place : jamais trop près d'un autre camp, du repaire d'une bande, d'un gisement ou d'une armée. Sa sorte
- * est celle du niveau de l'endroit, et il prend la force des monstres de la cité à cet instant
- * (campGrowth). Il reste ensuite jusqu'à ce qu'on le détruise, même loin du joueur. Tant qu'une zone a de
+ * est d'un niveau proche de celui de l'endroit, et dit sa force (campGrowth). Il reste ensuite jusqu'à ce qu'on le détruise, même loin du joueur. Tant qu'une zone a de
  * la place, ou qu'une armée est dehors, un autre viendra plus tard.
  */
 export function spawnCamp(state: GameState, at: number): GameState {
@@ -1248,13 +1257,14 @@ export function spawnCamp(state: GameState, at: number): GameState {
       .map(freeIn)
       .find((spots) => spots.length > 0) ?? []
   if (free.length > 0) {
-    const { values, seed } = draws(current.seed, 1)
+    const { values, seed } = draws(current.seed, 2)
     const position = free[Math.floor(values[0] * free.length)]
+    const kind = campKindAt(position, values[1])
     const camp: Camp = {
       id: `camp-${current.nextId}`,
-      kind: campKindAt(position),
+      kind,
       position: { ...position },
-      growth: campGrowth(current),
+      growth: campGrowth(kind),
     }
     next = { ...current, camps: [...current.camps, camp], seed, nextId: current.nextId + 1 }
   }

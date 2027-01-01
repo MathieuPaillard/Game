@@ -29,6 +29,7 @@ import {
   ENCAMPMENT_LEVELS,
   GREAT_TEMPLES,
   GREAT_TEMPLE_RING,
+  LEVEL_SPREAD,
   MAP_SIZE,
   NODE_CELL,
   PLACE_CLEAR,
@@ -533,6 +534,22 @@ export function levelOf(point: Point): number {
   return Math.min(max, Math.max(min, min + Math.floor((outer - radiusOf(point)) / ring)))
 }
 
+/**
+ * Le niveau d'un monstre qui s'installe à cet endroit, d'après un tirage entre 0 et 1 : autour de celui de l'endroit
+ * (LEVEL_SPREAD), sans sortir de ceux de sa zone.
+ */
+export function levelAround(point: Point, draw: number): number {
+  const [min, max] = levelRange(point)
+  let rest = draw
+  let gap = LEVEL_SPREAD[0][0]
+  for (const [step, share] of LEVEL_SPREAD) {
+    gap = step
+    if (rest < share) break
+    rest -= share
+  }
+  return Math.min(max, Math.max(min, levelOf(point) + gap))
+}
+
 // --- Les terres libres : repaires, gisements et camps ---
 
 /** Ce qu'il faut savoir de la carte pour y poser quelque chose. */
@@ -579,11 +596,11 @@ function cellPoint(salt: number, cell: number, i: number, j: number, stray = 0.7
 const TOP_CAMP = Math.max(...CAMP_KINDS.map((kind) => kind.level))
 
 /**
- * La sorte de camp qui s'installe à cet endroit : celle du niveau de l'endroit (du niveau 1 au bord de la
- * carte au niveau 5, plus près de la barrière ; au-delà, des Nids de la vouivre).
+ * La sorte de camp qui s'installe à cet endroit, d'après un tirage entre 0 et 1 : d'un niveau proche de celui de
+ * l'endroit (levelAround), jusqu'aux Nids de la vouivre.
  */
-export function campKindAt(point: Point): CampKindId {
-  const level = Math.min(TOP_CAMP, levelOf(point))
+export function campKindAt(point: Point, draw: number): CampKindId {
+  const level = Math.min(TOP_CAMP, levelAround(point, draw))
   return (CAMP_KINDS.find((def) => def.level === level) ?? CAMP_KINDS[0]).id
 }
 

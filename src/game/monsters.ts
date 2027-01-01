@@ -12,7 +12,9 @@ import {
   BAND_TIER_LEVELS,
   CAMP_LOOT,
   CAMP_STRENGTH,
+  GUARDIANS_CASTLE,
   INVASION_LOOT,
+  LEVEL_CASTLES,
   MAX_BAND_LEVEL,
   MONSTER_CASTLE_POWER,
   MONSTER_COUNT_SCALE,
@@ -36,7 +38,7 @@ import {
   type ResourceId,
   type Resources,
 } from './config.ts'
-import { levelOf, levelRange, regionAt, type Place } from './geography.ts'
+import { levelOf, regionAt, type Place } from './geography.ts'
 import { getPlace, guardianCamp, placeKind } from './holy.ts'
 import type { Band, Camp, Foe, GameState, Monsters } from './state.ts'
 import { along, distance, distanceToSegment, getBandKind, getCampKind, SECOND } from './basics.ts'
@@ -64,13 +66,11 @@ export function campFoe(camp: Camp): Foe {
 }
 
 /**
- * La croissance d'une compagnie de gardiens de ce lieu saint, contre cette cité : celle des bandes qui naissent autour
- * d'elle (bandGrowth), fois la force de la sorte du lieu. Les défenseurs d'une sorte de camp valant à peu près une
- * bande de son niveau, une compagnie d'un sanctuaire vaut une bande de niveau 4, à la mesure de chaque cité : le tiers
- * d'un Antre du troll qui s'y installerait (CAMP_STRENGTH), qu'une bonne armée peut vaincre seule.
+ * La croissance d'une compagnie de gardiens de ce lieu saint, la même pour tous : à la mesure d'une cité du Château
+ * GUARDIANS_CASTLE, fois la force de la sorte du lieu.
  */
-export function placeGrowth(state: GameState, place: Place): number {
-  return bandGrowth(state) * placeKind(place).strength
+export function placeGrowth(place: Place): number {
+  return cityBandGrowth(GUARDIANS_CASTLE) * placeKind(place).strength
 }
 
 /** Les défenseurs d'une compagnie de gardiens : ceux du camp du niveau du lieu, autant de fois que le veut sa croissance. */
@@ -78,9 +78,9 @@ export function placeDefenders(place: Place, growth: number): Monsters {
   return scaled(getCampKind(guardianCamp(place)).defenders, growth)
 }
 
-/** Une compagnie des gardiens de ce lieu saint, telle qu'elle apparaît dans une bataille contre cette cité. */
-export function placeFoe(state: GameState, place: Place): Foe {
-  return { type: 'place', place: place.id, growth: placeGrowth(state, place) }
+/** Une compagnie des gardiens de ce lieu saint, telle qu'elle apparaît dans une bataille. */
+export function placeFoe(place: Place): Foe {
+  return { type: 'place', place: place.id, growth: placeGrowth(place) }
 }
 
 // --- Les bandes de monstres ---
@@ -95,14 +95,6 @@ const TOP_TIER = Math.max(...BAND_KINDS.map((kind) => kind.tier))
 export function bandTierLevel(level: number): { tier: number; level: number } {
   const tier = level <= MAX_BAND_LEVEL ? 1 : Math.min(TOP_TIER, Math.ceil((level - MAX_BAND_LEVEL) / BAND_TIER_LEVELS) + 1)
   return { tier, level: level - BAND_TIER_LEVELS * (tier - 1) }
-}
-
-/**
- * Le niveau (que voit le joueur) d'une bande qui s'installe à cet endroit : celui de la carte, un de
- * plus si `up`, sans dépasser le plus fort de sa zone.
- */
-export function bandLevelAt(point: Point, up: boolean): number {
-  return Math.min(levelRange(point)[1], levelOf(point) + (up ? 1 : 0))
 }
 
 /** Le niveau d'un gisement à cet endroit : un de plus tous les NODE_LEVEL_SPAN niveaux des monstres. */
@@ -176,20 +168,27 @@ function cityMonsterGrowth(state: GameState): number {
   return MONSTER_COUNT_SCALE * monsterGrowth(state.levels.castle)
 }
 
-/** Combien de fois plus de monstres que leur sorte et leur niveau comptent les bandes qui viennent autour de cette cité (BAND_SIZE en plus). */
-export function bandGrowth(state: GameState): number {
-  return BAND_SIZE * cityMonsterGrowth(state)
+/** Combien de fois plus de monstres compterait une bande de niveau 1 à la mesure d'une cité de ce Château. */
+export function cityBandGrowth(castle: number): number {
+  return BAND_SIZE * MONSTER_COUNT_SCALE * monsterGrowth(castle)
 }
 
 /**
- * Combien de fois plus de défenseurs que sa sorte compte un camp qui s'installe autour de cette cité :
- * CAMP_STRENGTH fois la croissance des bandes de la cité. Il la garde ensuite.
+ * Combien de fois plus de monstres que leur sorte et leur niveau comptent les bandes de ce niveau (celui que voit le
+ * joueur), pour tous les joueurs : voir LEVEL_CASTLES. (La croissance d'un niveau à l'autre, BAND_GROWTH, y est déjà
+ * comptée au premier palier : on la retire, comme pour un raid.)
  */
-export function campGrowth(state: GameState): number {
-  return CAMP_STRENGTH * bandGrowth(state)
+export function bandGrowth(level: number): number {
+  if (level > LEVEL_CASTLES.length) return cityBandGrowth(MONSTER_GROWTH_MAX_CASTLE)
+  return cityBandGrowth(LEVEL_CASTLES[level - 1]) / BAND_GROWTH ** (level - 1)
 }
 
-/** La croissance d'un camp qui s'installe autour d'une cité au Château 1. */
+/** Combien de fois plus de défenseurs que sa sorte compte un camp de cette sorte : CAMP_STRENGTH fois la croissance des bandes de son niveau. */
+export function campGrowth(kind: CampKindId): number {
+  return CAMP_STRENGTH * bandGrowth(getCampKind(kind).level)
+}
+
+/** La croissance d'un camp de niveau 1, à la mesure d'une cité au Château 1. */
 export const CAMP_BASE_GROWTH = CAMP_STRENGTH * BAND_SIZE * MONSTER_COUNT_SCALE
 
 /** Les défenseurs d'un camp : ceux de sa sorte, autant de fois plus que le veut sa croissance. */
@@ -198,8 +197,8 @@ export function campDefenders(camp: { kind: CampKindId; growth: number }): Monst
 }
 
 /**
- * Le butin d'un camp : CAMP_LOOT fois celui de sa sorte pour un camp installé autour d'une cité au Château 1,
- * et davantage à mesure que la cité grandit, comme ses défenseurs.
+ * Le butin d'un camp : CAMP_LOOT fois celui de sa sorte à la croissance d'un camp de niveau 1, et davantage avec sa
+ * croissance, comme ses défenseurs.
  */
 export function campLoot(kind: CampKindId, growth: number): Partial<Resources> {
   return scaled(getCampKind(kind).loot, (CAMP_LOOT * growth) / CAMP_BASE_GROWTH)

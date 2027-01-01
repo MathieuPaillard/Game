@@ -2084,9 +2084,9 @@ export interface ShrineKindDef {
    */
   guardians: CampKindId
   /**
-   * La force d'une compagnie : tant de fois ces défenseurs, grandis comme les bandes autour de la cité qui l'attaque
-   * (placeGrowth). Une compagnie d'un sanctuaire vaut donc une bande de niveau 4 à la mesure de chaque cité : une
-   * bonne armée la vainc seule, plusieurs armées plus sûrement.
+   * La force d'une compagnie : tant de fois ces défenseurs, grandis comme pour une cité du Château GUARDIANS_CASTLE
+   * (placeGrowth), la même pour tous. À ce Château, une bonne armée vainc seule une compagnie d'un sanctuaire, plusieurs
+   * armées plus sûrement.
    */
   strength: number
   /** Ce qu'il rapporte à chaque cité de la guilde qui le tient : en plus, cette part de la ressource de sa région… */
@@ -2094,6 +2094,9 @@ export interface ShrineKindDef {
   /** …et ces effets, comme ceux des recherches (`perLevel` : ce qu'il donne). Les avantages des lieux s'additionnent. */
   effects: TechEffect[]
 }
+
+/** Le Château à la mesure duquel sont les gardiens des lieux saints. */
+export const GUARDIANS_CASTLE = 8
 
 export const SHRINE_KINDS: ShrineKindDef[] = [
   { id: 'shrine', name: 'Sanctuaire', icon: '🏛️', zone: 1, companies: 30, guardians: 'trollLair', strength: 1, regional: 0.1, effects: [] },
@@ -2430,7 +2433,7 @@ export interface CampKindDef {
 /**
  * Les sortes de camps. Les défenseurs d'une sorte valent à peu près une bande de son niveau (une Tanière de
  * loups, une Meute de loups ; un Nid de la vouivre, une bande de vouivres du niveau 5) : un camp en compte
- * CAMP_STRENGTH fois plus, grandis comme les bandes de la cité (campGrowth).
+ * CAMP_STRENGTH fois plus, grandis comme les bandes de ce niveau (campGrowth).
  */
 export const CAMP_KINDS: CampKindDef[] = [
   {
@@ -2790,8 +2793,8 @@ export const BAND_SIZE = 1.5
 /** Les monstres frappent plus fort : 1.5 = 50 % de dégâts en plus. */
 export const MONSTER_ATTACK_SCALE = 1.5
 /**
- * Les bandes et les raids qui viennent autour de la cité grandissent avec elle, comme les armées qu'elle lève :
- * au Château n, ils comptent levelScale(n, MONSTER_CASTLE_POWER) fois plus de monstres qu'au Château 1 (en plus
+ * Les raids qui visent la cité grandissent avec elle, comme les armées qu'elle lève (les bandes et les camps, eux, ont la
+ * force de leur niveau : LEVEL_CASTLES) : au Château n, ils comptent levelScale(n, MONSTER_CASTLE_POWER) fois plus de monstres qu'au Château 1 (en plus
  * de MONSTER_COUNT_SCALE). Avec 2.5 : ×1,6 au Château 2, ×2,3 au Château 3, ×4,3 au Château 5, ×5,7 au Château 6,
  * ×13 au Château 10. Un raid compte RAID_SIZE fois les monstres d'une bande de niveau 1 de son espèce, grandie
  * avec la cité : son niveau, qui suit déjà le Château, ne le fait pas grandir une seconde fois (seuls comptent les
@@ -2805,17 +2808,32 @@ export const MONSTER_CASTLE_POWER = 2.5
  */
 export const MONSTER_GROWTH_MAX_CASTLE = RANK_STEP
 /**
- * Un camp est une épreuve plus forte que toute l'armée d'une cité quand il s'installe autour d'elle : il compte
- * CAMP_STRENGTH fois les défenseurs de sa sorte (qui valent une bande de son niveau), grandis comme les bandes
- * qui viennent alors autour de la cité (bandGrowth). Il garde cette force ensuite : quand la cité aura grandi,
- * elle pourra le vaincre ; d'ici là, il faut des alliés, ou le mode d'essai. Son butin grandit avec la cité
- * comme ses défenseurs, CAMP_LOOT fois celui de sa sorte au Château 1.
+ * Un camp est une épreuve : il compte CAMP_STRENGTH fois les monstres d'une bande de son niveau. Une cité assez grande le
+ * vainc seule, plusieurs armées bien plus tôt. Son butin : CAMP_LOOT fois celui de sa sorte, et davantage avec sa force.
  */
 export const CAMP_STRENGTH = 3
 export const CAMP_LOOT = 4
 export const BAND_LOOT_GROWTH = 1.6
-/** Une bande sur quatre a un niveau de plus que ne le voudrait sa place (sans dépasser le plus fort de sa zone). */
-export const BAND_LEVEL_UP_CHANCE = 0.25
+/**
+ * La force d'une bande ou d'un camp appartient au monstre, et son niveau la dit : la même pour tous les joueurs, quel que
+ * soit leur Château. Une bande du niveau n (1 à 5) compte autant de monstres qu'une bande de niveau 1 grandie pour une
+ * cité de ce Château (MONSTER_CASTLE_POWER) : le niveau 3 est à la mesure du Château 5. Au-delà, les monstres des
+ * paliers suivants prennent le relais, avec la croissance du Château 10.
+ */
+export const LEVEL_CASTLES = [1, 3, 5, 7, 10]
+/**
+ * Autour de chaque cité vivent des faibles et des forts : l'écart entre le niveau d'un monstre et celui de l'endroit, et
+ * la part de chacun (sans sortir des niveaux de la zone). Au bord de la carte, près d'un monstre sur deux est du niveau 1.
+ */
+export const LEVEL_SPREAD: [number, number][] = [
+  [-2, 0.1],
+  [-1, 0.15],
+  [0, 0.27],
+  [1, 0.22],
+  [2, 0.14],
+  [3, 0.08],
+  [4, 0.04],
+]
 /**
  * Rayon de la zone d'aggro d'une bande de niveau 1, et ce que chaque niveau y ajoute, jusqu'à ce
  * niveau : au-delà, elle ne grandit plus (un cirque de grand campement reste traversable).

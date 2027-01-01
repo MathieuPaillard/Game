@@ -111,6 +111,7 @@ export {
 export {
   aggroRadius,
   bandGrowth,
+  cityBandGrowth,
   bandLoot,
   bandMonsters,
   bandPosition,

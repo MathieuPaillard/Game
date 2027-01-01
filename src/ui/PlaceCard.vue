@@ -6,7 +6,7 @@
 import { computed } from 'vue'
 import { TRAVEL_STONE, ZONES, type Point } from '../game/config'
 import { isExplored } from '../game/fog'
-import { levelOf, regionAt } from '../game/geography'
+import { levelAround, regionAt } from '../game/geography'
 import { can } from '../game/guilds'
 import { routeLength } from '../game/terrain'
 import { checkScout, checkTeleport, exploredAt, routeBetween, scoutSpeed, type GameState } from '../game/rules'
@@ -41,7 +41,8 @@ const region = computed(() => {
   const found = regionAt(props.place)
   return { name: found.region.name, zone: ZONES.find((zone) => zone.id === found.zone)?.name ?? '' }
 })
-const level = computed(() => levelOf(props.place))
+// Des plus faibles aux plus forts qui s'y installent.
+const levels = computed(() => `${levelAround(props.place, 0)} à ${levelAround(props.place, 1)}`)
 
 /** La guilde dont cet endroit est le territoire (un de ses bâtiments finis le tient), s'il y en a une. */
 const holder = computed(() => props.structures.find((structure) => holds(structure, props.place, props.now)) ?? null)
@@ -85,7 +86,7 @@ async function settle() {
       <div>
         <h2 class="plaque-name">{{ explored ? region.name : 'Terres inexplorées' }}</h2>
         <p class="plaque-level">
-          <template v-if="explored">{{ region.zone }} · monstres de niveau {{ level }}</template>
+          <template v-if="explored">{{ region.zone }} · monstres de niveau {{ levels }}</template>
           <template v-else>Sous la brume : on ne sait pas ce qui s’y cache.</template>
         </p>
       </div>

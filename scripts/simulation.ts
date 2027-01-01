@@ -43,7 +43,9 @@ import {
   maxArmies,
   maxConstructions,
   allTroops,
+  armyOf,
   armySize,
+  bandsNearPath,
   castSpell,
   checkCast,
   campDefenders,
@@ -89,6 +91,7 @@ import {
   researchAcademyLevel,
   sendScout,
   startMarch,
+  targetPosition,
   startResearch,
   startTraining,
   startHealing,
@@ -159,7 +162,7 @@ function build(state: GameState, now: number): GameState {
 /** Un raid en marche vers la cité : le joueur part l'intercepter. */
 function incomingRaid(state: GameState): Target | null {
   const raid = state.bands.find((band) => band.raid && band.since !== null)
-  return raid ? { type: 'band', band: raid.id } : null
+  return raid && safeWay(state, { type: 'band', band: raid.id }, state.troops) ? { type: 'band', band: raid.id } : null
 }
 
 /** La force de troupes, une règle grossière : leur attaque totale fois leur vie totale. */
@@ -192,6 +195,7 @@ function beatableCamp(state: GameState, level: number, troops: Partial<Record<Un
   const army = troopStrength(troops)
   const camp = state.camps
     .filter((c) => getCampKind(c.kind).level >= level && army >= 2 * monsterStrength(campDefenders(c)))
+    .filter((c) => safeWay(state, { type: 'camp', camp: c.id }, { ...armyOf({}), ...troops }))
     .sort((a, b) => distance(state.city, a.position) - distance(state.city, b.position))[0]
   return camp ? { type: 'camp', camp: camp.id } : null
 }
@@ -238,14 +242,23 @@ function scoutPlace(state: GameState): Point | null {
   return null
 }
 
+/** Le chemin de la cité à cette cible passe-t-il loin des bandes que ces troupes ne battraient pas ? */
+function safeWay(state: GameState, target: Target, troops: Army): boolean {
+  const to = targetPosition(state, target)
+  if (!to) return false
+  const army = troopStrength(troops)
+  return bandsNearPath(state, state.city, to, target).every((band) => band.raid || army >= monsterStrength(band.monsters))
+}
+
 /**
  * La bande la plus proche que ces troupes peuvent battre : au moins aussi forte qu'elle (avec son héros et son dragon
- * en plus). Sinon, l'armée reste à la cité.
+ * en plus), sur un chemin que ne guette aucune bande trop forte. Sinon, l'armée reste à la cité.
  */
 function nearestTarget(state: GameState, troops: Army): Target | null {
   const army = troopStrength(troops)
   const bands = state.bands
     .filter((band) => !band.raid && band.since !== null && army >= monsterStrength(band.monsters))
+    .filter((band) => safeWay(state, { type: 'band', band: band.id }, troops))
     .sort((a, b) => distance(state.city, a.home) - distance(state.city, b.home))
   return bands[0] ? { type: 'band', band: bands[0].id } : null
 }
@@ -412,7 +425,9 @@ function play(state: GameState, now: number): GameState {
   if (g.armies.length === 0 && ready && !waitForRaid) {
     const goal = currentQuest(g)?.goal
     const gathering = !raid && goal?.kind === 'gathered'
-    const nodes = [...g.nodes].sort((a, b) => distance(g.city, a.position) - distance(g.city, b.position))
+    const nodes = [...g.nodes]
+      .filter((node) => safeWay(g, { type: 'node', node: node.id }, g.troops))
+      .sort((a, b) => distance(g.city, a.position) - distance(g.city, b.position))
     // Toutes les troupes que ses héros peuvent mener : des guerriers devant, et ce qu'il a entraîné d'autre.
     const hero = gathering ? (getHero(g, 'durgan') ? 'durgan' : null) : getHero(g, 'ysolde') ? 'ysolde' : null
     // Une seule armée pour récolter ; pour combattre, autant de héros que d'armées possibles, tant qu'il reste des troupes.
