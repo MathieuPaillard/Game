@@ -15,6 +15,8 @@ Une armée du joueur est un groupe de neuf soldats autour de sa bannière, toujo
 
 Dans la cité, chaque bâtiment a cinq images de 400 pixels, dans `src/ui/images/cite/` : le bâtiment fini (`ferme.webp`), puis les quatre étapes de son chantier (`ferme-0.webp` à `ferme-3.webp`). Une construction passe par les quatre ; une amélioration garde la dernière, le bâtiment entier sous son échafaudage. Chaque image se suffit à elle-même, sans rien de ses voisins, puisque le joueur place ses bâtiments où il veut. Les ouvriers (`ouvrier-cloue.webp`, `ouvrier-porte.webp`) sont les mêmes partout ; `buildingPictures.ts` dit où ils se tiennent.
 
+Le même dossier garde le reste de la cité : la garnison et la statue des héros (300 pixels), l'enceinte d'une seule pièce (`palissade.webp`, `muraille.webp` dès le niveau 1 des Remparts, `muraille-haute.webp` dès le niveau 10) et la rivière. L'enceinte et la rivière suivent les courbes de `CITY_WALL` et `CITY_RIVER` : si l'on change ces courbes, il faut refaire les images.
+
 Le sol se fait en deux couches :
 
 - ses couleurs : une seule image pour toute la carte, que le jeu calcule au premier affichage (`src/ui/ground.ts`), avec deux teintes par terrain ; c'est là qu'on change la couleur d'un terrain ;

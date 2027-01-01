@@ -364,11 +364,11 @@ export const HEROES = { picture: { href: fileOf('heros'), ground: 0.689 }, size:
 /** L'enceinte : une palissade, puis un mur de pierre, puis un mur plus haut aux tours coiffées de bleu, à ce niveau des Remparts. */
 const HIGH_WALL_LEVEL = 10
 
-/** L'image de l'enceinte, d'une seule pièce, posée sur son milieu ; elle passe derrière tous les bâtiments. */
-export function wallPicture(level: number): { picture: Picture; size: number } {
+/** L'image de l'enceinte, d'une seule pièce, à sa place autour de `CITY_WALL` ; elle passe derrière tous les bâtiments. */
+export function wallPicture(level: number) {
   const file = level >= HIGH_WALL_LEVEL ? 'muraille-haute' : level > 0 ? 'muraille' : 'palissade'
-  return { picture: { href: fileOf(file), ground: 0.5 }, size: 673 }
+  return { href: fileOf(file), x: 180, y: 96, width: 1160, height: 928 }
 }
 
 /** La rivière, d'une seule image : elle suit `CITY_RIVER` et déborde de la carte des deux côtés. */
-export const RIVER = { href: fileOf('riviere'), x: -230, y: 666, width: 1860, height: 298 }
+export const RIVER = { href: fileOf('riviere'), x: -230, y: 980, width: 2160, height: 302 }

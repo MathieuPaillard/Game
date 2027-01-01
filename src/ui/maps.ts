@@ -3,7 +3,7 @@
 
 import { BARRIERS, CAMP_KINDS, CIRQUE_WALL, WORLD, ZONES, type BuildingId, type Point, type TerrainId } from '../game/config'
 import { ENCAMPMENTS, GEOGRAPHY, MAP_CENTER, MOUNTAINS, regionAt } from '../game/geography'
-import { CITY_RIVER, CITY_SIZE, occupant } from '../game/layout'
+import { CITY_PLOTS, CITY_SIEGE, CITY_SIZE, CITY_WALL, insideWall, occupant, withinWall } from '../game/layout'
 import { insideAny } from '../game/terrain'
 
 export type { Point }
@@ -140,31 +140,73 @@ function patches(seed: number, count: number, width: number, height: number): Pa
 
 // --- La cité ---
 
-export const CITY_MAP = { ...CITY_SIZE, center: { x: 700, y: 472 } }
+export const CITY_MAP = { ...CITY_SIZE, center: { x: CITY_WALL.cx, y: CITY_WALL.cy } }
 
-/** L'enceinte de la cité : la Scierie et la Carrière sont dehors, près de la forêt et des montagnes. */
-export const CITY_WALL = { cx: 700, cy: 485, rx: 300, ry: 225 }
+/** Un point du mur de l'enceinte, dans cette direction (en tours : 0 à l'est, un quart au sud), `away` plus loin dehors. */
+function onWall(turn: number, away = 0): Point {
+  const along = (value: number) => Math.sign(value) * Math.abs(value) ** (2 / CITY_WALL.power)
+  const angle = turn * 2 * Math.PI
+  return {
+    x: Math.round(CITY_WALL.cx + (CITY_WALL.rx + away) * along(Math.cos(angle))),
+    y: Math.round(CITY_WALL.cy + (CITY_WALL.ry + away) * along(Math.sin(angle))),
+  }
+}
 
-/**
- * Pendant une fête du calendrier, la cité se pare : ses décorations se posent ici, la plupart sur
- * l'enceinte, entre les bâtiments et leurs noms.
- */
-export const CITY_FESTIVE_SPOTS: Point[] = [
-  { x: 585, y: 277 },
-  { x: 815, y: 277 },
-  { x: 600, y: 520 },
-  { x: 800, y: 520 },
-  { x: 570, y: 688 },
-  { x: 830, y: 688 },
-  { x: 418, y: 408 },
-  { x: 982, y: 408 },
+/** Le tour de l'enceinte, en chemin SVG, `away` plus loin dehors. */
+export function wallPath(away = 0): string {
+  const points = Array.from({ length: 80 }, (_, i) => onWall(i / 80, away))
+  return `M${points.map(({ x, y }) => `${x} ${y}`).join('L')}Z`
+}
+
+/** Les montagnes de la cité, à l'est de l'enceinte : le milieu de leur base, sa largeur, et leur hauteur. */
+export const CITY_MOUNTAINS: Mountain[] = [
+  { x: 1540, y: 230, w: 200, h: 160 },
+  { x: 1295, y: 250, w: 170, h: 120 },
+  { x: 1405, y: 365, w: 150, h: 140 },
+  { x: 1580, y: 490, w: 180, h: 170 },
+  { x: 1430, y: 590, w: 150, h: 150 },
+  { x: 1570, y: 750, w: 200, h: 140 },
+  { x: 1405, y: 830, w: 150, h: 130 },
+  { x: 1560, y: 960, w: 170, h: 120 },
 ]
 
-/** Pas d'arbre dans l'enceinte de la cité. */
+/** La rivière, au sud : deux courbes de Bézier qui se suivent (le départ, deux points qui tirent la courbe, l'arrivée). */
+export const CITY_RIVER: [Point, Point, Point, Point][] = [
+  [
+    { x: 0, y: 1130 },
+    { x: 330, y: 1075 },
+    { x: 640, y: 1195 },
+    { x: 900, y: 1150 },
+  ],
+  [
+    { x: 900, y: 1150 },
+    { x: 1160, y: 1105 },
+    { x: 1400, y: 1090 },
+    { x: 1700, y: 1150 },
+  ],
+]
+
+/** Pendant une fête du calendrier, la cité se pare : ses décorations se posent ici, sur l'enceinte et à ses pieds. */
+export const CITY_FESTIVE_SPOTS: Point[] = [
+  ...[0.07, 0.17, 0.34, 0.44, 0.56, 0.65, 0.85, 0.94].map((turn) => onWall(turn)),
+  { x: 640, y: 975 },
+  { x: 870, y: 975 },
+]
+
+/** Pas d'arbre dans l'enceinte de la cité, ni contre son mur. */
 function outsideWall(p: Point) {
-  const { cx, cy, rx, ry } = CITY_WALL
-  return ((p.x - cx) / (rx + 40)) ** 2 + ((p.y - cy) / (ry + 40)) ** 2 > 1
+  return !withinWall(p, -45, p.y > CITY_WALL.cy ? -75 : -62)
 }
+
+/** Ni les pieds dans la rivière : des points le long de son cours. */
+const riverPoints = CITY_RIVER.flatMap(([a, b, c, d]) =>
+  Array.from({ length: 21 }, (_, i) => {
+    const t = i / 20
+    const u = 1 - t
+    const at = (k: 'x' | 'y') => u * u * u * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t * t * t * d[k]
+    return { x: at('x'), y: at('y') }
+  }),
+)
 
 /** La rivière, en chemin SVG. */
 const riverPath = CITY_RIVER.map(([a, b, c, d], i) => `${i ? '' : `M${a.x} ${a.y}`}C${b.x} ${b.y} ${c.x} ${c.y} ${d.x} ${d.y}`).join('')
@@ -172,10 +214,18 @@ const riverPath = CITY_RIVER.map(([a, b, c, d], i) => `${i ? '' : `M${a.x} ${a.y
 export const CITY_DECOR = {
   river: riverPath,
   // Les taches du sol de la cité, d'un seul carré.
-  patches: patchTiles(patches(17, 18, 1400, 1000), 1400),
+  patches: patchTiles(patches(17, 28, CITY_SIZE.width, CITY_SIZE.height), CITY_SIZE.width),
   // Les arbres hors de l'enceinte : CityMap ne montre que ceux qui ne gênent aucun bâtiment (`treesAround`).
-  trees: [...scatter(7, 70, 10, 40, 440, 900), ...scatter(13, 30, 450, 20, 640, 130), ...scatter(11, 18, 760, 880, 520, 110)]
+  trees: [
+    ...scatter(7, 90, 15, 50, 470, 1250),
+    ...scatter(13, 34, 450, 40, 720, 130),
+    ...scatter(11, 30, 560, 1190, 1120, 110),
+    ...scatter(23, 14, 1120, 850, 560, 230),
+  ]
     .filter(outsideWall)
+    .filter(farFrom(riverPoints, 42))
+    .filter(farFrom(CITY_MOUNTAINS, 95))
+    .filter(farFrom([CITY_SIEGE, CITY_PLOTS.walls], 120))
     .sort((a, b) => a.y - b.y)
     .map((tree, i) => ({ ...tree, icon: i % 3 === 0 ? '🌳' : '🌲' })),
 }
@@ -192,7 +242,10 @@ export function fieldsAround(plots: Record<BuildingId, Point>): { x: number; y: 
   return [
     { x: x - 100, y: y + 55, w: 120, h: 70 },
     { x: x + 30, y: y + 70, w: 80, h: 55 },
-  ].filter((f) => !occupant(plots, { x: f.x + f.w / 2, y: f.y + f.h / 2, halfWidth: f.w / 2, halfHeight: f.h / 2 }, 'farm'))
+  ].filter((f) => {
+    const area = { x: f.x + f.w / 2, y: f.y + f.h / 2, halfWidth: f.w / 2, halfHeight: f.h / 2 }
+    return insideWall(area) && !occupant(plots, area, 'farm')
+  })
 }
 
 // --- Les alentours ---

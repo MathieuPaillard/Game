@@ -19,7 +19,7 @@ import {
   type GameState,
 } from '../game/rules'
 import { festivalAt } from '../game/events'
-import { CITY_MOUNTAINS, CITY_SIEGE, CITY_SPOTS, footprint, movable, occupant } from '../game/layout'
+import { CITY_SIEGE, CITY_SPOTS, footprint, movable, occupant } from '../game/layout'
 import BuildingWorkers from './BuildingWorkers.vue'
 import { buildingPicture, GARRISON, HEROES, RIVER, wallPicture, workStage } from './buildingPictures'
 import HealthBar from './HealthBar.vue'
@@ -30,7 +30,7 @@ import MapPicture, { fieldPicture, peakPicture, treePicture } from './MapPicture
 import MapPuff from './MapPuff.vue'
 import MapViewport from './MapViewport.vue'
 import { formatShort } from './format'
-import { CITY_DECOR, CITY_FESTIVE_SPOTS, CITY_MAP, CITY_WALL, type Point, treesAround, fieldsAround } from './maps'
+import { CITY_DECOR, CITY_FESTIVE_SPOTS, CITY_MAP, CITY_MOUNTAINS, type Point, treesAround, fieldsAround, wallPath } from './maps'
 import type { Arranging, CitySelection } from './screen'
 import { fightFx } from './melee'
 import { monstersIcon } from './world'
@@ -325,12 +325,12 @@ function lairText(id: string): string {
   >
     <!-- Le décor -->
     <MapGround id="city" :width="CITY_MAP.width" :height="CITY_MAP.height" :patches="CITY_DECOR.patches" />
-    <ellipse :cx="CITY_WALL.cx" :cy="CITY_WALL.cy" :rx="CITY_WALL.rx + 30" :ry="CITY_WALL.ry + 25" class="meadow" />
-    <image :href="RIVER.href" :x="RIVER.x" :y="RIVER.y" :width="RIVER.width" :height="RIVER.height" aria-hidden="true" />
+    <path :d="wallPath(28)" class="meadow" />
+    <image v-bind="RIVER" aria-hidden="true" />
     <path :d="CITY_DECOR.river" class="river-light" />
     <MapPicture v-for="(field, i) in fields" :key="`field-${i}`" v-bind="field" aria-hidden="true" />
-    <ellipse v-if="siege" :cx="CITY_WALL.cx" :cy="CITY_WALL.cy" :rx="CITY_WALL.rx" :ry="CITY_WALL.ry" class="wall-alarm" />
-    <MapPicture :picture="wall.picture" :size="wall.size" :x="CITY_WALL.cx" :y="CITY_WALL.cy" aria-hidden="true" />
+    <path v-if="siege" :d="wallPath()" class="wall-alarm" />
+    <image v-bind="wall" aria-hidden="true" />
     <MapPicture
       v-for="(mountain, i) in CITY_MOUNTAINS"
       :key="`mountain-${i}`"

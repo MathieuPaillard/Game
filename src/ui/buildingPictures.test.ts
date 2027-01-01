@@ -7,7 +7,7 @@ it('chaque image de la cité existe, et ne sert qu’une fois', () => {
   const stages = [null, ...Array.from({ length: WORK_STAGES }, (_, i) => i)]
   const files = BUILDINGS.flatMap(({ id }) => stages.map((stage) => buildingPicture(id, stage).picture.href))
   files.push(WORKER_FILMS.hammer.href, WORKER_FILMS.carry.href, RIVER.href)
-  files.push(...[GARRISON, HEROES, wallPicture(0), wallPicture(1), wallPicture(10)].map(({ picture }) => picture.href))
+  files.push(...[GARRISON.picture, HEROES.picture, wallPicture(0), wallPicture(1), wallPicture(10)].map(({ href }) => href))
   expect(files).not.toContain('')
   expect(new Set(files).size).toBe(files.length)
 })

@@ -217,9 +217,9 @@ describe('la partie', () => {
     const act = (at: { x: number; y: number }) =>
       server.call('POST', '/api/game/actions', { token, body: { type: 'arrange', building: 'hospital', ...at } })
 
-    expect((await act({ x: 560, y: 720 })).data).toMatchObject({ ok: true, game: { plots: { hospital: { x: 560, y: 720 } } } })
+    expect((await act({ x: 595, y: 760 })).data).toMatchObject({ ok: true, game: { plots: { hospital: { x: 595, y: 760 } } } })
     expect((await act(CITY_PLOTS.farm)).data.ok).toBe(false)
-    expect((await server.call('GET', '/api/game', { token })).data.game.plots).toEqual({ hospital: { x: 560, y: 720 } })
+    expect((await server.call('GET', '/api/game', { token })).data.game.plots).toEqual({ hospital: { x: 595, y: 760 } })
   })
 
   it('envoie une armée attaquer une bande de monstres', async () => {
