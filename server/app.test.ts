@@ -8,6 +8,7 @@ import { GEOGRAPHY, freeStart, levelOf, placeKey, raidGatesAround } from '../src
 import {
   armyOf,
   armySize,
+  cityPower,
   distance,
   getBuilding,
   newGame,
@@ -489,6 +490,22 @@ describe('le monde partagé', () => {
     })
     expect(cities.find((city) => city.name === 'Viviane')?.guild).toBeNull()
     expect((await server.call('GET', '/api/world')).status).toBe(401)
+  })
+
+  it('la puissance d’une cité voisine ne dit que ses bâtiments et ses recherches, jamais ses troupes', async () => {
+    const server = testServer()
+    const { Arthur } = await server.players({ Arthur: richGame({ castle: 3 }), Merlin: richGame({ castle: 5 }) })
+    const game = server.savedGame('Merlin')
+    const power = async () => {
+      const seen = await server.call('GET', '/api/world', { token: Arthur })
+      return (seen.data.cities as Neighbour[]).find((city) => city.name === 'Merlin')?.power
+    }
+    const before = await power()
+    expect(before).toBe(cityPower(game))
+    server.giveGame('Merlin', { ...game, troops: armyOf({ warrior: 5000 }) })
+    expect(await power()).toBe(before)
+    server.giveGame('Merlin', { ...game, levels: { ...game.levels, castle: 6 } })
+    expect(await power()).toBeGreaterThan(before!)
   })
 })
 

@@ -12,6 +12,8 @@ export interface NeighbourMark {
   castle: number
   /** Le peuple de son joueur : son Château a le dessin de ce peuple. */
   race: RaceId
+  /** La part de sa puissance que tous voient (0 : inconnue). */
+  power: number
   guild: GuildBadge | null
   /** Une cité de la guilde du joueur. */
   allied: boolean
@@ -25,10 +27,12 @@ import { of } from '../game/words'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import MapPicture, { castlePicture } from './MapPicture'
+import PowerMark from './PowerMark.vue'
+import { formatAmount } from './format'
 import type { Lod } from './maps'
 import type { Selection } from './world'
 
-// La cité d'un autre joueur sur la grande carte : la toucher ouvre sa fiche (son joueur, sa guilde ; l'espionner ou
+// La cité d'un autre joueur sur la grande carte, avec sa puissance au-dessus : la toucher ouvre sa fiche (son joueur, sa guilde ; l'espionner ou
 // l'attaquer).
 defineProps<{ city: NeighbourMark; lod: Lod }>()
 const emit = defineEmits<{ select: [selection: Selection] }>()
@@ -39,7 +43,7 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
     class="spot neighbour"
     :class="{ selected: city.selected, allied: city.allied }"
     :transform="`translate(${city.x} ${city.y})`"
-    :aria-label="`Cité ${of(city.name)}${city.guild ? `, guilde ${city.guild.name}` : ''}, ${inWordsOf(city.race, 'Château')} niveau ${city.castle}`"
+    :aria-label="`Cité ${of(city.name)}${city.guild ? `, guilde ${city.guild.name}` : ''}, ${inWordsOf(city.race, 'Château')} niveau ${city.castle}${city.power ? `, puissance ${formatAmount(city.power)}` : ''}`"
     :aria-pressed="city.selected"
     :data-selection="JSON.stringify({ kind: 'neighbour', id: city.key })"
     @press="emit('select', { kind: 'neighbour', id: city.key })"
@@ -52,6 +56,7 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
       <text class="badge-text">{{ city.castle }}</text>
     </g>
     <MapEmoji v-if="city.guild" class="emoji" :icon="city.guild.emblem" :size="26" :x="-40" :y="-30" />
+    <PowerMark v-if="lod === 'near' && city.power" :power="city.power" :y="-84" />
     <text v-if="lod === 'near'" class="map-label neighbour-name" y="74">
       <tspan v-if="city.guild" class="neighbour-tag">[{{ city.guild.tag }}] </tspan>{{ city.name }}
     </text>
