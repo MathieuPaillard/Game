@@ -21,29 +21,23 @@ const LINE_FILES: Record<LineId, string> = {
   runist: 'runiste',
 }
 
+function nameOf(id: UnitId): string {
+  const { line, rank } = getUnit(id)
+  return LINE_FILES[line] + (rank > 1 ? rank : '')
+}
+
 /**
  * L'image d'une troupe à son rang, dans les menus et les scènes de combat.
  *
  * Toutes les troupes sont à la même échelle : un cavalier est plus grand qu'un fantassin, un nain plus petit. Leurs images
  * ont donc toutes la même taille (198 × 252 pixels), les pieds à la même hauteur.
  */
-export function unitPicture(id: UnitId): string {
-  const { line, rank } = getUnit(id)
-  return fileOf(LINE_FILES[line] + (rank > 1 ? rank : ''))
-}
+export const unitPicture = (id: UnitId): string => fileOf(nameOf(id))
 
 /**
- * L'attaque d'une troupe, au combat : ses images côte à côte (la première est son repos), la durée du coup, et la
- * largeur d'une case, en largeurs de l'image fixe : le coup sort du cadre, à droite.
+ * L'attaque d'une troupe, au combat : ses images côte à côte (la première est son repos). Une case est plus large que
+ * l'image fixe (`STRIKE_WIDE` fois) : le coup sort du cadre, à droite.
  */
-export interface Strike {
-  href: string
-  frames: number
-  seconds: number
-  wide: number
-}
-
-/** Les troupes dont l'attaque est animée ; les autres restent immobiles. */
-export const UNIT_STRIKES: Partial<Record<UnitId, Strike>> = {
-  warrior: { href: fileOf('guerrier-attaque'), frames: 6, seconds: 0.75, wide: 1.5 },
-}
+export const unitStrike = (id: UnitId): string => fileOf(`${nameOf(id)}-attaque`)
+export const STRIKE_FRAMES = 6
+export const STRIKE_WIDE = 1.5

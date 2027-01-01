@@ -1,30 +1,31 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { ref, watch } from 'vue'
 import type { UnitId } from '../game/config'
-import { UNIT_STRIKES, unitPicture } from './unitPictures'
+import { STRIKE_FRAMES, STRIKE_WIDE, unitPicture, unitStrike } from './unitPictures'
 
-// Une troupe au combat : à chaque manche (`blow` change), elle porte son coup une fois, puis reprend sa pose. Sans
-// animation dessinée, elle garde son image fixe.
+// Une troupe au combat : à chaque manche (`blow` change), elle porte son coup une fois, puis reprend sa pose. Son image
+// fixe tient la place tant que l'attaque n'est pas chargée.
 const props = defineProps<{ id: UnitId; blow: number }>()
-const strike = computed(() => UNIT_STRIKES[props.id])
+const loaded = ref(false)
+watch(
+  () => props.id,
+  () => (loaded.value = false),
+)
 </script>
 
 <template>
   <span class="fighter">
-    <span v-if="strike" class="frame" :style="{ width: `${strike.wide * 100}%` }">
+    <img v-if="!loaded" class="still" :src="unitPicture(id)" alt="" />
+    <span class="frame" :style="{ width: `${STRIKE_WIDE * 100}%` }">
       <img
         :key="blow"
         :class="{ strike: blow > 0 }"
-        :src="strike.href"
+        :src="unitStrike(id)"
         alt=""
-        :style="{
-          width: `${strike.frames * 100}%`,
-          animationDuration: `${strike.seconds}s`,
-          animationTimingFunction: `steps(${strike.frames})`,
-        }"
+        :style="{ width: `${STRIKE_FRAMES * 100}%`, animationTimingFunction: `steps(${STRIKE_FRAMES})` }"
+        @load="loaded = true"
       />
     </span>
-    <img v-else class="still" :src="unitPicture(id)" alt="" />
   </span>
 </template>
 
