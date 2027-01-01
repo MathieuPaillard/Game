@@ -30,7 +30,7 @@ import { foeName } from './battleLog'
 
 /**
  * Ce qui est choisi sur la carte : une cible (camp, bande, gisement), une de tes armées ou plusieurs (`group`), la cité
- * d'un autre joueur (par son compte), un fort ou une tour d'une guilde, ou un endroit (pour y bâtir, ou s'y installer).
+ * d'un autre joueur (par son compte) ou l'une de ses armées (`foreign`, par sa clef), un fort ou une tour d'une guilde, ou un endroit (pour y bâtir, ou s'y installer).
  */
 export type Selection =
   | { kind: 'target'; target: Target }
@@ -38,6 +38,7 @@ export type Selection =
   | { kind: 'group'; ids: number[] }
   | { kind: 'neighbour'; id: number }
   | { kind: 'structure'; id: number }
+  | { kind: 'foreign'; id: string }
   | { kind: 'place'; x: number; y: number }
 
 export const STATUS_ICONS: Record<ArmyStatus, string> = {

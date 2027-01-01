@@ -43,7 +43,7 @@ import {
 } from '../game/rules'
 import { of, playerName } from '../game/words'
 import { getStructure, standing } from '../game/territory'
-import type { HolyView, MapStructure, Neighbour, PostMarch } from './api'
+import type { ForeignArmy, HolyView, MapStructure, Neighbour, PostMarch } from './api'
 import ArmySpot, { type ArmyMark } from './ArmySpot.vue'
 import BandGhost, { type GhostMark } from './BandGhost.vue'
 import BandSpot, { type BandMark } from './BandSpot.vue'
@@ -55,6 +55,8 @@ import CitySpot, { CITY_TARGET } from './CitySpot.vue'
 import MapEmoji from './MapEmoji'
 import MapPicture, { decorPicture, grovePicture, peakPicture, treePicture } from './MapPicture'
 import MapViewport from './MapViewport.vue'
+import ForeignArmySpot, { type ForeignArmyMark } from './ForeignArmySpot.vue'
+import { doing, doingIcon, doingText, foreignPosition, sizeName } from './foreignArmies'
 import NeighbourSpot, { type NeighbourMark } from './NeighbourSpot.vue'
 import NodeSpot, { type NodeMark } from './NodeSpot.vue'
 import PlaceSpot, { type PlaceMark } from './PlaceSpot.vue'
@@ -101,6 +103,8 @@ const props = defineProps<{
   holy: HolyView[]
   /** Les armées d'autres joueurs en marche sur les postes de sa guilde (en ligne). */
   marches?: PostMarch[]
+  /** Les armées des autres joueurs qu'on voit passer (en ligne). */
+  foreignArmies?: ForeignArmy[]
   /** Où ira l'armée qu'on fait sortir de la cité, pendant qu'on choisit son héros et ses troupes. */
   sortie?: Target | null
 }>()
@@ -388,11 +392,13 @@ function focus(selection: Selection | null, before?: Selection | null) {
         })()
       : selection.kind === 'neighbour'
         ? props.neighbours.find((city) => city.id === selection.id)
-        : selection.kind === 'structure'
-          ? props.structures.find((structure) => structure.id === selection.id)
-          : selection.kind === 'place'
-            ? { x: selection.x, y: selection.y }
-            : targetPosition(props.state, selection.target, props.now)
+        : selection.kind === 'foreign'
+          ? foreigners.value.find((army) => army.key === selection.id)
+          : selection.kind === 'structure'
+            ? props.structures.find((structure) => structure.id === selection.id)
+            : selection.kind === 'place'
+              ? { x: selection.x, y: selection.y }
+              : targetPosition(props.state, selection.target, props.now)
   if (point) viewport.value?.centerOn(point)
 }
 watch(
@@ -1017,6 +1023,29 @@ function guildPostText(key: string): string {
   return structure?.kind === 'fort' ? 'le fort de ta guilde' : 'une tour de ta guilde'
 }
 
+/** Les armées des autres joueurs qui passent, là où elles en sont : en bleu, en vert pour ta guilde. */
+const foreigners = computed<ForeignArmyMark[]>(() =>
+  (props.foreignArmies ?? []).flatMap((army) => {
+    if (doing(army, props.now) === 'gone') return []
+    const at = foreignPosition(army, props.now)
+    if (!shown(at.x, at.y)) return []
+    const name = playerName({ name: army.name, tag: army.guild?.tag ?? null })
+    return [
+      {
+        key: army.key,
+        ...at,
+        name,
+        icon: doingIcon(army, props.now),
+        label: `Armée ${of(name)} : ${sizeName(army).toLowerCase()}, ${doingText(army, props.now).toLowerCase()}`,
+        walking: doing(army, props.now) === 'marching',
+        startsLeft: army.route[army.route.length - 1].x < army.route[0].x,
+        allied: army.guild !== null && army.guild.id === props.guild,
+        selected: props.selection?.kind === 'foreign' && props.selection.id === army.key,
+      },
+    ]
+  }),
+)
+
 const enemies = computed(() => [
   ...props.state.incoming.map((attack) => {
     const left = Math.max(0, attack.arriveAt - props.now)
@@ -1374,6 +1403,9 @@ defineExpose({ seesBattle })
       <!-- Les bandes, en patrouille, et les raids -->
       <BandSpot v-for="band in bands" :key="band.key" :band="band" :lod="lod" @select="select" />
       <BandGhost v-for="ghost in ghosts" :key="ghost.key" :ghost="ghost" :lod="lod" />
+
+      <!-- Les armées des autres joueurs, qui passent : les toucher dit à qui elles sont -->
+      <ForeignArmySpot v-for="army in foreigners" :key="`foreign-${army.key}`" :army="army" :lod="lod" @select="select" />
 
       <!-- Les armées d'autres joueurs qui marchent sur ta cité : leur nom, et quand elles arrivent -->
       <g

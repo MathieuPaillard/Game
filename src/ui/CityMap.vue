@@ -82,6 +82,15 @@ watch(building, (id) => id && viewport.value?.centerOn(places.value[id]), { flus
 watch(siegeId, (id, before) => id !== null && before === null && focusSiege(), { flush: 'post' })
 onMounted(() => (props.selection ? focus(props.selection) : siegeId.value !== null && focusSiege()))
 
+// Ce qui s'active dans un bâtiment : un entraînement à la Caserne, une recherche à l'Académie, un sort
+// lancé depuis la Tour des mages, des blessés en soins à l'Hôpital.
+const busy = computed<Partial<Record<string, string>>>(() => ({
+  ...(props.state.trainings.length > 0 ? { barracks: '⚔️' } : {}),
+  ...(props.state.research ? { academy: '✨' } : {}),
+  ...(props.state.spells.length > 0 ? { mageTower: '✨' } : {}),
+  ...(props.state.healing ? { hospital: '🩹' } : {}),
+}))
+
 // Les bâtiments du bas de la carte sont dessinés en dernier, pour passer devant ceux du haut.
 const plots = computed(() =>
   BUILDINGS.map((building, index) => {
@@ -233,15 +242,6 @@ const lair = computed(() => {
   if (dragonArmy(props.state)) return null
   return { icon: DRAGON_ICON, egg: false, resting: dragonResting(props.state, props.now), progress: null }
 })
-
-// Ce qui s'active dans un bâtiment : un entraînement à la Caserne, une recherche à l'Académie, un sort
-// lancé depuis la Tour des mages, des blessés en soins à l'Hôpital.
-const busy = computed<Partial<Record<string, string>>>(() => ({
-  ...(props.state.trainings.length > 0 ? { barracks: '⚔️' } : {}),
-  ...(props.state.research ? { academy: '✨' } : {}),
-  ...(props.state.spells.length > 0 ? { mageTower: '✨' } : {}),
-  ...(props.state.healing ? { hospital: '🩹' } : {}),
-}))
 
 // Pendant une fête du calendrier (Lanternes, Citrouilles, Feux de l'Hiver…), la cité se pare de ses couleurs.
 const festive = computed(() => {

@@ -1,13 +1,14 @@
 // La base de données du serveur : un simple fichier SQLite, géré par Node.js lui-même.
 // Les comptes, les sessions (qui est connecté) et les parties ; puis les guildes (voir guildStore.ts), les lieux saints
 // (holyStore.ts), les attaques entre joueurs (warStore.ts), les garnisons (garrisonStore.ts) et les espionnages
-// (spyStore.ts).
+// (spyStore.ts), et la trace des armées dehors (armyStore.ts).
 
 import { DatabaseSync } from 'node:sqlite'
-import type { GameState } from '../src/game/rules.ts'
+import { armyTraces, type GameState } from '../src/game/rules.ts'
 import type { Point } from '../src/game/config.ts'
 import { restoreState } from '../src/game/save.ts'
 import type { Neighbour } from '../src/game/views.ts'
+import { ARMY_TABLES, armyStore } from './armyStore.ts'
 import { GARRISON_TABLES, garrisonStore } from './garrisonStore.ts'
 import { GUILD_TABLES, TERRITORY_TABLES, guildStore } from './guildStore.ts'
 import { HOLY_TABLES, holyStore } from './holyStore.ts'
@@ -64,6 +65,8 @@ const MIGRATIONS = [
   SPY_TABLES,
   // Quand un joueur a effacé sa partie pour la dernière fois (null : jamais) : il attend avant de donner au trésor.
   'ALTER TABLE accounts ADD COLUMN restarted_at INTEGER;',
+  // Les armées dehors, telles que les autres joueurs peuvent les voir passer.
+  ARMY_TABLES,
 ]
 
 export interface Account {
@@ -79,6 +82,7 @@ export function openStore(file: string) {
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
   migrate(db)
 
+  const armies = armyStore(db)
   const sql = {
     createAccount: db.prepare(
       `INSERT INTO accounts (name, name_key, password_hash, created_at) VALUES (?, ?, ?, ?)
@@ -194,6 +198,7 @@ export function openStore(file: string) {
 
     saveGame(accountId: number, state: GameState, now: number) {
       sql.saveGame.run(accountId, JSON.stringify(state), now, state.city.x, state.city.y, state.levels.castle)
+      armies.replace(accountId, armyTraces(state))
     },
 
     /** Les places où se dresse déjà une cité (leurs clés « x,y »). */
@@ -264,6 +269,9 @@ export function openStore(file: string) {
     /** Les garnisons des postes des guildes. */
     garrisons: garrisonStore(db),
     spies: spyStore(db),
+
+    /** Les armées dehors, pour les montrer aux autres joueurs. */
+    armies,
 
     close() {
       db.close()

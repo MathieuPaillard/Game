@@ -1,0 +1,139 @@
+// Ce qu'un joueur voit des armées des autres : où elles sont, et le bout de chemin qu'elles vont faire. Chaque partie
+// vit de son côté, et n'avance sur le serveur que lorsque son joueur y passe : on retient donc, à chaque enregistrement,
+// la trace de ses armées dehors (`armyTraces` : leur chemin et leurs heures), et c'est d'elle que le serveur tire, à
+// tout instant, ce que les autres joueurs en voient (`sightArmy`), sans faire avancer cette partie.
+// Un passant ne sait ni où va l'armée, ni ce qui la compose : le chemin qu'on lui montre s'arrête à l'horizon de la
+// prochaine lecture (et à la brume), et le nombre des troupes ne se dit qu'en gros (`ARMY_SIZES`).
+
+import { ARMY_SIZES, FOG_CELL, SIGHT_HORIZON_SECONDS, TRACE_SECONDS, type ArmySizeId, type Point } from './config.ts'
+import { armySize, SECOND } from './basics.ts'
+import { marchSpeed, routeBetween } from './armies.ts'
+import { isExplored } from './fog.ts'
+import type { FieldArmy, GameState, Journey, Target } from './state.ts'
+import { routeLength, walk } from './terrain.ts'
+import { warPosition, warWalked } from './wars.ts'
+import { targetPosition } from './world.ts'
+
+/** Ce que fait une armée arrivée au bout de son chemin ; `gone` : on ne l'y voit plus (rentrée, ou dans la brume). */
+export type Halt = 'idle' | 'fighting' | 'gathering' | 'gone'
+
+/** La trace d'une armée, pour le serveur : tout son chemin, ce qu'elle fera au bout, et jusqu'à quand s'y fier. */
+export interface ArmyTrace extends Journey {
+  army: number
+  troops: number
+  halt: Halt
+  /** Après cette heure, on ne sait plus où elle est, tant que son joueur n'est pas repassé (null : elle attend sur place). */
+  until: number | null
+  /** Elle marche sur la cité de ce joueur, ou sur un poste de cette guilde : eux la voient déjà venir, en rouge. */
+  againstPlayer: number | null
+  againstGuild: number | null
+}
+
+/** L'armée d'un autre joueur, telle qu'on la voit : le chemin qu'elle fera d'ici la prochaine lecture, et après. */
+export interface ArmySighting extends Journey {
+  size: ArmySizeId
+  /** Au bout de ce chemin : elle continue (`marching`, la prochaine lecture dira où), s'arrête, ou disparaît. */
+  then: Halt | 'marching'
+}
+
+/** Les traces des armées dehors, à l'heure de la partie. Celles arrivées à leur garnison n'en ont pas : leur poste les montre. */
+export function armyTraces(state: GameState): ArmyTrace[] {
+  return state.armies.flatMap((army) => traceOf(state, army) ?? [])
+}
+
+function traceOf(state: GameState, army: FieldArmy): ArmyTrace | null {
+  const now = state.updatedAt
+  const base = { army: army.id, troops: armySize(army.troops), againstPlayer: null, againstGuild: null }
+  const journey = army.war ?? army.post
+  if (journey) {
+    // Son heure d'arrivée est sûre ; après, l'issue de la bataille (ou son poste) dira où elle est.
+    if (journey.arriveAt <= now) return null
+    return {
+      ...base,
+      route: journey.route,
+      departAt: journey.departAt,
+      arriveAt: journey.arriveAt,
+      halt: 'gone',
+      until: journey.arriveAt,
+      againstPlayer: army.war?.target?.account ?? null,
+      againstGuild: army.war?.post?.guild.id ?? null,
+    }
+  }
+
+  const goal = army.status === 'marching' && army.order ? targetPosition(state, army.order) : null
+  const route = goal && routeBetween(state, army.position, goal)
+  if (!route || !army.order) {
+    const halt = army.status === 'fighting' || army.status === 'gathering' ? army.status : 'idle'
+    return {
+      ...base,
+      route: [army.position],
+      departAt: now,
+      arriveAt: now,
+      halt,
+      until: halt === 'idle' ? null : now + TRACE_SECONDS * SECOND,
+    }
+  }
+  const arriveAt = now + Math.round((routeLength(route) / marchSpeed(state, army.hero)) * SECOND)
+  const halt = haltAt(army.order)
+  const waits = halt === 'idle' && army.plan.length === 0
+  return {
+    ...base,
+    route,
+    departAt: now,
+    arriveAt,
+    halt,
+    until: halt === 'gone' ? arriveAt : waits ? null : arriveAt + TRACE_SECONDS * SECOND,
+  }
+}
+
+/** Ce que fera une armée au bout de cet ordre. */
+function haltAt(order: Target): Halt {
+  switch (order.type) {
+    case 'city':
+      return 'gone'
+    case 'point':
+      return 'idle'
+    case 'node':
+      return 'gathering'
+    case 'camp':
+    case 'band':
+    case 'place':
+      return 'fighting'
+  }
+}
+
+/** Ce que voit de cette armée, à l'instant `now`, un joueur qui a exploré `fog` (null : rien). */
+export function sightArmy(trace: ArmyTrace, fog: string, now: number): ArmySighting | null {
+  if (trace.until !== null && now >= trace.until) return null
+  const from = warPosition(trace, now)
+  if (!isExplored(fog, from)) return null
+  const size = ARMY_SIZES.filter((entry) => trace.troops >= entry.from).at(-1)!.id
+  if (now >= trace.arriveAt) return { size, route: [from], departAt: now, arriveAt: now, then: trace.halt }
+
+  const total = routeLength(trace.route)
+  const walked = warWalked(trace, now)
+  const speed = total / (trace.arriveAt - trace.departAt)
+  const horizon = Math.min(total, walked + speed * SIGHT_HORIZON_SECONDS * SECOND)
+  // Le chemin visible s'arrête au bord de la brume.
+  let end = horizon
+  for (let at = walked; at < horizon; at += FOG_CELL / 4) {
+    if (isExplored(fog, walk(trace.route, at))) continue
+    end = Math.max(walked, at - FOG_CELL / 4)
+    break
+  }
+  const then = end < horizon ? 'gone' : horizon < total ? 'marching' : trace.halt
+  const arriveAt = end >= total ? trace.arriveAt : now + Math.round((end - walked) / speed)
+  return { size, route: stretch(trace.route, walked, end), departAt: now, arriveAt, then }
+}
+
+/** Le bout d'un chemin entre ces deux longueurs parcourues. */
+function stretch(route: Point[], start: number, end: number): Point[] {
+  const points = [walk(route, start)]
+  let length = 0
+  for (let i = 1; i < route.length; i++) {
+    length += routeLength([route[i - 1], route[i]])
+    if (length > start && length < end) points.push(route[i])
+  }
+  points.push(walk(route, end))
+  return points
+}
