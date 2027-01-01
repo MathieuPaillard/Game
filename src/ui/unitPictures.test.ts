@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest'
 import { UNIT_IDS } from '../game/config'
-import { UNIT_STRIKES, unitPicture } from './unitPictures'
+import { STRIKE_FRAMES, STRIKE_WIDE, unitPicture, unitStrike } from './unitPictures'
 
 // Une image mal nommée ne se verrait qu'en jeu : la troupe n'aurait plus de dessin.
-it('chaque troupe a une image à chacun de ses rangs, et aucune ne sert deux fois', () => {
-  const files = [...UNIT_IDS.map(unitPicture), ...Object.values(UNIT_STRIKES).map(({ href }) => href)]
+it('chaque troupe a une image et une attaque à chacun de ses rangs, et aucune ne sert deux fois', () => {
+  const files = [...UNIT_IDS.map(unitPicture), ...UNIT_IDS.map(unitStrike)]
   expect(files).not.toContain('')
   expect(new Set(files).size).toBe(files.length)
 })
@@ -15,7 +15,7 @@ it('toutes les images ont le même cadre, et chaque film la largeur de ses cases
   for (const [name, url] of Object.entries(contents)) {
     const head = atob(url.slice(url.indexOf(',') + 1)).slice(0, 30)
     const size = (at: number) => 1 + head.charCodeAt(at) + head.charCodeAt(at + 1) * 256
-    const width = name.includes('-attaque') ? 6 * 1.5 * 198 : 198 // six cases, chacune large d'une image et demie
+    const width = name.includes('-attaque') ? STRIKE_FRAMES * STRIKE_WIDE * 198 : 198
     expect([name, size(24), size(27)]).toEqual([name, width, 252])
   }
 })
