@@ -57,6 +57,7 @@ function side(race: RaceId, castle: number, level: number, shares: Partial<Army>
     mana: { points: {}, at: T0 },
     war: null,
     post: null,
+    rally: null,
     duel: null,
   }
   return { ...base, levels: { ...base.levels, castle }, resources: { ...base.resources, food: 1e9 }, gear, armies: [army], bands: [] }

@@ -219,6 +219,7 @@ function armyAt(game: GameState): GameState['armies'][number] {
     mana: game.garrisonMana,
     war: null,
     post: null,
+    rally: null,
     duel: null,
     outrun: null,
   }

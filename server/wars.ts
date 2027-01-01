@@ -378,6 +378,7 @@ export function wars(store: Store, garrisons: Garrisons, lives: Lives) {
 /** Cette armée d'un autre joueur peut-elle être attaquée en pleine carte ? */
 function huntable(army: FieldArmy): Check {
   if (army.post) return { ok: false, reason: 'Cette armée tient garnison : attaque son poste' }
+  if (army.rally) return { ok: false, reason: 'Cette armée participe à un ralliement : rien ne l’arrête en chemin' }
   if (army.war && !army.war.prey) return { ok: false, reason: 'Cette armée marche sur une cité ou un poste : rien ne l’arrête en chemin' }
   return { ok: true }
 }

@@ -1,0 +1,259 @@
+// Les ralliements, côté serveur. Un membre d'une guilde en lance un contre un campement de monstres (POST /api/rally) ; les
+// autres membres le rejoignent (POST /api/rally/:id) ; à l'heure dite, `depart` écrit dans chaque partie le même chemin et la
+// même arrivée, à l'allure de la plus lente. Ensuite, chaque partie vit sa vie : les armées attaquent à la même seconde, et
+// les monstres communs (monsters.ts) font le reste. Les règles sont dans src/game/rallies.ts.
+//
+// Chaque partie fait foi pour ses armées : rappelée, partie ailleurs ou rentrée, une armée n'est plus du ralliement
+// (reconcile). Un meneur qui n'y a plus d'armée, ou qui quitte sa guilde, l'annule.
+
+import type { Hono } from 'hono'
+import { parseRally, parseRallyArmy } from '../src/game/actions.ts'
+import { RALLY_MAX_TROOPS } from '../src/game/config.ts'
+import {
+  advance,
+  armySize,
+  campNumber,
+  checkRally,
+  checkRallyGoal,
+  journeyTo,
+  marchSpeed,
+  rallyGoal,
+  rallyJourney,
+  startRally,
+  withRallyLeave,
+  withRallyStart,
+  type GameState,
+  type RallyOrder,
+  type Target,
+  type WarPlayer,
+} from '../src/game/rules.ts'
+import { plural } from '../src/game/words.ts'
+import type { GuildRally } from '../src/game/views.ts'
+import type { Account, Store } from './db.ts'
+import { NO_GAME, idParam, readJson, type Env, type GameRoutes } from './http.ts'
+import type { Realm } from './monsters.ts'
+import type { RallyArmyRow, RallyRow } from './rallyStore.ts'
+
+const MINUTE = 60 * 1000
+
+/** Le numéro commun de ce que vise un ralliement. */
+const monsterOfTarget = (target: Target): number =>
+  target.type === 'camp' ? campNumber(target.camp) : target.type === 'band' ? target.band : 0
+
+export function rallies(store: Store, realm: Realm, player: (account: Account) => WarPlayer) {
+  /** Écrit un changement dans la partie de chaque joueur de ces armées, telle qu'elle est enregistrée. */
+  function rewrite(rows: RallyArmyRow[], now: number, change: (state: GameState, armyId: number) => GameState) {
+    for (const accountId of new Set(rows.map((row) => row.accountId))) {
+      let game = store.loadGame(accountId)
+      if (!game) continue
+      for (const row of rows) if (row.accountId === accountId) game = change(game, row.armyId)
+      store.saveGame(accountId, game, now)
+    }
+  }
+
+  /** Ce ralliement n'aura pas lieu : ses armées rentrent à l'heure `at`, et la guilde apprend pourquoi. */
+  function cancel(rally: RallyRow, why: string, at: number) {
+    rewrite(store.rallies.armies(rally.id), at, (state, army) => withRallyLeave(state, army, at))
+    store.rallies.remove(rally.id)
+    store.guilds.addMessage(rally.guildId, null, `📯 Ralliement annulé (${rally.name}) : ${why}.`, at)
+    store.changes.touchGuild(rally.guildId)
+  }
+
+  return {
+    cancel,
+
+    /** Le premier ralliement à faire partir, s'il y en a un. */
+    nextDue: (now: number) => store.rallies.nextDue(now),
+
+    /** L'heure du départ : toutes ses armées prennent le même chemin. Si la cible n'est plus là, elles rentrent. */
+    depart(rally: RallyRow) {
+      const at = rally.leavesAt
+      if (!realm.standing(monsterOfTarget(rally.target), at)) return cancel(rally, 'ces monstres ont déjà été vaincus', at)
+      const all = store.rallies.armies(rally.id)
+      // (Toutes doivent arriver avant le départ : voir checkRally.)
+      const ready = all.filter((army) => army.arriveAt <= at)
+      const late = all.filter((army) => army.arriveAt > at)
+      if (ready.length === 0) return cancel(rally, 'personne n’était au rendez-vous', at)
+      const journey = rallyJourney(rally.route, Math.min(...ready.map((army) => army.speed)), at)
+      rewrite(ready, at, (state, army) => withRallyStart(state, army, journey))
+      rewrite(late, at, (state, army) => withRallyLeave(state, army, at))
+      store.rallies.remove(rally.id)
+      const troops = ready.reduce((sum, army) => sum + army.troops, 0)
+      const text = `📯 Le ralliement est parti (${rally.name}) : ${plural(ready.length, 'armée')}, ${plural(troops, 'troupe')}.`
+      store.guilds.addMessage(rally.guildId, null, text, at)
+      store.changes.touchGuild(rally.guildId)
+    },
+
+    /** Un départ qui échoue (une erreur dans les règles) est oublié : il bloquerait tous les autres. */
+    abandon(rally: RallyRow) {
+      store.rallies.remove(rally.id)
+    },
+
+    /** Après un ordre, une partie chargée, recommencée ou effacée (`game` null) : une armée partie ailleurs n'en est plus. */
+    reconcile(accountId: number, game: GameState | null, now: number) {
+      for (const row of store.rallies.ofAccount(accountId)) {
+        const rally = game?.armies.find((army) => army.id === row.armyId)?.rally
+        if (rally?.id === row.rallyId && rally.leaveAt === null) continue
+        store.rallies.leave(accountId, row.armyId)
+        const member = store.guilds.memberOf(accountId)
+        if (member) store.changes.touchGuild(member.guildId)
+      }
+      const led = store.rallies.ledBy(accountId)
+      if (led && !store.rallies.armies(led.id).some((army) => army.accountId === accountId)) cancel(led, 'son meneur a renoncé', now)
+    },
+
+    /** Ce joueur quitte sa guilde (ou en est exclu, ou elle est dissoute) : son ralliement est annulé, ses armées quittent les autres. */
+    releaseMember(accountId: number, at: number) {
+      const led = store.rallies.ledBy(accountId)
+      if (led) cancel(led, 'son meneur quitte la guilde', at)
+      const rows = store.rallies.ofAccount(accountId)
+      rewrite(rows, at, (state, army) => withRallyLeave(state, army, at))
+      for (const row of rows) store.rallies.leave(accountId, row.armyId)
+    },
+
+    /** Les ralliements d'une guilde, tels que les voit ce joueur. */
+    view(guildId: number, me: number): GuildRally[] {
+      return store.rallies.ofGuild(guildId).map((rally) => {
+        const leader = store.accountById(rally.leaderId)!
+        return {
+          id: rally.id,
+          leader: player(leader),
+          target: rally.target,
+          name: rally.name,
+          place: { ...rally.route.at(-1)! },
+          meet: rally.meet,
+          leavesAt: rally.leavesAt,
+          armies: store.rallies.armies(rally.id).map(({ accountId, name, hero, troops, arriveAt }) => ({
+            name,
+            hero,
+            troops,
+            arriveAt,
+            mine: accountId === me,
+          })),
+        }
+      })
+    },
+  }
+}
+
+export type Rallies = ReturnType<typeof rallies>
+
+/**
+ * Les adresses des ralliements, pour les membres d'une guilde. Chacune renvoie { game, now }.
+ * - POST /api/rally { target, delay, troops, hero, dragon? } : en lancer un, contre un camp ou un chef d'un grand
+ *   campement qu'on voit ; il part dans `delay` minutes (RALLY_DELAYS) de sa cité, avec cette armée.
+ * - POST /api/rally/:id { troops, hero, dragon? } : le rejoindre, autant de fois qu'on a de héros.
+ * - DELETE /api/rally/:id : l'annuler (le meneur seulement). Pour s'en retirer, on rappelle simplement son armée.
+ */
+export function rallyRoutes(
+  app: Hono<Env>,
+  {
+    store,
+    rallies,
+    tick,
+    signedIn,
+    loadGame,
+    settle,
+    player,
+  }: GameRoutes & {
+    rallies: Rallies
+    settle: (accountId: number, game: GameState, now: number) => GameState
+    player: (account: Account) => WarPlayer
+  },
+) {
+  /** Le membre et sa partie à l'heure, avec les monstres communs tels qu'ils sont (gardée : la demande suivante ira plus vite) ; ou le refus. */
+  function memberGame(account: Account, now: number): { guildId: number; game: GameState } | string {
+    const member = store.guilds.memberOf(account.id)
+    if (!member) return 'Rejoins d’abord une guilde : un ralliement réunit ses membres.'
+    const saved = loadGame(account)
+    if (!saved) return NO_GAME
+    const game = settle(account.id, advance(saved, now), now)
+    store.saveGame(account.id, game, now)
+    return { guildId: member.guildId, game }
+  }
+
+  /** L'armée rejoint le ralliement : dans sa partie, et dans la base. */
+  function enlist(account: Account, game: GameState, order: RallyOrder, army: NonNullable<ReturnType<typeof parseRallyArmy>>, now: number) {
+    const next = startRally(game, order, army.troops, now, army.hero, army.dragon)
+    const sent = next.armies.at(-1)!
+    store.rallies.join({
+      rallyId: order.id,
+      accountId: account.id,
+      armyId: sent.id,
+      hero: army.hero,
+      troops: armySize(sent.troops),
+      speed: marchSpeed(next, army.hero),
+      arriveAt: sent.rally!.arriveAt,
+    })
+    store.saveGame(account.id, next, now)
+    return next
+  }
+
+  const tooMany = `Un ralliement compte ${RALLY_MAX_TROOPS / 1000} 000 troupes au plus, toutes armées réunies.`
+
+  app.post('/api/rally', signedIn, async (c) => {
+    const request = parseRally(await readJson(c))
+    if (!request) return c.json({ error: 'Ce ralliement n’est pas valable.' }, 400)
+    const account = c.get('account')
+    const now = tick()
+    return store.transaction(() => {
+      const asked = memberGame(account, now)
+      if (typeof asked === 'string') return c.json({ error: asked }, 409)
+      const { guildId, game } = asked
+      if (store.rallies.ledBy(account.id)) return c.json({ error: 'Tu mènes déjà un ralliement : attends son départ, ou annule-le.' }, 409)
+      const aim = checkRallyGoal(game, request.target)
+      if (!aim.ok) return c.json({ error: `${aim.reason}.` }, 409)
+      const goal = rallyGoal(game, request.target)!
+      const meet = { ...game.city }
+      const leavesAt = now + request.delay * MINUTE
+      const check = checkRally(game, { meet, leavesAt }, request.troops, request.hero, request.dragon, now)
+      if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
+      if (armySize(request.troops) > RALLY_MAX_TROOPS) return c.json({ error: tooMany }, 409)
+      const { route } = journeyTo(game, meet, goal.place, 1, now)
+      const id = store.rallies.add({ guildId, leaderId: account.id, target: request.target, name: goal.name, meet, route, leavesAt }, now)
+      const order: RallyOrder = { id, leader: player(account), target: request.target, name: goal.name, place: goal.place, meet, leavesAt }
+      const next = enlist(account, game, order, request, now)
+      store.guilds.addMessage(
+        guildId,
+        null,
+        `📯 ${account.name} lance un ralliement (${goal.name}) : départ dans ${request.delay} min.`,
+        now,
+      )
+      return c.json({ game: next, now }, 201)
+    })
+  })
+
+  app.post('/api/rally/:id', signedIn, async (c) => {
+    const army = parseRallyArmy(await readJson(c))
+    if (!army) return c.json({ error: 'Cette armée n’est pas valable.' }, 400)
+    const account = c.get('account')
+    const now = tick()
+    return store.transaction(() => {
+      const asked = memberGame(account, now)
+      if (typeof asked === 'string') return c.json({ error: asked }, 409)
+      const rally = store.rallies.find(idParam(c.req.param('id')) ?? 0)
+      if (!rally || rally.guildId !== asked.guildId) return c.json({ error: 'Ce ralliement est parti, ou a été annulé.' }, 404)
+      const check = checkRally(asked.game, rally, army.troops, army.hero, army.dragon, now)
+      if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
+      const gathered = store.rallies.armies(rally.id).reduce((sum, one) => sum + one.troops, 0)
+      if (gathered + armySize(army.troops) > RALLY_MAX_TROOPS) return c.json({ error: tooMany }, 409)
+      const { id, target, name, meet, leavesAt } = rally
+      const leader = player(store.accountById(rally.leaderId)!)
+      const order: RallyOrder = { id, leader, target, name, place: rally.route.at(-1)!, meet, leavesAt }
+      return c.json({ game: enlist(account, asked.game, order, army, now), now })
+    })
+  })
+
+  app.delete('/api/rally/:id', signedIn, (c) => {
+    const account = c.get('account')
+    const now = tick()
+    return store.transaction(() => {
+      const rally = store.rallies.find(idParam(c.req.param('id')) ?? 0)
+      if (!rally) return c.json({ error: 'Ce ralliement est parti, ou a déjà été annulé.' }, 404)
+      if (rally.leaderId !== account.id) return c.json({ error: 'Seul son meneur peut annuler un ralliement.' }, 403)
+      rallies.cancel(rally, `${account.name} y renonce`, now)
+      const game = loadGame(account)
+      return c.json({ ...(game && { game: advance(game, now) }), now })
+    })
+  })
+}

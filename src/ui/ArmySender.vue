@@ -33,7 +33,9 @@ const emit = defineEmits<{ send: [request: ArmyRequest] }>()
 
 // --- Les armées déjà dehors : un geste suffit pour les y envoyer ---
 
-const fieldArmies = computed(() => props.state.armies.filter((army) => army.war === null && army.status !== 'fighting'))
+const fieldArmies = computed(() =>
+  props.state.armies.filter((army) => army.war === null && army.rally === null && army.status !== 'fighting'),
+)
 
 // --- La nouvelle armée : un héros libre, et les troupes qu'il mène ---
 

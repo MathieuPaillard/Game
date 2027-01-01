@@ -84,6 +84,7 @@ import {
   type Duel,
   type Monsters,
   type Posting,
+  type Rally,
   type Convoy,
   type Rescue,
   type Scout,
@@ -376,6 +377,7 @@ export function restoreState(saved: unknown): GameState | null {
         // Avant les garnisons, une armée ne marchait que sur une cité, et n'en tenait aucune.
         war: isWar(army.war) ? { ...army.war, post: army.war.post ?? null } : null,
         post: isPosting(army.post) ? army.post : null,
+        rally: isRally(army.rally) ? army.rally : null,
         // Avant les batailles en pleine carte, aucune ; une rencontre abîmée est oubliée, et l'armée attend sur place.
         ...(isDuel(army.duel) || !army.duel
           ? { duel: army.duel ? restoreDuel(army.duel) : null }
@@ -762,6 +764,25 @@ function isGuildPost(value: unknown): value is GuildPost {
   const { post, guild } = value
   const known = post.type === 'structure' ? finite(post.id) && isStructureKind(post.kind) : post.type === 'place' && isPlaceId(post.place)
   return known && finite(guild.id) && typeof guild.name === 'string' && typeof guild.tag === 'string'
+}
+
+/** Le ralliement auquel participe une armée : son meneur, sa cible, ses deux chemins. */
+function isRally(value: unknown): value is Rally {
+  const journey = (one: unknown) => isObject(one) && isRoute(one.route) && [one.departAt, one.arriveAt].every(finite)
+  return (
+    isObject(value) &&
+    journey(value) &&
+    (value.next === null || journey(value.next)) &&
+    [value.id, value.leavesAt].every(finite) &&
+    isWarPlayer(value.leader) &&
+    isObject(value.target) &&
+    (value.target.type === 'camp' || value.target.type === 'band') &&
+    typeof value.name === 'string' &&
+    isPoint(value.place) &&
+    isPoint(value.meet) &&
+    typeof value.started === 'boolean' &&
+    (value.leaveAt === null || finite(value.leaveAt))
+  )
 }
 
 /** La garnison d'une armée : son poste, son chemin, les attaques subies que la partie n'a pas encore appliquées. */

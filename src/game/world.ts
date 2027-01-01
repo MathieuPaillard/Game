@@ -114,6 +114,7 @@ import {
   loadSize,
   marchSpeed,
   maxArmies,
+  soloArmies,
   nextStep,
   nodeGatherer,
   obstaclesFrom,
@@ -527,7 +528,7 @@ export function checkMarchSlot(state: GameState, target: Target): Check {
   if (!valid.ok) return valid
   if (siegeOf(state)) return { ok: false, reason: BESIEGED }
   const max = maxArmies(state)
-  if (state.armies.length >= max) {
+  if (soloArmies(state).length >= max) {
     return { ok: false, reason: max === 1 ? 'Ton armée est déjà dehors' : `Tes ${max} armées sont déjà dehors` }
   }
   return { ok: true }
@@ -605,7 +606,7 @@ export function checkPlan(state: GameState, armyId: number, steps: Target[]): Ch
   const army = getArmy(state, armyId)
   if (!army) return { ok: false, reason: 'Cette armée n’est plus dehors' }
   if (army.duel) return { ok: false, reason: 'Elle se bat : attends la fin, ou fais-la battre en retraite' }
-  if (army.war || army.post) return { ok: false, reason: 'Rappelle d’abord cette armée pour lui donner un plan' }
+  if (army.war || army.post || army.rally) return { ok: false, reason: 'Rappelle d’abord cette armée pour lui donner un plan' }
   if (steps.length > PLAN_MAX_STEPS) return { ok: false, reason: `Un plan compte au plus ${PLAN_MAX_STEPS} étapes` }
   // L'armée qui rentre laisse ce retour pour suivre son plan (setPlan).
   const before: Target[] = army.order && army.order.type !== 'city' ? [army.order] : []

@@ -8,6 +8,7 @@ import {
   GEAR_PIECES,
   HEROES,
   PLAN_MAX_STEPS,
+  RALLY_DELAYS,
   SLOTS,
   QUESTS,
   SPELLS,
@@ -399,6 +400,33 @@ export function parseGarrison(input: unknown): GarrisonRequest | null {
   const parsed = parsePost(post)
   const army = parseArmyRequest(rest)
   return parsed && army && { post: parsed, ...army }
+}
+
+/** Une armée qui rejoint un ralliement : toujours une nouvelle armée, avec un héros à sa tête. */
+export interface RallyArmyRequest {
+  troops: Army
+  hero: HeroId
+  dragon: boolean
+}
+
+/** Un ralliement à lancer : sa cible (un camp, ou une bande d'un grand campement), son délai en minutes, et l'armée du meneur. */
+export interface RallyRequest extends RallyArmyRequest {
+  target: Target
+  delay: number
+}
+
+export function parseRallyArmy(input: unknown): RallyArmyRequest | null {
+  const army = isRecord(input) ? parseArmyRequest(input) : null
+  return army && 'troops' in army && army.hero ? { troops: army.troops, hero: army.hero, dragon: army.dragon } : null
+}
+
+export function parseRally(input: unknown): RallyRequest | null {
+  if (!isRecord(input)) return null
+  const { target, delay, ...rest } = input
+  const aim = parseTarget(target)
+  const army = parseRallyArmy(rest)
+  if (!army || !aim || (aim.type !== 'camp' && aim.type !== 'band')) return null
+  return typeof delay === 'number' && RALLY_DELAYS.includes(delay) ? { target: aim, delay, ...army } : null
 }
 
 /** Un espionnage venu du navigateur : une cité (un compte) ou un poste, et rien d'autre. */

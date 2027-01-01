@@ -45,7 +45,7 @@ export function armyTraces(state: GameState): ArmyTrace[] {
 export function traceOf(state: GameState, army: FieldArmy): ArmyTrace | null {
   const now = state.updatedAt
   const base = { army: army.id, troops: armySize(army.troops), againstPlayer: null, againstGuild: null }
-  const journey = army.war ?? army.post
+  const journey = army.war ?? army.post ?? army.rally
   if (journey) {
     // Son heure d'arrivée est sûre ; après, l'issue de la bataille (ou son poste) dira où elle est.
     if (journey.arriveAt <= now) return null

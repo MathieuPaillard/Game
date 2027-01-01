@@ -32,6 +32,7 @@ function withArmyAt(game: GameState, troops: Partial<Army>, place: Point, load =
     mana: { points: {}, at: game.updatedAt },
     war: null,
     post: null,
+    rally: null,
     duel: null,
     outrun: null,
   }

@@ -239,6 +239,11 @@ export function orderText(state: GameState, target: Target): string {
   }
 }
 
+/** L'icône de ce que fait une armée : en marche de guerre, les épées croisées ; en garnison, le bouclier ; en ralliement, la trompe. */
+export function armyIcon(army: FieldArmy): string {
+  return army.war ? '⚔️' : army.post ? '🛡️' : army.rally ? '📯' : STATUS_ICONS[army.status]
+}
+
 /** Ce que fait une armée en ce moment. */
 export function armyStatusText(state: GameState, army: FieldArmy): string {
   const order = army.order
@@ -252,6 +257,12 @@ export function armyStatusText(state: GameState, army: FieldArmy): string {
   if (army.post) {
     const post = postText(army.post)
     return inGarrison(army, state.updatedAt) ? `En garnison : ${post}` : `Rejoint la garnison : ${post}`
+  }
+  // Dans un ralliement de sa guilde : en chemin vers le rassemblement, au rendez-vous, puis en route avec les autres.
+  const { rally } = army
+  if (rally) {
+    if (rally.started) return `En ralliement contre : ${rally.name}`
+    return state.updatedAt < rally.arriveAt ? 'Rejoint un ralliement' : 'Au rendez-vous du ralliement'
   }
   switch (army.status) {
     case 'marching':

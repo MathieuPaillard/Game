@@ -51,7 +51,7 @@ import { formatAmount, formatArmy, formatDuration, formatMonsters } from './form
 import { fightingMana, restingMana, tired } from './mana'
 import { useSpeech } from './speech'
 import { heroWords, moraleWord } from './stats'
-import { STATUS_ICONS, armyStatusText, bandName, chasers, comradesOf, playersText, reinforcements, outrunText } from './world'
+import { armyIcon, armyStatusText, bandName, chasers, comradesOf, playersText, reinforcements, outrunText } from './world'
 
 // La fiche d'une armée dehors : où elle en est, et ce qu'elle porte. Pour lui donner un ordre, on
 // touche la carte : elle part aussitôt.
@@ -133,9 +133,19 @@ const posting = computed(() => {
   return { name: postText(post), left: inGarrison(props.army, props.now) ? null : Math.max(0, post.arriveAt - props.now) }
 })
 
+// Dans un ralliement de sa guilde : où elle en est, et quand elle arrivera au rassemblement (null : elle y attend le départ).
+const rally = computed(() => {
+  const current = props.army.rally
+  if (!current) return null
+  const march = current.arriveAt > props.now ? current.arriveAt - props.now : null
+  // Le meneur : on se rassemble à sa cité.
+  const mine = current.meet.x === props.state.city.x && current.meet.y === props.state.city.y
+  return { ...current, mine, march, departure: Math.max(0, current.leavesAt - props.now) }
+})
+
 // Le temps qu'il lui reste à marcher.
 const eta = computed(() => {
-  if (props.army.war || props.army.post) return null
+  if (props.army.war || props.army.post || props.army.rally) return null
   const order = props.army.order
   if (props.army.status !== 'marching' || !order) return null
   const to = targetPosition(props.state, order, props.now)
@@ -214,7 +224,7 @@ const load = computed(() =>
 <template>
   <article class="plaque" aria-labelledby="army-title">
     <header class="plaque-head">
-      <span class="plaque-icon" aria-hidden="true">{{ army.war ? '⚔️' : army.post ? '🛡️' : STATUS_ICONS[army.status] }}</span>
+      <span class="plaque-icon" aria-hidden="true">{{ armyIcon(army) }}</span>
       <div>
         <h2 id="army-title" class="plaque-name">Ton armée</h2>
         <p class="plaque-level">{{ status }}</p>
@@ -303,8 +313,29 @@ const load = computed(() =>
         rentre aussi si le poste tombe, ou si tu quittes ta guilde.
       </p>
     </template>
+    <template v-if="rally">
+      <p v-if="rally.started" class="warning" role="status">
+        📯 En route avec le ralliement {{ of(rally.leader.name) }} contre <strong>{{ rally.name }}</strong><template
+          v-if="rally.march !== null"
+        >
+          : arrivée dans <strong>{{ formatDuration(rally.march) }}</strong></template
+        >.
+      </p>
+      <p v-else class="hint" role="status">
+        📯 Ralliement {{ of(rally.leader.name) }} contre <strong>{{ rally.name }}</strong> : départ dans
+        <strong>{{ formatDuration(rally.departure) }}</strong>.
+        <template v-if="rally.march !== null">Elle arrive au rassemblement dans {{ formatDuration(rally.march) }}.</template>
+        <template v-else>Elle est au rendez-vous.</template>
+      </p>
+      <p class="muted">
+        Les bandes laissent passer les armées ralliées. Toutes attaquent à la même seconde ; la bataille finie, la tienne rentre à ta cité.
+        Tu peux la rappeler avant l’arrivée<template v-if="rally.mine && !rally.started">
+          : sans ton armée, le ralliement est annulé</template
+        >.
+      </p>
+    </template>
     <MarchPlan
-      v-if="!war && !posting && !duel"
+      v-if="!war && !posting && !rally && !duel"
       :state="state"
       :army="army"
       :planning="planning"
@@ -432,7 +463,7 @@ const load = computed(() =>
         type="button"
         @click="emit('order', CITY)"
       >
-        {{ war ? 'Renoncer et rentrer' : posting ? 'Quitter la garnison' : 'Rentrer à la cité' }}
+        {{ war ? 'Renoncer et rentrer' : posting ? 'Quitter la garnison' : rally ? 'Quitter le ralliement' : 'Rentrer à la cité' }}
       </button>
       <button v-if="state.armies.length > 1" class="btn-quiet" type="button" @click="emit('group')">Choisir plusieurs armées</button>
     </div>
