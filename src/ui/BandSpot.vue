@@ -39,6 +39,8 @@ export interface BandMark {
   hunting: boolean
   /** Elle court aider les siens contre une de tes armées. */
   helping: boolean
+  /** En ligne, un autre joueur la combat en ce moment. */
+  taken: boolean
   /** Au grand campement, son cercle n'a pas de bord (ils se chevauchent tous). */
   faint: boolean
   walking: boolean
@@ -147,6 +149,11 @@ const spread = computed(() => Math.max(0, ...figures.value.map((f) => Math.abs(f
         <circle r="14" class="badge hunt-badge" />
         <MapEmoji v-if="band.helping" class="emoji" icon="📯" :size="18" />
         <text v-else class="badge-text">!</text>
+      </g>
+      <!-- Un autre joueur la combat -->
+      <g v-if="band.taken" :transform="`translate(${-28 - spread} ${rise - 22})`">
+        <circle r="14" class="badge invader-badge" />
+        <MapEmoji class="emoji" icon="⚔️" :size="18" />
       </g>
       <!-- D'assez loin, plus de noms : on ne les lirait plus -->
       <template v-if="lod !== 'mid'">

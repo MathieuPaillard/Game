@@ -1,7 +1,8 @@
 // Le cœur du serveur : il bat chaque seconde, même quand personne ne demande rien.
 // 1. Il joue les attaques et les espionnages arrivés à leur heure (`tick`, d'app.ts).
 // 2. Il fait vivre les parties qui comptent pour les autres, celles qui ont une armée dehors, et celles des joueurs
-//    connectés : leurs armées marchent, se battent et rentrent, et les voisins les voient faire.
+//    connectés : leurs armées marchent, se battent et rentrent, et les voisins les voient faire. (Et celles dont une
+//    bande lancée à la poursuite n'a pas encore regagné sa ronde.)
 // 3. Il envoie aux joueurs connectés ce qui a changé (GET /api/live, une connexion SSE qui reste ouverte).
 //
 // Il fait vivre des copies, en mémoire : la partie enregistrée reste celle de la dernière visite de son joueur, d'où le
@@ -9,10 +10,22 @@
 // copies ne sont donc qu'une avance sur ce que le joueur trouvera. Il n'y a rien à enregistrer à l'arrêt, et au démarrage
 // elles rattrapent le temps perdu.
 
-import { advance, distance, gatheredNodes, warPosition, withNodeNews, type GameState, type ResourceNode } from '../src/game/rules.ts'
+import {
+  advance,
+  campNumber,
+  distance,
+  gatheredNodes,
+  warPosition,
+  withMonsterNews,
+  withNodeNews,
+  type GameState,
+  type MonsterChanges,
+  type ResourceNode,
+} from '../src/game/rules.ts'
 import { armyTraces, type ArmyTrace } from '../src/game/sightings.ts'
 import type { ForeignArmy, LiveMessage } from '../src/game/views.ts'
 import type { Commons } from './commons.ts'
+import type { Realm } from './monsters.ts'
 import { armiesInSight } from './armies.ts'
 import type { Store } from './db.ts'
 
@@ -27,6 +40,15 @@ const TRACES_EVERY_MS = 10 * SECOND
 const HARVESTS_EVERY_MS = 10 * SECOND
 /** Les gisements qu'un joueur voit sont relus quand l'un d'eux change, n'importe où ; et sinon à ce rythme (la brume levée, ceux qui reviennent). */
 const NODES_EVERY_MS = 10 * SECOND
+/** De même pour les monstres communs. */
+const MONSTERS_EVERY_MS = 10 * SECOND
+/** Une armée marche au plus à cette vitesse (en unités de carte par seconde) : une partie en retard avance par tranches d'une minute, et doit connaître d'avance les monstres qu'elle y croisera. */
+const SLICE_REACH = 15 * (SLICE_MS / SECOND)
+/**
+ * Une armée laissée dehors des jours durant, là où d'autres jouent : au-delà de tant de nouvelles en attente, la partie
+ * enregistrée rattrape sa copie, pour ne pas grossir sans fin. (Son « Bon retour » ne racontera que la suite ; les rapports, eux, restent.)
+ */
+const NEWS_MAX = 400
 /** Sans nouvelles, un message part quand même à ce rythme : le navigateur sait ainsi que la connexion vit. */
 export const HEARTBEAT_MS = 20 * SECOND
 /** Le navigateur ne connaît que le bout de chemin des armées en marche (SIGHT_HORIZON_SECONDS) : on l'allonge à temps. */
@@ -74,13 +96,31 @@ interface Link extends Watcher {
   /** Quand on les a relus, et où en étaient alors les gisements de tous (voir commonStore.ts). */
   nodesAt: number
   nodesSeen: number
+  /** Les derniers monstres communs envoyés, par leur numéro (en JSON), et de même quand on les a relus. */
+  monsters: Map<number, string> | null
+  monstersAt: number
+  monstersSeen: number
+  /** Les coups des autres joueurs, et le reste de ce qui change autour de ses armées, pas encore envoyés. */
+  pending: MonsterChanges['blows']
   /** Un message est en route depuis cette heure. */
   sending: number | null
 }
 
 export type Heart = ReturnType<typeof createHeart>
 
-export function createHeart({ store, clock, tick, mines }: { store: Store; clock: () => number; tick: () => number; mines: Commons }) {
+export function createHeart({
+  store,
+  clock,
+  tick,
+  mines,
+  realm,
+}: {
+  store: Store
+  clock: () => number
+  tick: () => number
+  mines: Commons
+  realm: Realm
+}) {
   const lives = new Map<number, Life>()
   const links = new Set<Link>()
 
@@ -88,7 +128,7 @@ export function createHeart({ store, clock, tick, mines }: { store: Store; clock
 
   /** Les copies à faire vivre : relues si la partie a été enregistrée depuis, oubliées quand elles ne comptent plus. */
   function gather(): [number, Life][] {
-    const accounts = new Set([...store.armies.accounts(), ...[...links].map((link) => link.account)])
+    const accounts = new Set([...store.armies.accounts(), ...realm.holders(), ...[...links].map((link) => link.account)])
     for (const account of lives.keys()) if (!accounts.has(account)) lives.delete(account)
     for (const account of accounts) {
       const save = store.changes.save(account)
@@ -121,6 +161,7 @@ export function createHeart({ store, clock, tick, mines }: { store: Store; clock
     const deadline = performance.now() + CATCH_UP_BUDGET_MS
     for (const [account, life] of late) {
       while (life.state && life.state.updatedAt < now && performance.now() < deadline) {
+        catchUp(account, life)
         live(account, life, Math.min(now, life.state.updatedAt + SLICE_MS))
       }
     }
@@ -132,6 +173,55 @@ export function createHeart({ store, clock, tick, mines }: { store: Store; clock
       })
     }
     shareNodes(current, now)
+    shareMonsters(
+      current,
+      all.every(([, life]) => !life.state || life.state.updatedAt === now),
+      now,
+    )
+  }
+
+  /** Une partie en retard (le serveur s'est arrêté) : avant chaque tranche, ses victoires sont comptées, et elle apprend quels monstres attendent ses armées. */
+  function catchUp(account: number, life: Life) {
+    const at = life.state!.updatedAt
+    store.transaction(() => realm.report(account, life.state!, at))
+    tellMonsters(account, life, at, SLICE_REACH)
+  }
+
+  /**
+   * Les monstres communs : chaque partie dit ceux qu'elle a vaincus et ceux qu'elle tient, puis apprend ce qui a changé
+   * autour de ses armées, et les coups que d'autres portent à ses adversaires. Comme pour les gisements, c'est écrit dans
+   * la partie enregistrée et dans sa copie. (Pour son joueur, ce n'est pas une nouvelle partie à relire : il voit ces
+   * changements autrement, dans LiveMessage.monsters.)
+   */
+  function shareMonsters(current: [number, Life][], complete: boolean, now: number) {
+    store.transaction(() => {
+      for (const [account, life] of current) realm.report(account, life.state!, now)
+      realm.sweep((account) => Boolean(lives.get(account)?.state), now)
+      // Une clef perdue : il faut savoir ce que portent toutes les armées.
+      if (complete) {
+        const games = current.map(([, life]) => life.state!)
+        realm.returnKeys(games, now)
+      }
+    })
+    for (const [account, life] of current) tellMonsters(account, life, now)
+  }
+
+  function tellMonsters(account: number, life: Life, at: number, margin = 0) {
+    const changes = realm.newsFor(account, life.state!, at, margin)
+    const saved = changes && store.loadGame(account)
+    if (!saved) return
+    const news = { ...changes, at: at + 1 }
+    store.transaction(() => {
+      store.saveGame(account, withMonsterNews(saved.monsterNews.length < NEWS_MAX ? saved : life.state!, news), at, true)
+      if (life.traces) store.armies.replace(account, life.traces)
+    })
+    life.state = withMonsterNews(life.state!, news)
+    life.save = store.changes.save(account)
+    for (const link of links) {
+      if (link.account !== account) continue
+      const refs = new Set(news.blows.map((blow) => blow.ref))
+      link.pending = [...link.pending.filter((blow) => !refs.has(blow.ref)), ...news.blows]
+    }
   }
 
   /**
@@ -221,7 +311,18 @@ export function createHeart({ store, clock, tick, mines }: { store: Store; clock
       message.nodes = nodes
       link.nodes = written
     }
-    if (last && !beat && !message.armies && !message.nodes && message.game === last.game && message.guild === last.guild) return
+    const monsters = state?.commonMonsters ? monstersFor(link, state, answered, now) : null
+    if (monsters) message.monsters = monsters
+    if (
+      last &&
+      !beat &&
+      !message.armies &&
+      !message.nodes &&
+      !message.monsters &&
+      message.game === last.game &&
+      message.guild === last.guild
+    )
+      return
     link.last = message
     link.sentAt = now
     link.sending = now
@@ -229,6 +330,36 @@ export function createHeart({ store, clock, tick, mines }: { store: Store; clock
       () => (link.sending = null),
       () => end(link),
     )
+  }
+
+  /** Ce qui a changé des monstres que voit ce joueur depuis le dernier message (tout, s'il vient de recevoir sa partie), ou null. */
+  function monstersFor(link: Link, state: GameState, answered: boolean, now: number): LiveMessage['monsters'] | null {
+    const all = answered || !link.monsters
+    const stale = all || link.monstersSeen !== store.monsters.changes() || now - link.monstersAt >= MONSTERS_EVERY_MS
+    const blows = link.pending
+    if (!stale && blows.length === 0) return null
+    link.pending = []
+    if (!stale) return { all: false, bands: [], camps: [], gone: [], encampments: {}, blows }
+    link.monstersAt = now
+    link.monstersSeen = store.monsters.changes()
+    const view = realm.view(link.account, state, now)
+    const before = link.monsters ?? new Map<number, string>()
+    const written = new Map<number, string>()
+    const changed = <T>(id: number, one: T) => {
+      const text = JSON.stringify(one)
+      written.set(id, text)
+      return all || before.get(id) !== text
+    }
+    const bands = view.bands.filter((band) => changed(band.id, band))
+    const camps = view.camps.filter((camp) => changed(campNumber(camp.id), camp))
+    const gates = changed(0, view.encampments)
+    // (Celles qui poursuivent ou combattent ses armées ne sont pas dans `bands` : elles vivent dans sa partie.)
+    const own = changed(-1, view.own)
+    for (const id of view.own ?? []) written.set(id, 'own')
+    const gone = all ? [] : [...before.keys()].filter((id) => !written.has(id))
+    link.monsters = written
+    if (!all && !gates && !own && bands.length + camps.length + gone.length + blows.length === 0) return null
+    return { all, bands, camps, gone, encampments: gates ? view.encampments : {}, blows, ...(own && { own: view.own }) }
   }
 
   function end(link: Link) {
@@ -290,6 +421,10 @@ export function createHeart({ store, clock, tick, mines }: { store: Store; clock
         nodes: '',
         nodesAt: 0,
         nodesSeen: -1,
+        monsters: null,
+        monstersAt: 0,
+        monstersSeen: -1,
+        pending: [],
         sending: null,
       }
       links.add(link)

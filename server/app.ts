@@ -58,6 +58,7 @@ import { guildRoutes, withGuild } from './guilds.ts'
 import { createHeart } from './heart.ts'
 import { DamagedGame, NO_GAME, readJson, textField, type Env } from './http.ts'
 import { commons } from './commons.ts'
+import { monsters } from './monsters.ts'
 import { TooBusy, rateLimit, visitorKey, workQueue } from './limits.ts'
 import { spies, spyRoutes } from './spies.ts'
 import { warRoutes, wars } from './wars.ts'
@@ -102,6 +103,9 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
   const attacks = wars(store, posts)
   const scouting = spies(store, posts, attacks)
   const mines = commons(store)
+  const realm = monsters(store)
+  /** La partie d'un joueur, avancée jusqu'à maintenant, avec les gisements et les monstres communs tels qu'ils sont. */
+  const settle = (accountId: number, game: GameState, now: number) => realm.settle(accountId, mines.settle(accountId, game, now), now)
   /**
    * L'heure du serveur, une fois jouées les attaques entre joueurs arrivées jusque-là, et vus les espionnages arrivés :
    * chaque demande la prend avant de faire avancer une partie, pour qu'aucune partie ne dépasse l'heure d'une bataille
@@ -289,7 +293,7 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
       // Le serveur, lui, enregistre la partie à jour : c'est la nouvelle « dernière visite ». Les gardiens des lieux
       // saints vaincus depuis comptent pour sa guilde.
       if (game) {
-        const current = mines.settle(account.id, advance(game, now), now)
+        const current = settle(account.id, advance(game, now), now)
         // (Une cité qui a dû changer de place, elle, est une nouvelle pour les autres écrans du joueur.)
         const place = store.placeOf(account.id)
         store.saveGame(account.id, current, now, place?.x === current.city.x && place.y === current.city.y)
@@ -316,7 +320,7 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
       // près du dernier arrivé : les débutants ont des voisins de leur niveau.
       const place = freeStart(store.takenPlaces(), now, store.latestPlace()) ?? soloStart(now)
       // Un membre d'une guilde qui recommence garde sa guilde : sa nouvelle cité profite de ses recherches.
-      const game = mines.settle(account.id, withGuild(store, account.id, newGame(race.id, now, now, place), now), now)
+      const game = settle(account.id, withGuild(store, account.id, newGame(race.id, now, now, place), now), now)
       store.saveGame(account.id, game, now)
       // Une partie qui recommence repart de zéro : ses anciennes victoires ne comptent pas une seconde fois.
       holy.credit(account.id, game, now)
@@ -336,8 +340,8 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
       const game = loadGame(account)
       if (!game) return c.json({ error: NO_GAME }, 409)
       // L'ordre s'applique avec les gisements communs tels qu'ils sont ; puis celui que l'armée quitte redevient libre.
-      const result = performAction(mines.settle(account.id, advance(game, now), now), action, now)
-      const current = mines.settle(account.id, result.state, now)
+      const result = performAction(settle(account.id, advance(game, now), now), action, now)
+      const current = settle(account.id, result.state, now)
       store.saveGame(account.id, current, now)
       holy.credit(account.id, current, now)
       // Une armée rappelée renonce à son attaque : la cité qu'elle visait ne la voit plus venir. Ou elle quitte sa garnison.
@@ -358,6 +362,7 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
       loadGame(account)
       store.deleteGame(account.id, now)
       mines.forget(account.id, now)
+      realm.sweep((other) => other !== account.id, now)
       attacks.reconcile(account.id, null, now)
       posts.reconcile(account.id, null)
       scouting.reconcile(account.id, null)
@@ -432,7 +437,8 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
         }))
       : []
     const nodes = game?.commonNodes ? mines.view(account.id, game, now) : []
-    return c.json({ cities, structures, holy: places, marches, nodes, now } satisfies WorldView)
+    const seenMonsters = game?.commonMonsters ? realm.view(account.id, game, now) : null
+    return c.json({ cities, structures, holy: places, marches, nodes, monsters: seenMonsters, now } satisfies WorldView)
   })
 
   /** Les armées des autres joueurs qu'on voit passer (armies.ts) : à part du reste, car le navigateur les relit bien plus souvent. */
@@ -445,7 +451,7 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
 
   // --- En direct ---
 
-  const heart = createHeart({ store, clock, tick, mines })
+  const heart = createHeart({ store, clock, tick, mines, realm })
 
   /** La connexion reste ouverte tant que le joueur est là : le cœur du serveur y écrit ce qui change. */
   app.get('/api/live', signedIn, (c) => {

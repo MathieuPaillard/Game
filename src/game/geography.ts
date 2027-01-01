@@ -10,6 +10,8 @@
 // l'ouest, 0,75 au nord (dans le sens des aiguilles d'une montre, comme les places autour d'une cible).
 
 import {
+  BAND_BLOCK,
+  BAND_BLOCK_SHARE,
   BAND_CELL,
   BARRIERS,
   BARRIER_BASE_REACH,
@@ -17,6 +19,8 @@ import {
   BARRIER_MIN_REACH,
   BARRIER_TAPER,
   BARRIER_WAVES,
+  CAMP_BLOCK,
+  CAMP_BLOCK_SHARE,
   CAMP_CELL,
   COMMON_NODE_CAMP_CLEAR,
   COMMON_NODE_CELL,
@@ -771,6 +775,73 @@ export function commonSpotsNear(center: Point, radius: number): CommonSpot[] {
   }
   return spots
 }
+
+// Les places des monstres communs à tous les joueurs (en ligne) : par carrés, numérotés rangée par rangée.
+const BAND_COLUMNS = Math.ceil(MAP_SIZE / BAND_BLOCK)
+const CAMP_COLUMNS = Math.ceil(MAP_SIZE / CAMP_BLOCK)
+const commonLairs = new Map<number, Point[]>()
+const commonCamps = new Map<number, Point | null>()
+
+/** Les points de la grille (`salt`, `cell`) qui tombent dans ce carré de `size` de côté. */
+function blockPoints(salt: number, cell: number, size: number, columns: number, block: number): Point[] {
+  if (!Number.isInteger(block) || block < 0 || block >= columns ** 2) return []
+  const side = Math.round(size / cell)
+  const points: Point[] = []
+  for (let j = 0; j < side; j++) {
+    for (let i = 0; i < side; i++) {
+      points.push(cellPoint(salt, cell, (block % columns) * side + i, Math.floor(block / columns) * side + j))
+    }
+  }
+  return points
+}
+
+/** La place du camp commun de ce carré (CAMP_BLOCK), ou null s'il n'en a pas. */
+export function commonCampAt(block: number): Point | null {
+  let place = commonCamps.get(block)
+  if (place === undefined) {
+    const points = blockPoints(3, CAMP_CELL, CAMP_BLOCK, CAMP_COLUMNS, block).filter(
+      (spot) => freeLand(spot, CAMP_SPOT_CLEAR, GEOGRAPHY) && levelZone(spot) === 0 && !nearStart(spot),
+    )
+    place = hashed(block, 771) < CAMP_BLOCK_SHARE ? (points[Math.floor(hashed(block, 772) * points.length)] ?? null) : null
+    commonCamps.set(block, place)
+  }
+  return place
+}
+
+/** Les repaires où peut s'installer la bande commune de ce carré (BAND_BLOCK) ; aucun s'il n'en a pas. */
+export function commonLairsAt(block: number): Point[] {
+  let lairs = commonLairs.get(block)
+  if (!lairs) {
+    const empty = hashed(block, 773) >= BAND_BLOCK_SHARE
+    lairs = blockPoints(1, BAND_CELL, BAND_BLOCK, BAND_COLUMNS, empty ? -1 : block).filter(
+      (spot) =>
+        freeLand(spot, BAND_CLEAR, GEOGRAPHY) &&
+        !nearStart(spot, START_SPOT_CLEAR) &&
+        // Sa ronde ne passe pas sur un camp.
+        blocksNear(spot, CAMP_SPOT_CLEAR, CAMP_BLOCK, CAMP_COLUMNS).every((camp) => {
+          const place = commonCampAt(camp)
+          return !place || gap(place, spot) >= CAMP_SPOT_CLEAR
+        }),
+    )
+    commonLairs.set(block, lairs)
+  }
+  return lairs
+}
+
+/** Les carrés de `size` de côté qui touchent le disque de rayon `radius` autour de `center`. */
+function blocksNear(center: Point, radius: number, size: number, columns: number): number[] {
+  const first = (at: number) => Math.max(0, Math.floor((at - radius) / size))
+  const last = (at: number) => Math.min(columns - 1, Math.floor((at + radius) / size))
+  const blocks: number[] = []
+  for (let j = first(center.y); j <= last(center.y); j++) {
+    for (let i = first(center.x); i <= last(center.x); i++) blocks.push(j * columns + i)
+  }
+  return blocks
+}
+
+/** Les carrés des bandes et des camps communs autour d'un point. */
+export const bandBlocksNear = (center: Point, radius: number) => blocksNear(center, radius, BAND_BLOCK, BAND_COLUMNS)
+export const campBlocksNear = (center: Point, radius: number) => blocksNear(center, radius, CAMP_BLOCK, CAMP_COLUMNS)
 
 /** Les places de départ, rangées par case de leur nid d'abeilles, pour ne regarder que les plus proches d'un point. */
 const STARTS_BY_CELL = (() => {

@@ -504,7 +504,7 @@ const CHIEF_KINDS: BandKindId[] = ['keeper', 'eliteGuard', 'watchtower']
  * L'objet que laisse un adversaire vaincu, ou rien : tiré au sort (toujours le même pour la même
  * bataille et le même adversaire), selon ITEM_DROPS. Son niveau est celui que voit le joueur.
  */
-export function itemDrop(state: GameState, battleId: number, foe: FoeFighter): Omit<Item, 'id'> | null {
+export function itemDrop(state: GameState, battleId: number, foe: FoeFighter, part = 1): Omit<Item, 'id'> | null {
   const kind = foe.foe
   let drop: { chance: number; min: RarityId }
   let level: number
@@ -533,7 +533,7 @@ export function itemDrop(state: GameState, battleId: number, foe: FoeFighter): O
     return null
   }
   const key = [state.seed, battleId, foe.ref]
-  if (chance(...key, 'objet') >= drop.chance) return null
+  if (chance(...key, 'objet') >= drop.chance * part) return null
   // La rareté, parmi celles qui ne sont pas en dessous du minimum, selon leurs chances.
   const rarities = RARITIES.slice(RARITIES.findIndex((rarity) => rarity.id === drop.min))
   let roll = chance(...key, 'rareté') * rarities.reduce((sum, rarity) => sum + rarity.chance, 0)
@@ -553,7 +553,7 @@ export function itemDrop(state: GameState, battleId: number, foe: FoeFighter): O
  * Un camp, un chef ou le seigneur d'un grand campement vaincu laisse-t-il une pierre de passage ? Tiré au sort
  * (toujours le même pour la même bataille et le même adversaire), selon STONE_DROPS. Elle rejoint aussitôt la cité.
  */
-export function stoneDrop(state: GameState, battleId: number, foe: FoeFighter): boolean {
+export function stoneDrop(state: GameState, battleId: number, foe: FoeFighter, part = 1): boolean {
   const kind = foe.foe
   const odds =
     kind.type === 'camp'
@@ -565,7 +565,7 @@ export function stoneDrop(state: GameState, battleId: number, foe: FoeFighter): 
           : kind.type === 'band' && CHIEF_KINDS.includes(kind.kind)
             ? STONE_DROPS.chief
             : 0
-  return odds > 0 && chance(state.seed, battleId, foe.ref, 'pierre') < odds
+  return odds > 0 && chance(state.seed, battleId, foe.ref, 'pierre') < odds * part
 }
 
 /** Des objets trouvés rejoignent le coffre de la cité ; plein (CHEST_MAX), chacun est fondu aussitôt en or. */

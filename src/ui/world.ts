@@ -25,7 +25,9 @@ import {
   type GameState,
   type Monsters,
   type Outrun,
+  type Taken,
   type Target,
+  type WarPlayer,
 } from '../game/rules'
 import { foeName } from './battleLog'
 
@@ -59,6 +61,22 @@ export function bandName(band: Band): string {
     invasion: band.invasion?.theme,
     assault: band.assault,
   })
+}
+
+/** « Arthur », « Arthur et Morgane [LYS] », « Arthur, Bohort et Morgane » : ces joueurs, en une phrase. */
+export function playersText(players: WarPlayer[]): string {
+  const names = players.map(playerName)
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} et ${names.at(-1)}` : (names[0] ?? '')
+}
+
+/** Ce que fait une bande occupée par un autre joueur : « se bat contre Arthur ». */
+export function takenText(taken: Taken): string {
+  return taken.fighting ? `se bat contre ${playerName(taken.by)}` : `a affaire à l’armée ${of(playerName(taken.by))}`
+}
+
+/** Les autres joueurs qui combattent en ce moment cet adversaire, par son nom dans la mêlée. */
+export function comradesOf(state: GameState, ref: string | null): WarPlayer[] {
+  return state.battles.flatMap((battle) => battle.foes).find((foe) => foe.ref === ref)?.comrades?.players ?? []
 }
 
 /** Les bandes lancées à la poursuite de cette armée. */

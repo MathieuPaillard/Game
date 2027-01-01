@@ -7,6 +7,7 @@ import { advance, commonNode, distance, getUnit, type GameState, type ResourceNo
 import type { LiveMessage } from '../src/game/views.ts'
 import { commons } from './commons.ts'
 import { createHeart } from './heart.ts'
+import { monsters } from './monsters.ts'
 import { HOME, NEXT_DOOR, cityAt, testServer } from './testServer.ts'
 
 const SECOND = 1000
@@ -139,7 +140,7 @@ describe('les gisements communs', () => {
     }
     // Un cœur tout neuf, dix secondes plus tard : il ne sait que ce qui est dans la base.
     const mines = commons(server.store)
-    const heart = createHeart({ store: server.store, clock: server.now, tick: server.now, mines })
+    const heart = createHeart({ store: server.store, clock: server.now, tick: server.now, mines, realm: monsters(server.store) })
     server.wait(10 * SECOND)
     heart.beat()
     expect(holder()).toBe(server.accountId('Arthur'))

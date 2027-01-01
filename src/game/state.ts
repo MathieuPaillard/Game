@@ -478,7 +478,45 @@ export interface Band {
   growth: number
   /** Un raid du grand assaut de la semaine. */
   assault: boolean
+  /** En ligne, elle a affaire aux armées d'un autre joueur (absent : non) : voir commonMonsters.ts. */
+  taken?: Taken
 }
+
+/** Un autre joueur a affaire à cette bande : où elle est, et si elle se bat contre lui, ou le poursuit (ou en revient). */
+export interface Taken {
+  by: WarPlayer
+  position: Point
+  fighting: boolean
+}
+
+/**
+ * Ce que d'autres joueurs font à un adversaire que l'on combat aussi, chacun dans sa partie : ce qu'ils lui ont pris, en
+ * tout (points de vie par sorte de monstre), et le monde qu'ils ont en ce moment autour de lui.
+ */
+export interface Comrades {
+  dealt: Monsters
+  armies: number
+  presence: number
+  players: WarPlayer[]
+}
+
+/** Ce qui change des monstres communs, pour une partie : voir commonMonsters.ts. */
+export interface MonsterChanges {
+  /** Les bandes et les camps nouveaux, ou qui ont changé. */
+  bands: Band[]
+  camps: Camp[]
+  /** Ceux qui ne sont plus là, par leur numéro (celui d'un camp : campNumber). */
+  gone: number[]
+  /** Les grands campements dont la porte ou les pièges ont changé, ou qui se sont repeuplés. */
+  encampments: Partial<Record<EncampmentId, EncampmentState>>
+  /** Les coups que d'autres joueurs portent à ses adversaires, par leur nom dans la mêlée ; `over` : il est tombé. */
+  blows: (Comrades & { ref: string; over: boolean })[]
+  /** Les bandes que fait vivre cette partie (elles la combattent, la poursuivent) : elle les connaît mieux que personne. */
+  own?: number[]
+}
+
+/** Ce que le serveur a prévu de dire des monstres communs à une partie, à cette heure. */
+export type MonsterNews = MonsterChanges & { at: number }
 
 /**
  * Un grand campement peuplé : quand il se repeuplera, sa porte, et les pièges déjà déclenchés (leur
@@ -502,6 +540,8 @@ export interface Camp {
   position: Point
   /** Combien de fois plus de défenseurs que sa sorte il compte : la croissance de la cité quand il s'est installé (campGrowth). */
   growth: number
+  /** En ligne, un autre joueur s'y bat en ce moment (absent : non). */
+  taken?: { by: WarPlayer }
 }
 
 /** Un gisement de ressources : champs, scierie, carrière, mine d'or ou source de mana. */
@@ -803,6 +843,9 @@ export interface FoeFighter extends FighterBase {
   stunned?: number
   /** Combien de fois plus de monstres que sa sorte et son niveau (Band.growth) : l'expérience qu'ils donnent en tient compte. */
   growth: number
+  /** En ligne : ce que tes combattants lui ont pris en tout (points de vie par sorte), et ce que lui font d'autres joueurs. */
+  dealt?: Monsters
+  comrades?: Comrades
 }
 
 /** Une bataille en cours : une mêlée, avec une manche toutes les BATTLE_ROUND_SECONDS, jusqu'à ce qu'un camp tombe. */
@@ -1010,6 +1053,15 @@ export interface GameState {
   nodeNews: NodeNews[]
   /** Ce que cette partie a tiré de chaque gisement commun, en tout : le serveur le retire du gisement. */
   harvested: Record<number, number>
+  /**
+   * De même pour les monstres (voir commonMonsters.ts) : depuis quand ils sont communs à tous les joueurs (null sans
+   * compte), si ce passage est fait, et ce que le serveur a prévu d'en dire, dans l'ordre des heures.
+   */
+  commonMonstersAt: number | null
+  commonMonsters: boolean
+  monsterNews: MonsterNews[]
+  /** Les monstres communs que cette partie a vaincus depuis la dernière visite (leurs numéros) : le serveur les retire à tous. */
+  felled: number[]
   /** Les camps de monstres sur la carte des alentours. */
   camps: Camp[]
   /** Quand le prochain camp s'installera, ou null si la carte en a assez. */

@@ -556,7 +556,11 @@ function holdFighter(state: GameState, ref: string, at: number): GameState {
   }
   if (kind === 'band') {
     const band = getBand(state, Number(id))
-    return band ? updateBand(state, { ...band, phase: bandPhase(band, at), since: null }) : state
+    if (!band) return state
+    // Occupée par un autre joueur, loin de sa ronde peut-être : elle se bat là où elle est, et la regagnera ensuite.
+    const { taken, ...own } = band
+    if (taken) return updateBand(state, { ...own, since: null, chase: { army: null, position: taken.position } })
+    return updateBand(state, { ...band, phase: bandPhase(band, at), since: null })
   }
   return state
 }
@@ -803,7 +807,7 @@ function foeStacks(foe: FoeFighter): { stacks: Stack[]; health: number[] } {
  * Ce combattant fuit-il quand son moral tombe à zéro ? Pas la cité, ni un camp (qui défend son repaire),
  * ni un chef d'un grand campement, ni des monstres qui ne connaissent pas la peur.
  */
-function fearless(state: GameState, fighter: AllyFighter | FoeFighter): boolean {
+export function fearless(state: GameState, fighter: AllyFighter | FoeFighter): boolean {
   if (isAlly(fighter)) return fighter.army === null
   if (fighter.camp !== null || fighter.foe.type === 'place') return true
   const band = fighter.band === null ? undefined : getBand(state, fighter.band)
@@ -817,7 +821,7 @@ function fearless(state: GameState, fighter: AllyFighter | FoeFighter): boolean 
  * l'entament, l'encerclement aussi ; une manche sans pertes lui en rend un peu. Sans peur, il reste au
  * plein. `steadiness` : la part de ces pertes de moral qu'il ne subit pas (l'Esprit de son héros).
  */
-function moraleAfter(morale: number, lostShare: number, surrounded: boolean, brave: boolean, steadiness = 0): number {
+export function moraleAfter(morale: number, lostShare: number, surrounded: boolean, brave: boolean, steadiness = 0): number {
   if (brave) return MORALE_MAX
   const shaken = (Math.max(0, lostShare) * MORALE_LOSS + (surrounded ? MORALE_ENCIRCLED : 0)) * (1 - steadiness)
   let next = morale - shaken
@@ -1048,6 +1052,23 @@ export function flamesOf(dragon: Stack, nature: DragonNatureDef | null): Stack {
   return { ...dragon, attack: dragon.attack * DRAGON_BREATH_POWER * (nature?.breath ?? 1) }
 }
 
+/** Le monde de ton camp autour de cet adversaire : combien d'armées, et combien de soldats debout (un héros compte comme plusieurs). */
+export function pressureOn(state: GameState, battle: Battle, foe: FoeFighter): { armies: number; presence: number } {
+  const around = opponentsOf(battle, foe).flatMap((ally) => {
+    if (!isAlly(ally)) return []
+    const { stacks, health } = allyStacks(state, ally)
+    return [presence(stacks, health)]
+  })
+  return { armies: around.filter((count) => count > 0).length, presence: total(around) }
+}
+
+/** La part de ton camp dans ce qui entoure ce combattant : 1, sauf si d'autres joueurs le frappent aussi, dans leur partie. */
+function ownShare(state: GameState, battle: Battle, fighter: AllyFighter | FoeFighter): number {
+  if (isAlly(fighter) || !fighter.comrades || fighter.comrades.presence <= 0) return 1
+  const { presence: own } = pressureOn(state, battle, fighter)
+  return own / (own + fighter.comrades.presence)
+}
+
 export function playRound(state: GameState, battleId: number, at: number): GameState {
   const battle = getBattle(state, battleId)
   if (!battle) return state
@@ -1078,8 +1099,8 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
     // Tous ceux qui frappent la même cible se partagent ce qu'elle peut perdre dans la manche (MELEE_ROUND_LOSS).
     const blows = [...new Set(aimed.map((blow) => blow.to))].flatMap((to) => {
       const group = aimed.filter((blow) => blow.to === to)
-      const start = fighterOf(battle, to)?.start ?? 0
-      const room = start * MELEE_ROUND_LOSS - total(hits.get(to) ?? [])
+      const target = fighterOf(battle, to)
+      const room = (target?.start ?? 0) * MELEE_ROUND_LOSS * (target ? ownShare(state, battle, target) : 1) - total(hits.get(to) ?? [])
       const results = shareRoom(
         group.map((blow) => blow.result),
         room,
@@ -1173,8 +1194,11 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
       const opponents = opponentsOf(battle, fighter)
       const weights = opponents.map((opponent) => presenceOf(opponent.ref))
       if (total(weights) <= 0) continue
+      // Les armées d'autres joueurs qui le frappent aussi prennent leur part de ses coups (dans leur partie).
+      const comrades = isAlly(fighter) ? undefined : fighter.comrades
+      const all = comrades ? [...weights, ...Array<number>(comrades.armies).fill(comrades.presence / comrades.armies)] : weights
       const from = groups.get(fighter.ref)!
-      const shareOf = sharesOf(from.stacks, current.get(fighter.ref)!, weights, width)
+      const shareOf = sharesOf(from.stacks, current.get(fighter.ref)!, all, width)
       // Le dragon qui crache son cône ne mord pas : c'est le dernier groupe de son camp.
       const bite = breathing.has(fighter.ref) ? from.stacks.length - 1 : -1
       opponents.forEach((opponent, k) => {
@@ -1260,7 +1284,8 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
       const each = getMonster(id).health
       const living = Math.ceil(after[i] / each - 1e-9)
       const full = (spent.enemies[id] ?? 0) * each
-      const gained = Math.min(full - after[i], rate * living * each)
+      // (Combattus par plusieurs joueurs, ils se régénèrent un peu dans la partie de chacun.)
+      const gained = Math.min(full - after[i], (rate * living * each) / (1 + (spent.comrades?.players.length ?? 0)))
       if (gained > 0) {
         after[i] += gained
         regen += gained
@@ -1272,8 +1297,11 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
     ids.forEach((id, i) => (health[id] = after[i]))
     const taken = total(hits.get(spent.ref) ?? [])
     const lostShare = spent.start > 0 ? (total(group.health) - total(after)) / spent.start : 0
+    const dealt: Monsters = { ...spent.dealt }
+    ids.forEach((id, i) => (dealt[id] = (dealt[id] ?? 0) + group.health[i] - after[i]))
     const updated: FoeFighter = {
       ...spent,
+      ...(state.commonMonsters ? { dealt } : {}),
       mana,
       health,
       taken,
@@ -1392,7 +1420,7 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
  * armée à bout de moral se retire. Au-delà de MAX_BATTLE_ROUNDS, chacun repart sans vainqueur. Sinon,
  * ceux dont la cible est partie en choisissent une autre.
  */
-function settleRound(state: GameState, battleId: number, at: number): GameState {
+export function settleRound(state: GameState, battleId: number, at: number): GameState {
   const battle = getBattle(state, battleId)
   if (!battle) return state
   const fallen = battle.foes.filter((foe) => foe.routed || sumOf(foeSurvivors(foe)) === 0)
@@ -1440,21 +1468,26 @@ function foeFalls(state: GameState, battleId: number, ref: string, at: number): 
   if (!battle || !foe) return state
   const loot = foeLoot(foe.foe)
   const weights = battle.allies.map((ally) => foe.damageBy[ally.ref] ?? 0)
+  // Vaincu avec d'autres joueurs, il laisse à chacun sa part, d'après leurs coups : la leur n'est à aucun des tiens.
+  const others = sumOf(foe.comrades?.dealt ?? {})
+  const own = total(weights)
+  const part = others > 0 ? own / (own + others) : 1
   const shares = battle.allies.map(() => ({}) as Partial<Resources>)
   for (const id of RESOURCE_IDS) {
-    apportion(loot[id] ?? 0, weights.some((w) => w > 0) ? weights : weights.map((_, i) => (i === 0 ? 1 : 0))).forEach((amount, i) => {
-      if (amount > 0) shares[i][id] = amount
+    const sharing = others > 0 || own > 0 ? [...weights, others] : weights.map((_, i) => (i === 0 ? 1 : 0))
+    apportion(loot[id] ?? 0, sharing).forEach((amount, i) => {
+      if (amount > 0 && i < shares.length) shares[i][id] = amount
     })
   }
   // Un objet, peut-être : il revient à celui des tiens qui l'a le plus frappé.
-  const drop = itemDrop(state, battleId, foe)
+  const drop = itemDrop(state, battleId, foe, part)
   const finder = battle.allies.reduce<AllyFighter | undefined>(
     (best, ally) => (!best || (foe.damageBy[ally.ref] ?? 0) > (foe.damageBy[best.ref] ?? 0) ? ally : best),
     undefined,
   )
   const item: Item | null = drop && finder ? { id: state.nextId, ...drop } : null
   // Une pierre de passage, plus rarement : elle rejoint aussitôt la cité.
-  const stones = state.travelStones + (stoneDrop(state, battleId, foe) ? 1 : 0)
+  const stones = state.travelStones + (stoneDrop(state, battleId, foe, part) ? 1 : 0)
   let next = updateBattle(item ? { ...state, nextId: state.nextId + 1, travelStones: stones } : { ...state, travelStones: stones }, {
     ...battle,
     foes: battle.foes.filter((f) => f.ref !== ref),
@@ -1616,7 +1649,7 @@ function allyReport(
  * `fled` : les armées qui viennent de fuir. Une bande qui peut courir se lance derrière celle qu'elle frappait (ou la
  * première), après s'être regroupée (REGROUP_SECONDS).
  */
-function closeBattle(state: GameState, battleId: number, at: number, fled: number[] = []): GameState {
+export function closeBattle(state: GameState, battleId: number, at: number, fled: number[] = []): GameState {
   const battle = getBattle(state, battleId)
   if (!battle) return state
   let next = removeBattle(state, battleId)
@@ -1642,7 +1675,7 @@ function closeBattle(state: GameState, battleId: number, at: number, fled: numbe
  * Ceux dont la cible est partie (tombée, en retraite) en choisissent une autre : d'abord un de leurs
  * assaillants, sinon l'adversaire le plus proche autour duquel il reste une place. Faute de place, ils attendent.
  */
-function retarget(state: GameState, battleId: number, at: number): GameState {
+export function retarget(state: GameState, battleId: number, at: number): GameState {
   let battle = getBattle(state, battleId)
   if (!battle) return state
   for (const { ref } of [...battle.allies, ...battle.foes]) {

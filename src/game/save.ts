@@ -419,6 +419,11 @@ export function restoreState(saved: unknown): GameState | null {
       commonNodes: state.commonNodes ?? false,
       nodeNews: (state.nodeNews ?? []).filter(isNodeNews),
       harvested: state.harvested ?? {},
+      // De même avant les monstres communs.
+      commonMonstersAt: state.commonMonstersAt ?? null,
+      commonMonsters: state.commonMonsters ?? false,
+      monsterNews: (state.monsterNews ?? []).filter(isMonsterNews),
+      felled: state.felled ?? [],
       nextNodeAt: state.nextNodeAt === undefined ? state.updatedAt : state.nextNodeAt,
       // Avant les camps qui apparaissent au hasard, ils avaient leur place sur la carte : les nouveaux
       // s'installent dès la reprise, un à un. Un camp d'une sorte qui n'existe plus a disparu.
@@ -479,7 +484,9 @@ function isSound(state: GameState): boolean {
     finite(state.travelStones) &&
     state.travelStones >= 0 &&
     isPoint(state.city) &&
-    [state.commonNodesAt, state.nextBandAt, state.nextNodeAt, state.nextCampAt, state.nextRaidAt].every(finiteOrNull) &&
+    [state.commonNodesAt, state.commonMonstersAt, state.nextBandAt, state.nextNodeAt, state.nextCampAt, state.nextRaidAt].every(
+      finiteOrNull,
+    ) &&
     finite(state.assaultAt) &&
     state.guildChanges.every((change) => finite(change.at)) &&
     state.challenges.every((c) => isObject(c) && typeof c.id === 'string' && finite(c.points) && finite(c.tiers)) &&
@@ -545,22 +552,7 @@ function isSound(state: GameState): boolean {
             (foe.foe.type !== 'place' || (isPlaceId(foe.foe.place) && finite(foe.foe.growth) && foe.foe.growth > 0)),
         ),
     ) &&
-    state.bands.every(
-      (band) =>
-        finite(band.id) &&
-        finite(band.level) &&
-        isPoint(band.home) &&
-        finite(band.phase) &&
-        finiteOrNull(band.since) &&
-        (band.chase === null ||
-          (isObject(band.chase) && isPoint(band.chase.position) && finiteOrNull(band.chase.army) && finiteIfAny(band.chase.help))) &&
-        finiteOrNull(band.regroupUntil) &&
-        (band.goal === null || isPoint(band.goal)) &&
-        isPool(band.mana) &&
-        finite(band.growth) &&
-        band.growth > 0 &&
-        (band.invasion === null || (isObject(band.invasion) && finite(band.invasion.endsAt))),
-    ) &&
+    state.bands.every(isBand) &&
     state.nodes.every((node) => isObject(node) && finite(node.id) && isPoint(node.position) && finite(node.remaining)) &&
     state.camps.every(
       (camp) => isObject(camp) && typeof camp.id === 'string' && isPoint(camp.position) && finite(camp.growth) && camp.growth > 0,
@@ -577,6 +569,39 @@ function isWarPlayer(value: unknown): boolean {
 /** Une nouvelle d'un gisement commun. */
 function isNodeNews(value: unknown): boolean {
   return isObject(value) && [value.at, value.node, value.remaining].every(finite) && (value.takenBy === null || isWarPlayer(value.takenBy))
+}
+
+/** Une bande dont les nombres, les heures et les endroits ont du sens. */
+function isBand(band: Band): boolean {
+  return (
+    finite(band.id) &&
+    finite(band.level) &&
+    isPoint(band.home) &&
+    finite(band.phase) &&
+    finiteOrNull(band.since) &&
+    (band.chase === null ||
+      (isObject(band.chase) && isPoint(band.chase.position) && finiteOrNull(band.chase.army) && finiteIfAny(band.chase.help))) &&
+    finiteOrNull(band.regroupUntil) &&
+    (band.goal === null || isPoint(band.goal)) &&
+    isPool(band.mana) &&
+    finite(band.growth) &&
+    band.growth > 0 &&
+    (band.invasion === null || (isObject(band.invasion) && finite(band.invasion.endsAt))) &&
+    (band.taken === undefined || (isObject(band.taken) && isPoint(band.taken.position) && isWarPlayer(band.taken.by)))
+  )
+}
+
+/** Une nouvelle des monstres communs. */
+function isMonsterNews(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    finite(value.at) &&
+    [value.bands, value.camps, value.gone, value.blows].every(Array.isArray) &&
+    isObject(value.encampments) &&
+    (value.bands as unknown[]).every((band) => isObject(band) && isBand(band as unknown as Band)) &&
+    (value.camps as unknown[]).every((camp) => isObject(camp) && isPoint(camp.position) && isCampKind(camp.kind)) &&
+    (value.blows as unknown[]).every((blow) => isObject(blow) && isCounts(blow.dealt) && finite(blow.armies) && finite(blow.presence))
+  )
 }
 
 /** Le gisement qu'un autre joueur a pris avant une armée. */

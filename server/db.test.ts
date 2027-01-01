@@ -8,7 +8,7 @@ import { expect, it } from 'vitest'
 import { newGame } from '../src/game/rules.ts'
 import { openStore } from './db.ts'
 
-it('chaque partie passe aux gisements communs à l’heure de la mise à jour, après une copie de la base', () => {
+it('chaque partie passe aux gisements et aux monstres communs à l’heure de la mise à jour, après une copie de la base', () => {
   const folder = mkdtempSync(join(tmpdir(), 'royaume-'))
   try {
     const file = join(folder, 'royaume.db')
@@ -17,11 +17,13 @@ it('chaque partie passe aux gisements communs à l’heure de la mise à jour, a
     const { id } = store.createAccount('Arthur', 'arthur', 'x', now)!
     store.saveGame(id, newGame('humans', now), now)
     store.close()
-    expect(existsSync(`${file}.avant-v12`)).toBe(false)
+    expect(existsSync(`${file}.avant-v13`)).toBe(false)
 
-    // La base telle qu'elle était avant les gisements communs.
+    // La base telle qu'elle était avant les gisements et les monstres communs.
     const old = new DatabaseSync(file)
-    old.exec('DROP TABLE common_nodes; DROP TABLE common_harvests; PRAGMA user_version = 11;')
+    old.exec(
+      'DROP TABLE common_nodes; DROP TABLE common_harvests; DROP TABLE common_monsters; DROP TABLE common_gates; PRAGMA user_version = 11;',
+    )
     old.close()
 
     const updated = openStore(file)
@@ -30,8 +32,11 @@ it('chaque partie passe aux gisements communs à l’heure de la mise à jour, a
     expect(game).toMatchObject({ commonNodes: false, nodes: expect.any(Array) })
     expect(game.nodes.length).toBeGreaterThan(0)
     expect(Math.abs(game.commonNodesAt! - now)).toBeLessThan(60_000)
+    // De même pour les monstres communs.
+    expect(game).toMatchObject({ commonMonsters: false })
+    expect(Math.abs(game.commonMonstersAt! - now)).toBeLessThan(60_000)
 
-    const copy = new DatabaseSync(`${file}.avant-v12`, { readOnly: true })
+    const copy = new DatabaseSync(`${file}.avant-v13`, { readOnly: true })
     expect(copy.prepare('PRAGMA user_version').get()).toMatchObject({ user_version: 11 })
     expect(copy.prepare('SELECT count(*) AS games FROM games').get()).toMatchObject({ games: 1 })
     copy.close()
