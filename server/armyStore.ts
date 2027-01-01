@@ -1,6 +1,7 @@
 // Les armées dehors, dans la base du serveur : la trace de chacune (son chemin et ses heures, voir sightings.ts), pour
 // que les autres joueurs les voient passer sans que le serveur ait à relire ni à faire avancer toutes les parties. Ces
-// lignes se déduisent des parties : elles sont refaites à chaque enregistrement (saveGame, dans db.ts).
+// lignes se déduisent des parties : elles sont refaites à chaque enregistrement (saveGame, dans db.ts), puis tenues à
+// jour par le cœur du serveur (heart.ts), même quand leur joueur est absent.
 
 import type { DatabaseSync } from 'node:sqlite'
 import type { Point } from '../src/game/config.ts'
@@ -31,6 +32,7 @@ export interface TracedArmy {
 
 export function armyStore(db: DatabaseSync) {
   const sql = {
+    accounts: db.prepare('SELECT DISTINCT account_id FROM army_traces'),
     clear: db.prepare('DELETE FROM army_traces WHERE account_id = ?'),
     add: db.prepare('INSERT INTO army_traces (account_id, army, min_x, max_x, min_y, max_y, until, trace) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
     near: db.prepare(
@@ -45,6 +47,8 @@ export function armyStore(db: DatabaseSync) {
     ),
   }
   return {
+    /** Les joueurs qui ont une armée dehors. */
+    accounts: (): number[] => sql.accounts.all().map((row) => Number(row.account_id)),
     /** Les armées dehors de ce joueur : elles remplacent celles d'avant. */
     replace(accountId: number, traces: ArmyTrace[]) {
       sql.clear.run(accountId)

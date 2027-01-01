@@ -15,6 +15,7 @@ import { guildNameKey, type GuildResearch } from '../src/game/guilds.ts'
 import type { HelpWork } from '../src/game/rules.ts'
 import type { GuildStructure } from '../src/game/territory.ts'
 import type { GuildMessage, NamedStructure } from '../src/game/views.ts'
+import type { Changes } from './changes.ts'
 
 export const GUILD_TABLES = `
   CREATE TABLE guilds (
@@ -202,7 +203,7 @@ function likePattern(text: string): string {
 const MEMBER_COLUMNS = `guild_members.*, accounts.name,
   (SELECT MAX(used_at) FROM sessions WHERE sessions.account_id = guild_members.account_id) AS seen_at`
 
-export function guildStore(db: DatabaseSync) {
+export function guildStore(db: DatabaseSync, changes: Changes) {
   const sql = {
     createGuild: db.prepare(
       `INSERT INTO guilds (name, name_key, tag, emblem, description, open, treasury, techs, research, created_at)
@@ -375,10 +376,12 @@ export function guildStore(db: DatabaseSync) {
 
     addRequest(accountId: number, guildId: number, now: number) {
       sql.addRequest.run(accountId, guildId, now)
+      changes.touchGuild(guildId)
     },
 
     deleteRequest(accountId: number, guildId: number) {
       sql.deleteRequest.run(accountId, guildId)
+      changes.touchGuild(guildId)
     },
 
     deleteRequestsOf(accountId: number) {
@@ -402,6 +405,7 @@ export function guildStore(db: DatabaseSync) {
     addMessage(guildId: number, author: string | null, text: string, at: number): GuildMessage {
       const row = sql.addMessage.get(guildId, author, text, at)
       sql.trimMessages.run(guildId, guildId, GUILD_MESSAGES_KEPT)
+      changes.touchGuild(guildId)
       return { id: Number(row?.id), author, text, at }
     },
 

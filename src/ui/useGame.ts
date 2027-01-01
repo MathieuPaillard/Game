@@ -20,13 +20,16 @@ import {
 import { advance, newGame, type GameState, type Target } from '../game/rules'
 import {
   guildServer,
+  openLive,
   ONLINE_AVAILABLE,
   server,
   ServerError,
   serverNow,
   type ForeignArmy,
+  type GameReply,
   type GuildPage,
   type HolyView,
+  type LiveMessage,
   type PostMarch,
   type MapStructure,
   type Neighbour,
@@ -34,6 +37,7 @@ import {
 } from './api'
 import { makeAwayReport, type AwayReport } from './away'
 import type { GuildApi } from './guild'
+import { createLive } from './live'
 import { loadLocalGame, loadSession, saveLocalGame, saveSession, setAsideLocalGame } from './storage'
 
 /** Ce que montre l'écran : la connexion au compte, l'attente du serveur, ou le jeu. */
@@ -43,7 +47,7 @@ export type Screen = 'account' | 'connecting' | 'game'
 const SYNC_INTERVAL_MS = 60 * 1000
 /** … et réessaie plus souvent quand le serveur ne répond plus. */
 const RETRY_INTERVAL_MS = 10 * 1000
-/** La page de la guilde est relue toutes les 30 secondes (plus souvent quand elle est ouverte). */
+/** La page de la guilde est relue toutes les 30 secondes (plus souvent quand elle est ouverte), sauf en direct. */
 const GUILD_INTERVAL_MS = 30 * 1000
 /** Les cités voisines, toutes les minutes : elles changent peu (une nouvelle venue, un Château qui grandit). */
 const WORLD_INTERVAL_MS = 60 * 1000
@@ -106,6 +110,7 @@ export function useGame() {
     now.value = clock()
     if (state.value && !elsewhere.value) show(advance(state.value, now.value))
     if (session && state.value) syncAfterWars(state.value)
+    followLive()
   }
 
   // Une bataille entre joueurs se joue sur le serveur, à l'arrivée de l'armée : une seconde après, on lui demande
@@ -189,21 +194,29 @@ export function useGame() {
     }
   }
 
+  /** Le numéro de la partie montrée, et le dernier annoncé par la connexion en direct (voir LiveMessage). */
+  let knownGame = 0
+  let announcedGame = 0
+
   /** Reçoit la partie du serveur, et la fait avancer jusqu'à maintenant. */
-  function receive(game: GameState | null) {
+  function receive({ game, revision = 0 }: { game: GameState | null; revision?: number }) {
+    knownGame = revision
     now.value = serverNow()
     state.value = game && advance(game, now.value)
   }
 
-  /** Recharge la partie depuis le serveur. Au retour du joueur, résume ce qui s'est passé depuis sa dernière visite. */
-  function sync(welcome = false) {
+  /**
+   * Recharge la partie depuis le serveur. Au retour du joueur, résume ce qui s'est passé depuis sa dernière visite.
+   * `needed` : est-ce toujours utile, quand son tour vient dans la file ?
+   */
+  function sync(welcome = false, needed = () => true) {
     return enqueue(async () => {
-      if (!session) return
+      if (!session || !needed()) return
       const response = await server.game(session.token)
       lastSync = Date.now()
       player.value = response.player.name
       if (lastInLine()) {
-        receive(response.game)
+        receive(response)
         if (welcome && response.game && state.value) awayReport.value = makeAwayReport(response.game, state.value)
       }
       screen.value = 'game'
@@ -245,8 +258,8 @@ export function useGame() {
       if (!session) return
       const response = await request(session.token)
       answer.value = response
-      const game = (response as { game?: GameState } | undefined)?.game
-      if (game && lastInLine()) receive(game)
+      const { game, revision } = (response ?? {}) as Partial<GameReply>
+      if (game && lastInLine()) receive({ game, revision })
     })
     await refreshGuild()
     // Un fort bâti ou démoli, une cité téléportée : la carte change aussi.
@@ -277,7 +290,7 @@ export function useGame() {
 
   async function refreshWorld() {
     worldReadAt = Date.now()
-    void refreshArmies()
+    if (!live.connected()) void refreshArmies()
     const answer = await readServer((token) => server.world(token))
     if (!answer || !session) return
     neighbours.value = answer.cities
@@ -286,11 +299,43 @@ export function useGame() {
     marches.value = answer.marches ?? []
   }
 
+  // --- En direct (en ligne) ---
+
+  // Une connexion reste ouverte avec le serveur, qui annonce ce qui change dans la seconde : une attaque qui part vers la
+  // cité, une aide de la guilde, un ordre donné sur un autre appareil ; et les armées des autres joueurs. Tant qu'elle
+  // tient, ces armées ne sont plus redemandées. La partie, la guilde et la carte le sont toujours, chaque minute, par
+  // sûreté : si la connexion tombe, le jeu continue comme avant, un peu moins vite.
+  const live = createLive({
+    open: (signal) => openLive(session!.token, signal),
+    onMessage: onLive,
+  })
+  let knownGuild: string | null | undefined
+
+  function onLive(message: LiveMessage) {
+    if (!session) return
+    if (message.armies) foreignArmies.value = message.armies
+    if (message.guild !== knownGuild) {
+      knownGuild = message.guild
+      void refreshGuild()
+      void refreshWorld()
+    }
+    announcedGame = message.game
+    // Ses propres ordres changent aussi la partie : à son tour dans la file, leur réponse a pu apporter ce numéro.
+    const news = () => announcedGame > knownGame
+    if (news() && state.value) void sync(false, news)
+  }
+
+  /** La connexion suit l'écran : ouverte quand le joueur regarde sa partie, fermée quand il part ou cache l'onglet. */
+  function followLive() {
+    if (session && screen.value === 'game' && document.visibilityState === 'visible') live.start()
+    else live.stop()
+  }
+
   /**
    * Une armée (ou un éclaireur) part vers un endroit que seul le serveur connaît (une autre cité, un poste) : la partie
    * change à sa réponse.
    */
-  async function sendArmy(request: (token: string) => Promise<{ game: GameState }>) {
+  async function sendArmy(request: (token: string) => Promise<GameReply>) {
     if (!session || !state.value) return
     if (offline.value) {
       notice.value = 'Le serveur ne répond pas : rien n’est parti. Réessaie quand la connexion sera revenue.'
@@ -299,7 +344,7 @@ export function useGame() {
     await enqueue(async () => {
       if (!session) return
       const response = await request(session.token)
-      if (lastInLine()) receive(response.game)
+      if (lastInLine()) receive(response)
     })
     // Une garnison, une marche sur un poste : la carte le montre aussitôt.
     void refreshWorld()
@@ -324,7 +369,7 @@ export function useGame() {
       if (!session) return
       const response = await server.act(session.token, action)
       if (!response.ok) notice.value = `Le serveur a refusé cet ordre : ${response.reason}.`
-      if (lastInLine()) receive(response.game)
+      if (lastInLine()) receive(response)
     })
   }
 
@@ -359,6 +404,9 @@ export function useGame() {
     player.value = null
     state.value = null
     awayReport.value = null
+    live.stop()
+    knownGuild = undefined
+    knownGame = 0
     guildPage.value = null
     neighbours.value = []
     structures.value = []
@@ -384,7 +432,7 @@ export function useGame() {
     tick()
     if (document.visibilityState !== 'visible' || !session || screen.value !== 'game') return
     void sync()
-    void refreshArmies()
+    if (!live.connected()) void refreshArmies()
   }
 
   let timers: number[] = []
@@ -397,12 +445,12 @@ export function useGame() {
       }, RETRY_INTERVAL_MS),
       window.setInterval(() => {
         if (!session || screen.value !== 'game' || offline.value || document.visibilityState !== 'visible') return
-        if (Date.now() - guildReadAt >= GUILD_INTERVAL_MS) void refreshGuild()
+        if (Date.now() - guildReadAt >= (live.connected() ? WORLD_INTERVAL_MS : GUILD_INTERVAL_MS)) void refreshGuild()
         if (state.value && Date.now() - worldReadAt >= WORLD_INTERVAL_MS) void refreshWorld()
       }, RETRY_INTERVAL_MS),
       window.setInterval(() => {
         if (!session || screen.value !== 'game' || offline.value || document.visibilityState !== 'visible') return
-        if (state.value) void refreshArmies()
+        if (state.value && !live.connected()) void refreshArmies()
       }, SIGHT_REFRESH_SECONDS * 1000),
     ]
     document.addEventListener('visibilitychange', onVisibilityChange)
@@ -413,6 +461,7 @@ export function useGame() {
   })
   onUnmounted(() => {
     timers.forEach((timer) => window.clearInterval(timer))
+    live.stop()
     document.removeEventListener('visibilitychange', onVisibilityChange)
     tabs?.close()
   })
@@ -457,7 +506,7 @@ export function useGame() {
       busy.value = true
       await enqueue(async () => {
         if (!session) return
-        receive((await server.start(session.token, race)).game)
+        receive(await server.start(session.token, race))
       })
       // Refusé (une partie existe déjà, peut-être commencée sur un autre appareil) : on la charge.
       if (!state.value && session) await sync()

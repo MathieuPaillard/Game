@@ -13,6 +13,7 @@
 //                                  et les tours des guildes (et leurs garnisons) ; les lieux saints tenus ou disputés ; les
 //                                  armées en marche sur les postes de sa guilde → { cities, structures, holy, marches, now }
 //   GET    /api/world/armies       les armées des autres joueurs qu'on y voit passer → { armies, now }
+//   GET    /api/live               une connexion qui reste ouverte (SSE) : ce qui change, au moment où cela change (voir heart.ts)
 //   POST   /api/war                attaquer la cité d'un autre joueur, ou le poste d'une autre guilde
 //                                  { target | post, troops, hero?, dragon? } ou { target | post, army } → { game, now } (voir wars.ts)
 //   POST   /api/garrison           tenir garnison à un poste de sa guilde  { post, troops, hero?, dragon? } ou { post, army }
@@ -20,13 +21,15 @@
 //   POST   /api/spy                envoyer un éclaireur espionner la cité d'un autre joueur, ou le poste d'une autre guilde
 //                                  { target } ou { post } → { game, now } (voir spies.ts)
 // Les guildes et leur territoire ont leurs adresses dans guilds.ts. Toutes, sauf les deux premières, demandent le jeton de session dans l'en-tête
-// « Authorization: Bearer <jeton> ». `now` est l'heure du serveur : c'est elle qui fait foi.
+// « Authorization: Bearer <jeton> ». `now` est l'heure du serveur : c'est elle qui fait foi. Leurs réponses portent le numéro
+// de la partie du joueur dans l'en-tête « X-Game-Revision » (voir changes.ts).
 
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { createMiddleware } from 'hono/factory'
 import { secureHeaders } from 'hono/secure-headers'
+import { streamSSE } from 'hono/streaming'
 import { parseAction, performAction } from '../src/game/actions.ts'
 import { NEIGHBOURS_MAX, NEIGHBOURS_RADIUS, RACES } from '../src/game/config.ts'
 import { freeStart, soloStart } from '../src/game/geography.ts'
@@ -52,6 +55,7 @@ import {
 } from './auth.ts'
 import type { Account, Store } from './db.ts'
 import { guildRoutes, withGuild } from './guilds.ts'
+import { createHeart } from './heart.ts'
 import { DamagedGame, NO_GAME, readJson, textField, type Env } from './http.ts'
 import { TooBusy, rateLimit, visitorKey, workQueue } from './limits.ts'
 import { spies, spyRoutes } from './spies.ts'
@@ -246,6 +250,7 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
     c.set('account', account)
     c.set('tokenHash', tokenHash)
     await next()
+    c.header('X-Game-Revision', String(store.changes.game(account.id)))
   })
 
   app.delete('/api/sessions/current', signedIn, (c) => {
@@ -283,7 +288,9 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
       // saints vaincus depuis comptent pour sa guilde.
       if (game) {
         const current = advance(game, now)
-        store.saveGame(account.id, current, now)
+        // (Une cité qui a dû changer de place, elle, est une nouvelle pour les autres écrans du joueur.)
+        const place = store.placeOf(account.id)
+        store.saveGame(account.id, current, now, place?.x === current.city.x && place.y === current.city.y)
         holy.credit(account.id, current, now)
         // Une cité qui a dû changer de place a fait rentrer ses armées : leurs attaques sont oubliées, leurs garnisons quittées.
         attacks.reconcile(account.id, current, now)
@@ -430,6 +437,37 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
     return c.json({ armies: game ? armiesInSight(store, account.id, game, now) : [], now } satisfies ArmiesView)
   })
 
+  // --- En direct ---
+
+  const heart = createHeart({ store, clock, tick })
+
+  /** La connexion reste ouverte tant que le joueur est là : le cœur du serveur y écrit ce qui change. */
+  app.get('/api/live', signedIn, (c) => {
+    const account = c.get('account').id
+    const tokenHash = c.get('tokenHash')
+    // Un serveur placé devant (nginx…) ne doit pas garder les messages pour les envoyer par paquets.
+    c.header('X-Accel-Buffering', 'no')
+    return streamSSE(c, async (stream) => {
+      await new Promise<void>((close) => {
+        const leave = heart.watch({
+          account,
+          signedIn: () => store.findSession(tokenHash, clock() - SESSION_IDLE_MS) !== null,
+          send: (message) => stream.writeSSE({ data: JSON.stringify(message) }),
+          close,
+        })
+        stream.onAbort(leave)
+      })
+    })
+  })
+
+  // Une demande à la guilde, une garnison, une attaque : ses membres connectés relisent leur page et la carte.
+  const tellGuild = createMiddleware<Env>(async (c, next) => {
+    await next()
+    const member = c.req.method !== 'GET' && c.res.ok && c.get('account') && store.guilds.memberOf(c.get('account').id)
+    if (member) store.changes.touchGuild(member.guildId)
+  })
+  for (const path of ['/api/guild', '/api/guild/*', '/api/garrison', '/api/war']) app.use(path, tellGuild)
+
   guildRoutes(app, { store, clock: tick, signedIn, garrisons: posts })
   warRoutes(app, { store, wars: attacks, garrisons: posts, tick, signedIn, loadGame })
   spyRoutes(app, { store, garrisons: posts, wars: attacks, tick, signedIn, loadGame })
@@ -459,5 +497,5 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
     return c.json({ error: 'Le serveur a rencontré un problème.' }, 500)
   })
 
-  return app
+  return { app, heart }
 }
