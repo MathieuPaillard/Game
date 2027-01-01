@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { MANA_MAX, MANA_PER_ROUND, MANA_REFILL_SECONDS, STAFF_ATTACK, UNITS, type LineId } from '../game/config'
-import { UNIT_PICTURES } from './unitPictures'
+import { unitPicture } from './unitPictures'
 import { checkTraining, getRace, getUnit, lineTraining, maxTrainingBatch, rankNumeral, rankOpen, type GameState } from '../game/rules'
 import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
@@ -70,7 +70,7 @@ const homeMana = computed(() =>
   <li class="troop" :class="{ open }">
     <div class="troop-row">
       <button type="button" class="who" :aria-expanded="open" :aria-controls="`unit-${line}`" @click="open = !open">
-        <img class="who-icon" :src="UNIT_PICTURES[line]" alt="" />
+        <img class="who-icon" :src="unitPicture(trained.id)" alt="" />
         <span class="who-text">
           <span class="who-name">{{ trained.name }}</span>
           <span class="who-count">
@@ -109,19 +109,24 @@ const homeMana = computed(() =>
         <strong>{{ unit.name }}</strong> : Caserne niveau {{ unit.barracksLevel }}, après la grande recherche du rang
         {{ rankNumeral(unit.rank) }}.
       </p>
-      <!-- Le rang regardé : l'essentiel, puis ses caractéristiques -->
-      <p class="summary">
-        <template v-if="unit.heal"
-          >soigne <strong>{{ unit.heal }}</strong> par sort ·
-        </template>
-        attaque <strong>{{ unit.attack }}</strong> · vie <strong>{{ unit.health }}</strong> · forts contre les
-        <strong>{{ getUnit(unit.strongAgainst).name }}</strong> · mangent {{ unit.upkeepPerHour }} <span aria-hidden="true">🌾</span
-        ><span class="sr-only">de nourriture</span>/h
-      </p>
-      <p v-if="unit.race" class="race-unit">
-        Troupe propre aux {{ getRace(unit.race).name }} · se bat comme les {{ getUnit(unit.family).name }}
-      </p>
-      <p class="muted">{{ unit.description }}</p>
+      <!-- Le rang regardé : son image, l'essentiel, puis ses caractéristiques -->
+      <div class="viewed">
+        <img class="portrait" :src="unitPicture(unit.id)" alt="" />
+        <div>
+          <p class="summary">
+            <template v-if="unit.heal"
+              >soigne <strong>{{ unit.heal }}</strong> par sort ·
+            </template>
+            attaque <strong>{{ unit.attack }}</strong> · vie <strong>{{ unit.health }}</strong> · forts contre les
+            <strong>{{ getUnit(unit.strongAgainst).name }}</strong> · mangent {{ unit.upkeepPerHour }} <span aria-hidden="true">🌾</span
+            ><span class="sr-only">de nourriture</span>/h
+          </p>
+          <p v-if="unit.race" class="race-unit">
+            Troupe propre aux {{ getRace(unit.race).name }} · se bat comme les {{ getUnit(unit.family).name }}
+          </p>
+          <p class="muted">{{ unit.description }}</p>
+        </div>
+      </div>
       <p class="muted">
         {{ state.troops[unit.id] }} dans la cité<template v-if="atHome > state.troops[unit.id]"> (tous rangs : {{ atHome }})</template
         ><template v-if="spell && !spell.healer"> · son bâton frappe à {{ Math.round(unit.attack * STAFF_ATTACK * 10) / 10 }}</template
@@ -185,6 +190,22 @@ const homeMana = computed(() =>
   flex: none;
   width: 3rem;
   height: 3rem;
+}
+
+.viewed {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.viewed p {
+  margin: 0 0 0.35rem;
+}
+
+.portrait {
+  flex: none;
+  width: 6rem;
+  height: 6rem;
 }
 
 .who-text {

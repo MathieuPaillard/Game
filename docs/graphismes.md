@@ -11,7 +11,7 @@ La cité, les arbres, les montagnes, les camps de monstres, les bandes ennemies,
 
 Une bande se montre en petit groupe, trois monstres au plus, selon ce qui la compose encore (`src/ui/monsterPictures.ts`, images dans `src/ui/images/bandes/`). Les scènes de combat prennent les mêmes images.
 
-Une armée du joueur est un groupe de neuf soldats autour de sa bannière, toujours le même ; un insigne dit ce qu'elle fait. De près, elle marche dans quatre directions, bannière au vent (`ARMY_FILMS`, dans `MapPicture.ts`), et les loups aussi (`MONSTER_FILMS`). Les troupes ont une image chacune (`src/ui/unitPictures.ts`, 160 pixels, sans ombre), pour la Caserne, la garnison et les combats.
+Une armée du joueur est un groupe de neuf soldats autour de sa bannière, toujours le même ; un insigne dit ce qu'elle fait. De près, elle marche dans quatre directions, bannière au vent (`ARMY_FILMS`, dans `MapPicture.ts`), et les loups aussi (`MONSTER_FILMS`). Les troupes ont une image chacune (`src/ui/unitPictures.ts`, 160 pixels, sans ombre), pour la Caserne, la garnison et les combats ; les guerriers, archers, cavaliers et mages en ont une par rang, les autres gardent celle du rang I en attendant. Au combat, les guerriers portent leur coup à chaque manche (`UNIT_STRIKES`).
 
 Le sol se fait en deux couches :
 

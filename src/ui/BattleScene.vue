@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { MONSTER_PICTURES } from './monsterPictures'
-import { UNIT_PICTURES } from './unitPictures'
+import UnitFigure from './UnitFigure.vue'
+import { unitPicture } from './unitPictures'
 import { computed, ref, watch } from 'vue'
-import { MORALE_MAX, RAGE_MAX, UNIT_IDS, type MonsterId } from '../game/config'
+import { MORALE_MAX, RAGE_MAX, UNIT_IDS, type MonsterId, type UnitId } from '../game/config'
 import {
   allySurvivors,
   fighterOf,
@@ -37,14 +38,15 @@ interface Row {
 }
 
 // Tes groupes : chaque troupe envoyée, et ce qu'il en reste.
-const ours = computed<Row[]>(() => {
+const ours = computed<(Row & { id: UnitId })[]>(() => {
   const survivors = allySurvivors(props.ally).troops
   return UNIT_IDS.filter((id) => props.ally.sent[id] > 0).map((id) => {
     const unit = getUnit(id)
     const full = props.ally.sent[id] * unit.health * props.ally.healthFactor
     return {
+      id,
       key: `ally:${id}`,
-      picture: UNIT_PICTURES[unit.line],
+      picture: unitPicture(id),
       name: unit.name,
       count: survivors[id],
       of: props.ally.sent[id],
@@ -163,7 +165,7 @@ const percent = (ratio: number) => `${Math.max(0, Math.min(1, ratio)) * 100}%`
             </div>
           </li>
           <li v-for="row in ours" :key="row.key" class="unit-row" :class="{ down: row.count === 0 }">
-            <img class="row-icon row-picture" :src="row.picture" alt="" />
+            <UnitFigure :id="row.id" class="row-icon row-picture" :blow="row.count > 0 && target ? battle.round : 0" />
             <div class="row-body">
               <p class="row-head">
                 <span class="row-name">{{ row.name }}</span>
@@ -296,9 +298,9 @@ const percent = (ratio: number) => `${Math.max(0, Math.min(1, ratio)) * 100}%`
 }
 
 .row-picture {
-  width: 2rem;
-  height: 2rem;
-  margin: -0.2rem -0.15rem -0.2rem -0.35rem;
+  width: 3rem;
+  height: 3rem;
+  margin: -0.15rem 0 -0.15rem -0.35rem;
 }
 
 .row-body {
