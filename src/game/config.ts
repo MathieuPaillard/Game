@@ -97,6 +97,7 @@ export type BuildingId =
   | 'hospital'
   | 'guildHall'
   | 'scoutRelay'
+  | 'forge'
 
 export interface BuildingDef {
   id: BuildingId
@@ -275,6 +276,18 @@ export const BUILDINGS: BuildingDef[] = [
     baseDurationSeconds: 5,
     // Son cinquième éclaireur arrive au niveau 21 : au-delà, seule leur vitesse grandirait encore un peu.
     maxLevel: 25,
+  },
+  {
+    id: 'forge',
+    name: 'Forge',
+    icon: '⚒️',
+    description:
+      'Tes forgerons y fabriquent des armes et des armures pour chaque famille de troupes, avec le savoir-faire de ton peuple. Chaque rang de troupes la demande aussi, avec la Caserne.',
+    unlockedAtCastleLevel: 4,
+    baseCost: { food: 60, wood: 100, stone: 140, gold: 30 },
+    baseDurationSeconds: 3,
+    // La dernière pièce se fabrique au niveau 49 (GEAR_LEVEL_STEP) : au-delà, rien ne changerait.
+    maxLevel: 49,
   },
 ]
 
@@ -525,8 +538,8 @@ export interface TechDef {
   circle: number
   /** Niveau d'Académie nécessaire pour commencer cette recherche. */
   unlockedAtAcademyLevel: number
-  /** Une grande recherche demande aussi la Caserne à ce niveau. */
-  barracksLevel?: number
+  /** Une grande recherche demande aussi ces bâtiments, à ce niveau : la Caserne et la Forge (RANK_BUILDINGS). */
+  buildings?: Partial<Record<BuildingId, number>>
   /** Coût du niveau 1 (voir levelScale et COST_POWER pour les suivants). */
   baseCost: Partial<Resources>
   /** Durée du niveau 1, en secondes. Le niveau L dure L ^ DURATION_POWER fois plus. */
@@ -559,10 +572,10 @@ const FIRST_CIRCLE: Omit<TechDef, 'circle'>[] = [
   },
   {
     id: 'forge',
-    name: 'Forge',
-    icon: '⚒️',
-    description: '+5 % d’attaque pour toutes les troupes, par niveau',
-    effect: { kind: 'attack', perLevel: 0.05 },
+    name: 'Maniement des armes',
+    icon: '🗡️',
+    description: '+4 % d’attaque pour toutes les troupes, par niveau',
+    effect: { kind: 'attack', perLevel: 0.04 },
     maxLevel: 5,
     unlockedAtAcademyLevel: 1,
     baseCost: { wood: 200, stone: 150, gold: 80 },
@@ -592,10 +605,10 @@ const FIRST_CIRCLE: Omit<TechDef, 'circle'>[] = [
   },
   {
     id: 'armor',
-    name: 'Armures',
-    icon: '⛓️',
-    description: '+5 % de vie pour toutes les troupes, par niveau',
-    effect: { kind: 'health', perLevel: 0.05 },
+    name: 'Endurance',
+    icon: '💪',
+    description: '+4 % de vie pour toutes les troupes, par niveau',
+    effect: { kind: 'health', perLevel: 0.04 },
     maxLevel: 5,
     unlockedAtAcademyLevel: 2,
     baseCost: { stone: 200, gold: 100 },
@@ -659,8 +672,8 @@ const CIRCLE_POWER: Record<CircleDomain, number[]> = {
   agriculture: [0.12, 0.14, 0.16, 0.18],
   tools: [0.12, 0.14, 0.16, 0.18],
   alchemy: [0.12, 0.14, 0.16, 0.18],
-  forge: [0.06, 0.07, 0.08, 0.09],
-  armor: [0.06, 0.07, 0.08, 0.09],
+  forge: [0.05, 0.06, 0.07, 0.08],
+  armor: [0.05, 0.06, 0.07, 0.08],
   stewardship: [0.12, 0.14, 0.16, 0.18],
   leadership: [0.05, 0.05, 0.05, 0.05],
 }
@@ -704,7 +717,13 @@ function newTech(circle: number, tech: Omit<TechDef, 'circle' | 'unlockedAtAcade
 }
 
 /**
- * La grande recherche d'un rang : elle demande l'Académie et la Caserne au niveau du palier, ouvre
+ * Les bâtiments que demande chaque grande recherche, en plus de l'Académie, au niveau de son palier : la Caserne fait
+ * le nombre, la Forge la qualité, et un nouveau rang a besoin des deux.
+ */
+export const RANK_BUILDINGS: BuildingId[] = ['barracks', 'forge']
+
+/**
+ * La grande recherche d'un rang : elle demande l'Académie, la Caserne et la Forge au niveau du palier, ouvre
  * ce rang pour toutes les troupes, et laisse le Château passer le palier.
  */
 function rankTech(rank: number, name: string): TechDef {
@@ -713,12 +732,12 @@ function rankTech(rank: number, name: string): TechDef {
     id: `rank${rank}` as TechId,
     name,
     icon: '🎖️',
-    description: `Ouvre le rang ${RANK_NUMERALS[rank - 1]} de toutes tes troupes, deux fois plus fortes, à la Caserne niveau ${level}. Sans elle, le Château ne dépasse pas le niveau ${level}`,
+    description: `Ouvre le rang ${RANK_NUMERALS[rank - 1]} de toutes tes troupes, deux fois plus fortes. Demande la Caserne et la Forge au niveau ${level}. Sans elle, le Château ne dépasse pas le niveau ${level}`,
     effect: { kind: 'rank', rank },
     maxLevel: 1,
     circle: rank,
     unlockedAtAcademyLevel: level,
-    barracksLevel: level,
+    buildings: Object.fromEntries(RANK_BUILDINGS.map((id) => [id, level])),
     baseCost: { food: 300, wood: 250, stone: 250, gold: 150, mana: 100 },
     baseDurationSeconds: 10,
   }
@@ -912,6 +931,8 @@ export interface CombatStats {
   dodge: number
   /** Ses coups critiques : la part de ses coups qui frappent CRITICAL_POWER fois plus fort. */
   critical: number
+  /** Ses coups critiques frappent tant de fois plus fort (CRITICAL_POWER sans précision : les armes forgées des Orcs l'augmentent). */
+  criticalPower?: number
   /** Ses coups percent l'armure : cette part de la défense de sa cible ne compte pas. */
   pierce?: number
   /** Il vole : les Guerriers et les Cavaliers ne l'atteignent qu'avec FLYING_PRECISION de leur précision. */
@@ -1193,6 +1214,104 @@ function rankOf(line: LineDef, rank: number): UnitDef {
 export const UNITS: UnitDef[] = LINES.flatMap((line) => Array.from({ length: MAX_RANK }, (_, i) => rankOf(line, i + 1)))
 
 export const UNIT_IDS: UnitId[] = UNITS.map((unit) => unit.id)
+
+// --- La Forge ---
+// Elle fabrique des armes (l'attaque) et des armures (la vie), une pièce à la fois, pour toute une famille de
+// troupes : toutes les troupes de la famille, de tous les rangs, en profitent, où qu'elles soient. Chaque peuple y
+// met aussi son savoir-faire (SPECIALTIES), qui change sa façon de se battre.
+
+/** Une arme, ou une armure. */
+export type GearPiece = 'weapon' | 'armor'
+/** Les niveaux des armes et des armures de chaque famille de troupes. */
+export type Gear = Record<Family, Record<GearPiece, number>>
+
+export const GEAR_PIECES: GearPiece[] = ['weapon', 'armor']
+export const FAMILIES: Family[] = ['warrior', 'archer', 'rider', 'mage']
+
+/** Le nom de chaque pièce, famille par famille. */
+export const GEAR_NAMES: Record<Family, Record<GearPiece, { name: string; icon: string }>> = {
+  warrior: { weapon: { name: 'Lances et épées', icon: '⚔️' }, armor: { name: 'Cuirasses', icon: '🛡️' } },
+  archer: { weapon: { name: 'Arcs et flèches', icon: '🏹' }, armor: { name: 'Gambisons', icon: '🧥' } },
+  rider: { weapon: { name: 'Sabres de charge', icon: '🗡️' }, armor: { name: 'Bardes et hauberts', icon: '🐎' } },
+  mage: { weapon: { name: 'Bâtons gravés', icon: '🪄' }, armor: { name: 'Robes tissées', icon: '👘' } },
+}
+
+/** Ce que chaque niveau ajoute : l'attaque de la famille pour une arme, sa vie pour une armure (0.03 : 3 %). */
+export const GEAR_POWER = 0.03
+/** Chaque niveau d'une pièce demande deux niveaux de Forge de plus (1, 3, 5, 7, 9… : cinq niveaux par palier)… */
+export const GEAR_LEVEL_STEP = 2
+/** … jusqu'au vingt-cinquième, à la Forge niveau 49. */
+export const GEAR_MAX_LEVEL = 25
+/** Le coût d'une pièce de niveau 1 ; il grandit comme celui d'un bâtiment du niveau de Forge qu'elle demande. */
+export const GEAR_COST: Record<GearPiece, Partial<Resources>> = {
+  weapon: { wood: 90, stone: 40, gold: 40 },
+  armor: { food: 50, stone: 90, gold: 40 },
+}
+/** La durée d'une pièce de niveau 1, en secondes ; elle grandit de même (levelDuration). */
+export const GEAR_SECONDS = 3
+
+/**
+ * Le savoir-faire d'un peuple, à la Forge. Il vient avec les premiers niveaux de chaque pièce : sa pleine force au
+ * niveau SPECIALTY_LEVELS, puis il ne change plus (les pièces, elles, continuent de grandir).
+ */
+export type SpecialtyEffect =
+  /** Derrière le premier rang plein, le deuxième frappe aussi, à cette part de sa force ; et le premier frappe plus fort (`edge`). */
+  | { kind: 'reach'; share: number; edge: number }
+  /** Des coups critiques plus fréquents (`chance` de plus), et plus forts (`power` de plus : 0.5 fait ×2 au lieu de ×1,5). */
+  | { kind: 'critical'; chance: number; power: number }
+  /** Des points d'armure en plus. */
+  | { kind: 'defense'; points: number }
+  /** Une arme encore plus forte : l'attaque de la famille, multipliée par 1 + `amount`. */
+  | { kind: 'edge'; amount: number }
+
+export interface SpecialtyDef {
+  name: string
+  icon: string
+  /** Ce qu'il change, pour le joueur. */
+  description: string
+  /** La pièce qui le porte, et les familles qui en profitent. */
+  piece: GearPiece
+  families: Family[]
+  effect: SpecialtyEffect
+}
+
+export const SPECIALTY_LEVELS = 5
+
+export const SPECIALTIES: Record<RaceId, SpecialtyDef> = {
+  humans: {
+    name: 'Le mur de lances',
+    icon: '🔱',
+    description:
+      'Tes guerriers se battent à la lance : ils frappent plus fort, et derrière un premier rang plein, le deuxième rang du pan se bat aussi',
+    piece: 'weapon',
+    families: ['warrior'],
+    effect: { kind: 'reach', share: 0.15, edge: 0.12 },
+  },
+  orcs: {
+    name: 'Lames barbelées',
+    icon: '🩸',
+    description: 'Les coups critiques de toutes tes troupes sont plus fréquents, et bien plus violents',
+    piece: 'weapon',
+    families: FAMILIES,
+    effect: { kind: 'critical', chance: 0.03, power: 0.5 },
+  },
+  dwarves: {
+    name: 'Acier des profondeurs',
+    icon: '⛰️',
+    description: 'Les armures de toutes tes troupes arrêtent mieux les coups physiques (mais pas les sorts)',
+    piece: 'armor',
+    families: FAMILIES,
+    effect: { kind: 'defense', points: 10 },
+  },
+  elves: {
+    name: 'Cordes de lune et cristaux',
+    icon: '🌙',
+    description: 'Les armes de tes archers et de tes mages frappent plus fort que celles des autres peuples',
+    piece: 'weapon',
+    families: ['archer', 'mage'],
+    effect: { kind: 'edge', amount: 0.1 },
+  },
+}
 
 /** Une troupe inflige 2 fois plus de dégâts à la famille qu'elle domine. */
 export const COUNTER_BONUS = 2
@@ -3515,6 +3634,14 @@ export const QUESTS: QuestDef[] = [
     reward: { food: 3000, wood: 3000, stone: 3000, gold: 1200 },
   },
   {
+    id: 'forge',
+    name: 'Le feu de la Forge',
+    action: 'Construis la Forge',
+    description: 'Construis la Forge : elle fabrique des armes et des armures pour tes troupes, et chaque nouveau rang la demande.',
+    goal: { kind: 'building', building: 'forge', level: 1 },
+    reward: { wood: 2000, stone: 2500, gold: 1000 },
+  },
+  {
     id: 'command',
     name: 'Deux armées',
     action: 'Recherche : État-major',
@@ -3635,7 +3762,7 @@ export const QUESTS: QuestDef[] = [
     name: 'Le premier palier',
     action: 'Grande recherche du rang II',
     description:
-      'Termine la grande recherche du rang II, à l’Académie niveau 10, avec la Caserne au niveau 10 : elle ouvre les troupes du rang II, deux fois plus fortes, et le Château 11.',
+      'Termine la grande recherche du rang II, à l’Académie niveau 10, avec la Caserne et la Forge au niveau 10 : elle ouvre les troupes du rang II, deux fois plus fortes, et le Château 11.',
     goal: { kind: 'tech', tech: 'rank2', level: 1 },
     reward: { food: 10000, wood: 10000, stone: 10000, gold: 5000, mana: 3000 },
     // Une pierre de passage, pour rejoindre le territoire d'une guilde.
@@ -3692,7 +3819,8 @@ export const CHALLENGE_THEMES: ChallengeThemeDef[] = [
     id: 'train',
     name: 'La Forge des armées',
     icon: '⚔️',
-    description: 'Entraîne des troupes : 1 point par minute d’entraînement (sans compter ce qui l’accélère).',
+    description:
+      'Entraîne des troupes, ou forge leurs armes et leurs armures : 1 point par minute de travail (sans compter ce qui l’accélère).',
     tiers: [60, 240, 600, 1200, 2400],
   },
   {
@@ -4102,4 +4230,5 @@ export const START_LEVELS: Record<BuildingId, number> = {
   hospital: 0,
   guildHall: 0,
   scoutRelay: 0,
+  forge: 0,
 }

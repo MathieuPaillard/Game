@@ -4,6 +4,8 @@
 import {
   ATTRIBUTE_IDS,
   BUILDINGS,
+  FAMILIES,
+  GEAR_PIECES,
   HEROES,
   PLAN_MAX_STEPS,
   SLOTS,
@@ -15,6 +17,8 @@ import {
   type Army,
   type AttributeId,
   type BuildingId,
+  type Family,
+  type GearPiece,
   type HeroId,
   type SlotId,
   type SpellId,
@@ -34,6 +38,7 @@ import {
   checkSalvage,
   checkUnequip,
   checkClaim,
+  checkCraft,
   checkDismiss,
   checkFinish,
   checkHatch,
@@ -63,6 +68,7 @@ import {
   sendScout,
   setPlan,
   setTrial,
+  startCrafting,
   startMarch,
   startHealing,
   startResearch,
@@ -81,6 +87,8 @@ export type Action =
   /** Remettre tous les bâtiments à leur place de départ. */
   | { type: 'resetPlots' }
   | { type: 'research'; tech: TechId }
+  /** La Forge fabrique le niveau suivant d'une arme ou d'une armure, pour une famille de troupes. */
+  | { type: 'craft'; family: Family; piece: GearPiece }
   | { type: 'train'; unit: UnitId; count: number }
   | { type: 'dismiss'; troops: Army }
   /** Soigner des blessés à l'hôpital. */
@@ -165,6 +173,8 @@ export function checkAction(state: GameState, action: Action): Check {
       return { ok: true }
     case 'research':
       return checkResearch(state, action.tech)
+    case 'craft':
+      return checkCraft(state, action.family, action.piece)
     case 'train':
       return checkTraining(state, action.unit, action.count)
     case 'dismiss':
@@ -222,6 +232,8 @@ function run(state: GameState, action: Action, now: number): GameState {
       return resetPlots(state, now)
     case 'research':
       return startResearch(state, action.tech, now)
+    case 'craft':
+      return startCrafting(state, action.family, action.piece, now)
     case 'train':
       return startTraining(state, action.unit, action.count, now)
     case 'dismiss':
@@ -293,6 +305,10 @@ export function parseAction(input: unknown): Action | null {
       return { type: 'resetPlots' }
     case 'research':
       return isOneOf(input.tech, TECH_IDS) ? { type: 'research', tech: input.tech } : null
+    case 'craft':
+      return isOneOf(input.family, FAMILIES) && isOneOf(input.piece, GEAR_PIECES)
+        ? { type: 'craft', family: input.family, piece: input.piece }
+        : null
     case 'train':
       return isOneOf(input.unit, UNIT_IDS) && isCount(input.count) ? { type: 'train', unit: input.unit, count: input.count } : null
     case 'dismiss': {

@@ -8,8 +8,8 @@ import { restoreState } from './save.ts'
 const T0 = Date.UTC(2026, 0, 1)
 const game = newGame('humans', T0)
 
-/** Un terrain libre dans la disposition de départ, au sud de la Garnison. */
-const FREE = { x: 595, y: 760 }
+/** Un terrain libre dans la disposition de départ, au nord du Château. */
+const FREE = { x: 760, y: 425 }
 
 function arrange(state: GameState, building: BuildingId, at: { x: number; y: number }) {
   return performAction(state, { type: 'arrange', building, ...at }, T0 + 1000)
@@ -38,7 +38,7 @@ describe('le plan de la cité', () => {
 
   it('deux bâtiments peuvent se toucher, jamais se chevaucher', () => {
     const { halfHeight } = footprint('farm', FREE)
-    const alone: GameState = { ...game, plots: { farm: { x: 620, y: 700 } } }
+    const alone: GameState = { ...game, plots: { farm: { x: 620, y: 700 }, forge: FREE } }
     const beside = { x: 620, y: 700 + 2 * halfHeight }
     expect(checkArrange(alone, 'sawmill', beside).ok).toBe(true)
     expect(checkArrange(alone, 'sawmill', { ...beside, y: beside.y - 1 }).ok).toBe(false)
@@ -112,6 +112,19 @@ describe('les places enregistrées', () => {
     expect(cityPlots(restoreState(old)!)).toEqual(CITY_PLOTS)
     const moved = arrange(game, 'farm', FREE).state
     expect(restoreState(JSON.parse(JSON.stringify(moved)))?.plots).toEqual({ farm: FREE })
+  })
+
+  it('la Forge, venue plus tard, ne dérange pas une cité déjà aménagée : elle prend la place libre la plus proche', () => {
+    // Avant la Forge, l'Hôpital pouvait se dresser là où elle se trouve aujourd'hui.
+    const old = { hospital: { x: 595, y: 760 } }
+    const plots = restorePlots(old)
+    expect(plots).toEqual({ ...old, forge: expect.anything() })
+    const state = { ...game, plots }
+    for (const { id } of BUILDINGS.filter((building) => movable(building.id))) {
+      expect(checkArrange(state, id, cityPlots(state)[id]), id).toEqual({ ok: true })
+    }
+    // Une fois sa place trouvée, elle la garde.
+    expect(restorePlots(plots)).toEqual(plots)
   })
 
   it('une place abîmée est oubliée, sans perdre la partie', () => {

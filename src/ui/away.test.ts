@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DRAGON_NATURES, FORT_HITS, GUILD_TECHS, QUESTS, SPELLS, TRAVEL_STONE } from '../game/config'
+import { DRAGON_NATURES, FORT_HITS, GEAR_NAMES, GUILD_TECHS, QUESTS, SPELLS, TRAVEL_STONE } from '../game/config'
 import { getPlace } from '../game/holy'
 import {
   armyOf,
@@ -105,15 +105,17 @@ describe('les travaux finis pendant l’absence', () => {
     expect(events(before, { constructions: [before.constructions[1]] })).toEqual([`${getBuilding('farm').name} : le niveau 2 est terminé.`])
   })
 
-  it('une recherche, un entraînement, des soins', () => {
+  it('une recherche, un entraînement, une pièce de la Forge, des soins', () => {
     const before = left({
       research: { tech: 'agriculture', targetLevel: 1, startedAt: T0, endsAt: WHILE },
       trainings: [{ unit: 'archer', count: 12, startedAt: T0, endsAt: WHILE }],
       healing: { troops: armyOf({ warrior: 3 }), startedAt: T0, endsAt: WHILE },
+      crafting: { family: 'archer', piece: 'weapon', targetLevel: 2, startedAt: T0, endsAt: WHILE },
     })
-    expect(events(before, { research: null, trainings: [], healing: null })).toEqual([
+    expect(events(before, { research: null, trainings: [], healing: null, crafting: null })).toEqual([
       `Recherche terminée : ${getTech('agriculture').name}, niveau 1.`,
       `Entraînement terminé : ${getUnit('archer').name} +12.`,
+      `La Forge a fini : ${GEAR_NAMES.archer.weapon.name}, niveau 2.`,
       'Soins terminés : 3 blessés ont rejoint la garnison.',
     ])
     const one = left({ healing: { troops: armyOf({ warrior: 1 }), startedAt: T0, endsAt: WHILE } })

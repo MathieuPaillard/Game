@@ -7,6 +7,7 @@ import type { Construction, GameState } from './state.ts'
 import { armyOf, getBuilding, getTech, getUnit, HOUR, SECOND, TICK } from './basics.ts'
 import { joinGarrison } from './mana.ts'
 import { levelDuration, netPerHour, recordActivity, researchDuration, workMinutes } from './city.ts'
+import { finishCrafting, gearDuration } from './forge.ts'
 import { hatch } from './heroes.ts'
 import { resetEncampment, spawnBand, spawnCamp, spawnNode, worldIsQuiet, worldTick } from './world.ts'
 import { ASSAULT_MARCH, endInvasions, invasionEndAt, launchAssault, raidArrival, spawnRaid, startSiege } from './raids.ts'
@@ -56,6 +57,11 @@ function nextEvent(state: GameState): PendingEvent | null {
           research.endsAt,
         ),
     })
+  }
+  const { crafting } = state
+  if (crafting) {
+    const minutes = gearDuration(crafting.targetLevel) / 60_000
+    events.push({ at: crafting.endsAt, apply: (s) => recordActivity(finishCrafting(s, crafting), 'train', minutes, crafting.endsAt) })
   }
   for (const training of trainings) {
     const minutes = workMinutes(getUnit(training.unit).trainingSeconds * training.count)

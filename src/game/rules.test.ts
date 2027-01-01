@@ -2924,7 +2924,7 @@ describe('recherches', () => {
     expect(upgradeDuration(withTechs(richGame(), { masonry: 3 }), farm, 4)).toBeLessThan(upgradeDuration(richGame(), farm, 4))
   })
 
-  it('la Forge et les Armures rendent l’armée plus forte', () => {
+  it('le Maniement des armes et l’Endurance rendent l’armée plus forte', () => {
     // La première manche contre des trolls : assez peu pour qu'aucun camp n'atteigne la limite de la manche.
     const attack = (game: GameState) =>
       withoutLuck(() => {
@@ -2934,15 +2934,15 @@ describe('recherches', () => {
       })
     const plain = attack(richGame({}, { warrior: 40 }))
     const strong = attack(withTechs(richGame({}, { warrior: 40 }), { forge: 5, armor: 5 }))
-    // Plus de coups (la Forge) ; plus de vie (les Armures) : les mêmes coups l'entament moins, son moral tient mieux.
+    // Plus de coups (le Maniement des armes) ; plus de vie (l'Endurance) : les mêmes coups l'entament moins, son moral tient mieux.
     expect(strong.rounds[0].dealt).toBeGreaterThan(plain.rounds[0].dealt)
     expect(strong.morale).toBeGreaterThan(plain.morale)
   })
 })
 
 describe('les paliers : les rangs des troupes et les cercles de recherches', () => {
-  /** Une cité arrivée à un palier : son Château, son Académie et sa Caserne à ce niveau. */
-  const tier = (level: number) => richGame({ castle: level, academy: level, barracks: level })
+  /** Une cité arrivée à un palier : son Château, son Académie, sa Caserne et sa Forge à ce niveau. */
+  const tier = (level: number) => richGame({ castle: level, academy: level, barracks: level, forge: level })
   const rankName = (rank: number) => rankTech(rank)!.name
   /** Ce que rapporte un niveau d'une recherche. */
   const perLevel = (id: TechId) => {
@@ -3065,7 +3065,11 @@ describe('les paliers : les rangs des troupes et les cercles de recherches', () 
         const below = (circle === 2 ? domain : `${domain}${circle - 1}`) as TechId
         if (domain !== 'agriculture' || circle > 2) expect(perLevel(tech.id)).toBeGreaterThan(perLevel(below))
       }
-      expect(rankTech(circle)).toMatchObject({ circle, maxLevel: 1, barracksLevel: RANK_STEP * (circle - 1) })
+      expect(rankTech(circle)).toMatchObject({
+        circle,
+        maxLevel: 1,
+        buildings: { barracks: RANK_STEP * (circle - 1), forge: RANK_STEP * (circle - 1) },
+      })
     }
   })
 

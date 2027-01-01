@@ -83,7 +83,7 @@ const palier = computed(() => {
     </p>
     <p v-if="palier" class="palier">
       <span aria-hidden="true">🎖️</span> Palier : pour dépasser le niveau {{ palier.level }}, le Château attend la grande recherche «
-      {{ palier.tech.name }} », à l’Académie niveau {{ palier.level }} avec la Caserne au même niveau. Elle ouvre le rang
+      {{ palier.tech.name }} », à l’Académie niveau {{ palier.level }}, avec la Caserne et la Forge au même niveau. Elle ouvre le rang
       {{ rankNumeral(palier.rank) }} de tes troupes.
     </p>
     <template v-if="building.id === 'guildHall'">

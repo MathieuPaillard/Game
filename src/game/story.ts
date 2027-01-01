@@ -223,6 +223,10 @@ export const TALES: Record<string, Tale> = {
     speaker: 'ombeline',
     text: 'Les marchands des autres cités viennent désormais jusqu’ici. Un Château plus haut, pour qu’on le voie de loin.',
   },
+  forge: {
+    speaker: 'corbin',
+    text: 'Le courage, mes gars en ont à revendre. Ce qui leur manque, c’est du fer qui ne plie pas. Allume-moi une forge, et tu verras la différence au premier choc.',
+  },
   command: {
     speaker: 'corbin',
     text: 'Une seule armée, c’est une seule bataille à la fois. Les savants doivent nous apprendre à en commander deux.',

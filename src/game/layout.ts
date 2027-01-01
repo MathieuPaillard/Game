@@ -30,6 +30,7 @@ export const CITY_PLOTS: Record<BuildingId, Point> = {
   goldMine: { x: 1160, y: 580 },
   sawmill: { x: 435, y: 725 },
   manaWell: { x: 760, y: 745 },
+  forge: { x: 600, y: 725 },
   farm: { x: 925, y: 725 },
   hospital: { x: 1085, y: 725 },
   // La porte des Remparts s'ouvre au sud, dans l'enceinte.
@@ -74,6 +75,9 @@ export function withinWall(at: Point, gapX = 0, gapY = gapX): boolean {
 
 /** Ce qu'on laisse entre un terrain et le mur : le mur est épais, et au sud il monte devant ce qui est derrière lui. */
 const WALL_GAP = { x: 30, y: 40 }
+
+/** Le pas de la grille où l'on cherche une place libre à un nouveau bâtiment. */
+const NEWCOMER_STEP = 10
 
 /** Ce terrain tient-il tout entier dans l'enceinte ? */
 export function insideWall({ x, y, halfWidth, halfHeight }: Footprint): boolean {
@@ -123,13 +127,45 @@ export function restorePlots(saved: unknown): GameState['plots'] {
     const point = { x: at.x, y: at.y }
     if (insideWall(footprint(id, point))) plots[id] = point
   }
-  // Un bâtiment rendu à sa place de départ peut en gêner un autre, qui retrouve alors la sienne : on recommence jusqu'à ce
-  // que tout tienne. Les places de départ, elles, ne se gênent jamais.
+  // Une cité aménagée avant la Forge a pu prendre la place de celle-ci : on vérifie d'abord les autres, sans elle.
+  if (!plots.forge) {
+    backHome(plots, 'forge')
+    Object.assign(plots, settleNewcomer(plots, 'forge'))
+  }
+  backHome(plots)
+  return plots
+}
+
+/**
+ * Un bâtiment rendu à sa place de départ peut en gêner un autre, qui retrouve alors la sienne : on recommence jusqu'à ce
+ * que tout tienne. Les places de départ, elles, ne se gênent jamais. `without` : un bâtiment dont on ne tient pas compte.
+ */
+function backHome(plots: GameState['plots'], without?: BuildingId): void {
   let blocked: BuildingId | undefined
   do {
     const places = cityPlots({ plots })
+    if (without) places[without] = { x: Infinity, y: Infinity }
     blocked = BUILDINGS.find(({ id }) => plots[id] && occupant(places, footprint(id, plots[id]), id))?.id
     if (blocked) delete plots[blocked]
   } while (blocked)
-  return plots
+}
+
+/**
+ * Un bâtiment apparu dans le jeu après que le joueur a aménagé sa cité (la Forge) : si sa place de départ est prise, il
+ * s'installe à la place libre la plus proche, et rien de ce que le joueur a posé ne bouge. `plots` : les places choisies.
+ */
+function settleNewcomer(plots: GameState['plots'], id: BuildingId): GameState['plots'] {
+  const home = CITY_PLOTS[id]
+  const places = cityPlots({ plots })
+  if (!occupant(places, footprint(id, home), id)) return plots
+  let best: Point | null = null
+  const away = (at: Point) => (at.x - home.x) ** 2 + (at.y - home.y) ** 2
+  for (let x = 0; x <= CITY_SIZE.width; x += NEWCOMER_STEP) {
+    for (let y = 0; y <= CITY_SIZE.height; y += NEWCOMER_STEP) {
+      const at = { x, y }
+      if (best && away(at) >= away(best)) continue
+      if (insideWall(footprint(id, at)) && !occupant(places, footprint(id, at), id)) best = at
+    }
+  }
+  return best ? { ...plots, [id]: best } : plots
 }

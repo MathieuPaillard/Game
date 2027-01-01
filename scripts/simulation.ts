@@ -23,9 +23,11 @@ import {
   ACTIVITY_MARGIN,
   ARMY_ACTIVITY_RADIUS,
   CITY_ACTIVITY_RADIUS,
+  GEAR_PIECES,
   MONSTER_ATTACK_SCALE,
   QUESTS,
   RACES,
+  RANK_BUILDINGS,
   UNITS,
   type Army,
   type BuildingId,
@@ -48,6 +50,7 @@ import {
   bandsNearPath,
   castSpell,
   checkCast,
+  checkCraft,
   campDefenders,
   foeLevel,
   getBandKind,
@@ -92,6 +95,7 @@ import {
   sendScout,
   startMarch,
   targetPosition,
+  startCrafting,
   startResearch,
   startTraining,
   startHealing,
@@ -149,9 +153,9 @@ function build(state: GameState, now: number): GameState {
   // La nourriture d'abord, quand l'armée mange presque tout ce que les fermes produisent.
   if (netPerHour(state).food < 200) wanted.push('farm')
   const economy = [...ECONOMY].sort((a, b) => state.levels[a] - state.levels[b])
-  // À partir du Château 6, il prépare le palier : l'Académie et la Caserne passent avant l'économie (pour la grande
-  // recherche du rang II, qui demande les deux au niveau 10).
-  const tier: BuildingId[] = state.levels.castle >= 6 ? ['academy', 'barracks'] : []
+  // À partir du Château 6, il prépare le palier : l'Académie, la Caserne et la Forge passent avant l'économie (pour la
+  // grande recherche du rang II, qui les demande au niveau 10).
+  const tier: BuildingId[] = state.levels.castle >= 6 ? ['academy', ...RANK_BUILDINGS] : []
   for (const id of [...wanted, 'castle' as const, ...tier, ...economy, 'barracks' as const, 'academy' as const]) {
     const next = upgrade(state, nextStep(state, id), now)
     if (next) return build(next, now)
@@ -284,8 +288,8 @@ const TREE_ORDER = { commandement: [0, 1, 2], combat: [1, 2, 0] }[process.argv[5
 const RACE_UNIT = UNITS.find((unit) => unit.race === race && unit.heal === undefined && unit.rank === 1)!.id
 
 /**
- * Le bâtiment que demande l'objectif : le sien, ou, pour une recherche, l'Académie (puis la Caserne, pour une
- * grande recherche) tant qu'elle n'en a pas le niveau.
+ * Le bâtiment que demande l'objectif : le sien, ou, pour une recherche, l'Académie (puis la Caserne et la Forge, pour
+ * une grande recherche) tant qu'elle n'en a pas le niveau.
  */
 function goalBuilding(state: GameState, goal: QuestGoal | undefined): BuildingId | null {
   if (goal?.kind === 'building') return goal.building
@@ -293,7 +297,8 @@ function goalBuilding(state: GameState, goal: QuestGoal | undefined): BuildingId
   if (goal?.kind === 'tech') {
     const tech = getTech(goal.tech)
     if (state.levels.academy < researchAcademyLevel(tech, state.techs[goal.tech] + 1)) return 'academy'
-    if (tech.barracksLevel && state.levels.barracks < tech.barracksLevel) return 'barracks'
+    const low = (Object.entries(tech.buildings ?? {}) as [BuildingId, number][]).find(([id, level]) => state.levels[id] < level)
+    if (low) return low[0]
   }
   return null
 }
@@ -366,6 +371,14 @@ function play(state: GameState, now: number): GameState {
       }
     }
   }
+
+  // La Forge : la pièce la moins avancée, pour les guerriers et les archers de sa garde ; pas quand l'objectif attend une
+  // recherche qui n'a pas encore commencé.
+  const waiting = goal?.kind === 'tech' && g.research?.tech !== goal.tech
+  const pieces = (['warrior', 'archer'] as const)
+    .flatMap((family) => GEAR_PIECES.map((piece) => ({ family, piece })))
+    .sort((a, b) => g.gear[a.family][a.piece] - g.gear[b.family][b.piece])
+  if (!waiting && checkCraft(g, pieces[0].family, pieces[0].piece).ok) g = startCrafting(g, pieces[0].family, pieces[0].piece, now)
 
   // Les blessés de l'hôpital : on les soigne tous dès qu'on le peut.
   if (checkHealing(g, g.wounded).ok) g = startHealing(g, g.wounded, now)

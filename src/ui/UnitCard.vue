@@ -5,6 +5,7 @@ import { unitPicture } from './unitPictures'
 import { checkTraining, getRace, getUnit, lineTraining, maxTrainingBatch, rankNumeral, rankOpen, type GameState } from '../game/rules'
 import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
+import { forgedText } from './forge'
 import { formatAmount, formatClock, formatDuration } from './format'
 import { castRhythm, restingMana, tired } from './mana'
 import { statLines } from './stats'
@@ -36,6 +37,8 @@ function choose(chosen: number) {
 /** La troupe des détails, et celle qu'on entraîne. */
 const unit = computed(() => ranks.value[viewed.value - 1])
 const trained = computed(() => ranks.value[rank.value - 1])
+/** Ce que les armes et les armures de la Forge lui donnent. */
+const forged = computed(() => forgedText(props.state, unit.value.family))
 
 // L'entraînement en cours pour cette troupe, quel que soit son rang.
 const training = computed(() => lineTraining(props.state, props.line) ?? null)
@@ -135,6 +138,7 @@ const homeMana = computed(() =>
       <ul class="stats combat" aria-label="Caractéristiques de combat">
         <li v-for="stat in statLines(unit)" :key="stat">{{ stat }}</li>
       </ul>
+      <p v-if="forged"><span aria-hidden="true">⚒️</span> Forge : {{ forged }}</p>
       <p v-if="spell" class="spell">
         <span aria-hidden="true">✨</span>
         <template v-if="spell.healer">

@@ -13,6 +13,9 @@ import type {
   CampKindId,
   DragonNature,
   EncampmentId,
+  Family,
+  Gear,
+  GearPiece,
   GuildTechId,
   HeroId,
   InvasionThemeId,
@@ -78,6 +81,15 @@ export type HelpWork = { kind: 'construction'; building: BuildingId } | { kind: 
 /** Une recherche en cours à l'Académie. */
 export interface Research {
   tech: TechId
+  targetLevel: number
+  startedAt: number
+  endsAt: number
+}
+
+/** Une pièce que fabrique la Forge, pour toute une famille de troupes. */
+export interface Crafting {
+  family: Family
+  piece: GearPiece
   targetLevel: number
   startedAt: number
   endsAt: number
@@ -867,6 +879,8 @@ export interface AllyFighter extends FighterBase {
   health: Army
   /** L'effet des Armures, du héros et des sorts (et des Remparts, pour la cité) : il fixe la vie de chaque troupe. */
   healthFactor: number
+  /** Ce que les armures de la Forge y ajoutent, famille par famille (rien : aucune, ou une bataille d'avant la Forge). */
+  armor?: Partial<Record<Family, number>>
   /** Elle avait faim en entrant dans la mêlée. */
   starving: boolean
   /** Une bande l'a attaquée la première. */
@@ -1043,6 +1057,10 @@ export interface GameState {
   /** Niveau atteint dans chaque recherche. */
   techs: Record<TechId, number>
   research: Research | null
+  /** Les armes et les armures que la Forge a fabriquées, pour chaque famille de troupes. */
+  gear: Gear
+  /** La pièce que la Forge fabrique, une seule à la fois ; null si son feu dort. */
+  crafting: Crafting | null
   /** Les sorts qui agissent en ce moment : un seul exemplaire de chaque. */
   spells: ActiveSpell[]
   /** Quand chaque sort qui se recharge (la Brume d'oubli) pourra être relancé. */

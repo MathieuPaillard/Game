@@ -14,6 +14,7 @@ import {
   type GameState,
 } from '../game/rules'
 import { plural } from '../game/words'
+import { gearName } from './forge'
 import { formatClock, formatDuration } from './format'
 import { scoutGoalText } from './scouting'
 
@@ -56,6 +57,11 @@ const activities = computed(() => {
       endsAt: training.endsAt,
       building: 'barracks',
     })
+  }
+  // La pièce sur l'enclume de la Forge.
+  if (state.crafting) {
+    const { family, piece, targetLevel, endsAt } = state.crafting
+    list.push({ key: 'craft', icon: '⚒️', label: `Forge : ${gearName(family, piece)}, niveau ${targetLevel}`, endsAt, building: 'forge' })
   }
   // Les blessés en soins à l'hôpital.
   if (state.healing) {
@@ -106,7 +112,7 @@ const activities = computed(() => {
 const worksOpen = ref(false)
 
 /**
- * Le résumé des travaux : les chantiers occupés sur ceux de la cité, les entraînements, la recherche, les soins,
+ * Le résumé des travaux : les chantiers occupés sur ceux de la cité, les entraînements, la recherche, la Forge, les soins,
  * l'éclosion et les sorts, puis la fin la plus proche.
  */
 const works = computed(() => {
@@ -123,6 +129,7 @@ const works = computed(() => {
   if (state.trainings.length)
     parts.push({ icon: '⚔️', count: `${state.trainings.length}`, words: plural(state.trainings.length, 'entraînement') })
   if (state.research) parts.push({ icon: '📜', count: '', words: 'une recherche' })
+  if (state.crafting) parts.push({ icon: '⚒️', count: '', words: 'une pièce à la Forge' })
   if (state.healing) parts.push({ icon: '🩹', count: '', words: 'des soins' })
   if (state.dragon?.stage === 'hatching') parts.push({ icon: DRAGON_EGG_ICON, count: '', words: 'une éclosion' })
   if (state.spells.length) parts.push({ icon: '🪄', count: `${state.spells.length}`, words: plural(state.spells.length, 'sort') })
