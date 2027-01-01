@@ -713,7 +713,10 @@ export type ArmyStatus = 'marching' | 'idle' | 'fighting' | 'gathering'
 /** Une armée sortie de la cité. Elle reste sur la carte et suit les ordres, jusqu'à ce qu'elle rentre. */
 export interface FieldArmy {
   id: number
+  /** Ses troupes en état de se battre. */
   troops: Army
+  /** Ses blessés : ils la suivent sans se battre, rien porter ni manger, jusqu'à la cité, où l'Hôpital les accueille. */
+  wounded: Army
   position: Point
   /** Son ordre : où elle va, ce qu'elle attaque ou récolte. null quand elle attend sur place. */
   order: Target | null
@@ -1008,6 +1011,12 @@ export interface Battle {
 /** Comment une bataille s'est terminée, pour ton armée. */
 export type Outcome = 'victory' | 'defeat' | 'retreat' | 'draw'
 
+/** Les blessés d'une armée entièrement vaincue, en route vers la cité, et l'heure où ils y arriveront. */
+export interface Stretchers {
+  troops: Army
+  arriveAt: number
+}
+
 /** Ce qu'un siège a coûté à la cité, pour le rapport. */
 export interface SiegeReport {
   /** Les gardes des Remparts au début du siège, et ceux qui sont tombés (ils sont remplacés ensuite). */
@@ -1125,6 +1134,8 @@ export interface GameState {
   garrisonMana: ManaPool
   /** Les blessés qui attendent à l'hôpital qu'on les soigne : ils ne mangent pas et ne se battent pas. */
   wounded: Army
+  /** Les blessés des armées entièrement vaincues, qu'on ramène à l'hôpital. */
+  stretchers: Stretchers[]
   /** Les blessés en soins, un seul groupe à la fois ; null si personne n'est soigné. */
   healing: Healing | null
   /** Entraînements en cours à la Caserne : au plus un par type de troupe. */

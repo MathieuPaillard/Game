@@ -56,7 +56,7 @@ import type {
 import { routeLength, walk } from './terrain.ts'
 import { addArmies, apportion, armySize, distance, emptyArmy, getArmy, getUnit, removeArmy, SECOND, TICK, updateArmy } from './basics.ts'
 import { castersIn, keepMana, manaNow } from './mana.ts'
-import { castleAt, protectedAmount, woundFallen } from './city.ts'
+import { admitWounded, castleAt, protectedAmount } from './city.ts'
 import { cityBandGrowth } from './monsters.ts'
 import {
   checkCommand,
@@ -69,7 +69,18 @@ import {
   keepFormation,
   skillPower,
 } from './heroes.ts'
-import { carryCapacity, fitLoad, loadSize, marchSpeed, maxArmies, soloArmies, mergeLoot, routeBetween, warGoalText } from './armies.ts'
+import {
+  carryCapacity,
+  carryHome,
+  fitLoad,
+  loadSize,
+  marchSpeed,
+  maxArmies,
+  soloArmies,
+  mergeLoot,
+  routeBetween,
+  warGoalText,
+} from './armies.ts'
 import { returnKeys } from './spawns.ts'
 import {
   afterBlows,
@@ -383,6 +394,7 @@ export function leaving(
   const army: FieldArmy = {
     id: state.nextId,
     troops: { ...troops },
+    wounded: emptyArmy(),
     position: { ...state.city },
     order: null,
     plan: [],
@@ -1050,8 +1062,8 @@ export function assaultPost(
 }
 
 /**
- * Une armée sort d'une bataille entre joueurs (l'assaillant, ou une armée d'une garnison) : ses morts et ses blessés
- * (à l'Hôpital de sa cité), l'expérience de son héros et de son dragon (blessés, ils se reposent), et son rapport, qui
+ * Une armée sort d'une bataille entre joueurs (l'assaillant, ou une armée d'une garnison) : ses blessés
+ * (qui la suivent), l'expérience de son héros et de son dragon (blessés, ils se reposent), et son rapport, qui
  * nomme `foe`. Renvoie la partie, et l'armée avec ses survivants (bornés à ses troupes), leur mana et son dragon s'il
  * n'est pas blessé, que l'appelant place ensuite ; ou null quand personne n'en revient (elle a quitté la partie).
  */
@@ -1069,8 +1081,7 @@ export function afterWarBattle(
     survivors[id] = Math.max(0, Math.min(army.troops[id], result.survivors[id] ?? 0))
     lost[id] = army.troops[id] - survivors[id]
   }
-  const hurt = woundFallen(state, lost)
-  let next = hurt.state
+  let next = state
   const xp = roundsXp(result.rounds)
   let dragonGain: DragonGain | null = null
   if (army.dragon && next.dragon && !missed) {
@@ -1096,7 +1107,7 @@ export function afterWarBattle(
     outcome: result.outcome,
     sent: { ...army.troops },
     lost,
-    wounded: hurt.wounded,
+    wounded: { ...lost },
     enemies: {},
     enemyLost: {},
     loot: { ...report.loot },
@@ -1113,13 +1124,18 @@ export function afterWarBattle(
     ...(report.fate ? { fate: report.fate } : {}),
   }
   next = { ...next, reports: [written, ...next.reports].slice(0, MAX_REPORTS) }
-  // Personne n'en revient : ses clefs retournent à leurs gardiens.
-  if (armySize(survivors) === 0) return { state: returnKeys(removeArmy(next, army.id), army.keys, at), army: null }
+  const wounded = addArmies(army.wounded, lost)
+  // Plus personne debout : on ramène ses blessés à la cité, et ses clefs retournent à leurs gardiens.
+  if (armySize(survivors) === 0) {
+    const gone = carryHome(removeArmy(next, army.id), wounded, armyPosition(army, at), at)
+    return { state: returnKeys(gone, army.keys, at), army: null }
+  }
   return {
     state: next,
     army: {
       ...army,
       troops: survivors,
+      wounded,
       // Blessé, le dragon quitte l'armée pour regagner son aire.
       dragon: army.dragon && !dragonGain?.wounded,
       mana: { points: keepMana(result.mana, castersIn(survivors)), at },
@@ -1171,7 +1187,7 @@ export function endWar(state: GameState, armyId: number, at: number): GameState 
 }
 
 /**
- * L'issue d'une attaque, pour la cité attaquée, à l'heure de l'arrivée de l'assaillant : ses morts et ses blessés (à
+ * L'issue d'une attaque, pour la cité attaquée, à l'heure de l'arrivée de l'assaillant : ses blessés (à
  * l'Hôpital), le mana de ses lanceurs de sorts, l'expérience de son dragon (tombé, il se repose), son rapport ; pillée,
  * elle perd ce que l'assaillant emporte, et elle est à l'abri des autres joueurs pendant WAR_RESPITE_SECONDS.
  */
@@ -1185,11 +1201,10 @@ export function defendWar(state: GameState, attackId: number, at: number): GameS
     lost[id] = Math.max(0, Math.min(state.troops[id], result.lost[id] ?? 0))
     troops[id] -= lost[id]
   }
-  const hurt = woundFallen(state, lost)
   const resources = { ...state.resources }
   for (const id of RESOURCE_IDS) resources[id] = Math.max(0, resources[id] - (result.plunder[id] ?? 0))
   let next: GameState = {
-    ...hurt.state,
+    ...admitWounded(state, lost),
     troops,
     garrisonMana: { points: keepMana(result.mana, castersIn(troops)), at },
     resources,
@@ -1228,7 +1243,7 @@ export function defendWar(state: GameState, attackId: number, at: number): GameS
     outcome: result.outcome,
     sent: { ...state.troops },
     lost,
-    wounded: hurt.wounded,
+    wounded: { ...lost },
     enemies: {},
     enemyLost: {},
     loot: {},

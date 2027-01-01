@@ -338,6 +338,7 @@ export function restoreState(saved: unknown): GameState | null {
       garrisonMana: restoreMana(state.garrisonMana, state.updatedAt),
       // Avant l'hôpital, personne n'était blessé : les troupes tombées mouraient.
       wounded: armyOf(state.wounded),
+      stretchers: (state.stretchers ?? []).map((group) => ({ ...group, troops: armyOf(group.troops) })),
       healing: state.healing ? { ...state.healing, troops: armyOf(state.healing.troops) } : null,
       trainings: state.trainings ?? (state.training ? [state.training] : []),
       // Avant les attributs, aucun point n'était placé : le héros reçoit tous ceux de ses niveaux. Et personne n'était blessé.
@@ -364,6 +365,8 @@ export function restoreState(saved: unknown): GameState | null {
       armies: (state.armies ?? []).map(({ key, ...army }) => ({
         ...army,
         troops: armyOf(army.troops),
+        // Avant les blessés en campagne, ils partaient aussitôt à l'hôpital.
+        wounded: armyOf(army.wounded ?? {}),
         hero: army.hero ?? null,
         dragon: army.dragon ?? false,
         // Avant le grand campement, personne ne portait de clef ; avant qu'il y en ait plusieurs, une armée
@@ -518,6 +521,8 @@ function isSound(state: GameState): boolean {
     Array.isArray(state.eventRewards) &&
     [state.resources, state.levels, state.techs, state.troops, state.wounded, state.spellsReadyAt, state.harvested].every(isCounts) &&
     isPool(state.garrisonMana) &&
+    state.stretchers.every((group) => isCounts(group.troops) && finite(group.arriveAt)) &&
+    state.armies.every((army) => isCounts(army.wounded)) &&
     (state.healing === null || (isCounts(state.healing.troops) && finite(state.healing.startedAt))) &&
     typeof state.trial === 'boolean' &&
     isObject(state.encampments) &&

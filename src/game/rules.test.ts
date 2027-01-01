@@ -134,7 +134,6 @@ import {
   SECOND_CONSTRUCTION_CASTLE_LEVEL,
   HEAL_COST_SHARE,
   HEAL_TIME_SHARE,
-  WOUNDED_SHARE,
   SIEGE_WAIT_SECONDS,
   SPELLS,
   STAFF_ATTACK,
@@ -254,7 +253,7 @@ import {
   emptyArmy,
   emptyResources,
   finishNow,
-  freeBeds,
+  nextToHeal,
   frontRank,
   fullMana,
   hospitalBeds,
@@ -885,34 +884,54 @@ function withHospital(game: GameState, level: number): GameState {
 }
 
 describe('l’hôpital', () => {
-  it('ses lits grandissent avec son niveau, et comptent les blessés qui attendent comme ceux en soins', () => {
-    const game = { ...withHospital(richGame(), 2), wounded: armyOf({ warrior: 10 }) }
+  it('ses lits grandissent avec son niveau, et disent combien de blessés il soigne à la fois', () => {
+    const game = withHospital(richGame(), 2)
     expect(hospitalBeds(withHospital(game, 0))).toBe(0)
     expect(hospitalBeds(withHospital(game, 3))).toBeGreaterThan(hospitalBeds(game))
-    expect(freeBeds(game)).toBe(hospitalBeds(game) - 10)
-    const healing = startHealing(game, armyOf({ warrior: 4 }), T0)
-    expect(freeBeds(healing)).toBe(hospitalBeds(game) - 10)
+    const beds = hospitalBeds(game)
+    const full = { ...game, wounded: armyOf({ warrior: beds, archer: beds }) }
+    expect(checkHealing(full, full.wounded)).toEqual({ ok: false, reason: `L’Hôpital ne soigne que ${beds} blessés à la fois` })
+    const next = nextToHeal(full)
+    expect(armySize(next)).toBe(beds)
+    expect(Math.abs(next.warrior - next.archer)).toBeLessThanOrEqual(1)
+    expect(checkHealing(full, next)).toEqual({ ok: true })
+    expect(nextToHeal({ ...game, wounded: armyOf({ mage: 3 }) })).toEqual(armyOf({ mage: 3 }))
   })
 
-  it('dehors aussi, une part des tombés d’une armée n’est que blessée : elle va à l’hôpital', () => {
-    const { game, id } = withBand(withHospital(richGame({}, { warrior: 10 }), 1), nearCity(300), { troll: 200 }, 4, 'trolls')
-    const lost = runUntil(startMarch(game, toBand(id), armyOf({ warrior: 10 }), T0), (s) => s.reports.length > 0)
-    const fallen = lost.reports[0].lost.warrior
-    const hurt = Math.ceil(fallen * WOUNDED_SHARE)
-    expect(fallen).toBeGreaterThan(0)
-    expect(lost.reports[0].wounded).toEqual(armyOf({ warrior: hurt }))
-    expect(lost.wounded).toEqual(armyOf({ warrior: hurt }))
+  it('personne ne meurt : les tombés suivent leur armée, et n’entrent à l’hôpital qu’à son retour', () => {
+    const { game, id } = withBand(richGame({}, { warrior: 400 }), nearCity(300), { goblin: 60 })
+    const fought = runUntil(startMarch(game, toBand(id), armyOf({ warrior: 400 }), T0), (s) => s.reports.length > 0)
+    const { lost, wounded } = fought.reports[0]
+    expect(lost.warrior).toBeGreaterThan(0)
+    expect(wounded).toEqual(lost)
+    expect(fought.armies[0]).toMatchObject({ troops: armyOf({ warrior: 400 - lost.warrior }), wounded: lost })
+    expect(fought.wounded).toEqual(armyOf({}))
+    // Ils ne mangent pas, et ne portent rien.
+    expect(upkeepPerHour(fought)).toBe(upkeepPerHour({ ...fought, armies: [{ ...fought.armies[0], wounded: armyOf({}) }] }))
+    const home = runUntil(orderArmy(fought, fought.armies[0].id, { type: 'city' }, fought.updatedAt), (s) => s.armies.length === 0)
+    expect(home.troops).toEqual(armyOf({ warrior: 400 - lost.warrior }))
+    expect(home.wounded).toEqual(lost)
   })
 
-  it('quand les lits manquent, les blessés se partagent ceux qui restent : les autres meurent', () => {
-    const base = withHospital(richGame({}, { warrior: 9, archer: 9 }), 1)
-    const beds = hospitalBeds(base)
-    const { game } = withRaid({ ...base, wounded: armyOf({ rider: beds - 2 }) }, { troll: 500 }, RAID_SPEED, 4, 'trolls')
-    const lost = runUntil(game, (s) => s.reports.length > 0)
-    expect(lost.reports[0].lost).toEqual(armyOf({ warrior: 9, archer: 9 }))
-    expect(lost.reports[0].wounded).toEqual(armyOf({ warrior: 1, archer: 1 }))
-    expect(lost.wounded).toEqual(armyOf({ rider: beds - 2, warrior: 1, archer: 1 }))
-    expect(freeBeds(lost)).toBe(0)
+  it('une armée entièrement vaincue : on ramène tous ses blessés, le temps de la marche', () => {
+    const { game, id } = withBand(richGame({}, { warrior: 10 }), nearCity(300), { troll: 200 }, 4, 'trolls')
+    const sent = startMarch(game, toBand(id), armyOf({ warrior: 10 }), T0)
+    // Deux de plus, blessés dans une bataille d'avant.
+    const marching = { ...sent, armies: [{ ...sent.armies[0], wounded: armyOf({ archer: 2 }) }] }
+    const fighting = runUntil(marching, (s) => s.battles.length > 0)
+    const lost = runUntil(allyBreath(fighting), (s) => s.reports.length > 0)
+    expect(lost.armies).toEqual([])
+    expect(lost.wounded).toEqual(armyOf({}))
+    const all = armyOf({ warrior: 10, archer: 2 })
+    expect(lost.stretchers).toEqual([{ troops: all, arriveAt: expect.any(Number) }])
+    const { arriveAt } = lost.stretchers[0]
+    expect(arriveAt).toBeGreaterThan(lost.updatedAt)
+    expect(advance(lost, arriveAt - 1).wounded).toEqual(armyOf({}))
+    const back = advance(lost, arriveAt)
+    expect(back.wounded).toEqual(all)
+    expect(back.stretchers).toEqual([])
+    // La cité qui change de place les retrouve aussitôt.
+    expect(relocateCity(lost, lost.city).wounded).toEqual(all)
   })
 
   it('soigner coûte une part de l’entraînement, prend une part de son temps, puis rend les troupes à la garnison', () => {
@@ -2204,29 +2223,16 @@ describe('les raids et la défense de la cité', () => {
     expect(carried).toBeGreaterThan(3 * RAID_LOAD_PER_MONSTER - RESOURCE_IDS.length)
   })
 
-  it('sans hôpital, les défenseurs tombés pendant un siège meurent', () => {
-    const { game } = withRaid(richGame({}, { warrior: 9 }), { troll: 500 }, RAID_SPEED, 4, 'trolls')
-    const lost = runUntil(game, (s) => s.reports.length > 0)
-    expect(lost.reports[0]).toMatchObject({
-      outcome: 'defeat',
-      sent: armyOf({ warrior: 9 }),
-      lost: armyOf({ warrior: 9 }),
-      wounded: armyOf({}),
-    })
-    expect(lost.troops).toEqual(armyOf({}))
-    expect(lost.wounded).toEqual(armyOf({}))
-  })
-
-  it('avec un hôpital, une part des défenseurs tombés n’est que blessée : elle y va', () => {
-    const { game } = withRaid(withHospital(richGame({}, { warrior: 9 }), 1), { troll: 500 }, RAID_SPEED, 4, 'trolls')
-    const hurt = Math.ceil(9 * WOUNDED_SHARE)
-    expect(hospitalBeds(game)).toBeGreaterThanOrEqual(hurt)
-    const lost = runUntil(game, (s) => s.reports.length > 0)
-    expect(lost.reports[0]).toMatchObject({ outcome: 'defeat', lost: armyOf({ warrior: 9 }), wounded: armyOf({ warrior: hurt }) })
-    // Plus personne ne se relève aussitôt : les blessés attendent leurs soins à l'hôpital.
-    expect(lost.reports[0].siege?.healed).toEqual(armyOf({}))
-    expect(lost.troops).toEqual(armyOf({}))
-    expect(lost.wounded).toEqual(armyOf({ warrior: hurt }))
+  it('les défenseurs tombés pendant un siège sont blessés : ils attendent leurs soins, même sans hôpital', () => {
+    for (const level of [0, 1]) {
+      const { game } = withRaid(withHospital(richGame({}, { warrior: 9 }), level), { troll: 500 }, RAID_SPEED, 4, 'trolls')
+      const lost = runUntil(game, (s) => s.reports.length > 0)
+      const all = armyOf({ warrior: 9 })
+      expect(lost.reports[0]).toMatchObject({ outcome: 'defeat', sent: all, lost: all, wounded: all })
+      expect(lost.reports[0].siege?.healed).toEqual(armyOf({}))
+      expect(lost.troops).toEqual(armyOf({}))
+      expect(lost.wounded).toEqual(all)
+    }
   })
 
   it('pendant un siège, les troupes restent aux remparts : ni sortie, ni renvoi', () => {

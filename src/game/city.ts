@@ -43,7 +43,6 @@ import {
   WALL_GUARDS_PER_LEVEL,
   WALL_HEALTH_HALF_LEVEL,
   WALL_HEALTH_MAX,
-  WOUNDED_SHARE,
   type ActivityId,
   type Army,
   type BuildingDef,
@@ -413,36 +412,27 @@ export function checkTraining(state: GameState, unitId: UnitId, count: number): 
 
 // --- L'hôpital ---
 
-/** Les lits de l'hôpital : aucun sans hôpital, puis autant de plus que grandit la production. */
+/** Les lits de l'hôpital, combien de blessés il soigne à la fois : aucun sans hôpital, puis autant de plus que grandit la production. */
 export function hospitalBeds(state: GameState): number {
   const level = state.levels.hospital
   return level > 0 ? Math.floor(HOSPITAL_BEDS_BASE * levelScale(level, PRODUCTION_POWER) * (1 + techBonus(state, 'beds'))) : 0
 }
 
-/** Les lits encore libres : sans blessé qui attend, ni blessé en soins. */
-export function freeBeds(state: GameState): number {
-  const occupied = armySize(state.wounded) + (state.healing ? armySize(state.healing.troops) : 0)
-  return Math.max(0, hospitalBeds(state) - occupied)
+/** Des blessés arrivent à l'hôpital : ils y attendent qu'on les soigne. Personne ne meurt au combat, et la place ne manque jamais pour attendre. */
+export function admitWounded(state: GameState, wounded: Army): GameState {
+  return armySize(wounded) === 0 ? state : { ...state, wounded: addArmies(state.wounded, wounded) }
 }
 
-/**
- * Des troupes sont tombées : une part n'est que blessée (WOUNDED_SHARE, arrondie au-dessus) et va à
- * l'hôpital, dans la limite de ses lits libres ; les autres meurent. Quand les lits manquent, chaque
- * sorte de troupe en reçoit selon son nombre de blessés. Renvoie la partie, et les blessés.
- */
-export function woundFallen(state: GameState, fallen: Army): { state: GameState; wounded: Army } {
-  const hurt = emptyArmy()
-  for (const id of UNIT_IDS) hurt[id] = Math.max(0, Math.ceil(fallen[id] * WOUNDED_SHARE - 1e-9))
-  const free = freeBeds(state)
-  const wounded = emptyArmy()
-  if (armySize(hurt) <= free) Object.assign(wounded, hurt)
-  else
-    apportion(
-      free,
-      UNIT_IDS.map((id) => hurt[id]),
-    ).forEach((count, i) => (wounded[UNIT_IDS[i]] = count))
-  if (armySize(wounded) === 0) return { state, wounded }
-  return { state: { ...state, wounded: addArmies(state.wounded, wounded) }, wounded }
+/** Les blessés qui attendent, autant que les lits permettent d'en soigner à la fois ; quand ils manquent, un peu de chaque sorte. */
+export function nextToHeal(state: GameState): Army {
+  const beds = hospitalBeds(state)
+  if (armySize(state.wounded) <= beds) return { ...state.wounded }
+  const chosen = emptyArmy()
+  apportion(
+    beds,
+    UNIT_IDS.map((id) => state.wounded[id]),
+  ).forEach((count, i) => (chosen[UNIT_IDS[i]] = count))
+  return chosen
 }
 
 /** Ce que coûte la guérison de ces blessés : une part de leur entraînement (HEAL_COST_SHARE), arrondie au-dessus. */
@@ -469,6 +459,8 @@ export function checkHealing(state: GameState, troops: Army): Check {
   }
   if (armySize(troops) === 0) return { ok: false, reason: 'Choisis les blessés à soigner' }
   if (UNIT_IDS.some((id) => troops[id] > state.wounded[id])) return { ok: false, reason: 'Tu n’as pas autant de blessés' }
+  const beds = hospitalBeds(state)
+  if (armySize(troops) > beds) return { ok: false, reason: `L’Hôpital ne soigne que ${beds} blessés à la fois` }
   return checkCost(state.resources, healingCost(troops))
 }
 

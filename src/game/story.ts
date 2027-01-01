@@ -147,7 +147,7 @@ export const TALES: Record<string, Tale> = {
   },
   hospital: {
     speaker: 'maelis',
-    text: 'Tes soldats reviennent blessés, et trop souvent ne reviennent pas. Avec un hôpital, beaucoup de ceux qui tombent pourront se relever.',
+    text: 'Tes soldats reviennent blessés, et personne ici ne sait les remettre debout. Avec un hôpital, tous ceux qui tombent pourront se relever.',
   },
   academy: {
     speaker: 'aldebert',

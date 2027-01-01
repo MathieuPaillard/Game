@@ -87,6 +87,13 @@ export function marchDuration(state: GameState, from: Point, to: Point, hero: He
   return Math.round(((route ? routeLength(route) : distance(from, to)) / marchSpeed(state, hero)) * SECOND)
 }
 
+/** Une armée entièrement vaincue à cette place : on ramène tous ses blessés à la cité, le temps d'une marche. */
+export function carryHome(state: GameState, wounded: Army, from: Point, at: number): GameState {
+  if (armySize(wounded) === 0) return state
+  const arriveAt = at + marchDuration(state, from, state.city)
+  return { ...state, stretchers: [...state.stretchers, { troops: { ...wounded }, arriveAt }] }
+}
+
 // --- Le relief : les montagnes, et les portes des grands campements ---
 
 // Les montagnes et les portes fermées : un tableau par ensemble de portes fermées, gardé (les montagnes y

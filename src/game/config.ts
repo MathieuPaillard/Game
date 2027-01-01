@@ -247,7 +247,7 @@ export const BUILDINGS: BuildingDef[] = [
     name: 'Hôpital',
     icon: '🏥',
     description:
-      'Une part des troupes qui tombent au combat n’est que blessée : elle y attend qu’on la soigne, s’il reste un lit. Chaque niveau ajoute des lits.',
+      'Les troupes tombées au combat ne sont que blessées : rentrées à la cité, elles y attendent qu’on les soigne. Chaque niveau ajoute des lits, et soigne plus de blessés à la fois.',
     unlockedAtCastleLevel: 3,
     baseCost: { food: 150, wood: 200, stone: 150, gold: 50 },
     baseDurationSeconds: 8,
@@ -310,11 +310,9 @@ export const PRODUCTION_POWER = 2
 // Les réserves n'ont pas de limite. L'Entrepôt met une part de chacune à l'abri des pillards (voir
 // PROTECTED_BASE).
 
-// L'hôpital : une part des troupes qui tombent au combat (dehors, pendant un siège ou dans un piège)
-// n'est que blessée. Elle va à l'hôpital s'il y reste un lit ; les autres meurent. On l'y soigne contre
-// des ressources et du temps, comme un entraînement, mais moins cher et plus vite.
-/** La part des troupes tombées qui n'est que blessée (arrondie au-dessus). */
-export const WOUNDED_SHARE = 0.5
+// L'hôpital : personne ne meurt au combat (dehors, pendant un siège ou dans un piège). Les troupes tombées sont
+// blessées : elles suivent leur armée jusqu'à la cité, et l'hôpital les soigne contre des ressources et du temps, comme
+// un entraînement, mais moins cher et plus vite. Ses lits disent combien il en soigne à la fois.
 /** Les lits de l'hôpital au niveau 1 ; ils grandissent comme la production (levelScale, PRODUCTION_POWER). */
 export const HOSPITAL_BEDS_BASE = 50
 /** Soigner une troupe coûte cette part de son entraînement… */
@@ -3477,7 +3475,7 @@ export const QUESTS: QuestDef[] = [
     id: 'hospital',
     name: 'Un hôpital pour tes blessés',
     action: 'Construis l’Hôpital',
-    description: 'Construis l’Hôpital : une part des troupes qui tombent au combat n’y sera que blessée.',
+    description: 'Construis l’Hôpital : il soignera les blessés que tes armées ramènent, et ils reprendront du service.',
     goal: { kind: 'building', building: 'hospital', level: 1 },
     reward: { food: 300, wood: 200 },
   },

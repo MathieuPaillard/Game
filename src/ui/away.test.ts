@@ -11,7 +11,6 @@ import {
   getRarity,
   getTech,
   getUnit,
-  hospitalBeds,
   itemName,
   newGame,
   noAttributes,
@@ -248,16 +247,13 @@ describe('les armées pendant l’absence', () => {
     ])
   })
 
-  it('les blessés qui attendent à l’Hôpital, et l’Hôpital plein', () => {
+  it('les blessés qui attendent à l’Hôpital, et ceux qu’on y ramène', () => {
     const before = left()
     expect(events(before, { wounded: armyOf({ warrior: 1 }) })).toEqual([
       '1 blessé attend à l’Hôpital : soigne-les pour qu’ils reprennent du service.',
     ])
-    const hospital = left({ levels: { ...before.levels, hospital: 1 } })
-    const beds = hospitalBeds(hospital)
-    expect(events(hospital, { wounded: armyOf({ warrior: beds }) })).toEqual([
-      `${beds} blessés attendent à l’Hôpital : soigne-les pour qu’ils reprennent du service.`,
-      'Plus un lit de libre à l’Hôpital : les prochains blessés mourront.',
+    expect(events(before, { stretchers: [{ troops: armyOf({ warrior: 12 }), arriveAt: before.updatedAt + 1 }] })).toEqual([
+      '🩹 On ramène 12 blessés à l’Hôpital.',
     ])
   })
 

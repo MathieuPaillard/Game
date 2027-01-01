@@ -8,7 +8,7 @@
 //   npm run combats:factions -- 10    (un seul : le Château 5, 10 ou 25)
 
 import { RACES, SPECIALTIES, SPECIALTY_LEVELS, type Army, type RaceId } from '../src/game/config.ts'
-import { armyOf, assaultPost, frontRank, newGame, noGear, type FieldArmy, type GameState } from '../src/game/rules.ts'
+import { armyOf, assaultPost, frontRank, newGame, noGear, emptyArmy, type FieldArmy, type GameState } from '../src/game/rules.ts'
 
 const T0 = Date.UTC(2026, 0, 1)
 /** Combien de fois chaque rencontre se joue (le hasard change) ; une sur deux, chaque camp attaque. */
@@ -57,6 +57,7 @@ function side(race: RaceId, castle: number, level: number, shares: Partial<Army>
     mana: { points: {}, at: T0 },
     war: null,
     post: null,
+    wounded: emptyArmy(),
     rally: null,
     duel: null,
   }

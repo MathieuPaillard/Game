@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RAID_CASTLE_LEVEL, RAID_PLUNDER_SHARE, WALL_GUARDS_PER_LEVEL, WAR_CASTLE_LEVEL, WOUNDED_SHARE } from '../game/config'
+import { RAID_CASTLE_LEVEL, RAID_PLUNDER_SHARE, WALL_GUARDS_PER_LEVEL, WAR_CASTLE_LEVEL } from '../game/config'
 import {
   allySurvivors,
   armySize,
@@ -35,7 +35,6 @@ const healthBonus = computed(() => Math.round(wallHealthBonus(level.value) * 100
 const defenders = computed(() => armySize(props.state.troops))
 const safe = computed(() => protectedAmount(props.state))
 const plunderPercent = Math.round(RAID_PLUNDER_SHARE * 100)
-const woundedPercent = Math.round(WOUNDED_SHARE * 100)
 
 // Le siège en cours : ce qui reste de tes défenseurs, et de chaque raid aux portes (et les armées
 // venues aider la cité, qui se battent aussi).
@@ -181,8 +180,8 @@ const aegis = computed(() => Math.round(spellBonus(props.state, 'siegeHealth') *
     <p class="muted">
       Un raid marche droit sur la cité : arrête-le en chemin avec une armée, ou laisse tes troupes et les gardes le repousser aux portes.
       Repoussé, il laisse son butin dans tes réserves. Victorieux, il emporte
-      {{ plunderPercent }} % de ce qui n’est pas à l’abri. {{ woundedPercent }} % des défenseurs qui tombent ne sont que blessés : ils vont
-      {{ say('à l’Hôpital') }}, s’il y reste des lits.
+      {{ plunderPercent }} % de ce qui n’est pas à l’abri. Les défenseurs qui tombent ne sont que blessés : {{ say('l’Hôpital') }} les
+      soigne ensuite.
     </p>
     <p class="muted">
       <template v-if="sheltered">

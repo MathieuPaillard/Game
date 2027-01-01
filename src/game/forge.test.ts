@@ -33,6 +33,7 @@ import {
   newGame,
   noGear,
   startCrafting,
+  emptyArmy,
   type FieldArmy,
   type GameState,
 } from './rules.ts'
@@ -197,6 +198,7 @@ describe('ce que la Forge change au combat', () => {
       mana: { points: {}, at: T0 },
       war: null,
       post: null,
+      wounded: emptyArmy(),
       rally: null,
       duel: null,
     }

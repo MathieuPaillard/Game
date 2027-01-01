@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from 'vue'
-import { HEAL_COST_SHARE, HEAL_TIME_SHARE, UNIT_IDS, WOUNDED_SHARE, type Army } from '../game/config'
+import { HEAL_COST_SHARE, HEAL_TIME_SHARE, UNIT_IDS, type Army } from '../game/config'
 import {
   armySize,
   checkHealing,
   emptyArmy,
-  freeBeds,
   getUnit,
   healingCost,
   healingDuration,
   hospitalBeds,
+  nextToHeal,
   type GameState,
 } from '../game/rules'
 import { plural } from '../game/words'
@@ -25,19 +25,16 @@ const props = defineProps<{ state: GameState; now: number }>()
 const emit = defineEmits<{ heal: [troops: Army] }>()
 
 const beds = computed(() => hospitalBeds(props.state))
-const occupied = computed(() => beds.value - freeBeds(props.state))
+const occupied = computed(() => (props.state.healing ? armySize(props.state.healing.troops) : 0))
 const woundedIds = computed(() => UNIT_IDS.filter((id) => props.state.wounded[id] > 0))
-const woundedPercent = Math.round(WOUNDED_SHARE * 100)
 const costPercent = Math.round(HEAL_COST_SHARE * 100)
 const timePercent = Math.round(HEAL_TIME_SHARE * 100)
 
-// Les blessés à soigner : tous, par défaut. Le choix ne revient à « tous » que si les blessés changent.
+// Les blessés à soigner : par défaut, autant qu'il y a de lits. Le choix n'y revient que si les blessés changent.
 const chosen = reactive<Army>(emptyArmy())
 watch(
-  () => UNIT_IDS.map((id) => props.state.wounded[id]).join(','),
-  () => {
-    for (const id of UNIT_IDS) chosen[id] = props.state.wounded[id]
-  },
+  () => [beds.value, ...UNIT_IDS.map((id) => props.state.wounded[id])].join(','),
+  () => void Object.assign(chosen, nextToHeal(props.state)),
   { immediate: true },
 )
 const selection = computed<Army>(() => {
@@ -49,6 +46,12 @@ const count = computed(() => armySize(selection.value))
 const check = computed(() => checkHealing(props.state, selection.value))
 const cost = computed(() => healingCost(selection.value))
 const duration = computed(() => healingDuration(props.state, selection.value))
+
+// Ceux qui ne sont pas encore là : avec les armées dehors, ou ramenés d'une armée entièrement vaincue.
+const withArmies = computed(() => props.state.armies.reduce((sum, army) => sum + armySize(army.wounded), 0))
+const carried = computed(() =>
+  props.state.stretchers.map((group) => ({ count: armySize(group.troops), left: Math.max(0, group.arriveAt - props.now) })),
+)
 
 // Les blessés en soins, et le temps qu'il leur reste.
 const healing = computed(() => {
@@ -71,8 +74,8 @@ function heal() {
   <section class="plaque" aria-labelledby="hospital-title">
     <h3 id="hospital-title" class="plaque-name">Blessés et soins</h3>
     <p class="muted">
-      {{ woundedPercent }} % des troupes qui tombent au combat ne sont que blessées : elles attendent ici qu’on les soigne, s’il reste un
-      lit. Les autres meurent. Les soigner coûte {{ costPercent }} % de leur entraînement et prend {{ timePercent }} % de son temps.
+      Personne ne meurt au combat : les troupes tombées sont blessées. Elles suivent leur armée, et attendent ici qu’on les soigne une fois
+      rentrées. Les soigner coûte {{ costPercent }} % de leur entraînement et prend {{ timePercent }} % de son temps.
     </p>
 
     <div class="beds">
@@ -83,8 +86,12 @@ function heal() {
         <span class="progress-fill" :style="{ width: `${beds ? (occupied / beds) * 100 : 0}%` }"></span>
       </div>
     </div>
-    <p v-if="beds > 0 && occupied >= beds" class="reason">
-      Plus un lit de libre : les prochains blessés mourront. Soigne ceux qui attendent, ou {{ say('agrandis l’Hôpital') }}.
+    <p v-if="withArmies > 0" class="hint">
+      🩹 {{ plural(withArmies, 'blessé') }} avec tes armées dehors : ils seront soignés à leur retour.
+    </p>
+    <p v-for="(group, i) in carried" :key="i" class="hint">
+      🩹 {{ plural(group.count, 'blessé') }} d’une armée vaincue {{ group.count > 1 ? 'arrivent' : 'arrive' }} dans
+      {{ formatDuration(group.left) }}.
     </p>
 
     <div v-if="healing" class="works" role="status">

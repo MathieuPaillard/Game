@@ -91,6 +91,7 @@ import {
   SECOND,
   trialBoost,
   updateArmy,
+  addArmies,
 } from './basics.ts'
 import {
   canCast,
@@ -115,7 +116,7 @@ import {
   techBonus,
   wallGuards,
   wallHealthBonus,
-  woundFallen,
+  admitWounded,
 } from './city.ts'
 import { forgedFamilies, gearHealth } from './forge.ts'
 import {
@@ -148,7 +149,7 @@ import {
   stash,
   stoneDrop,
 } from './heroes.ts'
-import { armyHealthFactor, carryCapacity, fitLoad, loadSize, mergeLoot, nextStep } from './armies.ts'
+import { armyHealthFactor, carryCapacity, carryHome, fitLoad, loadSize, mergeLoot, nextStep } from './armies.ts'
 import { removeBand, removeCamp, returnKey, returnKeys } from './spawns.ts'
 
 // --- Les batailles : des mêlées, manche par manche ---
@@ -1595,9 +1596,6 @@ export function leave(state: GameState, battleId: number, ref: string, at: numbe
   const { troops: survivors } = allySurvivors(ally)
   const lost = emptyArmy()
   for (const id of UNIT_IDS) lost[id] = ally.sent[id] - survivors[id]
-  // Une part des tombés n'est que blessée : elle va à l'hôpital, s'il y reste des lits.
-  const hurt = woundFallen(next, lost)
-  next = hurt.state
   const enemyLost = addMonsters(ally.rounds.map((round) => round.enemyLost))
   const xp = roundsXp(ally.rounds)
   const withDragon = dragonAfterBattle(next, ally, xp, at, outcome)
@@ -1616,12 +1614,14 @@ export function leave(state: GameState, battleId: number, ref: string, at: numbe
   // Les objets trouvés partent au coffre de la cité ; anéantie, l'armée les perd.
   const items = outcome === 'defeat' ? [] : ally.found
   next = stash(next, items)
-  const report = allyReport(battle, ally, at, outcome, lost, hurt.wounded, enemyLost, loot, heroGain, withDragon.gain, null, items)
+  const report = allyReport(battle, ally, at, outcome, lost, enemyLost, loot, heroGain, withDragon.gain, null, items)
   next = { ...next, reports: [report, ...next.reports].slice(0, MAX_REPORTS) }
   if (!army) return next
+  // Les tombés sont blessés : ils suivent l'armée, avec ceux d'avant.
+  const wounded = addArmies(army.wounded, lost)
   if (armySize(survivors) === 0) {
-    // Personne pour porter ses clefs : elles retournent à leurs gardiens.
-    return returnKeys(removeArmy(next, army.id), army.keys, at)
+    // Plus personne debout : on ramène ses blessés à la cité, et ses clefs retournent à leurs gardiens.
+    return returnKeys(carryHome(removeArmy(next, army.id), wounded, army.position, at), army.keys, at)
   }
   // Sans vainqueur, les bandes rencontrées ne l'attaqueront plus d'elles-mêmes. Mais fuir ne protège de rien : elles
   // peuvent la poursuivre et l'attaquer de nouveau, même si elle les avait semées avant.
@@ -1633,7 +1633,7 @@ export function leave(state: GameState, battleId: number, ref: string, at: numbe
   const dragon = army.dragon && !withDragon.gain?.wounded
   // Ses lanceurs de sorts gardent le mana qui leur reste : il remontera hors combat.
   const mana: ManaPool = { points: keepMana(ally.mana, castersIn(survivors)), at }
-  const after: FieldArmy = { ...army, troops: survivors, load: mergeLoot(army.load, loot), fought, escaped, dragon, mana }
+  const after: FieldArmy = { ...army, troops: survivors, wounded, load: mergeLoot(army.load, loot), fought, escaped, dragon, mana }
   // En déroute, elle rentre à la cité.
   if (ally.routed) return updateArmy(next, { ...after, status: 'marching', order: { type: 'city' }, plan: [] })
   if (ally.ambush && army.order !== null) return updateArmy(next, { ...after, status: 'marching' })
@@ -1648,7 +1648,6 @@ function allyReport(
   at: number,
   outcome: Outcome,
   lost: Army,
-  wounded: Army,
   enemyLost: Monsters,
   loot: Partial<Resources>,
   hero: HeroGain | null,
@@ -1667,7 +1666,7 @@ function allyReport(
     outcome,
     sent: { ...ally.sent },
     lost,
-    wounded,
+    wounded: { ...lost },
     enemies: addMonsters(ally.met.map((m) => m.monsters)),
     enemyLost,
     loot,
@@ -1799,8 +1798,7 @@ export function plunderOf(state: GameState, monsters: Monsters): Partial<Resourc
 /**
  * La cité quitte la mêlée : le siège se termine. Repoussés, les raids ont laissé leur butin, qui
  * rejoint les réserves ; vainqueurs, ils pillent la cité (tous ensemble), puis les monstres la laissent
- * tranquille un moment. Une part des défenseurs tombés n'est que blessée : elle va à l'hôpital, s'il
- * y reste des lits. Les raids encore debout s'en vont, et les armées venues aider la cité repartent,
+ * tranquille un moment. Les défenseurs tombés sont blessés : ils vont à l'hôpital. Les raids encore debout s'en vont, et les armées venues aider la cité repartent,
  * sans vainqueur.
  */
 function leaveCity(state: GameState, battle: Battle, ally: AllyFighter, at: number, outcome: Outcome): GameState {
@@ -1816,19 +1814,18 @@ function leaveCity(state: GameState, battle: Battle, ally: AllyFighter, at: numb
   }
   // Les défenseurs gardent le mana qui leur reste, et le partagent avec ceux qui ne se sont pas battus.
   const garrisonMana = mergeMana({ points: ally.mana, at }, survivors, state.garrisonMana, others, at)
-  const hurt = woundFallen(state, lost)
   const enemyLost = addMonsters(ally.rounds.map((round) => round.enemyLost))
   const plunder = outcome === 'defeat' ? plunderOf(state, addMonsters(battle.foes.map(foeSurvivors))) : {}
   const withDragon = dragonAfterBattle(state, ally, roundsXp(ally.rounds), at, outcome)
   const guards = ally.siege?.guards ?? 0
   const siege: SiegeReport = { guards, guardsLost: guards - guardsLeft, healed: emptyArmy(), plunder }
   const items = outcome === 'defeat' ? [] : ally.found
-  const report = allyReport(battle, ally, at, outcome, lost, hurt.wounded, enemyLost, ally.loot, null, withDragon.gain, siege, items)
+  const report = allyReport(battle, ally, at, outcome, lost, enemyLost, ally.loot, null, withDragon.gain, siege, items)
   let next: GameState = {
     ...withDragon.state,
     troops,
     garrisonMana,
-    wounded: hurt.state.wounded,
+    wounded: admitWounded(state, lost).wounded,
     resources: addResources(addResources(state.resources, ally.loot), plunder, -1),
     reports: [report, ...state.reports].slice(0, MAX_REPORTS),
     // Après un pillage, les monstres sont repus : le prochain raid attendra.

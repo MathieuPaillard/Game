@@ -35,6 +35,7 @@ import {
   postText,
   targetPosition,
   warGoalText,
+  armySize,
   type FieldArmy,
   type FoeFighter,
   type GameState,
@@ -421,6 +422,9 @@ const load = computed(() =>
       <p v-if="fight.others" class="hint">Touche un autre adversaire de la mêlée : ton armée se tourne vers lui, sans quitter le combat.</p>
     </div>
     <p v-else-if="!duel">Troupes : {{ say(formatArmy(army.troops)) }}</p>
+    <p v-if="armySize(army.wounded) > 0" class="muted">
+      🩹 Blessés : {{ say(formatArmy(army.wounded)) }}. Ils la suivent sans se battre, et seront soignés à la cité.
+    </p>
     <template v-if="mana.length && !duel">
       <p v-if="fighting" class="muted">Le mana de ses lanceurs de sorts (+ un peu à chaque manche) :</p>
       <p v-else-if="tiredCasters.length" class="muted">
