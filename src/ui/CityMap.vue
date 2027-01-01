@@ -21,7 +21,7 @@ import {
 import { festivalAt } from '../game/events'
 import { CITY_MOUNTAINS, CITY_SIEGE, CITY_SPOTS, footprint, movable, occupant } from '../game/layout'
 import BuildingWorkers from './BuildingWorkers.vue'
-import { buildingPicture, workStage } from './buildingPictures'
+import { buildingPicture, GARRISON, HEROES, RIVER, wallPicture, workStage } from './buildingPictures'
 import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
@@ -251,12 +251,8 @@ const festive = computed(() => {
   )
 })
 
-// L'enceinte : une palissade tant que les Remparts ne sont pas construits, puis un mur de pierre,
-// plus épais à chaque niveau.
-const walls = computed(() => {
-  const level = props.state.levels.walls
-  return { level, width: level > 0 ? 12 + 2 * level : 8 }
-})
+// L'enceinte change d'allure avec le niveau des Remparts.
+const wall = computed(() => wallPicture(props.state.levels.walls))
 
 // Le siège en cours : où en est la bataille, qui attaque (un raid, ou plusieurs), et la vie qui reste
 // à chaque camp : tes défenseurs, et tous les raids ensemble.
@@ -330,36 +326,11 @@ function lairText(id: string): string {
     <!-- Le décor -->
     <MapGround id="city" :width="CITY_MAP.width" :height="CITY_MAP.height" :patches="CITY_DECOR.patches" />
     <ellipse :cx="CITY_WALL.cx" :cy="CITY_WALL.cy" :rx="CITY_WALL.rx + 30" :ry="CITY_WALL.ry + 25" class="meadow" />
-    <path :d="CITY_DECOR.river" class="river" />
+    <image :href="RIVER.href" :x="RIVER.x" :y="RIVER.y" :width="RIVER.width" :height="RIVER.height" aria-hidden="true" />
     <path :d="CITY_DECOR.river" class="river-light" />
     <MapPicture v-for="(field, i) in fields" :key="`field-${i}`" v-bind="field" aria-hidden="true" />
-    <ellipse
-      v-if="siege"
-      :cx="CITY_WALL.cx"
-      :cy="CITY_WALL.cy"
-      :rx="CITY_WALL.rx"
-      :ry="CITY_WALL.ry"
-      class="wall-alarm"
-      :style="{ strokeWidth: walls.width + 18 }"
-    />
-    <ellipse
-      :cx="CITY_WALL.cx"
-      :cy="CITY_WALL.cy"
-      :rx="CITY_WALL.rx"
-      :ry="CITY_WALL.ry"
-      class="wall"
-      :class="{ built: walls.level > 0 }"
-      :style="{ strokeWidth: walls.width }"
-    />
-    <ellipse
-      v-if="walls.level > 0"
-      :cx="CITY_WALL.cx"
-      :cy="CITY_WALL.cy"
-      :rx="CITY_WALL.rx"
-      :ry="CITY_WALL.ry"
-      class="merlons"
-      :style="{ strokeWidth: walls.width / 2 }"
-    />
+    <ellipse v-if="siege" :cx="CITY_WALL.cx" :cy="CITY_WALL.cy" :rx="CITY_WALL.rx" :ry="CITY_WALL.ry" class="wall-alarm" />
+    <MapPicture :picture="wall.picture" :size="wall.size" :x="CITY_WALL.cx" :y="CITY_WALL.cy" aria-hidden="true" />
     <MapPicture
       v-for="(mountain, i) in CITY_MOUNTAINS"
       :key="`mountain-${i}`"
@@ -451,9 +422,9 @@ function lairText(id: string): string {
       :aria-pressed="selection?.kind === 'garrison'"
       @press="open({ kind: 'garrison' })"
     >
-      <ellipse class="spot-base" rx="44" ry="17" cy="24" />
-      <ellipse class="spot-ring" rx="54" ry="23" cy="24" />
-      <MapEmoji class="emoji" icon="🪖" :size="46" />
+      <ellipse class="spot-ring" rx="56" ry="27" cy="16" />
+      <rect class="touch" x="-46" y="-44" width="92" height="112" />
+      <MapPicture class="building" :picture="GARRISON.picture" :size="GARRISON.size" :y="12" />
       <g transform="translate(-34 -26)">
         <rect :x="-pill(garrison) / 2" y="-14" :width="pill(garrison)" height="28" rx="14" class="badge" />
         <text class="badge-text">{{ garrison }}</text>
@@ -470,9 +441,9 @@ function lairText(id: string): string {
       :aria-pressed="selection?.kind === 'heroes'"
       @press="open({ kind: 'heroes' })"
     >
-      <ellipse class="spot-base" rx="44" ry="17" cy="24" />
-      <ellipse class="spot-ring" rx="54" ry="23" cy="24" />
-      <MapEmoji class="emoji" icon="👑" :size="46" />
+      <ellipse class="spot-ring" rx="56" ry="27" cy="16" />
+      <rect class="touch" x="-46" y="-44" width="92" height="112" />
+      <MapPicture class="building" :picture="HEROES.picture" :size="HEROES.size" :y="12" />
       <g transform="translate(34 -26)">
         <circle r="16" class="badge" :class="{ ready: heroes.ready }" />
         <text class="badge-text">{{ heroes.count }}</text>
@@ -565,6 +536,12 @@ function lairText(id: string): string {
 </template>
 
 <style scoped>
+/* L'eau est peinte : il ne reste que son courant, discret. */
+.river-light {
+  stroke-width: 3;
+  opacity: 0.45;
+}
+
 /* Ni l'image d'un bâtiment, qui déborde sur ses voisins, ni son nom ne se touchent : c'est `.touch`, en dessous. */
 .building,
 .tag {
@@ -575,24 +552,13 @@ function lairText(id: string): string {
   fill: transparent;
 }
 
-/* L'enceinte : une palissade en pointillés, puis un mur plein quand les Remparts sont construits. */
-.wall {
-  fill: none;
-  stroke: var(--map-wall);
-  stroke-dasharray: 26 10;
-}
-
-.wall.built {
-  stroke: var(--map-rock);
-  stroke-dasharray: none;
-}
-
 /*
  * Pendant un siège, une lueur rouge bat autour du mur. Elle couvre presque toute la cité : en deux
  * temps seulement (steps), sinon un téléphone modeste la repeint à chaque image et ralentit.
  */
 .wall-alarm {
   fill: none;
+  stroke-width: 42;
   stroke: var(--ember);
   opacity: 0.45;
   pointer-events: none;
@@ -606,14 +572,6 @@ function lairText(id: string): string {
   to {
     opacity: 0.6;
   }
-}
-
-/* Les créneaux, par-dessus le mur. */
-.merlons {
-  fill: none;
-  stroke: var(--map-rock-light);
-  stroke-dasharray: 10 8;
-  pointer-events: none;
 }
 
 .siege-base {

@@ -1,12 +1,13 @@
 import { expect, it } from 'vitest'
 import { BUILDINGS } from '../game/config'
-import { buildingPicture, WORK_STAGES, WORKER_FILMS, workStage } from './buildingPictures'
+import { buildingPicture, GARRISON, HEROES, RIVER, wallPicture, WORK_STAGES, WORKER_FILMS, workStage } from './buildingPictures'
 
 // Une image mal nommée ne se verrait qu'en jeu : le bâtiment disparaîtrait de la cité.
-it('chaque bâtiment a son image, et une par étape de chantier', () => {
+it('chaque image de la cité existe, et ne sert qu’une fois', () => {
   const stages = [null, ...Array.from({ length: WORK_STAGES }, (_, i) => i)]
   const files = BUILDINGS.flatMap(({ id }) => stages.map((stage) => buildingPicture(id, stage).picture.href))
-  files.push(WORKER_FILMS.hammer.href, WORKER_FILMS.carry.href)
+  files.push(WORKER_FILMS.hammer.href, WORKER_FILMS.carry.href, RIVER.href)
+  files.push(...[GARRISON, HEROES, wallPicture(0), wallPicture(1), wallPicture(10)].map(({ picture }) => picture.href))
   expect(files).not.toContain('')
   expect(new Set(files).size).toBe(files.length)
 })
