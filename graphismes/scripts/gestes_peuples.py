@@ -42,9 +42,9 @@ def marteau(i):
 def deux_mains(i):
     """La grande hache passe par-dessus l'épaule, puis s'abat : les deux mains suivent le manche."""
     h, (arme, c, d) = SUIVI['h'], SUIVI['arme']
-    vers = ((-0.86, 0.06, 0.38), (-0.55, 0.4, 0.74), (-0.22, 0.62, 0.75), (-0.12, -0.94, 0.32), (-0.08, -0.96, -0.12), (-0.72, -0.34, 0.6))[i]
+    vers = ((-0.86, 0.06, 0.38), (-0.55, 0.4, 0.74), (-0.22, 0.62, 0.75), (-0.12, -0.94, 0.32), (-0.08, -0.98, 0.04), (-0.72, -0.34, 0.6))[i]
     vers = Vector(vers).normalized() if i else d
-    saut = Vector(((0, 0, 0), (0.02, 0.02, 0.2), (0.06, 0.06, 0.36), (0, -0.14, 0.3), (0, -0.16, 0.06), (0, 0, 0.06))[i])
+    saut = Vector(((0, 0, 0), (0.02, 0.02, 0.2), (0.06, 0.06, 0.36), (0, -0.14, 0.3), (0, -0.16, 0.24), (0, 0, 0.06))[i])
     t = Matrix.Translation(c + saut) @ d.rotation_difference(vers).to_matrix().to_4x4() @ Matrix.Translation(-c)
     for s in (-1, 1):
         h.bras(s, t @ h.mains[s])
@@ -75,7 +75,7 @@ def jet(i, tours):
         return
     appliquer(corps, dans(k, autour((0, 0, 0), ry=(0, 4, 8, -8, -8, -1)[i], rz=(0, -8, -16, 12, 14, 2)[i])))
     if vole:
-        appliquer(arme, pose(*((-0.85, -0.3, 0.16) if i == 3 else (-1.6, -0.3, 0.1))) @ autour(tuple(k.P(m0)), ry=(14 if i == 3 else 24) * -1))
+        appliquer(arme, pose(*((-0.85, -0.3, 0.16) if i == 3 else (-1.1, -0.3, 0.12))) @ autour(tuple(k.P(m0)), ry=(14 if i == 3 else 24) * -1))
     # Comme l'archer, il est retourné : il vise à droite.
     x = k.m.translation.x
     appliquer(scene(), pose(DECALAGE, 0, 0) @ pose(x, 0, 0) @ Matrix.Scale(-1, 4, (1, 0, 0)) @ pose(-x, 0, 0))
@@ -103,7 +103,7 @@ def crache(i):
     if i not in (3, 4):
         return
     vif, pale = matiere('flammeJ', '#ff5410', '#ffb83c', 4, lueur=1.3), matiere('flammeP', '#ffc23c', '#fff4b0', 3, lueur=1.5)
-    z, x0, long = 1.3 * h.k.e, DECALAGE + 0.52, 1.35 if i == 3 else 1.95
+    z, x0, long = 1.3 * h.k.e, DECALAGE + 0.52, 1.3 if i == 3 else 1.82
     for j in range(9):  # le jet s'élargit, et finit en volutes
         u = (j + 0.5) / 9
         r = 0.07 + (0.24 if i == 3 else 0.3) * u

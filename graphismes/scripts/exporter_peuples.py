@@ -36,7 +36,11 @@ def film(nom):
         im = Image.open(os.path.join(RENDUS, f'{nom}@{i}.png')).convert('RGBA')
         u, n = im.width / COTE, im.width
         x, bas = -recul - L / 2 - min(p, d - 0.03), n / 2 + 1.9 * u
-        bande.paste(im.resize((297, 252), Image.LANCZOS, box=(n / 2 + x * u, bas - 3.5 * u, n / 2 + (x + L * 1.5) * u, bas)), (297 * i, 0))
+        marge = n // 4  # la case peut sortir du rendu, quand une arme part loin en arrière
+        grand = Image.new('RGBA', (n + 2 * marge, n))
+        grand.paste(im, (marge, 0))
+        g = marge + n / 2 + x * u
+        bande.paste(grand.resize((297, 252), Image.LANCZOS, box=(g, bas - 3.5 * u, g + L * 1.5 * u, bas)), (297 * i, 0))
         if d < 0.03:
             print('DÉPASSE À DROITE', nom, i, round(d, 2))
     return bande
