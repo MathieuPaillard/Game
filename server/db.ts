@@ -9,6 +9,7 @@ import type { Point } from '../src/game/config.ts'
 import { restoreState } from '../src/game/save.ts'
 import type { Neighbour } from '../src/game/views.ts'
 import { ARMY_TABLES, armyStore } from './armyStore.ts'
+import { createChanges } from './changes.ts'
 import { GARRISON_TABLES, garrisonStore } from './garrisonStore.ts'
 import { GUILD_TABLES, TERRITORY_TABLES, guildStore } from './guildStore.ts'
 import { HOLY_TABLES, holyStore } from './holyStore.ts'
@@ -83,6 +84,7 @@ export function openStore(file: string) {
   migrate(db)
 
   const armies = armyStore(db)
+  const changes = createChanges()
   const sql = {
     createAccount: db.prepare(
       `INSERT INTO accounts (name, name_key, password_hash, created_at) VALUES (?, ?, ?, ?)
@@ -196,9 +198,12 @@ export function openStore(file: string) {
     /** Ce joueur a-t-il une partie enregistrée, même abîmée ? */
     hasGame: (accountId: number) => sql.hasGame.get(accountId) !== undefined,
 
-    saveGame(accountId: number, state: GameState, now: number) {
+    /** Enregistre une partie. `visit` : elle n'a fait qu'avancer jusqu'à maintenant (voir changes.ts). */
+    saveGame(accountId: number, state: GameState, now: number, visit = false) {
       sql.saveGame.run(accountId, JSON.stringify(state), now, state.city.x, state.city.y, state.levels.castle)
       armies.replace(accountId, armyTraces(state))
+      if (visit) changes.visited(accountId)
+      else changes.touchGame(accountId)
     },
 
     /** Les places où se dresse déjà une cité (leurs clés « x,y »). */
@@ -249,6 +254,7 @@ export function openStore(file: string) {
     deleteGame(accountId: number, now: number) {
       sql.deleteGame.run(accountId)
       sql.setRestarted.run(now, accountId)
+      changes.touchGame(accountId)
     },
 
     /** Quand ce joueur a effacé sa partie pour la dernière fois (null : jamais). */
@@ -258,7 +264,7 @@ export function openStore(file: string) {
     },
 
     /** Les guildes. */
-    guilds: guildStore(db),
+    guilds: guildStore(db, changes),
 
     /** Les lieux saints. */
     holy: holyStore(db),
@@ -272,6 +278,9 @@ export function openStore(file: string) {
 
     /** Les armées dehors, pour les montrer aux autres joueurs. */
     armies,
+
+    /** Les numéros des parties et des guildes qui changent. */
+    changes,
 
     close() {
       db.close()

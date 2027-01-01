@@ -60,7 +60,22 @@ async function call<T>(method: string, path: string, options: { token?: string; 
   }
   // L'heure du serveur correspond à peu près au milieu de l'aller-retour.
   if (typeof data.now === 'number') clockOffset = data.now - (sentAt + Date.now()) / 2
+  // Le numéro de la partie reçue (voir LiveMessage, dans views.ts).
+  if (data.game) data.revision = Number(response.headers.get('X-Game-Revision')) || undefined
   return data as T
+}
+
+/** Ouvre la connexion en direct : le flux où le serveur écrit ce qui change (voir live.ts). */
+export async function openLive(token: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+  const response = await fetch(`${SERVER_URL}/api/live`, { headers: { Authorization: `Bearer ${token}` }, signal })
+  if (!response.ok || !response.body) throw new ServerError(response.status, UNREACHABLE)
+  return response.body
+}
+
+/** Une réponse avec la partie, et son numéro : plus petit que celui annoncé en direct, il faudra la relire. */
+export interface GameReply {
+  game: GameState
+  revision?: number
 }
 
 // --- Les guildes (voir server/guilds.ts) ---
@@ -75,7 +90,7 @@ export interface GuildFields {
 }
 
 /** La réponse d'une demande à la guilde : la partie, quand elle a changé (un don, une entrée, un départ…). */
-type WithGame = { game?: GameState; now: number }
+type WithGame = Partial<GameReply> & { now: number }
 
 export const guildServer = {
   page: (token: string) => call<GuildPage>('GET', 'guild', { token }),
@@ -114,10 +129,11 @@ export const server = {
   login: (name: string, password: string) => call<Session>('POST', 'sessions', { body: { name, password } }),
   logout: (token: string) => call<void>('DELETE', 'sessions/current', { token }),
   /** La partie telle qu'elle était à la dernière visite (null si la race n'est pas encore choisie). */
-  game: (token: string) => call<{ player: { name: string }; game: GameState | null; now: number }>('GET', 'game', { token }),
-  start: (token: string, race: RaceId) => call<{ game: GameState; now: number }>('POST', 'game', { token, body: { race } }),
+  game: (token: string) =>
+    call<{ player: { name: string }; game: GameState | null; revision?: number; now: number }>('GET', 'game', { token }),
+  start: (token: string, race: RaceId) => call<GameReply & { now: number }>('POST', 'game', { token, body: { race } }),
   act: (token: string, action: Action) =>
-    call<{ ok: boolean; reason?: string; game: GameState; now: number }>('POST', 'game/actions', { token, body: action }),
+    call<GameReply & { ok: boolean; reason?: string; now: number }>('POST', 'game/actions', { token, body: action }),
   restart: (token: string) => call<void>('DELETE', 'game', { token }),
   /**
    * Autour de sa cité : celles des autres joueurs, les forts et les tours des guildes, les lieux saints, et les armées
@@ -130,10 +146,9 @@ export const server = {
    * Attaquer la cité d'un autre joueur, ou le poste d'une autre guilde : une nouvelle armée sort de la cité, ou une armée
    * déjà dehors y marche.
    */
-  war: (token: string, request: WarRequest) => call<{ game: GameState; now: number }>('POST', 'war', { token, body: request }),
+  war: (token: string, request: WarRequest) => call<GameReply & { now: number }>('POST', 'war', { token, body: request }),
   /** Tenir garnison à un poste de sa guilde : une nouvelle armée, ou une armée déjà dehors. */
-  garrison: (token: string, request: GarrisonRequest) =>
-    call<{ game: GameState; now: number }>('POST', 'garrison', { token, body: request }),
+  garrison: (token: string, request: GarrisonRequest) => call<GameReply & { now: number }>('POST', 'garrison', { token, body: request }),
   /** Envoyer un éclaireur espionner la cité d'un autre joueur, ou le poste d'une autre guilde. */
-  spy: (token: string, request: SpyRequest) => call<{ game: GameState; now: number }>('POST', 'spy', { token, body: request }),
+  spy: (token: string, request: SpyRequest) => call<GameReply & { now: number }>('POST', 'spy', { token, body: request }),
 }

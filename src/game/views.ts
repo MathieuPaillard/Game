@@ -125,6 +125,20 @@ export interface ArmiesView {
   now: number
 }
 
+/**
+ * Ce que le serveur envoie de lui-même à un joueur connecté (GET /api/live, une connexion qui reste ouverte ; voir
+ * server/heart.ts). Des numéros, qui augmentent à chaque changement : au navigateur de relire ce qui a changé. Et les
+ * armées des autres joueurs, entières, quand ce qu'il en voit change.
+ */
+export interface LiveMessage {
+  now: number
+  /** Le numéro de sa partie : plus grand que celui reçu avec elle (l'en-tête « X-Game-Revision »), il faut la relire. */
+  game: number
+  /** Le numéro de sa guilde et celui de ses changements (« 3:1767 »), ou null sans guilde. */
+  guild: string | null
+  armies?: ForeignArmy[]
+}
+
 // --- Les guildes (GET /api/guild, GET /api/guilds…) ---
 
 /** Une guilde dans une liste : sa carte de visite. */

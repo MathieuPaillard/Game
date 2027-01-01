@@ -33,7 +33,7 @@ export function testServer(staticDir?: string) {
   let visitors = 0
   const address = (c: Context) => c.req.header('X-Test-Address') ?? `visiteur-${++visitors}`
   // Une empreinte de mot de passe allégée : les tests vont plus vite.
-  const app = createApp({ store, address, clock: () => time, staticDir, hashing: { N: 1024, r: 8, p: 1 } })
+  const { app, heart } = createApp({ store, address, clock: () => time, staticDir, hashing: { N: 1024, r: 8, p: 1 } })
 
   async function call(method: string, path: string, options: { token?: string; body?: unknown; from?: string } = {}) {
     const { token, body, from } = options
@@ -72,7 +72,9 @@ export function testServer(staticDir?: string) {
   return {
     store,
     app,
+    heart,
     call,
+    now: () => time,
     wait(ms: number) {
       time += ms
     },

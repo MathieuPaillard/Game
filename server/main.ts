@@ -39,7 +39,7 @@ function address(c: Context): string {
   return forwarded || getConnInfo(c).remote.address || 'inconnue'
 }
 
-const app = createApp({ store, address, staticDir: built ? staticDir : undefined })
+const { app, heart } = createApp({ store, address, staticDir: built ? staticDir : undefined })
 
 serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`Le serveur du royaume écoute sur http://localhost:${info.port}`)
@@ -48,6 +48,8 @@ serve({ fetch: app.fetch, port, hostname }, (info) => {
   if (!built) console.log('Le jeu n’est pas encore construit (npm run build) : ouvre-le avec npm run dev.')
 })
 
+heart.start()
+
 // Arrêt demandé (Ctrl+C, ou l'hébergeur qui redémarre le serveur) : une dernière sauvegarde, et on ferme proprement la
 // base. Une seconde demande n'attend plus la sauvegarde.
 let stopping = false
@@ -55,6 +57,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, async () => {
     if (!stopping) {
       stopping = true
+      heart.stop()
       await backups?.stop()
     }
     store.close()

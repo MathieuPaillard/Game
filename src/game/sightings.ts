@@ -1,7 +1,7 @@
 // Ce qu'un joueur voit des armées des autres : où elles sont, et le bout de chemin qu'elles vont faire. Chaque partie
-// vit de son côté, et n'avance sur le serveur que lorsque son joueur y passe : on retient donc, à chaque enregistrement,
-// la trace de ses armées dehors (`armyTraces` : leur chemin et leurs heures), et c'est d'elle que le serveur tire, à
-// tout instant, ce que les autres joueurs en voient (`sightArmy`), sans faire avancer cette partie.
+// vit de son côté, et n'est enregistrée que lorsque son joueur y passe : on retient donc, à chaque enregistrement, et à
+// chaque changement que voit le cœur du serveur (server/heart.ts), la trace de ses armées dehors (`armyTraces` : leur
+// chemin et leurs heures), et c'est d'elle que le serveur tire, à tout instant, ce que les autres joueurs en voient (`sightArmy`), sans faire avancer cette partie.
 // Un passant ne sait ni où va l'armée, ni ce qui la compose : le chemin qu'on lui montre s'arrête à l'horizon de la
 // prochaine lecture (et à la brume), et le nombre des troupes ne se dit qu'en gros (`ARMY_SIZES`).
 
