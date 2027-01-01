@@ -698,6 +698,7 @@ const warAlert = computed(() => {
   const first = coming.find(onCity) ?? coming[0]
   if (!first) return null
   const name = playerName(first.attacker)
+  const who = first.rally ? `Le ralliement ${of(name)}` : `L’armée ${of(name)}`
   const left = first.arriveAt - props.now
   // Elle poursuit une de tes armées dehors : l'alerte ouvre la fiche de cette armée.
   if (first.army !== undefined) {
@@ -705,8 +706,12 @@ const warAlert = computed(() => {
     return { army: first.army, text: `${name} ${when}`, label: `L’armée ${of(name)} poursuit une de tes armées` }
   }
   return left > 0
-    ? { army: null, text: `${name} dans ${formatClock(left)}`, label: `L’armée ${of(name)} arrive à ta cité dans ${formatDuration(left)}` }
-    : { army: null, text: `${name} à tes portes`, label: `L’armée ${of(name)} attaque ta cité` }
+    ? {
+        army: null,
+        text: `${first.rally ? '📯 ' : ''}${name} dans ${formatClock(left)}`,
+        label: `${who} arrive à ta cité dans ${formatDuration(left)}`,
+      }
+    : { army: null, text: `${name} à tes portes`, label: `${who} attaque ta cité` }
 })
 
 // Le grand assaut de la semaine : son compte à rebours s'affiche le jour d'avant (s'il vise la cité).

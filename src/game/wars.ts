@@ -18,6 +18,8 @@ import {
   WAR_PLUNDER_SHARE,
   WAR_RESPITE_SECONDS,
   WAR_XP_DIVISOR,
+  MAX_ATTACKERS,
+  MELEE_ROUND_LOSS,
   type Army,
   type HeroId,
   type Point,
@@ -346,6 +348,23 @@ export function newWar(state: GameState, order: WarOrder, from: Point, hero: Her
   }
 }
 
+/** La marche de guerre d'une armée ; celle aussi d'une armée dont le ralliement est parti contre une cité, que sa partie n'a pas encore appliqué. */
+export function warOf(army: FieldArmy): WarMarch | null {
+  const { war, rally } = army
+  if (war || !rally?.next?.war || rally.target.type !== 'player') return war
+  const { war: attack, ...journey } = rally.next
+  const { account, name, tag } = rally.target
+  return {
+    id: attack.id,
+    target: { account, name, tag },
+    post: null,
+    place: { ...rally.place },
+    ...journey,
+    rally: { ...rally.leader },
+    result: attack.result,
+  }
+}
+
 export function copyPost(target: GuildPost): GuildPost {
   return { post: { ...target.post }, guild: { ...target.guild } }
 }
@@ -457,6 +476,8 @@ interface WarSide {
   fighter: AllyFighter
   slot: number
   left: Outcome | null
+  /** Ce qu'il a pris au camp du milieu (`sides[0]`), en points de vie. */
+  hurt?: number
 }
 
 /** Les places des défenseurs autour de l'assaillant : le premier face à lui, puis de part et d'autre, jusque dans son dos. */
@@ -470,6 +491,10 @@ function fallenOf(fighter: AllyFighter, standing: Army): Army {
 }
 
 /**
+ * Au milieu, il peut aussi y avoir une cité que plusieurs armées assiègent ensemble (un ralliement) : elle n'a ni flanc ni dos,
+ * n'est pas encerclée, et tombe même si ses derniers assaillants tombent dans la même manche. Au plus MAX_ATTACKERS armées
+ * l'entourent ; les suivantes prennent la place de celles qui tombent ou qui fuient.
+ *
  * La bataille entre l'armée d'un joueur (`sides[0]`) et ceux qui l'attendent (`sides[1…]` : la cité attaquée, ou les
  * armées de la garnison d'un poste), jouée d'un coup, manche après manche, comme une mêlée : les défenseurs entourent
  * l'assaillant (le premier face à lui, les autres sur ses côtés et dans son dos, d'où ils frappent plus fort, et
@@ -481,18 +506,27 @@ function warBattle(sides: WarSide[], width: number, warId: number): Outcome {
   // La manche où chaque camp frappe moins fort, touché par le cône d'un dragon de Givre à la manche d'avant, et de combien.
   const chilled = sides.map(() => ({ round: 0, chill: 0 }))
   for (const side of sides.slice(1)) if (allyFallen(side.fighter)) side.left = 'defeat'
+  const besieged = sides[0].fighter.army === null
+  const standing = () => sides.flatMap((side, i) => (i > 0 && side.left === null ? [i] : []))
+  /** La cité du milieu est tombée : ceux qui l'assiègent l'emportent. */
+  const taken = (winners: number[]): Outcome => {
+    for (const i of winners) sides[i].left = 'victory'
+    return 'defeat'
+  }
+  if (besieged && allyFallen(sides[0].fighter)) return taken(standing())
   let target = 1
   for (let round = 1; ; round++) {
-    const active = sides.flatMap((side, i) => (i > 0 && side.left === null ? [i] : []))
+    const active = standing().slice(0, MAX_ATTACKERS)
     if (active.length === 0) return 'victory'
     if (!active.includes(target)) target = active[0]
     playWarRound(sides, active, target, chilled, width, warId, round)
+    if (besieged && allyFallen(sides[0].fighter)) return taken([...new Set([...active, ...standing()])])
     for (const i of active) {
       const fighter = sides[i].fighter
       if (allyFallen(fighter)) sides[i].left = 'defeat'
       else if (fighter.routed) sides[i].left = 'retreat'
     }
-    const remaining = active.filter((i) => sides[i].left === null)
+    const remaining = standing()
     // Tous les défenseurs sont tombés ou ont fui : l'assaillant l'emporte, même s'il tombe dans la même manche.
     if (remaining.length === 0) return 'victory'
     const attacker = sides[0].fighter
@@ -531,7 +565,15 @@ function playWarRound(
   // Ceux que frappe chacun : l'assaillant, sa cible puis les autres défenseurs (qui le frappent tous) ; un défenseur, l'assaillant.
   const opponentsOf = (s: number) => (s === 0 ? [target, ...active.filter((i) => i !== target)] : [0])
   // La place d'un défenseur par rapport à l'assaillant, qui fait face à sa cible : 0 de face, 2 ou 6 de côté, 4 de dos.
-  const relative = (i: number) => (((sides[i].slot - sides[target].slot) % 8) + 8) % 8
+  // (Une cité n'a ni côté ni dos.)
+  const besieged = sides[0].fighter.army === null
+  const relative = (i: number) => (besieged ? 0 : (((sides[i].slot - sides[target].slot) % 8) + 8) % 8)
+  // Ce qu'un camp peut perdre dans la manche sous les coups d'un adversaire ; ceux qui assiègent une cité se partagent
+  // MELEE_ROUND_LOSS, comme dans une mêlée.
+  const capOn = (k: number) => {
+    const { start } = sides[k].fighter
+    return besieged && k === 0 ? Math.min(roundCap(start), (start * MELEE_ROUND_LOSS) / active.length) : roundCap(start)
+  }
   const surrounded = new Set(active.map((i) => sideOf(relative(i)))).size >= ENCIRCLED_SIDES
 
   // Ce que chacun a infligé à chacun pendant la manche : ses coups ordinaires (que limite roundCap), et tous ses coups.
@@ -573,7 +615,7 @@ function playWarRound(
       const blow = skillBlow(groups[s].stacks[index], skill.strike, power)
       const blows = touched.map((k) => {
         const luck = [warId, round, s, 'compétence', k]
-        const result = strike([blow], [current[s][index]], groups[k].stacks, current[k], roundCap(sides[k].fighter.start), luck)
+        const result = strike([blow], [current[s][index]], groups[k].stacks, current[k], capOn(k), luck)
         return { from: s, to: k, result, extra: true }
       })
       land(blows)
@@ -625,7 +667,7 @@ function playWarRound(
         const factor = factorOf(s, aimed && s !== 0 ? flankBonus(relative(s)) : 0)
         const striking = strikingAt(from.stacks, speed, factor, bite)
         if (striking.every((stack) => stack.attack <= 0)) return
-        const cap = Math.max(0, roundCap(sides[k].fighter.start) - dealt[s][k])
+        const cap = Math.max(0, capOn(k) - dealt[s][k])
         const luck = aimed ? [warId, round, s, speed] : [warId, round, s, speed, 'riposte', k]
         const result = strike(striking, current[s], groups[k].stacks, current[k], cap, luck, shareOf(j))
         blows.push({ from: s, to: k, result, extra: false })
@@ -639,7 +681,7 @@ function playWarRound(
         let flamed = 0
         for (const k of burned) {
           const luck = [warId, round, s, 'souffle', k]
-          const result = strike([flames], [current[s][last]], groups[k].stacks, current[k], roundCap(sides[k].fighter.start), luck)
+          const result = strike([flames], [current[s][last]], groups[k].stacks, current[k], capOn(k), luck)
           blows.push({ from: s, to: k, result, extra: true })
           flamed += total(result.damage)
           const chill = nature?.chill ?? 0
@@ -735,6 +777,7 @@ function playWarRound(
     }
     if (armyMorale(side.state, updated, morale[s], group.health, after, s === 0 && surrounded, played)) routed.add(s)
     side.fighter = updated
+    if (s !== 0) side.hurt = (side.hurt ?? 0) + damage[s][0]
   }
   // Ceux qui fuient : chacun de leurs adversaires les voit s'enfuir.
   for (const s of fighting) {
@@ -797,6 +840,126 @@ export function assault(
       rounds: city.rounds,
       attackers: { troops: { ...own.sent }, lost: fallenOf(own, survivors), hero: army.hero, dragon: own.dragon !== null },
       plunder,
+    },
+  }
+}
+
+/** Le butin d'une cité, partagé entre ceux qui l'ont prise : d'après leurs coups (`weight`), dans la limite de leur place. */
+function sharePlunder(plunder: Partial<Resources>, takers: { weight: number; room: number }[]): Partial<Resources>[] {
+  const quotas = takers.map(() => 0)
+  let left = loadSize(plunder)
+  // Ce qu'une armée pleine ne peut pas prendre revient aux autres.
+  for (;;) {
+    const open = takers.flatMap((taker, i) => (taker.room - quotas[i] >= 1 && taker.weight > 0 ? [i] : []))
+    if (left < 1 || open.length === 0) break
+    const parts = apportion(
+      Math.floor(left),
+      open.map((i) => takers[i].weight),
+    )
+    open.forEach((i, j) => {
+      const part = Math.min(parts[j], Math.floor(takers[i].room - quotas[i]))
+      quotas[i] += part
+      left -= part
+    })
+  }
+  const shares = takers.map(() => ({}) as Partial<Resources>)
+  for (const id of RESOURCE_IDS) {
+    const amount = plunder[id] ?? 0
+    if (amount <= 0 || total(quotas) <= 0) continue
+    apportion(amount, quotas).forEach((part, i) => {
+      if (part > 0) shares[i][id] = part
+    })
+  }
+  return shares.map((share, i) => fitLoad(share, Math.max(0, takers[i].room)))
+}
+
+/**
+ * La bataille de tout un ralliement contre la cité d'un autre joueur, jouée d'un coup à l'arrivée (`at`), sur toutes les
+ * parties avancées jusque-là. La cité est au milieu (warBattle), et chaque armée se bat avec les bonus de la sienne. Quand
+ * elle tombe, celles qui tiennent encore la pillent ensemble, et se partagent le butin d'après leurs coups. Renvoie l'issue
+ * pour chaque armée, et pour la cité.
+ */
+export function assaultTogether(
+  rally: GarrisonFighter[],
+  defender: GameState,
+  attackId: number,
+  at: number,
+): { attacks: WarResult[]; defense: DefenseResult } {
+  const armies = rally.map((entry) => {
+    const army = getArmy(entry.state, entry.army)
+    if (!army) throw new Error('Cette armée n’est plus du ralliement')
+    return army
+  })
+  const sides: WarSide[] = [
+    { state: defender, fighter: { ...cityFighter(defender, at), target: armyRef(armies[0].id) }, slot: 0, left: null },
+    ...rally.map((entry, i) => ({
+      state: entry.state,
+      fighter: { ...armyFighter(entry.state, armies[i], at, false), target: CITY_REF },
+      slot: DEFENDER_SLOTS[i % DEFENDER_SLOTS.length],
+      left: null,
+    })),
+  ]
+  const outcome = warBattle(sides, frontRank(defender), attackId)
+  const city = sides[0].fighter
+  const attackers = sides.slice(1)
+  const survivors = attackers.map((side) => allySurvivors(side.fighter).troops)
+  const defenders = allySurvivors(city)
+  const guards = city.siege?.guards ?? 0
+  const cityLost = fallenOf(city, defenders.troops)
+
+  // Une cité que personne ne défendait ne prend aucun coup : le butin se partage d'après les troupes.
+  const fought = attackers.some((side) => (side.hurt ?? 0) > 0)
+  const takers = attackers.map((side, i) => {
+    const won = side.left === 'victory' && armySize(survivors[i]) > 0
+    const room = won ? carryCapacity(side.state, survivors[i], armies[i].hero) - loadSize(armies[i].load) : 0
+    return { room: Math.max(0, room), weight: fought ? (side.hurt ?? 0) : armySize(survivors[i]) }
+  })
+  const wanted = outcome === 'defeat' ? warPlunder(defender, total(takers.map((taker) => taker.room))) : {}
+  const shares = sharePlunder(wanted, takers)
+
+  const listed: GarrisonArmy[] = attackers.map((side, i) => ({
+    player: { ...rally[i].player },
+    troops: { ...side.fighter.sent },
+    lost: fallenOf(side.fighter, survivors[i]),
+    hero: armies[i].hero,
+    dragon: side.fighter.dragon !== null,
+  }))
+  const enemies: WarReport = {
+    troops: { ...city.sent },
+    lost: cityLost,
+    hero: null,
+    dragon: city.dragon !== null,
+    guards,
+    guardsLost: guards - defenders.guards,
+  }
+  const others = (account: number) => [
+    ...new Map(rally.filter((entry) => entry.player.account !== account).map(({ player }) => [player.account, { ...player }])).values(),
+  ]
+  return {
+    attacks: attackers.map((side, i) => ({
+      ...armyResult(side.fighter, side.left ?? 'draw', survivors[i]),
+      defenders: enemies,
+      plunder: shares[i],
+      comrades: others(rally[i].player.account),
+    })),
+    defense: {
+      outcome,
+      lost: cityLost,
+      mana: keepMana(city.mana, castersIn(defenders.troops)),
+      guards,
+      guardsLost: guards - defenders.guards,
+      dragonFought: city.dragon !== null,
+      dragonFell: city.dragon !== null && city.dragon.health <= 1e-9,
+      starving: city.starving,
+      rounds: city.rounds,
+      attackers: {
+        troops: listed.reduce((sum, entry) => addArmies(sum, entry.troops), emptyArmy()),
+        lost: listed.reduce((sum, entry) => addArmies(sum, entry.lost), emptyArmy()),
+        hero: listed[0].hero,
+        dragon: listed.some((entry) => entry.dragon),
+        armies: listed,
+      },
+      plunder: shares.reduce((sum, share) => mergeLoot(sum, share), {}),
     },
   }
 }
@@ -897,7 +1060,7 @@ export function afterWarBattle(
   army: FieldArmy,
   result: ArmyResult,
   at: number,
-  report: Pick<BattleReport, 'foe' | 'loot' | 'war' | 'post' | 'fate' | 'field'> & { startedAt?: number; withdrawn?: boolean },
+  report: Pick<BattleReport, 'comrades' | 'foe' | 'loot' | 'war' | 'post' | 'fate' | 'field'> & { startedAt?: number; withdrawn?: boolean },
   missed: boolean,
 ): { state: GameState; army: FieldArmy | null } {
   const survivors = emptyArmy()
@@ -943,6 +1106,7 @@ export function afterWarBattle(
     siege: null,
     dragon: dragonGain,
     ...(result.outcome !== 'retreat' ? {} : report.withdrawn ? { withdrawn: true as const } : { routed: true as const }),
+    ...(report.comrades?.length ? { comrades: report.comrades } : {}),
     ...(report.field ? { field: report.field } : {}),
     ...(report.war ? { war: report.war } : {}),
     ...(report.post ? { post: report.post } : {}),
@@ -984,7 +1148,14 @@ export function endWar(state: GameState, armyId: number, at: number): GameState 
     army,
     result,
     at,
-    { foe, loot: result.plunder, war: result.defenders, ...fate, ...(war.prey ? { field: 'attack' as const } : {}) },
+    {
+      foe,
+      loot: result.plunder,
+      war: result.defenders,
+      comrades: result.comrades,
+      ...fate,
+      ...(war.prey ? { field: 'attack' as const } : {}),
+    },
     result.missed === true,
   )
   let next = after.state
@@ -1113,7 +1284,7 @@ export function missedWar(army: FieldArmy): WarResult {
     outcome: 'draw',
     missed: true,
     survivors: { ...army.troops },
-    mana: manaNow(army.mana, castersIn(army.troops), army.war?.arriveAt ?? army.mana.at),
+    mana: manaNow(army.mana, castersIn(army.troops), warOf(army)?.arriveAt ?? army.mana.at),
     heroFought: false,
     heroFell: false,
     dragonFell: false,
@@ -1128,7 +1299,12 @@ export function missedWar(army: FieldArmy): WarResult {
 export function withWarResult(state: GameState, attackId: number, result: WarResult): GameState {
   return {
     ...state,
-    armies: state.armies.map((army) => (army.war?.id === attackId ? { ...army, war: { ...army.war, result } } : army)),
+    armies: state.armies.map((army) => {
+      if (army.war?.id === attackId) return { ...army, war: { ...army.war, result } }
+      // Partie avec un ralliement, sans que son joueur soit revenu : elle n'est pas encore en marche de guerre ici.
+      const next = army.rally?.next
+      return next?.war?.id === attackId ? { ...army, rally: { ...army.rally!, next: { ...next, war: { id: attackId, result } } } } : army
+    }),
   }
 }
 

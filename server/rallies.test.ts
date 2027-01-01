@@ -1,7 +1,7 @@
 // Les ralliements : les membres d'une guilde se rassemblent chez le meneur, partent ensemble, et attaquent à la même seconde.
 
 import { describe, expect, it, vi } from 'vitest'
-import { RALLY_MAX_TROOPS } from '../src/game/config.ts'
+import { RALLY_MAX_TROOPS, RESOURCE_IDS, type Army } from '../src/game/config.ts'
 import { campBlocksNear } from '../src/game/geography.ts'
 import {
   advance,
@@ -231,5 +231,160 @@ describe('les ralliements', () => {
     expect(await seen()).toEqual([])
     server.wait(1)
     expect(now('Merlin').armies.every((one) => one.rally === null)).toBe(true)
+  })
+})
+
+describe('les ralliements contre la cité d’un joueur', () => {
+  /** Arthur et Merlin (ABC), face à Morgane, sans guilde, sa garnison et ses richesses. */
+  async function enemies(garrison: Partial<Army> = { warrior: 1200, archer: 800 }) {
+    const server = testServer()
+    const game = (place: typeof HOME, troops: Partial<Army>): GameState => {
+      const city = cityAt(place, troops, { castle: 10, barracks: 10 })
+      return recruitHero(recruitHero({ ...city, nextRaidAt: null, assaultAt: T0 + 1e12 }, 'ysolde', T0), 'garrok', T0)
+    }
+    const many = { warrior: 6000, archer: 6000 }
+    const tokens = await server.players({ Arthur: game(HOME, many), Merlin: game(NEXT_DOOR, many), Morgane: game(FAR, garrison) })
+    await server.foundGuild({ Arthur: tokens.Arthur, Merlin: tokens.Merlin }, ABC)
+    const target = { type: 'player', account: server.accountId('Morgane') }
+    const army = (body: object) => ({ troops: TROOPS, hero: 'ysolde', ...body })
+    const launch = (body: object = {}, name = 'Arthur') =>
+      server.call('POST', '/api/rally', { token: tokens[name], body: { target, delay: 15, ...army(body) } })
+    const join = (id: number, body: object = {}, name = 'Merlin') =>
+      server.call('POST', `/api/rally/${id}`, { token: tokens[name], body: army(body) })
+    const seen = async () => (await server.call('GET', '/api/guild', { token: tokens.Arthur })).data.rallies as GuildRally[]
+    /** L'heure dite passe : le ralliement part. */
+    const leave = () => {
+      server.wait(15 * MINUTE)
+      server.heart.beat()
+    }
+    const now = (name: string) => advance(server.savedGame(name), server.now())
+    return { server, tokens, target, launch, join, seen, leave, now }
+  }
+
+  it('une seule bataille : la cité voit venir le ralliement à son départ, tombe, et le butin se partage', async () => {
+    const { server, launch, join, seen, leave, now } = await enemies()
+    expect(await launch()).toMatchObject({ status: 201 })
+    const [{ id, name }] = await seen()
+    expect(name).toBe('Cité de Morgane')
+    expect((await join(id)).status).toBe(200)
+    expect((await join(id, { hero: 'garrok', troops: { warrior: 50 } })).status).toBe(200)
+    server.wait(14 * MINUTE)
+    server.heart.beat()
+    expect(now('Morgane').incoming).toEqual([])
+    server.wait(-14 * MINUTE)
+
+    leave()
+    const [attack] = now('Morgane').incoming
+    expect(attack).toMatchObject({ rally: true, attacker: { name: 'Arthur', tag: 'ABC' }, departAt: T0 + 15 * MINUTE, result: null })
+    // Personne n'est revenu jouer : les armées sont pourtant en marche de guerre, et arriveront ensemble.
+    const marches = [...now('Arthur').armies, ...now('Merlin').armies].map((army) => army.war!)
+    expect(marches).toHaveLength(3)
+    for (const war of marches) expect(war).toMatchObject({ arriveAt: attack.arriveAt, rally: { name: 'Arthur' } })
+
+    const before = now('Morgane').resources
+    server.wait(attack.arriveAt - server.now() + SECOND)
+    server.heart.beat()
+    const city = now('Morgane')
+    expect(city.reports).toHaveLength(1)
+    expect(city.reports[0]).toMatchObject({ outcome: 'defeat', foe: { type: 'player', name: 'Arthur' } })
+    expect(city.reports[0].war?.armies?.map((army) => army.player.name)).toEqual(['Arthur', 'Merlin', 'Merlin'])
+    expect(city.shieldUntil).toBeGreaterThan(server.now())
+    expect(city.incoming).toEqual([])
+
+    const reports = ['Arthur', 'Merlin'].map((player) => now(player).reports)
+    expect(reports.map((list) => list.length)).toEqual([1, 2])
+    expect(reports[0][0]).toMatchObject({ outcome: 'victory', comrades: [{ name: 'Merlin' }] })
+    expect(reports[1][0]).toMatchObject({ comrades: [{ name: 'Arthur' }] })
+    // Ce que la cité perd est exactement ce que les armées emportent ; la grosse armée de Merlin plus que la petite.
+    const loads = [...now('Arthur').armies, ...now('Merlin').armies].map((army) => army.load)
+    const taken = city.reports[0].siege!.plunder
+    for (const resource of RESOURCE_IDS) {
+      expect(loads.reduce((sum, load) => sum + (load[resource] ?? 0), 0)).toBe(taken[resource] ?? 0)
+      expect(taken[resource] ?? 0).toBeLessThanOrEqual(before[resource] + 1e6)
+    }
+    const sizes = loads.map((load) => RESOURCE_IDS.reduce((sum, resource) => sum + (load[resource] ?? 0), 0))
+    expect(sizes[0]).toBeGreaterThan(0)
+    expect(sizes[1]).toBeGreaterThan(sizes[2])
+    server.wait(HOUR)
+    expect([...now('Arthur').armies, ...now('Merlin').armies]).toEqual([])
+    expect(server.store.wars.nextDue(Number.MAX_SAFE_INTEGER)).toBeNull()
+  })
+
+  it('une cité sans défenseur est pillée sans combat, et une grosse garnison les repousse', async () => {
+    for (const [garrison, outcome] of [
+      [{}, 'defeat'],
+      [{ warrior: 40_000, archer: 40_000 }, 'victory'],
+    ] as const) {
+      const { server, launch, join, seen, leave, now } = await enemies(garrison)
+      await launch()
+      await join((await seen())[0].id)
+      leave()
+      server.wait(HOUR)
+      server.heart.beat()
+      expect(now('Morgane').reports[0]).toMatchObject({ outcome })
+      const won = outcome === 'defeat'
+      for (const name of ['Arthur', 'Merlin']) expect(now(name).reports[0].outcome === 'victory').toBe(won)
+      expect(Object.keys(now('Morgane').reports[0].siege!.plunder).length > 0).toBe(won)
+    }
+  })
+
+  it('rappelée en chemin, une armée n’en est plus ; toutes rappelées, la cité ne voit plus rien venir', async () => {
+    const { server, tokens, launch, join, seen, leave, now } = await enemies()
+    await launch()
+    await join((await seen())[0].id)
+    leave()
+    const recall = async (name: string) => {
+      const body = { type: 'order', army: now(name).armies[0].id, target: { type: 'city' } }
+      expect((await server.call('POST', '/api/game/actions', { token: tokens[name], body })).data.ok).toBe(true)
+    }
+    // Le meneur, dont l'attaque porte le premier numéro, se retire : les autres continuent.
+    await recall('Arthur')
+    expect(now('Morgane').incoming).toHaveLength(1)
+    const { arriveAt } = now('Morgane').incoming[0]
+    server.wait(arriveAt - server.now() + SECOND)
+    server.heart.beat()
+    expect(now('Morgane').reports[0].war?.armies).toMatchObject([{ player: { name: 'Merlin' } }])
+    expect(now('Arthur').reports).toEqual([])
+
+    const again = await enemies()
+    await again.launch()
+    again.leave()
+    const body = { type: 'order', army: again.now('Arthur').armies[0].id, target: { type: 'city' } }
+    await again.server.call('POST', '/api/game/actions', { token: again.tokens.Arthur, body })
+    expect(again.now('Morgane').incoming).toEqual([])
+  })
+
+  it('refuse une cité à l’abri, de sa guilde, ou un joueur au Château trop petit ; annulé si elle est pillée avant le départ', async () => {
+    const { server, target, launch, join, seen, leave, now } = await enemies()
+    expect((await launch({ target: { type: 'player', account: server.accountId('Merlin') } })).data.error).toMatch('de ta guilde')
+    expect((await launch({ target: { ...target, name: 'x' } })).status).toBe(400)
+    const small = (name: string, castle: number) => {
+      const game = server.savedGame(name)
+      server.giveGame(name, { ...game, levels: { ...game.levels, castle } })
+    }
+    small('Morgane', 9)
+    expect((await launch()).data.error).toMatch('encore à l’abri')
+    small('Morgane', 10)
+    expect((await launch()).status).toBe(201)
+    const { id } = (await seen())[0]
+    small('Merlin', 9)
+    expect((await join(id)).data.error).toMatch('Château niveau 10')
+
+    server.giveGame('Morgane', { ...server.savedGame('Morgane'), shieldUntil: server.now() + HOUR })
+    leave()
+    expect(await seen()).toEqual([])
+    expect(now('Morgane').incoming).toEqual([])
+    expect(now('Arthur').armies.every((army) => army.rally === null && army.war === null)).toBe(true)
+  })
+
+  it('une cité effacée avant l’arrivée : tous rentrent sans combattre', async () => {
+    const { server, tokens, launch, join, seen, leave, now } = await enemies()
+    await launch()
+    await join((await seen())[0].id)
+    leave()
+    await server.call('DELETE', '/api/game', { token: tokens.Morgane })
+    server.wait(HOUR)
+    server.heart.beat()
+    for (const name of ['Arthur', 'Merlin']) expect(now(name).reports[0].war?.missed).toBe(true)
   })
 })

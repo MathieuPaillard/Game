@@ -85,6 +85,8 @@ const MIGRATIONS = [
   'ALTER TABLE games ADD COLUMN power INTEGER;',
   // Les ralliements qui se rassemblent, et leurs armées.
   RALLY_TABLES,
+  // Les attaques d'un même ralliement portent le numéro de la première : elles livrent une seule bataille.
+  'ALTER TABLE wars ADD COLUMN rally INTEGER;',
 ]
 
 export interface Account {

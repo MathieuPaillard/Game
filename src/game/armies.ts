@@ -30,7 +30,7 @@ export function maxArmies(state: GameState): number {
 }
 
 /** Les armées dehors qui comptent parmi celles-là : toutes, sauf celles d'un ralliement (rallies.ts). */
-export const soloArmies = (state: GameState): FieldArmy[] => state.armies.filter((army) => army.rally === null)
+export const soloArmies = (state: GameState): FieldArmy[] => state.armies.filter((army) => army.rally === null && !army.war?.rally)
 
 /** Ces deux cibles sont-elles la même ? */
 export function sameTarget(a: Target, b: Target): boolean {

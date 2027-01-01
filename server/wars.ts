@@ -21,6 +21,8 @@ import { DUEL_REACH, FORT_HITS, HUNT_SLACK, HUNT_WAIT_SECONDS, WAR_CASTLE_LEVEL,
 import { getPlace } from '../src/game/holy.ts'
 import {
   advance,
+  assaultTogether,
+  warOf,
   armyBattle,
   armyPosition,
   armySize,
@@ -58,6 +60,7 @@ import {
   type PostFate,
   type WarMarch,
   type WarOrder,
+  type WarResult,
   type WarPlayer,
 } from '../src/game/rules.ts'
 import { fortSheltered, fortStrike } from '../src/game/territory.ts'
@@ -99,9 +102,12 @@ export function wars(store: Store, garrisons: Garrisons, lives: Lives) {
   /** La cité attaquée oublie l'armée qui venait (elle a renoncé, ou il n'y a plus personne pour l'envoyer). */
   function forget(war: War, now: number) {
     if (war.defenderId === null) return
+    // D'un ralliement, tant qu'il reste une armée, la cité le voit venir.
+    if (war.rally !== null && store.wars.ofRally(war.rally).some((other) => other.id !== war.id)) return
+    const id = war.rally ?? war.id
     const defender = store.loadGame(war.defenderId)
-    if (defender?.incoming.some((entry) => entry.id === war.id)) {
-      store.saveGame(war.defenderId, withDefense(defender, war.id, null), now)
+    if (defender?.incoming.some((entry) => entry.id === id)) {
+      store.saveGame(war.defenderId, withDefense(defender, id, null), now)
     }
   }
 
@@ -111,6 +117,7 @@ export function wars(store: Store, garrisons: Garrisons, lives: Lives) {
    * (partie, ou effacée), ou plus le poste (tombé, démoli, repris), rentre sans combattre.
    */
   function deliver(war: War, now: number): boolean | void {
+    if (war.rally !== null) return deliverTogether(war.rally, war, now)
     const attacker = store.loadGame(war.attackerId)
     const army = attacker?.armies.find((candidate) => candidate.war?.id === war.id)
     if (!attacker || !army?.war) return forget(war, now)
@@ -131,6 +138,47 @@ export function wars(store: Store, garrisons: Garrisons, lives: Lives) {
     const { attack, defense } = assault(advance(attacker, at), army.id, advance(defender, at), at)
     store.saveGame(war.attackerId, withWarResult(attacker, war.id, attack), now)
     store.saveGame(war.defenderId!, withDefense(defender, war.id, defense), now)
+  }
+
+  /**
+   * Un ralliement arrivé devant une cité : une seule bataille pour toutes ses armées, chacune dans la partie de son joueur,
+   * et l'issue écrite chez chacun. Les armées rappelées en chemin n'en sont plus.
+   */
+  function deliverTogether(rally: number, war: War, now: number) {
+    const at = war.arriveAt
+    const games = new Map<number, GameState>()
+    const marches = store.wars.ofRally(rally).flatMap((row) => {
+      const game = games.get(row.attackerId) ?? store.loadGame(row.attackerId)
+      const army = game?.armies.find((candidate) => warOf(candidate)?.id === row.id)
+      if (!game || !army) return []
+      games.set(row.attackerId, game)
+      return [{ row, army, player: player(store.accountById(row.attackerId)!) }]
+    })
+    // (Cette attaque-ci sera oubliée par `play`.)
+    for (const row of store.wars.ofRally(rally)) if (row.id !== war.id) store.wars.remove(row.id)
+    if (marches.length === 0) return forget(war, now)
+    const write = ({ row }: (typeof marches)[number], result: WarResult) =>
+      games.set(row.attackerId, withWarResult(games.get(row.attackerId)!, row.id, result))
+    const save = () => games.forEach((game, account) => store.saveGame(account, game, now))
+
+    const defender = store.loadGame(war.defenderId!)
+    const coming = defender?.incoming.find((entry) => entry.id === rally)
+    const { place } = warOf(marches[0].army)!
+    if (!defender || !coming || defender.city.x !== place.x || defender.city.y !== place.y) {
+      for (const march of marches) write(march, missedWar(march.army))
+      save()
+      return forget(war, now)
+    }
+    const then = new Map([...games].map(([account, game]) => [account, advance(game, at)]))
+    const fighters = marches.map(({ row, army, player }) => ({ state: then.get(row.attackerId)!, army: army.id, player }))
+    const { attacks, defense } = assaultTogether(fighters, advance(defender, at), rally, at)
+    marches.forEach((march, i) => write(march, attacks[i]))
+    save()
+    store.saveGame(war.defenderId!, withDefense(defender, rally, defense), now)
+    const guild = store.guilds.memberOf(coming.attacker.account)
+    const city = `la cité ${of(store.accountById(war.defenderId!)!.name)}`
+    const text = defense.outcome === 'defeat' ? `a pillé ${city} !` : `n’a pas pu prendre ${city}.`
+    if (guild) store.guilds.addMessage(guild.guildId, null, `📯 Le ralliement ${of(coming.attacker.name)} ${text}`, at)
   }
 
   // --- Les armées qui en poursuivent une autre ---
@@ -341,7 +389,7 @@ export function wars(store: Store, garrisons: Garrisons, lives: Lives) {
       store.wars.remove(war.id)
       const home = () => {
         const attacker = store.loadGame(war.attackerId)
-        const army = attacker?.armies.find((candidate) => candidate.war?.id === war.id)
+        const army = attacker?.armies.find((candidate) => warOf(candidate)?.id === war.id)
         if (attacker && army) store.saveGame(war.attackerId, withWarResult(attacker, war.id, missedWar(army)), now)
       }
       for (const step of [home, () => forget(war, now)]) {
@@ -359,7 +407,7 @@ export function wars(store: Store, garrisons: Garrisons, lives: Lives) {
      */
     reconcile(accountId: number, game: GameState | null, now: number) {
       for (const war of store.wars.byAttacker(accountId)) {
-        if (game?.armies.some((army) => army.war?.id === war.id)) continue
+        if (game?.armies.some((army) => warOf(army)?.id === war.id)) continue
         store.wars.remove(war.id)
         forget(war, now)
       }

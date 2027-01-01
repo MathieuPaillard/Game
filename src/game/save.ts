@@ -85,6 +85,7 @@ import {
   type Monsters,
   type Posting,
   type Rally,
+  type RallyStart,
   type Convoy,
   type Rescue,
   type Scout,
@@ -753,6 +754,7 @@ function isWar(value: unknown): value is Omit<WarMarch, 'post'> & { post?: Guild
     (post === null ? isWarPlayer(target) : target === null && isGuildPost(post)) &&
     isPoint(value.place) &&
     isRoute(value.route) &&
+    (value.rally === undefined || isWarPlayer(value.rally)) &&
     (value.prey === undefined || (isObject(value.prey) && finite(value.prey.army) && finite(value.prey.speed))) &&
     (value.result === null || isWarOutcome(value.result))
   )
@@ -769,14 +771,16 @@ function isGuildPost(value: unknown): value is GuildPost {
 /** Le ralliement auquel participe une armée : son meneur, sa cible, ses deux chemins. */
 function isRally(value: unknown): value is Rally {
   const journey = (one: unknown) => isObject(one) && isRoute(one.route) && [one.departAt, one.arriveAt].every(finite)
+  const isAttack = (war: unknown) =>
+    war === undefined || (isObject(war) && finite(war.id) && (war.result === null || isWarOutcome(war.result)))
   return (
     isObject(value) &&
     journey(value) &&
-    (value.next === null || journey(value.next)) &&
+    (value.next === null || (journey(value.next) && isAttack((value.next as RallyStart).war))) &&
     [value.id, value.leavesAt].every(finite) &&
     isWarPlayer(value.leader) &&
     isObject(value.target) &&
-    (value.target.type === 'camp' || value.target.type === 'band') &&
+    (value.target.type === 'camp' || value.target.type === 'band' || (value.target.type === 'player' && isWarPlayer(value.target))) &&
     typeof value.name === 'string' &&
     isPoint(value.place) &&
     isPoint(value.meet) &&

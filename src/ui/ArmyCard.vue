@@ -101,6 +101,7 @@ const war = computed(() => {
   return {
     goal: warGoalText(march),
     post: march.post !== null,
+    rally: march.rally ? of(march.rally.name) : null,
     hunt: march.prey !== undefined,
     left: march.arriveAt > props.now ? march.arriveAt - props.now : null,
   }
@@ -281,8 +282,8 @@ const load = computed(() =>
         ><template v-else> et l’a rejointe : la bataille commence dès qu’elle est libre.</template>
       </p>
       <p v-else-if="war.left !== null" class="warning" role="status">
-        ⚔️ Elle marche sur <strong>{{ war.goal }}</strong> : arrivée dans <strong>{{ formatDuration(war.left) }}</strong>. Les bandes la
-        laissent passer.
+        ⚔️ Elle marche<template v-if="war.rally"> avec le ralliement {{ war.rally }}</template> sur <strong>{{ war.goal }}</strong> :
+        arrivée dans <strong>{{ formatDuration(war.left) }}</strong>. Les bandes la laissent passer.
       </p>
       <p v-else class="warning" role="status">
         ⚔️ Elle est arrivée : <strong>{{ war.goal }}</strong>. La bataille se joue sur le serveur, son rapport arrive.

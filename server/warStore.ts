@@ -35,6 +35,8 @@ export interface War {
   route: Point[] | null
   /** Elle poursuit cette armée du joueur visé, et non sa cité (null). */
   army: number | null
+  /** Elle est partie avec un ralliement : le numéro de la première de ses attaques, qu'elles portent toutes. */
+  rally: number | null
   sentAt: number
   arriveAt: number
 }
@@ -54,6 +56,7 @@ function warOf(row: Record<string, unknown>): War {
     guildId: row.guild_id === null ? null : Number(row.guild_id),
     route: row.route === null ? null : (JSON.parse(String(row.route)) as Point[]),
     army: row.army === null ? null : Number(row.army),
+    rally: row.rally === null ? null : Number(row.rally),
     sentAt: Number(row.sent_at),
     arriveAt: Number(row.arrive_at),
   }
@@ -67,12 +70,14 @@ export function warStore(db: DatabaseSync) {
     add: db.prepare('INSERT INTO wars (attacker_id, defender_id, army, sent_at, arrive_at) VALUES (?, ?, ?, ?, ?) RETURNING id'),
     addPost: db.prepare('INSERT INTO wars (attacker_id, post, guild_id, sent_at, arrive_at) VALUES (?, ?, ?, ?, ?) RETURNING id'),
     setArrival: db.prepare('UPDATE wars SET arrive_at = ?, route = ? WHERE id = ?'),
-    nextDue: db.prepare('SELECT * FROM wars WHERE arrive_at <= ? ORDER BY arrive_at, id LIMIT 1'),
+    nextDue: db.prepare('SELECT * FROM wars WHERE arrive_at <= ? ORDER BY arrive_at, COALESCE(rally, id), id LIMIT 1'),
     byAttacker: db.prepare('SELECT * FROM wars WHERE attacker_id = ? ORDER BY arrive_at, id'),
     towardGuild: db.prepare(
       `SELECT wars.*, accounts.name AS attacker_name FROM wars JOIN accounts ON accounts.id = wars.attacker_id
        WHERE wars.guild_id = ? AND wars.arrive_at > ? AND wars.arrive_at < ? ORDER BY wars.arrive_at, wars.id`,
     ),
+    setRally: db.prepare('UPDATE wars SET rally = ? WHERE id = ?'),
+    ofRally: db.prepare('SELECT * FROM wars WHERE rally = ? ORDER BY id'),
     hunts: db.prepare('SELECT * FROM wars WHERE army IS NOT NULL ORDER BY id'),
     remove: db.prepare('DELETE FROM wars WHERE id = ?'),
   }
@@ -89,6 +94,12 @@ export function warStore(db: DatabaseSync) {
     setArrival(id: number, arriveAt: number, route: Point[] | null = null) {
       sql.setArrival.run(arriveAt, route ? JSON.stringify(route) : null, id)
     },
+    /** Cette attaque est d'un ralliement (`rally` : le numéro de la première). */
+    setRally(id: number, rally: number) {
+      sql.setRally.run(rally, id)
+    },
+    /** Toutes les attaques de ce ralliement encore en marche. */
+    ofRally: (rally: number): War[] => sql.ofRally.all(rally).map(warOf),
     /** L'attaque qui arrive la première, si elle est arrivée à l'instant `now` (à la même heure, la plus ancienne). */
     nextDue(now: number): War | null {
       const row = sql.nextDue.get(now)
