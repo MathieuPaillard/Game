@@ -5,7 +5,7 @@
 // Un passant ne sait ni où va l'armée, ni ce qui la compose : le chemin qu'on lui montre s'arrête à l'horizon de la
 // prochaine lecture (et à la brume), et le nombre des troupes ne se dit qu'en gros (`ARMY_SIZES`).
 
-import { ARMY_SIZES, FOG_CELL, SIGHT_HORIZON_SECONDS, TRACE_SECONDS, type ArmySizeId, type Point } from './config.ts'
+import { ARMY_SIZES, FOG_CELL, SIGHT_HORIZON_SECONDS, TRACE_SECONDS, type ArmySizeId, type Point, type RaceId } from './config.ts'
 import { armySize, SECOND } from './basics.ts'
 import { marchSpeed, routeBetween } from './armies.ts'
 import { isExplored } from './fog.ts'
@@ -15,13 +15,22 @@ import { warPosition, warWalked, warOf } from './wars.ts'
 import { targetPosition } from './world.ts'
 
 /** Ce que fait une armée arrivée au bout de son chemin ; `gone` : on ne l'y voit plus (rentrée, ou dans la brume). */
-export type Halt = 'idle' | 'fighting' | 'gathering' | 'gone'
+export type Halt = 'idle' | 'fighting' | 'gathering' | 'resting' | 'gone'
+
+/** Son campement de repos, tel qu'on le voit de loin : de quel peuple, et quand il est monté. Ni ses blessés, ni ses réserves. */
+export interface CampSighting {
+  race: RaceId
+  since: number
+  readyAt: number
+}
 
 /** La trace d'une armée, pour le serveur : tout son chemin, ce qu'elle fera au bout, et jusqu'à quand s'y fier. */
 export interface ArmyTrace extends Journey {
   army: number
   troops: number
   halt: Halt
+  /** Elle se repose (`halt` 'resting') : son campement. */
+  camp?: CampSighting
   /** Après cette heure, on ne sait plus où elle est, tant que son joueur n'est pas repassé (null : elle attend sur place). */
   until: number | null
   /** Elle marche sur la cité de ce joueur, ou sur un poste de cette guilde : eux la voient déjà venir, en rouge. */
@@ -34,6 +43,8 @@ export interface ArmySighting extends Journey {
   size: ArmySizeId
   /** Au bout de ce chemin : elle continue (`marching`, la prochaine lecture dira où), s'arrête, ou disparaît. */
   then: Halt | 'marching'
+  /** Son campement de repos, quand elle se repose. */
+  camp?: CampSighting
 }
 
 /** Les traces des armées dehors, à l'heure de la partie. Celles arrivées à leur garnison n'en ont pas : leur poste les montre. */
@@ -73,14 +84,17 @@ export function traceOf(state: GameState, army: FieldArmy): ArmyTrace | null {
   const goal = army.status === 'marching' && army.order ? targetPosition(state, army.order) : null
   const route = goal && routeBetween(state, army.position, goal)
   if (!route || !army.order) {
-    const halt = army.status === 'fighting' || army.status === 'gathering' ? army.status : 'idle'
+    const halt = army.status === 'marching' ? 'idle' : army.status
+    const camp = army.rest ? { camp: { race: state.race, since: army.rest.since, readyAt: army.rest.readyAt } } : {}
     return {
       ...base,
       route: [army.position],
       departAt: now,
       arriveAt: now,
       halt,
-      until: halt === 'idle' ? null : now + TRACE_SECONDS * SECOND,
+      ...camp,
+      // (Le serveur fait vivre la partie d'une armée au repos, et dira quand elle lève son campement.)
+      until: halt === 'idle' || halt === 'resting' ? null : now + TRACE_SECONDS * SECOND,
     }
   }
   const arriveAt = now + Math.round((routeLength(route) / marchSpeed(state, army.hero)) * SECOND)
@@ -118,7 +132,9 @@ export function sightArmy(trace: ArmyTrace, fog: string, now: number): ArmySight
   const from = warPosition(trace, now)
   if (!isExplored(fog, from)) return null
   const size = ARMY_SIZES.filter((entry) => trace.troops >= entry.from).at(-1)!.id
-  if (now >= trace.arriveAt) return { size, route: [from], departAt: now, arriveAt: now, then: trace.halt }
+  if (now >= trace.arriveAt) {
+    return { size, route: [from], departAt: now, arriveAt: now, then: trace.halt, ...(trace.camp ? { camp: trace.camp } : {}) }
+  }
 
   const total = routeLength(trace.route)
   const walked = warWalked(trace, now)

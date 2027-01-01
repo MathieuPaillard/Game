@@ -38,6 +38,8 @@ export function doingText(army: ForeignArmy, now: number): string {
       return 'Au combat'
     case 'gathering':
       return 'Récolte'
+    case 'resting':
+      return army.camp && now < army.camp.readyAt ? 'Monte son campement' : 'Au campement'
     case 'idle':
       return 'À l’arrêt'
     case 'gone':

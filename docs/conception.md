@@ -455,6 +455,7 @@ Demandés par le propriétaire le 1er janvier 2027 (il les appelle « raids » ;
 - **[Décidé]** (1er janvier 2027) Avant de partir, une armée peut emporter des **bandages** et des **provisions**, et soigner ses blessés en route, dans un petit **campement de repos**, modélisé et animé pour chaque peuple.
 - **[Proposition]** On choisit au départ : rien, de quoi relever la moitié de l'armée, ou toute l'armée. Un bandage (15 bois, 5 nourriture) relève une troupe de rang I ; il en faut 2 au rang II, 3 au rang III, 6 au rang IV et 10 au rang V. Une ration (10 nourriture) nourrit un soldat vingt minutes. Ce qui reste au retour est rendu ; une armée entièrement vaincue perd ses réserves.
 - **[Proposition]** L'armée s'arrête où elle est et monte son campement en une minute. Ensuite, chaque minute, jusqu'à 5 % de l'armée se relève, tant qu'il reste des bandages et des provisions. Puis elle reprend son plan de marche, ou attend tes ordres. Un nouvel ordre, ou une attaque, lève le campement ; les blessés déjà relevés le restent.
+- **[Décidé]** Les autres joueurs voient le campement sur la carte, dans le style de son peuple. Ils n'apprennent ni le nombre des blessés, ni ce qui reste de bandages et de provisions. Une attaque le lève.
 - **[Proposition]** Pas de campement pendant une attaque contre un joueur, une garnison ou un ralliement : au retour seulement.
 
 ### Le brouillard de guerre et les éclaireurs
