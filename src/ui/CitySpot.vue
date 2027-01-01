@@ -16,7 +16,8 @@ import type { FightFx } from './melee'
 import type { Selection } from './world'
 
 // Sa cité, sur la grande carte : la toucher y fait entrer, ou y fait rentrer l'armée choisie. Pendant un siège, la vie
-// de ses défenseurs et les coups qu'ils reçoivent.
+// de ses défenseurs et les coups qu'ils reçoivent. On peut aussi en tirer une nouvelle armée, du doigt jusqu'à sa
+// destination (`grab`, quand le doigt se pose).
 defineProps<{
   place: Point
   name: string
@@ -27,7 +28,7 @@ defineProps<{
   /** Pendant un siège, ce qui anime ses défenseurs. */
   fight: FightFx | null
 }>()
-const emit = defineEmits<{ select: [selection: Selection] }>()
+const emit = defineEmits<{ select: [selection: Selection]; grab: [event: PointerEvent] }>()
 </script>
 
 <template>
@@ -37,6 +38,7 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
     :transform="`translate(${place.x} ${place.y})`"
     :aria-label="armySelected ? `${name} : y faire rentrer ce que tu as choisi` : `${name} : entrer dans la cité`"
     :data-target="JSON.stringify(CITY_TARGET)"
+    @pointerdown="emit('grab', $event)"
     @press="emit('select', { kind: 'target', target: CITY_TARGET })"
   >
     <g class="far-scale steady">

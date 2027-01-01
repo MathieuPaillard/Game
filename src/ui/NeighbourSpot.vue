@@ -37,6 +37,7 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
     :transform="`translate(${city.x} ${city.y})`"
     :aria-label="`Cité ${of(city.name)}${city.guild ? `, guilde ${city.guild.name}` : ''}, Château niveau ${city.castle}`"
     :aria-pressed="city.selected"
+    :data-selection="JSON.stringify({ kind: 'neighbour', id: city.key })"
     @press="emit('select', { kind: 'neighbour', id: city.key })"
   >
     <ellipse class="spot-base neighbour-base" rx="60" ry="23" cy="34" />

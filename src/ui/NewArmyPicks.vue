@@ -1,16 +1,18 @@
 <script setup lang="ts">
 // Ce que l'on choisit pour une nouvelle armée (newArmy.ts), dans son formulaire : le héros à sa tête, le dragon et ses
 // troupes ; puis ce que la fiche ajoute (le contenu de ce composant), et les avertissements : la faim à l'arrivée
-// (`march` : la marche, depuis la cité), le mana qui manque à ses lanceurs de sorts. Pas pour une récolte.
+// (`march` : la marche, depuis la cité), le mana qui manque à ses lanceurs de sorts. Pas pour une récolte. Dans la petite
+// fenêtre d'une sortie (`compact`), les héros montrent leur figurine, et les réglettes des troupes restent repliées.
 import { computed } from 'vue'
 import { STARVATION_ATTACK_MALUS } from '../game/config'
 import { getUnit, timeUntilFamine, type GameState } from '../game/rules'
 import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration } from './format'
+import { HERO_PICTURES } from './heroPictures'
 import type { NewArmy } from './newArmy'
 
-const props = defineProps<{ state: GameState; army: NewArmy; formId: string; march: number }>()
+const props = defineProps<{ state: GameState; army: NewArmy; formId: string; march: number; compact?: boolean }>()
 
 // Les réserves de nourriture seront-elles vides quand l'armée arrivera ?
 const hungryOnArrival = computed(() => {
@@ -23,14 +25,15 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
 <template>
   <fieldset v-if="army.freeHeroes.length" class="hero-pick">
     <legend>Héros à sa tête</legend>
-    <ul class="chips">
+    <ul class="chips" :class="{ figures: compact }">
       <li>
         <button type="button" class="chip" :aria-pressed="army.hero === null" @click="army.chooseHero(null)">Aucun</button>
       </li>
       <li v-for="h in army.freeHeroes" :key="h.id">
         <button type="button" class="chip" :aria-pressed="army.hero === h.id" @click="army.chooseHero(h.id)">
-          <span aria-hidden="true">{{ h.def.icon }}</span>
-          {{ h.def.name }}
+          <img v-if="compact" class="hero-figure" :src="HERO_PICTURES[h.id]" alt="" width="56" height="56" />
+          <span v-else aria-hidden="true">{{ h.def.icon }}</span>
+          {{ compact ? h.def.name.split(' ')[0] : h.def.name }}
           <span class="chip-tag">niv. {{ h.level }} · 📣 {{ formatAmount(h.command) }}</span>
           <span v-if="h.rest !== null" class="chip-tag" title="Blessé">🤕</span>
         </button>
@@ -68,18 +71,21 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
     </div>
   </div>
 
-  <div v-for="id in army.available" :key="id" class="pick">
-    <label :for="`${formId}-${id}`">
-      {{ getUnit(id).icon }} {{ getUnit(id).name }} <span class="muted">(max {{ state.troops[id] }})</span>
-    </label>
-    <CountPicker
-      :id="`${formId}-${id}`"
-      :model-value="army.selection[id]"
-      :max="state.troops[id]"
-      :label="`${getUnit(id).name} à envoyer`"
-      @update:model-value="army.setCount(id, $event)"
-    />
-  </div>
+  <component :is="compact ? 'details' : 'div'" class="troops">
+    <summary v-if="compact">Régler les troupes</summary>
+    <div v-for="id in army.available" :key="id" class="pick">
+      <label :for="`${formId}-${id}`">
+        {{ getUnit(id).icon }} {{ getUnit(id).name }} <span class="muted">(max {{ state.troops[id] }})</span>
+      </label>
+      <CountPicker
+        :id="`${formId}-${id}`"
+        :model-value="army.selection[id]"
+        :max="state.troops[id]"
+        :label="`${getUnit(id).name} à envoyer`"
+        @update:model-value="army.setCount(id, $event)"
+      />
+    </div>
+  </component>
 
   <slot />
 
@@ -114,6 +120,50 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
   margin-bottom: 0.4rem;
   padding: 0;
   color: var(--faded);
+}
+
+/* Dans la petite fenêtre, une vignette par héros : sa figurine au-dessus de son nom, trois par ligne. */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.figures .chip {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.1rem;
+  width: 100%;
+  height: 100%;
+  padding: 0.3rem;
+  border-radius: var(--radius);
+}
+
+.figures .chip-tag {
+  font-size: 0.78rem;
+}
+
+.hero-figure {
+  object-fit: contain;
+}
+
+/* Les réglettes se rangent comme les autres lignes du formulaire, sauf repliées dans la petite fenêtre. */
+div.troops {
+  display: contents;
+}
+
+.troops summary {
+  min-height: var(--touch);
+  align-content: center;
+  color: var(--gilt);
+  cursor: pointer;
+}
+
+.troops .pick + .pick {
+  margin-top: 0.6rem;
+}
+
+div.troops .pick + .pick {
+  margin-top: 0;
 }
 
 .command {
