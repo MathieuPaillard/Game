@@ -17,7 +17,7 @@ import {
   type TechId,
   type UnitId,
 } from '../game/config'
-import { advance, newGame, type GameState, type Target } from '../game/rules'
+import { advance, newGame, withCommonNodes, type GameState, type ResourceNode, type Target } from '../game/rules'
 import {
   guildServer,
   openLive,
@@ -297,6 +297,12 @@ export function useGame() {
     structures.value = answer.structures ?? []
     holy.value = answer.holy ?? []
     marches.value = answer.marches ?? []
+    if (!live.connected() && answer.nodes) showNodes(answer.nodes)
+  }
+
+  /** Les gisements communs à tous les joueurs, tels que le serveur les voit : la partie en garde une copie. */
+  function showNodes(nodes: ResourceNode[]) {
+    if (state.value?.commonNodes) state.value = withCommonNodes(state.value, nodes)
   }
 
   // --- En direct (en ligne) ---
@@ -314,6 +320,7 @@ export function useGame() {
   function onLive(message: LiveMessage) {
     if (!session) return
     if (message.armies) foreignArmies.value = message.armies
+    if (message.nodes) showNodes(message.nodes)
     if (message.guild !== knownGuild) {
       knownGuild = message.guild
       void refreshGuild()

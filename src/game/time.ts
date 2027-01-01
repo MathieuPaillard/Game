@@ -11,6 +11,7 @@ import { hatch } from './heroes.ts'
 import { resetEncampment, spawnBand, spawnCamp, spawnNode, worldIsQuiet, worldTick } from './world.ts'
 import { ASSAULT_MARCH, endInvasions, invasionEndAt, launchAssault, raidArrival, spawnRaid, startSiege } from './raids.ts'
 import { defendPost, defendWar, endWar, leavePost } from './wars.ts'
+import { joinCommonNodes, nodeNewsArrives } from './commons.ts'
 import { scoutArrives, scoutReturns, spotSpy } from './scouts.ts'
 
 // --- Le temps qui passe ---
@@ -76,6 +77,10 @@ function nextEvent(state: GameState): PendingEvent | null {
   }
   if (nextBandAt !== null) events.push({ at: nextBandAt, apply: (s) => spawnBand(s, nextBandAt) })
   if (nextNodeAt !== null) events.push({ at: nextNodeAt, apply: (s) => spawnNode(s, nextNodeAt) })
+  // Les gisements deviennent communs à tous les joueurs ; puis ce que le serveur dit de ceux que visent les armées.
+  const { commonNodesAt } = state
+  if (commonNodesAt !== null && !state.commonNodes) events.push({ at: commonNodesAt, apply: joinCommonNodes })
+  for (const news of state.nodeNews) events.push({ at: news.at, apply: (s) => nodeNewsArrives(s, news) })
   if (nextCampAt !== null) events.push({ at: nextCampAt, apply: (s) => spawnCamp(s, nextCampAt) })
   if (nextRaidAt !== null) events.push({ at: nextRaidAt, apply: (s) => spawnRaid(s, nextRaidAt) })
   // Le grand assaut part à temps pour arriver à l'heure annoncée.

@@ -59,7 +59,7 @@ import {
 } from '../game/rules'
 import { getInvasionTheme } from '../game/events'
 import { getPlace, guardianCamp, placeKind } from '../game/holy'
-import { agree, ofResource, plural } from '../game/words'
+import { agree, of, ofResource, playerName, plural } from '../game/words'
 import type { HolyView } from './api'
 import ArmySender from './ArmySender.vue'
 import PostedArmies from './PostedArmies.vue'
@@ -213,6 +213,7 @@ const info = computed(() => {
       loot: {} as Partial<Resources>,
       resource: node.resource,
       remaining: node.remaining,
+      takenBy: node.takenBy,
     }
   }
   return null
@@ -356,6 +357,10 @@ const fieldArmies = computed(() => props.state.armies.filter((army) => army.stat
           Un gisement {{ ofResource(info.resource) }} : il en reste <strong>{{ formatAmount(info.remaining) }}</strong>
           {{ RESOURCES[info.resource].icon }}.
         </p>
+        <p v-if="info.takenBy" class="warning" role="status">
+          ⛏️ L’armée {{ of(playerName(info.takenBy)) }} le récolte : il est pris jusqu’à son départ.
+        </p>
+        <p v-else-if="state.commonNodes" class="hint">Il est à tous les joueurs : la première armée arrivée le récolte.</p>
         <p class="muted">
           Chaque troupe en ramasse {{ formatAmount(NODE_KINDS[info.resource].gatherRate * 60) }} par minute. Quand l’armée ne peut plus rien
           porter, ou que le gisement est vide, elle rentre d’elle-même à la cité.

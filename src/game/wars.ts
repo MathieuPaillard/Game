@@ -312,6 +312,7 @@ export function leaving(
     mana: { points: manaNow(state.garrisonMana, castersIn(troops), now), at: now },
     war: null,
     post: null,
+    outrun: null,
     ...march,
   }
   return { ...keepFormation(state, hero, troops), troops: home, armies: [...state.armies, army], nextId: state.nextId + 1 }

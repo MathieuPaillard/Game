@@ -6,7 +6,7 @@ import { expect } from 'vitest'
 import { RESOURCE_IDS, type Army, type BuildingId, type Point } from '../src/game/config.ts'
 import { FOG_CELLS, emptyFog, revealCells } from '../src/game/fog.ts'
 import { GEOGRAPHY } from '../src/game/geography.ts'
-import { armyOf, distance, emptyResources, newGame, type GameState } from '../src/game/rules.ts'
+import { armyOf, distance, emptyResources, newGame, withCommonNodes, type GameState } from '../src/game/rules.ts'
 import { buildable } from '../src/game/territory.ts'
 import { createApp } from './app.ts'
 import { nameKey } from './auth.ts'
@@ -123,9 +123,9 @@ export const ALL_EXPLORED = revealCells(
   Array.from({ length: FOG_CELLS }, (_, cell) => cell),
 )
 
-/** Une partie aux ressources illimitées, qui a exploré toute la carte (les tests de la brume en posent une autre). */
+/** Une partie en ligne aux ressources illimitées (ses gisements sont ceux du serveur), qui a exploré toute la carte (les tests de la brume en posent une autre). */
 export function richGame(levels: Partial<Record<BuildingId, number>> = {}): GameState {
-  const game = newGame('humans', T0)
+  const game = withCommonNodes(newGame('humans', T0), [])
   const resources = emptyResources()
   for (const id of RESOURCE_IDS) resources[id] = 1e9
   return { ...game, resources, levels: { ...game.levels, ...levels }, explored: ALL_EXPLORED }

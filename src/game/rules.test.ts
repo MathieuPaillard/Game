@@ -676,7 +676,7 @@ function withHero(game: GameState, id: HeroId, talents: Record<string, number> =
 
 /** Installe un gisement. */
 function withNode(game: GameState, position: Point, resource: ResourceId, remaining: number): { game: GameState; id: number } {
-  const node: ResourceNode = { id: game.nextId, resource, level: 1, position, remaining }
+  const node: ResourceNode = { id: game.nextId, resource, level: 1, position, remaining, takenBy: null }
   return { game: { ...game, nodes: [...game.nodes, node], nextId: game.nextId + 1 }, id: node.id }
 }
 
@@ -1666,7 +1666,14 @@ describe('les zones d’activité', () => {
 
   it('un gisement loin de la cité et de toute armée disparaît, sauf celui qu’une armée récolte', () => {
     const game = richGame({}, { warrior: 10 })
-    const node = (id: number, position: Point): ResourceNode => ({ id, resource: 'wood', level: 1, position, remaining: 1000 })
+    const node = (id: number, position: Point): ResourceNode => ({
+      id,
+      resource: 'wood',
+      level: 1,
+      position,
+      remaining: 1000,
+      takenBy: null,
+    })
     const nodes = [node(900, east(-200, 300)), node(901, east(1400, 300)), node(902, east(1400, -300))]
     const start = startMarch({ ...game, nodes }, toNode(902), armyOf({ warrior: 10 }), T0)
     const later = advance(start, start.nextNodeAt!)

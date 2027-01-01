@@ -46,7 +46,7 @@ import { foeName } from './battleLog'
 import { formatAmount, formatArmy, formatDuration, formatMonsters } from './format'
 import { fightingMana, restingMana, tired } from './mana'
 import { heroWords, moraleWord } from './stats'
-import { STATUS_ICONS, armyStatusText, bandName, chasers, reinforcements } from './world'
+import { STATUS_ICONS, armyStatusText, bandName, chasers, reinforcements, outrunText } from './world'
 
 // La fiche d'une armée dehors : où elle en est, et ce qu'elle porte. Pour lui donner un ordre, on
 // touche la carte : elle part aussitôt.
@@ -203,6 +203,7 @@ const load = computed(() =>
       >
       sur la carte) pour l’ouvrir. Si elle tombe ou rentre à la cité, la clef retourne à son gardien.
     </p>
+    <p v-if="army.outrun" class="warning" role="status"><span aria-hidden="true">⛏️</span> {{ outrunText(army.outrun) }}</p>
     <p v-if="hunters.length" class="warning" role="status">
       Poursuivie par : {{ hunters.join(', ') }}.
       {{

@@ -29,7 +29,7 @@ import { agree, of, playerName, plural } from '../game/words'
 import { rewardTitle } from './events'
 import { formatAmount, resourcesText } from './format'
 import { placeBonusText } from './holy'
-import { dragonOfNature } from './world'
+import { dragonOfNature, outrunText } from './world'
 import { foundText, scoutGoalText } from './scouting'
 
 // En dessous d'une minute d'absence, pas de résumé.
@@ -198,6 +198,11 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
       )
     }
   }
+  // Un gisement qu'un autre joueur a pris avant une armée.
+  for (const army of after.armies) {
+    const old = before.armies.find((one) => one.id === army.id)
+    if (army.outrun && army.outrun.at !== old?.outrun?.at) events.push(`⛏️ ${outrunText(army.outrun)}`)
+  }
   // Un objectif atteint pendant l'absence : sa récompense attend en haut de l'écran.
   const quest = currentQuest(after)
   if (quest && questDone(after, quest) && !questDone(before, quest)) {
@@ -214,7 +219,8 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   // Un raid encore en route : le joueur a peut-être le temps de l'arrêter.
   if (siegeOf(after)) events.push('En ce moment, un raid assiège ta cité !')
   else if (after.bands.some((band) => band.raid)) events.push('Un raid de monstres marche sur ta cité !')
-  const newNodes = after.nodes.filter((node) => !before.nodes.some((n) => n.id === node.id)).length
+  // (En ligne, ils sont à tous, et reviennent à leur place : rien à annoncer.)
+  const newNodes = after.commonNodes ? 0 : after.nodes.filter((node) => !before.nodes.some((n) => n.id === node.id)).length
   if (newNodes === 1) events.push('Un nouveau gisement de ressources est apparu.')
   if (newNodes > 1) events.push(`${newNodes} nouveaux gisements de ressources sont apparus.`)
   // Les camps qui se sont installés : on les nomme (il en vient peu).

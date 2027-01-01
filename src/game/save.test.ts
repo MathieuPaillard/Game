@@ -695,7 +695,18 @@ describe('restoreState', () => {
     expect(state.heroes).toEqual([])
     // Et avant le mana, ses lanceurs de sorts étaient au plein ; avant les attaques entre joueurs, elle ne marchait sur aucune cité.
     expect(state.armies).toEqual([
-      { ...army, hero: null, dragon: false, keys: [], escaped: [], plan: [], mana: { points: {}, at: T0 }, war: null, post: null },
+      {
+        ...army,
+        hero: null,
+        dragon: false,
+        keys: [],
+        escaped: [],
+        plan: [],
+        mana: { points: {}, at: T0 },
+        war: null,
+        post: null,
+        outrun: null,
+      },
     ])
   })
 

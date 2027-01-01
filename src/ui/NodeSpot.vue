@@ -13,8 +13,9 @@ export interface NodeMark {
   level: number
   /** Ce qu'il reste à récolter, en peu de chiffres. */
   remaining: string
-  /** Une de tes armées le récolte. */
+  /** Une de tes armées le récolte, ou celle d'un autre joueur, dont voici le nom. */
   busy: boolean
+  takenBy: string | null
   selected: boolean
 }
 </script>
@@ -34,9 +35,9 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
 <template>
   <MapButton
     class="spot node"
-    :class="{ selected: node.selected }"
+    :class="{ selected: node.selected, taken: node.takenBy }"
     :transform="`translate(${node.x} ${node.y})`"
-    :aria-label="`${node.name}, niveau ${node.level}, ${node.remaining} à récolter`"
+    :aria-label="`${node.name}, niveau ${node.level}, ${node.remaining} à récolter${node.takenBy ? `, pris par ${node.takenBy}` : ''}`"
     :aria-pressed="node.selected"
     :data-target="JSON.stringify(node.target)"
     @press="emit('select', { kind: 'target', target: node.target })"
@@ -47,11 +48,18 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
       <circle r="14" class="badge" />
       <text class="badge-text">{{ node.level }}</text>
     </g>
-    <MapEmoji v-if="node.busy" class="emoji" icon="⛏️" :size="24" :x="-42" :y="-32" />
+    <MapEmoji v-if="node.busy || node.takenBy" class="emoji" icon="⛏️" :size="24" :x="-42" :y="-32" />
     <!-- D'assez loin, plus de noms sous les camps, les gisements et les bandes : on ne les lirait plus -->
     <template v-if="lod !== 'mid'">
       <text class="map-label" y="58">{{ node.name }}</text>
-      <text class="map-sublabel" y="80">{{ node.remaining }}</text>
+      <text class="map-sublabel" y="80">{{ node.takenBy ? `Pris : ${node.takenBy}` : node.remaining }}</text>
     </template>
   </MapButton>
 </template>
+
+<style scoped>
+/* Un autre joueur le récolte : il est pris, on le voit moins. */
+.taken image {
+  opacity: 0.6;
+}
+</style>

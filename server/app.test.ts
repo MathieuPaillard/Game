@@ -11,6 +11,7 @@ import {
   distance,
   getBuilding,
   newGame,
+  withCommonNodes,
   startMarch,
   upgradeDuration,
   type Band,
@@ -183,7 +184,10 @@ describe('la partie', () => {
     const started = await server.call('POST', '/api/game', { token, body: { race: 'elves' } })
     expect(started.status).toBe(201)
     // Sa cité prend la place libre que lui donne le monde partagé.
-    expect(started.data.game).toEqual(newGame('elves', T0, T0, freeStart(new Set(), T0)!))
+    // Ses gisements sont ceux de tous les joueurs (commons.test.ts).
+    const { nodes } = started.data.game
+    expect(nodes.length).toBeGreaterThan(20)
+    expect(started.data.game).toEqual(withCommonNodes(newGame('elves', T0, T0, freeStart(new Set(), T0)!), nodes))
     expect((await server.call('POST', '/api/game', { token, body: { race: 'orcs' } })).status).toBe(409)
     expect((await server.call('GET', '/api/game', { token })).data.game.race).toBe('elves')
   })

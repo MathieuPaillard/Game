@@ -37,9 +37,7 @@ const status = computed(() => doing(props.army, props.now))
     <p v-if="status === 'fighting'">
       Elle se bat contre des monstres que tu ne vois pas : pour l’instant, chaque joueur a les siens sur la carte.
     </p>
-    <p v-else-if="status === 'gathering'">
-      Elle récolte un gisement que tu ne vois pas : pour l’instant, chaque joueur a les siens sur la carte.
-    </p>
+    <p v-else-if="status === 'gathering'">Elle récolte un gisement : il est pris jusqu’à son départ.</p>
     <p class="muted">Tu peux la suivre des yeux, pas l’attaquer : les armées ne se battent pas encore entre elles sur la carte.</p>
   </article>
 </template>

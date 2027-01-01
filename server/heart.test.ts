@@ -70,9 +70,12 @@ describe('les parties vivent sans leur joueur', () => {
   })
 
   it('une armée récolte, repart pleine et rentre sous les yeux du voisin, sans son joueur', async () => {
-    const { server, act, armies } = await neighbours()
-    const node = { id: 9999, resource: 'wood', level: 1, position: spotNear(NEXT_DOOR, 100, 300), remaining: 1e9 } as const
-    server.giveGame('Morgane', { ...server.savedGame('Morgane'), nodes: [node] })
+    const { server, tokens, act, armies } = await neighbours()
+    await server.call('GET', '/api/game', { token: tokens.Morgane })
+    const [node] = server
+      .savedGame('Morgane')
+      .nodes.filter(({ position }) => distance(position, NEXT_DOOR) > 150)
+      .sort((a, b) => distance(a.position, NEXT_DOOR) - distance(b.position, NEXT_DOOR))
     await act('Morgane', { type: 'march', target: { type: 'node', node: node.id }, troops: { warrior: 60 } })
     const seen: string[] = []
     for (let i = 0; i < 120 && seen.at(-1) !== 'gone'; i++) {

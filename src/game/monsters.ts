@@ -17,6 +17,8 @@ import {
   MONSTER_CASTLE_POWER,
   MONSTER_COUNT_SCALE,
   MONSTER_GROWTH_MAX_CASTLE,
+  NODE_GROWTH,
+  NODE_KINDS,
   NODE_LEVEL_SPAN,
   PATROL_RADIUS,
   PATROL_SPEED,
@@ -106,6 +108,11 @@ export function bandLevelAt(point: Point, up: boolean): number {
 /** Le niveau d'un gisement à cet endroit : un de plus tous les NODE_LEVEL_SPAN niveaux des monstres. */
 export function nodeLevelAt(point: Point): number {
   return 1 + Math.floor((levelOf(point) - 1) / NODE_LEVEL_SPAN)
+}
+
+/** Ce que contient un gisement neuf, selon sa ressource et son niveau. */
+export function nodeAmount(resource: ResourceId, level: number): number {
+  return Math.round(NODE_KINDS[resource].amount * NODE_GROWTH ** (level - 1))
 }
 
 /**

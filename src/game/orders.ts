@@ -351,7 +351,7 @@ export function orderArmy(state: GameState, armyId: number, target: Target, now:
     : current
   const army = getArmy(next, armyId)
   if (!army) return next
-  return updateArmy(next, { ...army, order: { ...target }, plan: [], status: 'marching' })
+  return updateArmy(next, { ...army, order: { ...target }, plan: [], status: 'marching', outrun: null })
 }
 
 /**
@@ -362,7 +362,7 @@ export function setPlan(state: GameState, armyId: number, steps: Target[], now: 
   const current = advance(state, now)
   const check = checkPlan(current, armyId, steps)
   if (!check.ok) throw new Error(check.reason)
-  const army: FieldArmy = { ...getArmy(current, armyId)!, plan: steps.map((step) => ({ ...step })) }
+  const army: FieldArmy = { ...getArmy(current, armyId)!, plan: steps.map((step) => ({ ...step })), outrun: null }
   if (steps.length === 0 || (army.order && army.order.type !== 'city')) return updateArmy(current, army)
   // En pleine bataille, elle partira une fois le combat fini.
   const next = nextStep(current, army)
