@@ -43,7 +43,7 @@ export const CITY_SPOTS = {
 }
 
 /** Pendant un siège, les monstres se pressent ici, devant la porte sud, à côté des Remparts. */
-export const CITY_SIEGE = { x: 935, y: 1020 }
+export const CITY_SIEGE = { x: 915, y: 1025 }
 
 /** Un rectangle du plan, par son milieu et la moitié de ses côtés. */
 export interface Footprint extends Point {

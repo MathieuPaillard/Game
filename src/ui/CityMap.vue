@@ -19,7 +19,7 @@ import {
   type GameState,
 } from '../game/rules'
 import { festivalAt } from '../game/events'
-import { CITY_SIEGE, CITY_SPOTS, footprint, movable, occupant } from '../game/layout'
+import { CITY_PLOTS, CITY_SIEGE, CITY_SPOTS, footprint, movable, occupant } from '../game/layout'
 import BuildingWorkers from './BuildingWorkers.vue'
 import { buildingPicture, GARRISON, HEROES, RIVER, wallPicture, workStage } from './buildingPictures'
 import HealthBar from './HealthBar.vue'
@@ -32,8 +32,11 @@ import MapViewport from './MapViewport.vue'
 import { formatShort } from './format'
 import { CITY_DECOR, CITY_FESTIVE_SPOTS, CITY_MAP, CITY_MOUNTAINS, type Point, treesAround, fieldsAround, wallPath } from './maps'
 import type { Arranging, CitySelection } from './screen'
-import { fightFx } from './melee'
-import { monstersIcon } from './world'
+import { fightFx, shotsOf, strikerFamily } from './melee'
+import MonsterFigure from './MonsterFigure.vue'
+import { bandFigures, type Figure, type Move } from './monsterPictures'
+import ShotFlight from './ShotFlight.vue'
+import { monstersGroup } from './world'
 
 // La cité vue d'en haut : chaque bâtiment sur son emplacement, la garnison et les héros. Toucher
 // l'un d'eux le choisit ; toucher le fond de la carte ne choisit rien. L'enceinte montre le niveau
@@ -247,7 +250,10 @@ const festive = computed(() => {
   const icons = festival.def.decorations
   return CITY_FESTIVE_SPOTS.map((spot, i) => ({ ...spot, icon: icons[i % icons.length], delay: `${-i * 0.7}s` })).filter(
     // Un bâtiment posé là prend la place de la décoration.
-    (spot) => !occupant(places.value, { x: spot.x, y: spot.y, halfWidth: 0, halfHeight: 0 }),
+    // Un siège aussi : les monstres se pressent devant la porte.
+    (spot) =>
+      !occupant(places.value, { x: spot.x, y: spot.y, halfWidth: 0, halfHeight: 0 }) &&
+      !(siegeId.value !== null && spot.y > CITY_PLOTS.walls.y),
   )
 })
 
@@ -256,6 +262,28 @@ const wall = computed(() => wallPicture(props.state.levels.walls))
 
 // Le siège en cours : où en est la bataille, qui attaque (un raid, ou plusieurs), et la vie qui reste
 // à chaque camp : tes défenseurs, et tous les raids ensemble.
+/**
+ * Devant la porte, chaque raid a sa place autour de `CITY_SIEGE` : à droite de la porte, à gauche, puis plus loin à
+ * droite. S'il en vient d'autres, ils attendent derrière : seul leur nombre se lit.
+ */
+const RAID_PLACES: Point[] = [
+  { x: 0, y: 0 },
+  { x: 2 * (CITY_PLOTS.walls.x - CITY_SIEGE.x), y: 0 },
+  { x: 175, y: -18 },
+]
+/** Face aux bâtiments, les monstres sont plus grands que sur la carte du monde. */
+const RAID_SCALE = 1.35
+/** D'où partent les flèches des défenseurs : le haut de la porte. */
+const GATE: Point = { x: CITY_PLOTS.walls.x, y: CITY_PLOTS.walls.y - 50 }
+
+interface RaidMark {
+  key: string
+  at: Point
+  figures: Figure[]
+  /** À droite de la porte, ils regardent à gauche. */
+  mirrored: boolean
+}
+
 const siege = computed(() => {
   const battle = siegeOf(props.state)
   const city = cityDefenders(battle)
@@ -263,10 +291,32 @@ const siege = computed(() => {
   const raids = battle.foes.map(fighterHealth)
   const start = raids.reduce((sum, health) => sum + health.start, 0)
   const now = raids.reduce((sum, health) => sum + health.now, 0)
+  const marks: RaidMark[] = battle.foes.slice(0, RAID_PLACES.length).map((foe, i) => ({
+    key: foe.ref,
+    at: RAID_PLACES[i],
+    figures: bandFigures(monstersGroup(foeSurvivors(foe))),
+    mirrored: CITY_SIEGE.x + RAID_PLACES[i].x > GATE.x,
+  }))
+  // À chaque manche, les défenseurs et les monstres échangent leurs coups.
+  const shots = shotsOf(
+    marks.map(({ key, at }, i) => ({
+      key: `${battle.id}-${key}`,
+      from: GATE,
+      to: { x: CITY_SIEGE.x + at.x, y: CITY_SIEGE.y + at.y },
+      round: battle.round,
+      side: 'ally' as const,
+      family: strikerFamily(city),
+      back: strikerFamily(battle.foes[i]),
+    })),
+  )
   return {
+    id: battle.id,
     round: battle.round + 1,
     raids: battle.foes.length,
-    icon: monstersIcon(battle.foes[0] ? foeSurvivors(battle.foes[0]) : {}),
+    marks,
+    shots,
+    // Un gros monstre dépasse : les barres de vie et les chiffres montent avec lui.
+    rise: Math.min(0, ...(marks[0]?.figures ?? []).map((f) => (f.y - f.size * f.picture.ground) * RAID_SCALE + 72)),
     city: fightFx(battle, city),
     foe: {
       ratio: start > 0 ? now / start : 0,
@@ -279,6 +329,19 @@ const siege = computed(() => {
     },
   }
 })
+
+/** Le siège vient de finir : les monstres tombent, ou fêtent leur victoire, le temps de le voir. */
+const AFTERMATH_MS = 1900
+const aftermath = ref<{ marks: RaidMark[]; move: Move } | null>(null)
+let aftermathTimer = 0
+watch(siege, (now, before) => {
+  if (now || !before) return
+  const report = props.state.reports.find((r) => r.siege !== null)
+  aftermath.value = { marks: before.marks, move: report?.outcome === 'defeat' ? 'victory' : 'death' }
+  window.clearTimeout(aftermathTimer)
+  aftermathTimer = window.setTimeout(() => (aftermath.value = null), AFTERMATH_MS)
+})
+onBeforeUnmount(() => window.clearTimeout(aftermathTimer))
 
 /** La place d'un bâtiment sur la carte ; celui qu'on tire suit le doigt. */
 function placeOf(plot: (typeof plots.value)[number]): string {
@@ -477,61 +540,83 @@ function lairText(id: string): string {
       :aria-label="`La cité est assiégée : manche ${siege.round}. Voir la défense de la cité.`"
       @press="open({ kind: 'building', id: 'walls' })"
     >
-      <ellipse class="spot-base siege-base" rx="70" ry="24" cy="26" />
       <ellipse class="spot-ring" rx="82" ry="31" cy="26" />
-      <g :key="`siege-hit-${siege.city.round}`" :class="{ hit: siege.city.round > 0 }">
-        <MapEmoji class="emoji" :icon="siege.icon" :size="54" :x="-28" />
+      <g v-for="mark in siege.marks" :key="mark.key" :transform="`translate(${mark.at.x} ${mark.at.y})`">
+        <ellipse class="spot-base siege-base" rx="74" ry="25" cy="24" />
+        <g :key="`siege-hit-${siege.city.round}`" :class="{ hit: siege.city.round > 0 }">
+          <g :transform="mark.mirrored ? `scale(${-RAID_SCALE} ${RAID_SCALE})` : `scale(${RAID_SCALE})`">
+            <MonsterFigure
+              v-for="(f, k) in mark.figures"
+              :key="k"
+              :figure="f"
+              :y="20"
+              near
+              move="attack"
+              :rank="k"
+              :round="siege.city.round"
+            />
+          </g>
+        </g>
       </g>
-      <MapEmoji v-if="siege.foe.burned" :key="`siege-burned-${siege.city.round}`" class="emoji flame-burst" icon="🔥" :size="48" :x="-28" />
-      <g :key="`siege-bump-${siege.city.round}`" class="bump">
-        <MapEmoji class="emoji" icon="⚔️" :size="40" :x="34" :y="-6" />
-      </g>
+      <MapEmoji v-if="siege.foe.burned" :key="`siege-burned-${siege.city.round}`" class="emoji flame-burst" icon="🔥" :size="48" />
       <text class="map-label siege-label" y="66">
         Siège · manche {{ siege.round }}{{ siege.raids > 1 ? ` · ${siege.raids} raids` : '' }}
       </text>
-      <!-- La vie des deux camps : tes défenseurs (en doré), puis les monstres (en rouge) -->
-      <HealthBar :ratio="siege.city.ratio" :y="-72" :width="104" />
-      <HealthBar :ratio="siege.foe.ratio" :y="-57" :width="104" foe />
-      <text
-        v-if="siege.city.taken > 0"
-        :key="`siege-taken-${siege.city.round}`"
-        class="float-damage ally"
-        :class="{ crit: siege.city.crits > 0 }"
-        x="-36"
-        y="-92"
-      >
-        {{ siege.city.crits > 0 ? '💥 ' : '' }}−{{ formatShort(siege.city.taken) }}
-      </text>
-      <text v-if="siege.city.dodged > 0" :key="`siege-dodged-${siege.city.round}`" class="float-tag dodge" x="-100" y="-64">
-        💨 ×{{ siege.city.dodged }}
-      </text>
-      <text v-if="siege.city.healed > 0" :key="`siege-healed-${siege.city.round}`" class="float-damage heal" x="-36" y="-116">
-        +{{ formatShort(siege.city.healed) }}
-      </text>
-      <!-- Les lanceurs de sorts de la cité viennent de lancer leurs sorts -->
-      <MapEmoji
-        v-if="siege.city.spells"
-        :key="`siege-spells-${siege.city.round}`"
-        class="emoji spell-burst"
-        icon="✨"
-        :size="30"
-        :x="-74"
-        :y="-30"
-      />
-      <text
-        v-if="siege.foe.taken > 0"
-        :key="`siege-dealt-${siege.city.round}`"
-        class="float-damage foe"
-        :class="{ crit: siege.foe.crits > 0 }"
-        x="36"
-        y="-92"
-      >
-        {{ siege.foe.crits > 0 ? '💥 ' : '' }}−{{ formatShort(siege.foe.taken) }}
-      </text>
-      <text v-if="siege.foe.dodged > 0" :key="`siege-foe-dodged-${siege.city.round}`" class="float-tag dodge" x="100" y="-64">
-        💨 ×{{ siege.foe.dodged }}
-      </text>
+      <g :transform="`translate(0 ${siege.rise})`">
+        <!-- La vie des deux camps : tes défenseurs (en doré), puis les monstres (en rouge) -->
+        <HealthBar :ratio="siege.city.ratio" :y="-72" :width="104" />
+        <HealthBar :ratio="siege.foe.ratio" :y="-57" :width="104" foe />
+        <text
+          v-if="siege.city.taken > 0"
+          :key="`siege-taken-${siege.city.round}`"
+          class="float-damage ally"
+          :class="{ crit: siege.city.crits > 0 }"
+          x="-50"
+          y="-92"
+        >
+          {{ siege.city.crits > 0 ? '💥 ' : '' }}−{{ formatShort(siege.city.taken) }}
+        </text>
+        <text v-if="siege.city.dodged > 0" :key="`siege-dodged-${siege.city.round}`" class="float-tag dodge" x="-100" y="-64">
+          💨 ×{{ siege.city.dodged }}
+        </text>
+        <text v-if="siege.city.healed > 0" :key="`siege-healed-${siege.city.round}`" class="float-damage heal" x="-36" y="-116">
+          +{{ formatShort(siege.city.healed) }}
+        </text>
+        <!-- Les lanceurs de sorts de la cité viennent de lancer leurs sorts -->
+        <MapEmoji
+          v-if="siege.city.spells"
+          :key="`siege-spells-${siege.city.round}`"
+          class="emoji spell-burst"
+          icon="✨"
+          :size="30"
+          :x="-74"
+          :y="-30"
+        />
+        <text
+          v-if="siege.foe.taken > 0"
+          :key="`siege-dealt-${siege.city.round}`"
+          class="float-damage foe"
+          :class="{ crit: siege.foe.crits > 0 }"
+          x="50"
+          y="-92"
+        >
+          {{ siege.foe.crits > 0 ? '💥 ' : '' }}−{{ formatShort(siege.foe.taken) }}
+        </text>
+        <text v-if="siege.foe.dodged > 0" :key="`siege-foe-dodged-${siege.city.round}`" class="float-tag dodge" x="100" y="-64">
+          💨 ×{{ siege.foe.dodged }}
+        </text>
+      </g>
     </MapButton>
+    <!-- Les coups qui volent entre la porte et les monstres -->
+    <ShotFlight v-for="shot in siege?.shots ?? []" :key="shot.key" :shot="shot" />
+    <!-- Le siège vient de finir -->
+    <g v-if="aftermath" :transform="`translate(${CITY_SIEGE.x} ${CITY_SIEGE.y})`" class="aftermath" aria-hidden="true">
+      <g v-for="mark in aftermath.marks" :key="mark.key" :transform="`translate(${mark.at.x} ${mark.at.y})`">
+        <g :transform="mark.mirrored ? `scale(${-RAID_SCALE} ${RAID_SCALE})` : `scale(${RAID_SCALE})`">
+          <MonsterFigure v-for="(f, n) in mark.figures" :key="n" :figure="f" :y="20" near :move="aftermath.move" :rank="n" />
+        </g>
+      </g>
+    </g>
   </MapViewport>
 </template>
 
@@ -578,6 +663,20 @@ function lairText(id: string): string {
   fill: var(--map-aggro-badge);
   stroke: var(--ember);
   stroke-width: 3;
+}
+
+.aftermath {
+  pointer-events: none;
+  animation: aftermath 1.9s ease-in forwards;
+}
+
+@keyframes aftermath {
+  70% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }
 
 .siege-label {
