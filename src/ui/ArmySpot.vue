@@ -24,6 +24,12 @@ export interface ArmyMark {
   surrounded: boolean
   dragon: boolean
   hasKey: boolean
+  /** Au combat, son adversaire est à sa gauche ; null sans adversaire. */
+  foeOnLeft: boolean | null
+  /** Elle accourt dans une bataille où d'autres se battent déjà, ou fuit. */
+  hurry: boolean
+  /** Ce qui vient de lui arriver, quelques instants (voir armyFates.ts). */
+  mood: 'born' | 'won' | 'fled' | null
 }
 </script>
 
@@ -34,6 +40,7 @@ import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import MapFilm from './MapFilm.vue'
 import MapPicture, { ARMY, ARMY_FILMS } from './MapPicture'
+import MapPuff from './MapPuff.vue'
 import { formatShort } from './format'
 import { useHeading } from './heading'
 import type { Lod } from './maps'
@@ -49,7 +56,17 @@ const SIZE = 150
 const FEET = 30
 const { leftward, away } = useHeading(() => props.army)
 /** De près, elle marche vraiment ; de plus loin, son image avance d'un pas balancé. */
-const film = computed(() => (props.lod !== 'near' ? null : ARMY_FILMS[!props.army.walking ? 'idle' : away.value ? 'walkBack' : 'walk']))
+const move = computed(() => {
+  const { fight, mood, walking } = props.army
+  if (fight) return 'attack'
+  if (mood === 'won') return 'victory'
+  return !walking ? 'idle' : away.value ? 'walkBack' : 'walk'
+})
+const film = computed(() => (props.lod === 'near' ? ARMY_FILMS[move.value] : null))
+const filmSize = computed(() => SIZE * (film.value?.scale ?? 1))
+/** Au combat, elle fait face à son adversaire ; en marche, à son chemin. */
+const mirrored = computed(() => (props.army.fight ? props.army.foeOnLeft : props.army.walking && leftward.value))
+const running = computed(() => props.army.walking && props.army.hurry && !props.army.fight)
 </script>
 
 <template>
@@ -68,11 +85,30 @@ const film = computed(() => (props.lod !== 'near' ? null : ARMY_FILMS[!props.arm
       <ellipse rx="66" ry="30" cy="24" class="spot-ring army-ring" />
       <!-- Ce qu'on touche : les soldats et leur bannière, pas tout le carré de l'image -->
       <ellipse rx="46" ry="58" cy="-22" fill="transparent" />
-      <g class="walker" :class="{ walking: army.walking && !film }">
+      <MapPuff v-if="army.mood === 'born'" />
+      <g class="walker" :class="{ walking: army.walking && !film, born: army.mood === 'born' }">
         <g :key="`army-hit-${army.fight?.round ?? 0}`" :class="{ hit: (army.fight?.round ?? 0) > 0 }">
-          <g pointer-events="none" :transform="film && army.walking && leftward ? 'scale(-1 1)' : undefined">
-            <MapFilm v-if="film" :film="film" :size="SIZE" :x="-SIZE / 2" :y="FEET - SIZE * ARMY.ground" />
-            <MapPicture v-else :picture="ARMY" :size="SIZE" :y="FEET" />
+          <g pointer-events="none" :transform="film && mirrored ? 'scale(-1 1)' : undefined">
+            <!-- En pleine course, elle se penche et soulève la poussière -->
+            <g v-if="running && film" class="dust" aria-hidden="true">
+              <circle cx="-52" cy="26" r="9" />
+              <circle cx="-42" cy="32" r="11" />
+              <circle cx="-62" cy="33" r="8" />
+            </g>
+            <g :class="{ lean: running && film }">
+              <MapFilm
+                v-if="film"
+                :key="`${move}-${army.fight?.round ?? 0}`"
+                :film="film"
+                :size="filmSize"
+                :x="-filmSize / 2"
+                :y="FEET - filmSize * (film.ground ?? ARMY.ground)"
+                :pace="running ? 0.65 : 1"
+                :once="move === 'attack' ? 'back' : undefined"
+                :still="move === 'attack' && !army.fight?.round"
+              />
+              <MapPicture v-else :picture="ARMY" :size="SIZE" :y="FEET" />
+            </g>
           </g>
         </g>
       </g>

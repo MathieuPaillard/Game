@@ -5,20 +5,10 @@ import behemoth from './images/bandes/behemoth.webp'
 import chaman from './images/bandes/chaman.webp'
 import chimere from './images/bandes/chimere.webp'
 import demon from './images/bandes/demon.webp'
-import gobelinAttaque from './images/bandes/gobelin-attaque.webp'
-import gobelinMarcheDos from './images/bandes/gobelin-marche-dos.webp'
-import gobelinMarche from './images/bandes/gobelin-marche.webp'
-import gobelinMort from './images/bandes/gobelin-mort.webp'
-import gobelinRepos from './images/bandes/gobelin-repos.webp'
-import gobelinVictoire from './images/bandes/gobelin-victoire.webp'
 import gobelin from './images/bandes/gobelin.webp'
 import golem from './images/bandes/golem.webp'
 import harpie from './images/bandes/harpie.webp'
 import liche from './images/bandes/liche.webp'
-import loupMarcheDos from './images/bandes/loup-marche-dos.webp'
-import loupMarche from './images/bandes/loup-marche.webp'
-import loupReposDos from './images/bandes/loup-repos-dos.webp'
-import loupRepos from './images/bandes/loup-repos.webp'
 import loup from './images/bandes/loup.webp'
 import mammouth from './images/bandes/mammouth.webp'
 import ours from './images/bandes/ours.webp'
@@ -59,28 +49,59 @@ export const MONSTER_PICTURES: Record<MonsterId, { picture: Picture; size: numbe
 /** Ce que fait un monstre : il marche, attend, frappe, tombe ou fête sa victoire. Le reste (la fuite, le secours…) s'en sert. */
 export type Move = 'walk' | 'idle' | 'attack' | 'death' | 'victory'
 
-/** Les films d'un monstre, tourné vers la droite ; `Back` : de dos. Il en manque : c'est l'image fixe qui bouge. */
-export type FilmSet = Record<'walk' | 'idle', Film> & Partial<Record<Move | 'walkBack' | 'idleBack', Film>>
+/** Les films d'un monstre, tourné vers la droite ; `Back` : de dos. En miroir, deux marches font quatre directions. */
+export type FilmSet = Record<Move | 'walkBack', Film> & Partial<Record<'idleBack', Film>>
 
-/** Les gestes des gobelins débordent de leur image : des cases plus larges, à la même échelle. */
-const WIDE = { scale: 4.6 / 3.1, ground: 0.756 }
+/** Tous les films des bandes, par leur nom de fichier : « gobelin-marche ». */
+const FILM_FILES = import.meta.glob<string>('./images/bandes/*-*.webp', { eager: true, import: 'default' })
+const fileOf = (name: string) => FILM_FILES[`./images/bandes/${name}.webp`] ?? ''
 
-/** Les monstres animés, vus de près. En miroir, deux marches font quatre directions. Les autres ont leur image fixe. */
-export const MONSTER_FILMS: Partial<Record<MonsterId, FilmSet>> = {
-  goblin: {
-    walk: { href: gobelinMarche, frames: 8, seconds: 0.8 },
-    walkBack: { href: gobelinMarcheDos, frames: 8, seconds: 0.8 },
-    idle: { href: gobelinRepos, frames: 8, seconds: 2.6 },
-    attack: { href: gobelinAttaque, frames: 6, seconds: 0.72, ...WIDE },
-    death: { href: gobelinMort, frames: 8, seconds: 0.9, ...WIDE },
-    victory: { href: gobelinVictoire, frames: 8, seconds: 0.8, ...WIDE },
-  },
+/** La durée d'un tour de chaque film, en secondes : les plus lourds bougent plus lentement. */
+type Pace = Record<Move, number>
+const QUICK: Pace = { walk: 0.8, idle: 2.6, attack: 0.72, death: 0.9, victory: 0.8 }
+const STEADY: Pace = { walk: 1, idle: 3, attack: 0.84, death: 1, victory: 1 }
+const HEAVY: Pace = { walk: 1.3, idle: 3.4, attack: 0.96, death: 1.2, victory: 1.3 }
+
+/**
+ * Les films d'un monstre. Un coup, une chute ou une fête débordent de son image : leurs cases sont plus larges
+ * (`scale` fois), à la même échelle, et leur milieu est `rise` fois plus haut.
+ */
+function filmsOf(id: MonsterId, name: string, pace: Pace, scale: number, rise: number): FilmSet {
+  const wide = { scale, ground: 0.5 + ((MONSTER_PICTURES[id].picture.ground - 0.5) * rise) / scale }
+  return {
+    walk: { href: fileOf(`${name}-marche`), frames: 8, seconds: pace.walk },
+    walkBack: { href: fileOf(`${name}-marche-dos`), frames: 8, seconds: pace.walk },
+    idle: { href: fileOf(`${name}-repos`), frames: 8, seconds: pace.idle },
+    attack: { href: fileOf(`${name}-attaque`), frames: 6, seconds: pace.attack, ...wide },
+    death: { href: fileOf(`${name}-mort`), frames: 8, seconds: pace.death, ...wide },
+    victory: { href: fileOf(`${name}-victoire`), frames: 8, seconds: pace.victory, ...wide },
+  }
+}
+
+/** Les films de chaque monstre, vus de près. Les deux derniers nombres sont ceux du rendu (`docs/graphismes.md`). */
+export const MONSTER_FILMS: Record<MonsterId, FilmSet> = {
   wolf: {
-    walk: { href: loupMarche, frames: 8, seconds: 0.8 },
-    idle: { href: loupRepos, frames: 8, seconds: 2.8 },
-    walkBack: { href: loupMarcheDos, frames: 8, seconds: 0.8 },
-    idleBack: { href: loupReposDos, frames: 8, seconds: 2.8 },
+    ...filmsOf('wolf', 'loup', QUICK, 1.5, 1.15),
+    idleBack: { href: fileOf('loup-repos-dos'), frames: 8, seconds: QUICK.idle },
   },
+  goblin: filmsOf('goblin', 'gobelin', QUICK, 4.6 / 3.1, 1.3 / 0.98),
+  skeleton: filmsOf('skeleton', 'squelette', QUICK, 1.55, 1.05),
+  shaman: filmsOf('shaman', 'chaman', STEADY, 1.5, 1.25),
+  troll: filmsOf('troll', 'troll', HEAVY, 1.55, 1.3),
+  boar: filmsOf('boar', 'sanglier', QUICK, 1.5, 1.15),
+  wyvern: filmsOf('wyvern', 'vouivre', STEADY, 1.3, 1.1),
+  bear: filmsOf('bear', 'ours', STEADY, 1.6, 1.3),
+  spider: filmsOf('spider', 'araignee', QUICK, 1.35, 1.25),
+  wraith: filmsOf('wraith', 'spectre', HEAVY, 1.5, 1.2),
+  golem: filmsOf('golem', 'golem', HEAVY, 1.5, 1.25),
+  harpy: filmsOf('harpy', 'harpie', QUICK, 1.3, 1.15),
+  lich: filmsOf('lich', 'liche', HEAVY, 1.5, 1.2),
+  mammoth: filmsOf('mammoth', 'mammouth', HEAVY, 1.45, 1.15),
+  scorpion: filmsOf('scorpion', 'scorpion', QUICK, 1.35, 1.25),
+  vampire: filmsOf('vampire', 'vampire', STEADY, 1.5, 1.2),
+  behemoth: filmsOf('behemoth', 'behemoth', HEAVY, 1.5, 1.2),
+  chimera: filmsOf('chimera', 'chimere', STEADY, 1.45, 1.15),
+  demon: filmsOf('demon', 'demon', STEADY, 1.45, 1.15),
 }
 
 const loaded = new Set<string>()
