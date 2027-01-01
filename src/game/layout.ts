@@ -6,69 +6,44 @@ import type { Check, GameState } from './state.ts'
 import { getBuilding } from './basics.ts'
 
 /** La taille de la carte de la cité, en unités de la carte. */
-export const CITY_SIZE = { width: 1400, height: 1000 }
+export const CITY_SIZE = { width: 1700, height: 1330 }
+
+/**
+ * L'enceinte de la cité : son milieu, et la moitié de sa largeur et de sa hauteur. Entre l'ellipse (`power` 2) et le
+ * rectangle arrondi : il y a de la place dans ses coins. Tous les bâtiments tiennent dedans ; les Remparts en gardent la porte.
+ */
+export const CITY_WALL = { cx: 760, cy: 560, rx: 520, ry: 385, power: 2.3 }
 
 /** La place de départ de chaque bâtiment : celle qu'il garde tant que le joueur ne l'a pas déplacé. */
 export const CITY_PLOTS: Record<BuildingId, Point> = {
-  castle: { x: 700, y: 450 },
-  barracks: { x: 530, y: 345 },
-  academy: { x: 870, y: 345 },
-  farm: { x: 500, y: 580 },
-  manaWell: { x: 700, y: 615 },
-  goldMine: { x: 905, y: 585 },
-  sawmill: { x: 340, y: 420 },
-  quarry: { x: 1060, y: 440 },
-  // La Tour des mages se dresse sur l'enceinte, au nord, au-dessus du Château.
-  mageTower: { x: 700, y: 245 },
-  // La porte des Remparts s'ouvre au sud, devant l'enceinte.
-  walls: { x: 700, y: 760 },
-  // L'Aire du dragon domine la cité, au nord, hors de l'enceinte.
-  dragonRoost: { x: 560, y: 165 },
-  // L'Entrepôt lui fait face, au nord-est, lui aussi hors de l'enceinte.
-  warehouse: { x: 840, y: 165 },
-  // L'Hôpital, au sud-ouest, près des champs, au calme hors de l'enceinte.
-  hospital: { x: 300, y: 610 },
-  // La Maison de la guilde, à l'ouest, au-delà de la Scierie.
-  guildHall: { x: 200, y: 290 },
-  // Le Relais des éclaireurs, tout à l'ouest, à l'orée de la forêt, d'où partent les chemins vers la grande carte.
-  scoutRelay: { x: 150, y: 470 },
+  castle: { x: 760, y: 570 },
+  // Au nord, l'Aire du dragon, la Tour des mages et l'Entrepôt.
+  dragonRoost: { x: 610, y: 300 },
+  mageTower: { x: 760, y: 300 },
+  warehouse: { x: 910, y: 300 },
+  guildHall: { x: 435, y: 440 },
+  barracks: { x: 595, y: 440 },
+  academy: { x: 925, y: 440 },
+  // La Carrière et la Mine d'or à l'est, du côté des montagnes ; la Scierie et les éclaireurs à l'ouest, du côté de la forêt.
+  quarry: { x: 1085, y: 440 },
+  scoutRelay: { x: 360, y: 580 },
+  goldMine: { x: 1160, y: 580 },
+  sawmill: { x: 435, y: 725 },
+  manaWell: { x: 760, y: 745 },
+  farm: { x: 925, y: 725 },
+  hospital: { x: 1085, y: 725 },
+  // La porte des Remparts s'ouvre au sud, dans l'enceinte.
+  walls: { x: 760, y: 945 },
 }
 
 /** Dans la cité, on peut aussi toucher la garnison (les troupes au repos) et le quartier des héros : ils ne bougent pas. */
 export const CITY_SPOTS = {
-  garrison: { x: 450, y: 480 },
-  heroes: { x: 915, y: 455 },
+  garrison: { x: 515, y: 575 },
+  heroes: { x: 1005, y: 575 },
 }
 
 /** Pendant un siège, les monstres se pressent ici, devant la porte sud, à côté des Remparts. */
-export const CITY_SIEGE = { x: 870, y: 790 }
-
-/** Les montagnes de la cité : le milieu de leur base, sa largeur, et leur hauteur. */
-export const CITY_MOUNTAINS: (Point & { w: number; h: number })[] = [
-  { x: 1100, y: 270, w: 170, h: 120 },
-  { x: 1175, y: 350, w: 150, h: 140 },
-  { x: 1185, y: 590, w: 150, h: 150 },
-  { x: 1105, y: 710, w: 140, h: 100 },
-  { x: 1300, y: 210, w: 200, h: 160 },
-  { x: 1330, y: 480, w: 180, h: 170 },
-  { x: 1290, y: 740, w: 200, h: 140 },
-]
-
-/** La rivière, au sud : trois courbes de Bézier qui se suivent (le départ, deux points qui tirent la courbe, l'arrivée). */
-export const CITY_RIVER: [Point, Point, Point, Point][] = [
-  [
-    { x: 0, y: 800 },
-    { x: 300, y: 740 },
-    { x: 560, y: 880 },
-    { x: 780, y: 830 },
-  ],
-  [
-    { x: 780, y: 830 },
-    { x: 1000, y: 780 },
-    { x: 1120, y: 760 },
-    { x: 1400, y: 820 },
-  ],
-]
+export const CITY_SIEGE = { x: 935, y: 1020 }
 
 /** Un rectangle du plan, par son milieu et la moitié de ses côtés. */
 export interface Footprint extends Point {
@@ -82,30 +57,27 @@ export function footprint(id: BuildingId, at: Point): Footprint {
   return id === 'castle' ? { ...at, halfWidth: 85, halfHeight: 80 } : { ...at, halfWidth: 65, halfHeight: 60 }
 }
 
-/** Un bâtiment reste à cette distance du bord de la carte. */
-const EDGE = { x: 80, y: 60, bottom: 100 }
-
-/** La rivière, en petits morceaux qui se touchent. */
-const RIVER: Footprint[] = CITY_RIVER.flatMap(([a, b, c, d]) =>
-  Array.from({ length: 41 }, (_, i) => {
-    const t = i / 40
-    const u = 1 - t
-    const at = (k: 'x' | 'y') => u * u * u * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t * t * t * d[k]
-    return { x: at('x'), y: at('y'), halfWidth: 14, halfHeight: 28 }
-  }),
-)
-
-/** Une montagne est pointue : on peut bâtir contre ses pentes, pas contre le coin de sa base. */
-const PEAKS: Footprint[] = CITY_MOUNTAINS.map((m) => ({ x: m.x, y: m.y - m.h / 2, halfWidth: m.w * 0.35, halfHeight: m.h / 2 }))
-
 const SPOTS: (Footprint & { name: string })[] = [
   { ...CITY_SPOTS.garrison, halfWidth: 45, halfHeight: 40, name: 'la garnison' },
   { ...CITY_SPOTS.heroes, halfWidth: 45, halfHeight: 40, name: 'le quartier des héros' },
-  { ...CITY_SIEGE, halfWidth: 80, halfHeight: 60, name: 'la porte sud' },
 ]
 
 function overlap(a: Footprint, b: Footprint): boolean {
   return Math.abs(a.x - b.x) < a.halfWidth + b.halfWidth && Math.abs(a.y - b.y) < a.halfHeight + b.halfHeight
+}
+
+/** Ce point est-il dans l'enceinte, à cette distance au moins du mur ? (Une distance négative : ou un peu dehors.) */
+export function withinWall(at: Point, gapX = 0, gapY = gapX): boolean {
+  const { cx, cy, rx, ry, power } = CITY_WALL
+  return (Math.abs(at.x - cx) / (rx - gapX)) ** power + (Math.abs(at.y - cy) / (ry - gapY)) ** power <= 1
+}
+
+/** Ce qu'on laisse entre un terrain et le mur : le mur est épais, et au sud il monte devant ce qui est derrière lui. */
+const WALL_GAP = { x: 30, y: 40 }
+
+/** Ce terrain tient-il tout entier dans l'enceinte ? */
+export function insideWall({ x, y, halfWidth, halfHeight }: Footprint): boolean {
+  return [-1, 1].every((i) => [-1, 1].every((j) => withinWall({ x: x + i * halfWidth, y: y + j * halfHeight }, WALL_GAP.x, WALL_GAP.y)))
 }
 
 /** Où se dresse chaque bâtiment dans cette cité : à la place choisie par le joueur, sinon à celle de départ. */
@@ -113,16 +85,13 @@ export function cityPlots(state: Pick<GameState, 'plots'>): Record<BuildingId, P
   return { ...CITY_PLOTS, ...state.plots }
 }
 
-/** Ce qui occupe déjà ce terrain (un bâtiment autre que `except`, la rivière…), ou null s'il est libre. */
+/** Ce qui occupe déjà ce terrain (un bâtiment autre que `except`, la garnison, les héros), ou null s'il est libre. */
 export function occupant(plots: Record<BuildingId, Point>, area: Footprint, except?: BuildingId): string | null {
   // Un bâtiment pas encore construit garde sa place : on la voit en transparence, et elle se déplace aussi.
   const building = BUILDINGS.find((other) => other.id !== except && overlap(area, footprint(other.id, plots[other.id])))
   if (building) return `un autre bâtiment (${building.name})`
   const spot = SPOTS.find((other) => overlap(area, other))
-  if (spot) return spot.name
-  if (RIVER.some((piece) => overlap(area, piece))) return 'la rivière'
-  if (PEAKS.some((peak) => overlap(area, peak))) return 'les montagnes'
-  return null
+  return spot?.name ?? null
 }
 
 /** Un bâtiment qu'on peut déplacer : tous, sauf les Remparts, qui gardent la porte de l'enceinte. */
@@ -130,29 +99,37 @@ export function movable(id: BuildingId): boolean {
   return id !== 'walls'
 }
 
-/** Ce point est-il sur la carte de la cité, assez loin du bord ? */
-export function onCityMap(at: Point): boolean {
-  return at.x >= EDGE.x && at.x <= CITY_SIZE.width - EDGE.x && at.y >= EDGE.y && at.y <= CITY_SIZE.height - EDGE.bottom
-}
-
 /** Peut-on poser ce bâtiment ici ? Sinon, pourquoi ? */
 export function checkArrange(state: GameState, id: BuildingId, at: Point): Check {
-  if (!movable(id)) return { ok: false, reason: `${getBuilding(id).name} : ils gardent la porte sud et ne se déplacent pas` }
-  if (!onCityMap(at)) return { ok: false, reason: 'Trop près du bord de la carte' }
-  const taken = occupant(cityPlots(state), footprint(id, at), id)
+  if (!movable(id)) return { ok: false, reason: `${getBuilding(id).name} : ils gardent la porte de l’enceinte et ne se déplacent pas` }
+  const area = footprint(id, at)
+  if (!insideWall(area)) return { ok: false, reason: 'Les bâtiments se dressent à l’intérieur de l’enceinte' }
+  const taken = occupant(cityPlots(state), area, id)
   return taken ? { ok: false, reason: `Pas assez de place ici : il y a ${taken}` } : { ok: true }
 }
 
-/** Les places d'une partie enregistrée : seulement des bâtiments connus, qu'on peut déplacer, sur la carte. */
+/**
+ * Les places d'une partie enregistrée : seulement des bâtiments connus, qu'on peut déplacer, et qui tiennent dans
+ * l'enceinte sans se chevaucher. Un bâtiment dont la place ne convient plus (on a pu bâtir hors de l'enceinte, autrefois)
+ * retrouve celle de départ.
+ */
 export function restorePlots(saved: unknown): GameState['plots'] {
   const plots: GameState['plots'] = {}
   if (typeof saved !== 'object' || saved === null) return plots
   for (const { id } of BUILDINGS) {
     const at = (saved as Partial<Record<BuildingId, Partial<Point> | null>>)[id]
-    // NaN et les infinis ne passent pas onCityMap ; un texte, lui, se comparerait comme un nombre.
+    // NaN et les infinis ne passent pas insideWall ; un texte, lui, se comparerait comme un nombre.
     if (!movable(id) || typeof at?.x !== 'number' || typeof at.y !== 'number') continue
     const point = { x: at.x, y: at.y }
-    if (onCityMap(point)) plots[id] = point
+    if (insideWall(footprint(id, point))) plots[id] = point
   }
+  // Un bâtiment rendu à sa place de départ peut en gêner un autre, qui retrouve alors la sienne : on recommence jusqu'à ce
+  // que tout tienne. Les places de départ, elles, ne se gênent jamais.
+  let blocked: BuildingId | undefined
+  do {
+    const places = cityPlots({ plots })
+    blocked = BUILDINGS.find(({ id }) => plots[id] && occupant(places, footprint(id, plots[id]), id))?.id
+    if (blocked) delete plots[blocked]
+  } while (blocked)
   return plots
 }

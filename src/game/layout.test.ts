@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { parseAction, performAction } from './actions.ts'
 import { BUILDINGS, type BuildingId } from './config.ts'
-import { CITY_PLOTS, CITY_SIEGE, CITY_SPOTS, footprint, movable, restorePlots } from './layout.ts'
+import { CITY_PLOTS, CITY_SIEGE, CITY_SPOTS, CITY_WALL, footprint, insideWall, movable, restorePlots } from './layout.ts'
 import { checkArrange, cityPlots, newGame, type GameState } from './rules.ts'
 import { restoreState } from './save.ts'
 
 const T0 = Date.UTC(2026, 0, 1)
 const game = newGame('humans', T0)
 
-/** Un terrain libre dans la disposition de départ, à l'ouest de la Ferme et au sud de la Garnison. */
-const FREE = { x: 560, y: 720 }
+/** Un terrain libre dans la disposition de départ, au sud de la Garnison. */
+const FREE = { x: 595, y: 760 }
 
 function arrange(state: GameState, building: BuildingId, at: { x: number; y: number }) {
   return performAction(state, { type: 'arrange', building, ...at }, T0 + 1000)
@@ -37,17 +37,35 @@ describe('le plan de la cité', () => {
   })
 
   it('deux bâtiments peuvent se toucher, jamais se chevaucher', () => {
-    const { halfWidth } = footprint('farm', FREE)
-    const alone: GameState = { ...game, plots: { farm: { x: 200, y: 900 } } }
-    const beside = { x: 200 + 2 * halfWidth, y: 900 }
+    const { halfHeight } = footprint('farm', FREE)
+    const alone: GameState = { ...game, plots: { farm: { x: 620, y: 700 } } }
+    const beside = { x: 620, y: 700 + 2 * halfHeight }
     expect(checkArrange(alone, 'sawmill', beside).ok).toBe(true)
-    expect(checkArrange(alone, 'sawmill', { ...beside, x: beside.x - 1 }).ok).toBe(false)
+    expect(checkArrange(alone, 'sawmill', { ...beside, y: beside.y - 1 }).ok).toBe(false)
   })
 
-  it('refuse la rivière, les montagnes, la porte, la garnison, les héros et le bord de la carte', () => {
-    const river = { x: 420, y: 800 }
-    for (const at of [river, { x: 1300, y: 200 }, CITY_SIEGE, CITY_SPOTS.garrison, CITY_SPOTS.heroes, { x: 10, y: 400 }]) {
+  it('refuse le mur et ce qui est dehors, la garnison et les héros', () => {
+    const { cx, cy, rx, ry } = CITY_WALL
+    const onWall = [
+      { x: cx - rx, y: cy },
+      { x: cx + rx, y: cy },
+      { x: cx, y: cy - ry },
+      { x: cx, y: cy + ry },
+    ]
+    for (const at of [...onWall, { x: 100, y: 200 }, CITY_SIEGE, CITY_SPOTS.garrison, CITY_SPOTS.heroes]) {
       expect(checkArrange(game, 'hospital', at).ok, JSON.stringify(at)).toBe(false)
+    }
+  })
+
+  it('aucun terrain à cheval sur le mur : ou il tient tout entier dedans, ou on ne bâtit pas', () => {
+    const { cx, cy, rx, ry, power } = CITY_WALL
+    for (let x = 0; x <= 1700; x += 20) {
+      for (let y = 0; y <= 1330; y += 20) {
+        if (!checkArrange(game, 'hospital', { x, y }).ok) continue
+        const { halfWidth, halfHeight } = footprint('hospital', { x, y })
+        const far = ((Math.abs(x - cx) + halfWidth) / rx) ** power + ((Math.abs(y - cy) + halfHeight) / ry) ** power
+        expect(far, `${x}, ${y}`).toBeLessThan(1)
+      }
     }
   })
 
@@ -73,6 +91,22 @@ describe('le plan de la cité', () => {
 })
 
 describe('les places enregistrées', () => {
+  it('un bâtiment posé hors de l’enceinte, ou à cheval dessus, retrouve sa place de départ', () => {
+    const outside = { hospital: { x: 200, y: 900 }, farm: FREE, quarry: { x: 760, y: 200 } }
+    expect(restorePlots(outside)).toEqual({ farm: FREE })
+  })
+
+  it('après une vieille partie, tous les bâtiments tiennent dans l’enceinte, sans se chevaucher', () => {
+    // La Scierie occupe la place de départ de la Ferme, qu'on avait posée dehors : chacune reprend la sienne.
+    const plots = restorePlots({ farm: { x: 100, y: 1200 }, sawmill: CITY_PLOTS.farm, hospital: FREE })
+    expect(plots).toEqual({ hospital: FREE })
+    const state = { ...game, plots }
+    for (const { id } of BUILDINGS.filter((building) => movable(building.id))) {
+      expect(insideWall(footprint(id, cityPlots(state)[id])), id).toBe(true)
+      expect(checkArrange(state, id, cityPlots(state)[id]), id).toEqual({ ok: true })
+    }
+  })
+
   it('une partie d’avant garde la disposition de départ ; une partie aménagée retrouve la sienne', () => {
     const { plots: _plots, ...old } = game
     expect(cityPlots(restoreState(old)!)).toEqual(CITY_PLOTS)
