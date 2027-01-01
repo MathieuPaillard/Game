@@ -122,10 +122,15 @@ export function grovePicture(x: number, y: number): Picture {
   return variantAt(GROVES, x, y)
 }
 
+/** L'image d'un champ labouré. */
+export function fieldPicture(x: number, y: number): Picture {
+  return variantAt(FIELDS, x, y)
+}
+
 /** L'image d'un élément du décor des terrains, et le côté qu'elle prend (rien pour les arbres, dessinés à part). */
 export function decorPicture(item: DecorItem): { picture: Picture; size: number } | null {
   const { kind, x, y, w } = item
-  if (kind === 'crop') return { picture: variantAt(FIELDS, x, y), size: w * 1.3 }
+  if (kind === 'crop') return { picture: fieldPicture(x, y), size: w * 1.3 }
   if (kind === 'pool') return { picture: variantAt(POOLS, x, y), size: w * 2.45 }
   if (kind === 'mound') return { picture: variantAt(MOUNDS, x, y), size: w * 1.3 }
   if (kind === 'stones') return { picture: variantAt(STONES, x, y), size: w * 1.35 }

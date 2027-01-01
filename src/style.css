@@ -46,8 +46,6 @@
   --map-rock: #676b75;
   --map-rock-light: #878b95;
   --map-massif: #4e525b;
-  --map-field: #86773d;
-  --map-field-line: #a3924c;
   /* Les terrains des régions de la grande carte, posés en voile sur le sol. */
   --map-plains: #8a9548;
   --map-forest: #1f4a2e;
@@ -1343,7 +1341,7 @@ svg.map .badge.level {
     .film,
     .dust circle,
     .swing,
-    .hammer,
+    .carrier,
     .mana-glow,
     .busy,
     .festive,
