@@ -44,6 +44,11 @@ const NODES_EVERY_MS = 10 * SECOND
 const MONSTERS_EVERY_MS = 10 * SECOND
 /** Une armée marche au plus à cette vitesse (en unités de carte par seconde) : une partie en retard avance par tranches d'une minute, et doit connaître d'avance les monstres qu'elle y croisera. */
 const SLICE_REACH = 15 * (SLICE_MS / SECOND)
+/**
+ * Une armée laissée dehors des jours durant, là où d'autres jouent : au-delà de tant de nouvelles en attente, la partie
+ * enregistrée rattrape sa copie, pour ne pas grossir sans fin. (Son « Bon retour » ne racontera que la suite ; les rapports, eux, restent.)
+ */
+const NEWS_MAX = 400
 /** Sans nouvelles, un message part quand même à ce rythme : le navigateur sait ainsi que la connexion vit. */
 export const HEARTBEAT_MS = 20 * SECOND
 /** Le navigateur ne connaît que le bout de chemin des armées en marche (SIGHT_HORIZON_SECONDS) : on l'allonge à temps. */
@@ -207,7 +212,7 @@ export function createHeart({
     if (!saved) return
     const news = { ...changes, at: at + 1 }
     store.transaction(() => {
-      store.saveGame(account, withMonsterNews(saved, news), at, true)
+      store.saveGame(account, withMonsterNews(saved.monsterNews.length < NEWS_MAX ? saved : life.state!, news), at, true)
       if (life.traces) store.armies.replace(account, life.traces)
     })
     life.state = withMonsterNews(life.state!, news)

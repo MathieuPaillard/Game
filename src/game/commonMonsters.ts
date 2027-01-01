@@ -18,7 +18,6 @@ import {
   MONSTER_COUNT_SCALE,
   type CampId,
   type EncampmentId,
-  type Point,
 } from './config.ts'
 import { chance } from './chance.ts'
 import { invasionAt } from './events.ts'
@@ -102,6 +101,13 @@ export const canReturn = (times: number) => times % LIVES < LIVES - 1
 
 const fresh = new Map<string, Band | null>()
 
+/** L'invasion en cours à cette heure. (Le serveur la demande pour des centaines de bandes à la fois.) */
+let invasionNow: { now: number; invasion: ReturnType<typeof invasionAt> } | null = null
+function currentInvasion(now: number) {
+  if (invasionNow?.now !== now) invasionNow = { now, invasion: invasionAt(now) }
+  return invasionNow.invasion
+}
+
 /**
  * La bande commune de ce numéro, au complet et sur sa ronde à l'heure `now` ; null si sa place n'existe pas. `bornAt` :
  * quand elle est arrivée, pour remplacer une bande vaincue (null : elle est là depuis toujours).
@@ -110,7 +116,7 @@ export function commonBand(id: number, now: number, bornAt: number | null = null
   const { spot, times } = monsterOf(id)
   const lair = lairOf(spot)
   if (lair.type === 'camp') return null
-  const invasion = lair.type === 'band' ? invasionAt(now) : null
+  const invasion = lair.type === 'band' ? currentInvasion(now) : null
   const key = `${id}:${invasion?.id ?? ''}:${bornAt ?? ''}`
   let band = fresh.get(key)
   if (band === undefined) {

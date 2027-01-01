@@ -60,41 +60,61 @@ export function monsterStore(db: DatabaseSync) {
     ),
   }
   let changes = 0
+  // Le cœur relit ces places des centaines de fois par seconde, et seul ce serveur y écrit : elles restent en mémoire.
+  const lairs = new Map<number, LairRow | null>()
+  const gates = new Map<EncampmentId, GateRow | null>()
+  const remembered = <K, T>(known: Map<K, T>, key: K, read: () => T): T => {
+    let value = known.get(key)
+    if (value === undefined) known.set(key, (value = read()))
+    return value
+  }
+
+  function readLair(spot: number): LairRow | null {
+    const row = sql.lair.get(spot)
+    return row
+      ? {
+          spot,
+          times: Number(row.times),
+          dead: row.dead === 1,
+          band: row.band === null ? null : (JSON.parse(String(row.band)) as Band),
+          renewsAt: row.renews_at === null ? null : Number(row.renews_at),
+        }
+      : null
+  }
+
+  function readGate(encampment: EncampmentId): GateRow | null {
+    const row = sql.gate.get(encampment)
+    return row
+      ? {
+          encampment,
+          resetAt: Number(row.reset_at),
+          open: row.open === 1,
+          sprung: JSON.parse(String(row.sprung)) as number[],
+        }
+      : null
+  }
+
   return {
+    /** Une transaction a été annulée : ce qui est en mémoire n'est peut-être plus vrai. */
+    forget() {
+      lairs.clear()
+      gates.clear()
+    },
     /** Combien de fois un monstre a changé depuis le démarrage : tant que ce nombre ne bouge pas, rien n'est à relire. */
     changes: () => changes,
     /** Un monstre a bougé ou se bat, dans la partie d'un joueur : rien à écrire, mais les autres doivent le voir. */
     touch: () => void changes++,
-    lair(spot: number): LairRow | null {
-      const row = sql.lair.get(spot)
-      return row
-        ? {
-            spot,
-            times: Number(row.times),
-            dead: row.dead === 1,
-            band: row.band === null ? null : (JSON.parse(String(row.band)) as Band),
-            renewsAt: row.renews_at === null ? null : Number(row.renews_at),
-          }
-        : null
-    },
+    lair: (spot: number): LairRow | null => remembered(lairs, spot, () => readLair(spot)),
     save({ spot, times, dead, band, renewsAt }: LairRow) {
       changes++
       sql.save.run(spot, times, dead ? 1 : 0, band && JSON.stringify(band), renewsAt)
+      lairs.set(spot, { spot, times, dead, band, renewsAt })
     },
-    gate(encampment: EncampmentId): GateRow | null {
-      const row = sql.gate.get(encampment)
-      return row
-        ? {
-            encampment,
-            resetAt: Number(row.reset_at),
-            open: row.open === 1,
-            sprung: JSON.parse(String(row.sprung)) as number[],
-          }
-        : null
-    },
+    gate: (encampment: EncampmentId): GateRow | null => remembered(gates, encampment, () => readGate(encampment)),
     saveGate({ encampment, resetAt, open, sprung }: GateRow) {
       changes++
       sql.saveGate.run(encampment, resetAt, open ? 1 : 0, JSON.stringify(sprung))
+      gates.set(encampment, { encampment, resetAt, open, sprung })
     },
   }
 }

@@ -131,6 +131,7 @@ export function openStore(file: string) {
     setRestarted: db.prepare('UPDATE accounts SET restarted_at = ? WHERE id = ?'),
     restartedAt: db.prepare('SELECT restarted_at FROM accounts WHERE id = ?'),
   }
+  const lairs = monsterStore(db)
 
   return {
     /**
@@ -146,6 +147,7 @@ export function openStore(file: string) {
         return result
       } catch (error) {
         if (db.isTransaction) db.exec('ROLLBACK')
+        lairs.forget()
         throw error
       }
     },
@@ -290,7 +292,7 @@ export function openStore(file: string) {
     commons: commonStore(db),
 
     /** Les monstres communs à tous les joueurs. */
-    monsters: monsterStore(db),
+    monsters: lairs,
 
     /** Les numéros des parties et des guildes qui changent. */
     changes,

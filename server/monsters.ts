@@ -55,6 +55,7 @@ import {
   type GameState,
   type MonsterChanges,
   type Monsters,
+  type WarPlayer,
 } from '../src/game/rules.ts'
 import { playerOf } from './commons.ts'
 import type { Store } from './db.ts'
@@ -89,6 +90,14 @@ export function monsters(store: Store) {
   const holds = new Map<number, Map<number, Hold>>()
   /** Ce que lui ont pris, dans la bataille en cours, les joueurs qui l'ont quittée. */
   const past = new Map<number, Monsters>()
+
+  // Les joueurs cités à cette heure : le même revient pour chacun de ceux qui le voient.
+  let named = { now: 0, players: new Map<number, WarPlayer | null>() }
+  function playerNow(account: number, now: number): WarPlayer | null {
+    if (named.now !== now) named = { now, players: new Map() }
+    if (!named.players.has(account)) named.players.set(account, playerOf(store, account))
+    return named.players.get(account)!
+  }
 
   // --- Ce qu'il y a à chaque place ---
 
@@ -286,7 +295,7 @@ export function monsters(store: Store) {
       return band && lairNow(spot, now).times === times ? band : null
     }
     if (owner.account === account) return 'own'
-    const by = playerOf(store, owner.account)
+    const by = playerNow(owner.account, now)
     if (!owner.band || !by) return null
     return { ...owner.band, chase: null, since: null, taken: { by, position: owner.position, fighting: owner.battle !== null } }
   }
@@ -294,7 +303,7 @@ export function monsters(store: Store) {
   function campSeenBy(account: number, id: number, now: number): Camp | null {
     const camp = alive(id, now) ? commonCamp(id) : null
     const others = [...(holds.get(id)?.values() ?? [])].filter((hold) => hold.account !== account)
-    const by = others.length > 0 ? playerOf(store, others[0].account) : null
+    const by = others.length > 0 ? playerNow(others[0].account, now) : null
     return camp && by ? { ...camp, taken: { by } } : camp
   }
 
@@ -344,7 +353,7 @@ export function monsters(store: Store) {
         for (const hold of others) dealt = addUp(dealt, hold.dealt)
         const armies = others.reduce((sum, hold) => sum + hold.armies, 0)
         const presence = others.reduce((sum, hold) => sum + hold.presence, 0)
-        const players = others.flatMap((hold) => playerOf(store, hold.account) ?? [])
+        const players = others.flatMap((hold) => playerNow(hold.account, now) ?? [])
         const same =
           known !== undefined &&
           known.armies === armies &&
