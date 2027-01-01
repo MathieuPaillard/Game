@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { FAMILIES, GEAR_MAX_LEVEL, GEAR_PIECES, SPECIALTIES, SPECIALTY_LEVELS, type Family, type GearPiece } from '../game/config'
-import { checkCraft, gearCost, gearDuration, getRace, getUnit, type GameState } from '../game/rules'
+import { checkCraft, gearCost, gearDuration, gearPower, getRace, getUnit, type GameState } from '../game/rules'
 import CostList from './CostList.vue'
 import { gearEffect, gearName, specialtyEffect } from './forge'
 import { formatDuration } from './format'
@@ -73,6 +73,7 @@ const next = computed(() => {
     step: level > 0 ? `${gearEffect(piece, level).replace(/ d.*$/, '')} → ${gearEffect(piece, target)}` : gearEffect(piece, target),
     cost: maxed ? {} : gearCost(piece, target),
     duration: maxed ? 0 : gearDuration(target),
+    power: gearPower(target) - gearPower(level),
     reason: check.ok ? null : check.reason,
   }
 })
@@ -132,7 +133,7 @@ const next = computed(() => {
         <p class="chosen">
           <strong>{{ next.name }}</strong> : {{ next.maxed ? `${next.now}, niveau maximum` : next.step }}
         </p>
-        <CostList v-if="!next.maxed" :cost="next.cost" :reserves="state.resources" :duration="next.duration" />
+        <CostList v-if="!next.maxed" :cost="next.cost" :reserves="state.resources" :duration="next.duration" :power="next.power" />
         <p v-if="next.reason && !next.maxed" class="reason">{{ say(next.reason) }}</p>
       </div>
       <button

@@ -4209,6 +4209,19 @@ export const TRAVEL_STONE = { name: 'Pierre de passage', plural: 'Pierres de pas
 export const TIER_STONES = [0, 0, 0, 0, 1]
 export const STONE_DROPS = { camp: 0.04, guardians: 0.04, chief: 0.1, warlord: 0.5 }
 
+// --- La puissance ---
+// Un score, calculé dans power.ts, qui dit en un nombre où en est une cité. Son étalon : un Guerrier de rang I vaut 10 points.
+// Elle ne change rien aux combats.
+
+/** Ce que valent, en points, un soigneur de rang I, un bâtiment, une recherche et une pièce de la Forge de niveau 1, un héros et un dragon de niveau 1. */
+export const POWER_POINTS = { healer: 10, building: 150, research: 50, gear: 100, hero: 200, dragon: 490 }
+/** Une troupe vaut √(attaque × vie), divisée par ce nombre : il met le Guerrier de rang I (10 d'attaque, 50 de vie) à 10 points. */
+export const TROOP_POWER_DIVISOR = 2.236
+/** Les bâtiments, les recherches et les pièces de la Forge valent de plus en plus avec leur niveau : levelScale, à cette puissance. */
+export const POWER_LEVEL_GROWTH = 2.5
+/** Chaque point d'attribut ou de talent d'un héros : +2,5 % de ce que vaut son niveau. */
+export const HERO_POWER_PER_POINT = 0.025
+
 // --- Départ ---
 
 export const START_RESOURCES: Resources = { food: 500, wood: 500, stone: 400, gold: 150, mana: 60 }

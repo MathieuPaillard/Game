@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from 'vue'
 import { COUNTER_BONUS, RANK_STEP, UNITS, type LineId, type UnitId } from '../game/config'
-import { checkCost, lineTraining, maxTrainingBatch, rankOpen, trainingDuration, type GameState } from '../game/rules'
+import { checkCost, lineTraining, maxTrainingBatch, rankOpen, trainingDuration, unitPower, type GameState } from '../game/rules'
 import CostList from './CostList.vue'
 import CountPicker from './CountPicker.vue'
 import UnitCard from './UnitCard.vue'
@@ -82,6 +82,8 @@ const total = computed(() => orders.value.reduce((sum, order) => sum + order.cou
 const cost = computed(() => totalCost(orders.value))
 /** Les troupes s'entraînent en même temps : tout est prêt quand le plus long entraînement finit. */
 const duration = computed(() => Math.max(0, ...orders.value.map(({ unit, count }) => trainingDuration(props.state, unit, count))))
+/** Ce que toutes ces troupes, entraînées, ajouteront à la puissance. */
+const power = computed(() => orders.value.reduce((sum, { unit, count }) => sum + unitPower(unit) * count, 0))
 const reason = computed(() => {
   if (orders.value.length === 0) return 'Règle combien de troupes entraîner'
   const over = orders.value.find((order) => order.count > batch.value)
@@ -147,7 +149,7 @@ const counterPercent = Math.round((COUNTER_BONUS - 1) * 100)
     <!-- Le coût de tout ce qui est réglé et son bouton, collés en bas du panneau -->
     <div v-if="ready.length" class="action-bar">
       <div class="action-info">
-        <CostList v-if="total > 0" :cost="cost" :reserves="state.resources" :duration="duration" label="Coût total" />
+        <CostList v-if="total > 0" :cost="cost" :reserves="state.resources" :duration="duration" :power="power" label="Coût total" />
         <p v-if="reason" class="reason">{{ say(reason) }}</p>
       </div>
       <button class="btn" type="button" :disabled="reason !== null" @click="train">

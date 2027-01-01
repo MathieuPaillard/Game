@@ -9,6 +9,7 @@
 //   - forge.ts : les armes et les armures de la Forge, et le savoir-faire de chaque peuple ;
 //   - monsters.ts : la taille, le niveau et le butin des bandes, des camps et des raids ;
 //   - heroes.ts : les héros, leur équipement, et le dragon ;
+//   - power.ts : la puissance, le score de la cité ;
 //   - armies.ts : les armées dehors (vitesse, chemin, charge, marches que les bandes laissent passer) ;
 //   - commons.ts : les gisements communs à tous les joueurs (en ligne) ;
 //   - spawns.ts : les zones d'activité, où vivent bandes, camps et gisements ;
@@ -189,6 +190,19 @@ export {
   xpToNextLevel,
   type HeroFighting,
 } from './heroes.ts'
+export {
+  buildingPower,
+  cityPower,
+  dragonPower,
+  gearPower,
+  heroPower,
+  powerDetail,
+  researchPower,
+  totalPower,
+  troopsPower,
+  unitPower,
+  type PowerDetail,
+} from './power.ts'
 export {
   carryCapacity,
   fitLoad,

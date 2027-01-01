@@ -217,6 +217,12 @@ function heroAges(level: number): { youth: number; late: number } {
   return { youth: Math.min(level, HERO_YOUTH_LEVEL), late: Math.max(0, level - HERO_YOUTH_LEVEL) }
 }
 
+/** Combien de fois plus que le niveau 1 vaut un héros de ce niveau : HERO_GROWTH par niveau, puis HERO_LATE_GROWTH. */
+export function heroGrowth(level: number): number {
+  const { youth, late } = heroAges(level)
+  return HERO_GROWTH ** (youth - 1) * HERO_LATE_GROWTH ** late
+}
+
 /** L'expérience qu'il faut pour passer du niveau `level` au suivant. */
 export function xpToNextLevel(level: number): number {
   const { youth, late } = heroAges(level)
@@ -406,14 +412,13 @@ export interface HeroFighting {
 }
 
 /**
- * Le héros au combat : son attaque et sa vie grandissent avec son niveau (HERO_GROWTH, puis HERO_LATE_GROWTH), sa Force et
+ * Le héros au combat : son attaque et sa vie grandissent avec son niveau (heroGrowth), sa Force et
  * sa Vigueur ; ses caractéristiques sont celles de sa famille, avec son Adresse et sa Vigueur.
  */
 export function heroFighting(hero: Hero): HeroFighting {
   const def = getHeroDef(hero.id)
   const attributes = heroAttributes(hero)
-  const { youth, late } = heroAges(hero.level)
-  const growth = HERO_GROWTH ** (youth - 1) * HERO_LATE_GROWTH ** late
+  const growth = heroGrowth(hero.level)
   const stats = statsOf({ family: def.family })
   return {
     family: def.family,
