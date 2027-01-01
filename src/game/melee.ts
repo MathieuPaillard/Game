@@ -534,11 +534,11 @@ function newFighter(state: GameState, ref: string, at: number, ambush: boolean):
     const band = getBand(state, Number(id))
     return band && monsterFighter(ref, bandFoe(band), band.monsters, at, band.mana, band.growth)
   }
-  // Une compagnie des gardiens d'un lieu saint : au complet, à la mesure de la cité qui l'attaque.
+  // Une compagnie des gardiens d'un lieu saint : au complet.
   if (kind === 'place') {
     const place = getPlace(id)
     if (!place) return undefined
-    const foe = placeFoe(state, place)
+    const foe = placeFoe(place)
     const growth = foe.type === 'place' ? foe.growth : 1
     return monsterFighter(ref, foe, placeDefenders(place, growth), at, fullMana<MonsterId>(at), growth)
   }

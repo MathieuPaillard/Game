@@ -125,7 +125,7 @@ const info = computed(() => {
       name: kind.name,
       level: kind.level,
       monsters: campDefenders(camp),
-      // Son butin grandit avec la force qu'il a prise en s'installant.
+      // Son butin va avec sa force.
       loot: foeLoot(campFoe(camp)),
       // Il se bat contre une de tes armées : une autre peut le prendre à revers.
       fighting: props.state.battles.some((battle) => battle.foes.some((foe) => foe.camp === camp.id)),
@@ -171,8 +171,8 @@ const info = computed(() => {
   if (target.type === 'place') {
     const place = getPlace(target.place)
     if (!place) return null
-    // Une compagnie de gardiens à la mesure de ta cité : celle qui t'attend.
-    const growth = placeGrowth(props.state, place)
+    // La compagnie de gardiens qui t'attend, la même pour tous.
+    const growth = placeGrowth(place)
     const view = holyOf(props.holy, place)
     const holder = view?.holder ?? null
     return {
@@ -182,7 +182,7 @@ const info = computed(() => {
       name: place.name,
       level: getCampKind(guardianCamp(place)).level,
       monsters: placeDefenders(place, growth),
-      loot: foeLoot(placeFoe(props.state, place)),
+      loot: foeLoot(placeFoe(place)),
       fighting: props.state.battles.some((battle) => battle.foes.some((foe) => foe.ref === placeRef(place.id))),
       bonus: placeBonusText(place),
       companies: placeKind(place).companies,
@@ -434,9 +434,9 @@ const fieldArmies = computed(() => props.state.armies.filter((army) => army.stat
             %) : jusqu’à {{ MAX_ATTACKERS }} troupes peuvent l’entourer.
           </p>
           <p class="warning">
-            Un camp de monstres : quand il s’installe, il est plus fort que toute l’armée de ta cité. Il garde cette force : quand ta cité
-            aura grandi, tu pourras le vaincre ; d’ici là, il faut plusieurs armées, chacune avec son héros, ou des alliés. (Pour tester
-            seul, le mode d’essai du Menu renforce tes troupes.)
+            Un camp de monstres est bien plus fort qu’une bande de son niveau, et sa force ne dépend pas de ta cité : compare ses défenseurs
+            à tes troupes. Plusieurs armées, chacune avec son héros, le vainquent plus tôt qu’une seule. (Pour tester seul, le mode d’essai
+            du Menu renforce tes troupes.)
           </p>
           <p class="muted">
             Ses défenseurs ne quittent pas leur camp et n’attaquent personne, mais chaque bataille les trouve au complet. Vaincu, il

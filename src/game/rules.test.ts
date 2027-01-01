@@ -21,6 +21,7 @@ import {
   campKindAt,
   campSpotsNear,
   levelOf,
+  levelAround,
   levelRange,
   nodeSpotsNear,
   raidGatesAround,
@@ -33,6 +34,8 @@ import {
   DRAGON_BREATH_TARGETS,
   DRAGON_NATURES,
   GIFT_CASTLE_LEVEL,
+  GUARDIANS_CASTLE,
+  LEVEL_CASTLES,
   GUILD_TECHS,
   GUILD_HALL_BOOST,
   ARMOR_SCALE,
@@ -202,6 +205,7 @@ import {
   armyOf,
   armySize,
   bandGrowth,
+  cityBandGrowth,
   bandLoot,
   bandMonsters,
   bandPosition,
@@ -1732,14 +1736,14 @@ describe('les bandes de monstres', () => {
     const spots = bandSpotsNear(game.city, CITY_ACTIVITY_RADIUS)
     for (const band of patrols(game)) {
       expect(spots).toContainEqual(band.home)
-      // Le niveau de l'endroit, parfois un de plus (sans dépasser le plus fort de la zone), qui dit son palier.
-      const base = levelOf(band.home)
+      // Un niveau proche de celui de l'endroit, qui dit son palier.
       const seen = foeLevel(band.kind, band.level)
-      expect([base, Math.min(levelRange(band.home)[1], base + 1)]).toContain(seen)
+      expect(seen).toBeGreaterThanOrEqual(levelAround(band.home, 0))
+      expect(seen).toBeLessThanOrEqual(levelAround(band.home, 1))
       expect(bandTierLevel(seen)).toEqual({ tier: getBandKind(band.kind).tier, level: band.level })
       expect(getBandKind(band.kind).minLevel).toBeLessThanOrEqual(band.level)
-      // Autant de monstres que sa sorte à ce niveau, grandis avec la cité.
-      expect(band.growth).toBe(bandGrowth(game))
+      // Autant de monstres que le veut son niveau.
+      expect(band.growth).toBe(bandGrowth(seen))
       expect(band.monsters).toEqual(fullBand(band))
     }
     // Un repaire par endroit.
@@ -1788,9 +1792,13 @@ describe('les bandes de monstres', () => {
     // Aucun repaire n'est pris aussi près de la cité.
     const spots = bandSpotsNear(game.city, CITY_ACTIVITY_RADIUS).filter((spot) => distance(spot, game.city) >= CITY_SPOT_CLEAR)
     expect(spots.length).toBeGreaterThan(10)
+    const near: Point[] = []
     for (const spot of spots) {
-      const radius = sightRadius(bandTierLevel(Math.min(levelRange(spot)[1], levelOf(spot) + 1)).level)
-      expect(patrolDistance(spot, game.city)).toBeGreaterThan(radius + 60)
+      if (patrolDistance(spot, game.city) <= sightRadius(MAX_BAND_LEVEL)) near.push(spot)
+    }
+    // Ceux d'où la plus forte des bandes verrait la cité restent vides : aucune ne s'y installe.
+    for (let seed = 1; seed <= 20; seed++) {
+      for (const band of patrols(newGame('humans', T0, seed, game.city))) expect(near).not.toContainEqual(band.home)
     }
   })
 
@@ -1964,7 +1972,7 @@ describe('les camps de monstres', () => {
     return { ...richGame(levels, troops), camps: [], nextCampAt: T0 + 1000 }
   }
 
-  it('une partie neuve a ses camps, installés au hasard autour de la cité, de la sorte de leur endroit', () => {
+  it('une partie neuve a ses camps, installés au hasard autour de la cité, d’un niveau proche de celui de leur endroit', () => {
     const seen = new Set<string>()
     for (const seed of [1, 2, 3, 4, 5]) {
       const game = newGame('humans', T0, seed)
@@ -1975,9 +1983,11 @@ describe('les camps de monstres', () => {
         expect(distance(camp.position, game.city)).toBeGreaterThanOrEqual(CITY_SPOT_CLEAR)
         expect(distance(camp.position, game.city)).toBeLessThanOrEqual(CITY_ACTIVITY_RADIUS)
         expect(campSpotsNear(game.city, CITY_ACTIVITY_RADIUS)).toContainEqual(camp.position)
-        expect(camp.kind).toBe(campKindAt(camp.position))
-        // Il prend la force des monstres de la cité au moment où il s'installe (ici, au Château 1).
-        expect(camp.growth).toBeCloseTo(CAMP_BASE_GROWTH)
+        const { level } = getCampKind(camp.kind)
+        expect(level).toBeGreaterThanOrEqual(getCampKind(campKindAt(camp.position, 0)).level)
+        expect(level).toBeLessThanOrEqual(getCampKind(campKindAt(camp.position, 1)).level)
+        // Sa force est celle de sa sorte.
+        expect(camp.growth).toBe(campGrowth(camp.kind))
         // Les camps se tiennent à l'écart les uns des autres, et des bandes et des gisements.
         for (const other of game.camps)
           if (other !== camp) expect(distance(other.position, camp.position)).toBeGreaterThanOrEqual(CAMP_SPOT_CLEAR)
@@ -2016,23 +2026,22 @@ describe('les camps de monstres', () => {
     expect(distance(later.camps[0].position, CITY)).toBeLessThanOrEqual(CITY_ACTIVITY_RADIUS)
   })
 
-  it('un camp garde la force qu’il avait en s’installant ; un nouveau prend celle de la cité d’aujourd’hui', () => {
+  it('la force d’un camp est celle de sa sorte, quel que soit le Château de la cité', () => {
     const first = advance(noCamps({ castle: 1 }), T0 + 1000)
     expect(first.camps).toHaveLength(1)
-    expect(first.camps[0].growth).toBeCloseTo(campGrowth(richGame({ castle: 1 })))
-    // La cité grandit : le camp déjà là ne change pas, le suivant est bien plus fort.
+    expect(first.camps[0].growth).toBe(campGrowth(first.camps[0].kind))
+    // La cité grandit : le camp déjà là ne change pas, et le suivant ne suit pas le Château.
     const grown: GameState = { ...first, levels: { ...first.levels, castle: 6 }, nextCampAt: T0 + 2000 }
     const second = advance(grown, T0 + 2000)
     expect(second.camps).toHaveLength(2)
     expect(second.camps[0]).toEqual(first.camps[0])
-    expect(second.camps[1].growth).toBeCloseTo(campGrowth(richGame({ castle: 6 })))
-    expect(second.camps[1].growth).toBeGreaterThan(4 * second.camps[0].growth)
+    expect(second.camps[1].growth).toBe(campGrowth(second.camps[1].kind))
   })
 
   it('un camp reste jusqu’à ce qu’on le détruise, même loin du joueur', () => {
     // Un camp loin de la cité (hors de sa zone d'activité, et de la marge), sur une terre libre.
     const far = campSpotsNear(CITY, 3000).find((spot) => distance(spot, CITY) > CITY_ACTIVITY_RADIUS + ACTIVITY_MARGIN + 100)!
-    const lost: Camp = { id: 'camp-8000', kind: campKindAt(far), position: far, growth: CAMP_BASE_GROWTH }
+    const lost: Camp = { id: 'camp-8000', kind: campKindAt(far, 0), position: far, growth: CAMP_BASE_GROWTH }
     const game: GameState = { ...richGame({}, { warrior: 10 }), camps: [lost], nextCampAt: T0 + 1000 }
     // D'autres camps s'installent autour de la cité, des jours durant : le camp lointain ne bouge pas.
     const later = advance(game, T0 + 3 * DAY)
@@ -3129,14 +3138,15 @@ describe('les paliers des monstres', () => {
     expect(bands).toHaveLength(MAX_BANDS)
     for (const band of bands) {
       const seen = foeLevel(band.kind, band.level)
-      expect([levelOf(band.home), levelOf(band.home) + 1]).toContain(seen)
+      expect(seen).toBeGreaterThanOrEqual(levelAround(band.home, 0))
+      expect(seen).toBeLessThanOrEqual(levelAround(band.home, 1))
       expect(seen).toBeGreaterThanOrEqual(min)
       expect(seen).toBeLessThanOrEqual(max)
       expect(tierOf(band)).toBeGreaterThanOrEqual(bandTierLevel(min).tier)
       expect(tierOf(band)).toBeLessThanOrEqual(bandTierLevel(max).tier)
     }
-    // Au bord des Marches, toutes sont du palier I.
-    expect(fill(CITY).every((band) => tierOf(band) === 1)).toBe(true)
+    // Au bord des Marches, presque toutes sont du palier I.
+    expect(fill(CITY).filter((band) => tierOf(band) === 1).length).toBeGreaterThan(MAX_BANDS / 2)
   })
 
   it('un monstre d’un palier plus haut emporte davantage quand il pille la cité', () => {
@@ -3983,7 +3993,7 @@ describe('les mêlées', () => {
   it('plusieurs armées attaquent la même bande, et se partagent son butin selon leurs coups', () => {
     const { game, id } = withBand(withTechs(richGame({}, { warrior: 400 }), { command: 2 }), nearCity(350), { goblin: 60 }, 2, 'goblins')
     let start = startMarch(game, toBand(id), armyOf({ warrior: 300 }), T0)
-    start = startMarch(start, toBand(id), armyOf({ warrior: 100 }), T0)
+    start = startMarch(start, toBand(id), armyOf({ warrior: 20 }), T0)
     const together = runUntil(start, (s) => s.battles[0]?.allies.length === 2)
     expect(together.battles[0].foes).toHaveLength(1)
     const done = runUntil(together, (s) => s.reports.length === 2)
@@ -3992,9 +4002,9 @@ describe('les mêlées', () => {
     for (const resource of RESOURCE_IDS) {
       expect(done.reports.reduce((sum, report) => sum + (report.loot[resource] ?? 0), 0)).toBe(loot[resource] ?? 0)
     }
-    // La plus grosse armée a frappé plus fort : elle emporte la plus grosse part.
+    // La plus petite ne remplit pas son premier rang : la plus grosse a frappé plus fort, elle emporte la plus grosse part.
     const share = (troops: number) => loadSize(done.reports.find((r) => r.sent.warrior === troops)!.loot)
-    expect(share(300)).toBeGreaterThan(share(100))
+    expect(share(300)).toBeGreaterThan(share(20))
     expect(done.stats).toMatchObject({ victories: 1, bandsDefeated: 1 })
   })
 
@@ -4964,18 +4974,26 @@ describe('l’équipement des héros', () => {
 })
 
 describe('la force des monstres', () => {
-  it('les bandes grandissent avec le Château, jusqu’à la fin du premier palier', () => {
-    expect(bandGrowth(richGame({ castle: 1 }))).toBeCloseTo(BAND_SIZE * MONSTER_COUNT_SCALE)
+  it('la force d’une bande est celle de son niveau, la même quel que soit le Château', () => {
+    expect(bandGrowth(1)).toBeCloseTo(BAND_SIZE * MONSTER_COUNT_SCALE)
     for (const castle of [2, 6, MONSTER_GROWTH_MAX_CASTLE]) {
-      expect(bandGrowth(richGame({ castle }))).toBeCloseTo(BAND_SIZE * MONSTER_COUNT_SCALE * levelScale(castle, MONSTER_CASTLE_POWER))
+      expect(cityBandGrowth(castle)).toBeCloseTo(BAND_SIZE * MONSTER_COUNT_SCALE * levelScale(castle, MONSTER_CASTLE_POWER))
     }
-    // Au-delà, chaque palier amène ses propres monstres : ils ne grandissent plus avec la cité.
     expect(monsterGrowth(MONSTER_GROWTH_MAX_CASTLE + 7)).toBe(monsterGrowth(MONSTER_GROWTH_MAX_CASTLE))
+    // Au premier palier, chaque niveau a les monstres d'une bande de niveau 1 à la mesure de son Château.
+    LEVEL_CASTLES.forEach((castle, i) => {
+      const count = bandGrowth(i + 1) * total(getBandKind('wolves').monsters) * BAND_GROWTH ** i
+      expect(count).toBeCloseTo(cityBandGrowth(castle) * total(getBandKind('wolves').monsters))
+    })
+    // Au-delà, chaque palier amène ses propres monstres.
+    expect(bandGrowth(LEVEL_CASTLES.length + 1)).toBe(cityBandGrowth(MONSTER_GROWTH_MAX_CASTLE))
 
-    // Une bande qui apparaît retient sa taille : sa sorte à son niveau, grandie avec la cité.
-    const game = { ...richGame({ castle: 6 }), nextBandAt: T0 + 1000 }
-    const band = advance(game, T0 + 1000).bands.find((one) => !one.raid)!
-    expect(band.growth).toBe(bandGrowth(game))
+    // Deux cités au même endroit, l'une petite, l'autre grande, voient venir la même bande.
+    const arrival = (castle: number) =>
+      advance({ ...richGame({ castle }), nextBandAt: T0 + 1000 }, T0 + 1000).bands.find((one) => !one.raid)!
+    const band = arrival(6)
+    expect(arrival(1)).toEqual(band)
+    expect(band.growth).toBe(bandGrowth(foeLevel(band.kind, band.level)))
     for (const [id, count] of Object.entries(bandMonsters(band.kind, band.level)) as [MonsterId, number][]) {
       expect(band.monsters[id]).toBe(Math.max(1, Math.round(count * band.growth)))
     }
@@ -4986,7 +5004,7 @@ describe('la force des monstres', () => {
     const game = richGame({ castle: 6 })
     expect(raidLevel(game)).toBeGreaterThan(1)
     // (BAND_SIZE ne vaut que pour les bandes qui patrouillent.)
-    expect(raidGrowth(game) * BAND_GROWTH ** (raidLevel(game) - 1)).toBeCloseTo(bandGrowth(game) / BAND_SIZE)
+    expect(raidGrowth(game) * BAND_GROWTH ** (raidLevel(game) - 1)).toBeCloseTo(cityBandGrowth(6) / BAND_SIZE)
     const raid = advance({ ...game, nextRaidAt: T0 + 1000 }, T0 + 1000).bands.find((band) => band.raid)!
     expect(raid).toMatchObject({ level: raidLevel(game), growth: raidGrowth(game) })
     for (const [id, count] of Object.entries(raidMonsters(raid.kind, raid.level)) as [MonsterId, number][]) {
@@ -4994,13 +5012,9 @@ describe('la force des monstres', () => {
     }
   })
 
-  it('un camp compte CAMP_STRENGTH fois les monstres d’une bande de la cité, et garde cette force quand la cité grandit', () => {
-    for (const castle of [1, 5, 8]) {
-      const game = richGame({ castle })
-      expect(campGrowth(game)).toBeCloseTo(CAMP_STRENGTH * bandGrowth(game))
-    }
-    expect(campGrowth(richGame())).toBeCloseTo(CAMP_BASE_GROWTH)
-    expect(bandGrowth(richGame())).toBeCloseTo(BAND_SIZE * MONSTER_COUNT_SCALE)
+  it('un camp compte CAMP_STRENGTH fois les monstres d’une bande de son niveau, quel que soit le Château de la cité', () => {
+    for (const { id, level } of CAMP_KINDS) expect(campGrowth(id)).toBeCloseTo(CAMP_STRENGTH * bandGrowth(level))
+    expect(campGrowth('wolfDen')).toBeCloseTo(CAMP_BASE_GROWTH)
     // Ses défenseurs : ceux de sa sorte, grandis.
     const lair = testCamp(campOf('trollLair'))
     for (const [id, count] of Object.entries(getCampKind('trollLair').defenders) as [MonsterId, number][]) {
@@ -5063,13 +5077,13 @@ describe('les lieux saints', () => {
     return orderArmy(placed, placed.armies[0].id, TO_SHRINE, T0)
   }
 
-  it('une armée attaque une compagnie de gardiens, à la mesure de sa cité ; chaque victoire compte pour ce lieu', () => {
+  it('une armée attaque une compagnie de gardiens, la même pour tous ; chaque victoire compte pour ce lieu', () => {
     // Assez de guerriers pour rapporter tout le butin.
     const start = atShrine({ warrior: 3000 })
     const fighting = runUntil(start, (s) => s.battles.length > 0)
-    const growth = placeGrowth(start, SHRINE)
-    // Autant de fois les défenseurs du camp du niveau du lieu que le veulent les bandes autour de cette cité.
-    expect(growth).toBeCloseTo(bandGrowth(start) * placeKind(SHRINE).strength)
+    const growth = placeGrowth(SHRINE)
+    // Autant de fois les défenseurs du camp du niveau du lieu que pour une cité du Château GUARDIANS_CASTLE.
+    expect(growth).toBeCloseTo(cityBandGrowth(GUARDIANS_CASTLE) * placeKind(SHRINE).strength)
     expect(foeIn(fighting)).toMatchObject({ ref: `place:${SHRINE.id}`, foe: { type: 'place', place: SHRINE.id, growth } })
     expect(foeIn(fighting)!.enemies).toEqual(placeDefenders(SHRINE, growth))
     // Comme un camp qui défend son repaire, les gardiens ne fuient jamais.
@@ -5089,7 +5103,7 @@ describe('les lieux saints', () => {
     // Une autre compagnie, au complet, attend l'attaque suivante.
     const again = orderArmy(won, won.armies[0].id, TO_SHRINE, won.updatedAt)
     const second = runUntil(again, (s) => s.battles.length > 0)
-    expect(foeIn(second)!.enemies).toEqual(placeDefenders(SHRINE, placeGrowth(again, SHRINE)))
+    expect(foeIn(second)!.enemies).toEqual(placeDefenders(SHRINE, placeGrowth(SHRINE)))
     const twice = runUntil(foeBreath(second), (s) => s.reports.length > 1)
     expect(twice.stats.placeVictories).toEqual({ [SHRINE.id]: 2 })
   })

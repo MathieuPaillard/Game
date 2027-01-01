@@ -55,7 +55,7 @@ import { routeLength, walk } from './terrain.ts'
 import { addArmies, apportion, armySize, distance, emptyArmy, getArmy, getUnit, removeArmy, SECOND, TICK, updateArmy } from './basics.ts'
 import { castersIn, keepMana, manaNow } from './mana.ts'
 import { castleAt, protectedAmount, woundFallen } from './city.ts'
-import { bandGrowth } from './monsters.ts'
+import { cityBandGrowth } from './monsters.ts'
 import {
   checkCommand,
   checkDragon,
@@ -358,11 +358,11 @@ export function newPosting(state: GameState, order: PostOrder, from: Point, hero
 
 /**
  * Ce que vaut en expérience une troupe abattue : autant qu'un monstre de même force (WAR_XP_DIVISOR), et comme pour les
- * monstres, d'autant moins que les bandes de la cité de celui qui l'abat sont grandes (bandGrowth).
+ * monstres, d'autant moins que les bandes à la mesure de la cité de celui qui l'abat sont grandes (cityBandGrowth).
  */
 function troopXp(state: GameState, id: UnitId): number {
   const unit = getUnit(id)
-  return Math.sqrt(unit.attack * unit.health) / WAR_XP_DIVISOR / bandGrowth(state)
+  return Math.sqrt(unit.attack * unit.health) / WAR_XP_DIVISOR / cityBandGrowth(state.levels.castle)
 }
 
 /**
