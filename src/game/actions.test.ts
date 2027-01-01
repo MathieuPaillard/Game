@@ -256,7 +256,13 @@ describe('parseWar et parseGarrison', () => {
   const troops = { warrior: 10 }
 
   it('une attaque vise la cité d’un joueur, ou le poste d’une guilde, avec une nouvelle armée ou une armée dehors', () => {
-    expect(parseWar({ target: 4, troops })).toEqual({ target: 4, troops: armyOf({ warrior: 10 }), hero: null, dragon: false })
+    expect(parseWar({ target: 4, troops })).toEqual({
+      target: 4,
+      troops: armyOf({ warrior: 10 }),
+      hero: null,
+      dragon: false,
+      supplies: { bandages: 0, rations: 0 },
+    })
     expect(parseWar({ target: 4, army: 7 })).toEqual({ target: 4, army: 7 })
     expect(parseWar({ post: { structure: 12 }, army: 7 })).toEqual({ post: { structure: 12 }, army: 7 })
     expect(parseWar({ post: { place: 'altar' }, troops, hero: 'ysolde', dragon: true })).toMatchObject({

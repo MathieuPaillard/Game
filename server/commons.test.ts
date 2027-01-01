@@ -220,6 +220,8 @@ function armyAt(game: GameState): GameState['armies'][number] {
     war: null,
     post: null,
     wounded: emptyArmy(),
+    supplies: { bandages: 0, rations: 0 },
+    rest: null,
     rally: null,
     duel: null,
     outrun: null,

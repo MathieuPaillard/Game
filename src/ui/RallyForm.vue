@@ -4,7 +4,7 @@
 // renvoie la partie avec l'armée en route.
 import { computed, ref } from 'vue'
 import { RALLY_DELAYS, RALLY_MAX_TROOPS, type Point } from '../game/config'
-import { armySize, checkRally, checkRallyGoal, marchDuration, type Check, type RallyTarget } from '../game/rules'
+import { armySize, checkRally, checkRallyGoal, marchDuration, checkPacked, type Check, type RallyTarget } from '../game/rules'
 import type { GameState } from '../game/rules'
 import { agree } from '../game/words'
 import { guildServer, type GuildRally } from './api'
@@ -38,7 +38,7 @@ const check = computed<Check>(() => {
   if (!goal.ok) return goal
   const troops = { ...newArmy.selection }
   const leavesAt = props.rally?.leavesAt ?? props.now + delay.value * 60_000
-  const army = checkRally(
+  const fit = checkRally(
     props.state,
     { meet: meet.value, leavesAt, target: props.target },
     troops,
@@ -46,6 +46,7 @@ const check = computed<Check>(() => {
     newArmy.takeDragon,
     props.now,
   )
+  const army = checkPacked(fit, props.state, troops, newArmy.supplies)
   if (!army.ok || armySize(troops) <= room.value) return army
   return { ok: false, reason: `Il ne reste de place que pour ${formatAmount(room.value)} troupes` }
 })
@@ -55,7 +56,7 @@ async function send() {
   const { hero } = newArmy
   if (!check.value.ok || hero === null || sending.value) return
   sending.value = true
-  const army = { troops: { ...newArmy.selection }, hero, dragon: newArmy.takeDragon }
+  const army = { troops: { ...newArmy.selection }, hero, dragon: newArmy.takeDragon, supplies: { ...newArmy.supplies } }
   const { rally } = props
   const target = props.target.type === 'player' ? { type: 'player' as const, account: props.target.account } : props.target
   const sent = await guild?.send((token) =>

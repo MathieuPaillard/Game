@@ -5,7 +5,8 @@
 // fenêtre d'une sortie (`compact`), les héros montrent leur figurine, et les réglettes des troupes restent repliées.
 import { computed } from 'vue'
 import { STARVATION_ATTACK_MALUS } from '../game/config'
-import { getUnit, timeUntilFamine, type GameState } from '../game/rules'
+import { getUnit, timeUntilFamine, suppliesCost, type GameState } from '../game/rules'
+import CostList from './CostList.vue'
 import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration } from './format'
@@ -22,6 +23,12 @@ const hungryOnArrival = computed(() => {
   const famineIn = timeUntilFamine(props.state)
   return !props.army.gathering && famineIn !== null && famineIn < props.march
 })
+/** Ce que l'armée peut emporter : la part de ses troupes qu'elle pourra relever. */
+const KITS = [
+  { share: 0, name: 'Rien' },
+  { share: 0.5, name: 'Pour la moitié' },
+  { share: 1, name: 'Pour toute l’armée' },
+]
 const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
 </script>
 
@@ -89,6 +96,24 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
       />
     </div>
   </component>
+
+  <fieldset v-if="!army.gathering" class="hero-pick">
+    <legend>De quoi soigner en route</legend>
+    <ul class="chips">
+      <li v-for="choice in KITS" :key="choice.share">
+        <button type="button" class="chip" :aria-pressed="army.kit === choice.share" @click="army.chooseKit(choice.share)">
+          {{ choice.name }}
+        </button>
+      </li>
+    </ul>
+    <template v-if="army.kit > 0">
+      <p class="muted">
+        🩹 {{ formatAmount(army.supplies.bandages) }} bandages et 🍞 {{ formatAmount(army.supplies.rations) }} rations : arrêtée, ton armée
+        pourra monter un campement et relever ses blessés. Ce qui reste au retour t’est rendu.
+      </p>
+      <CostList :cost="suppliesCost(army.supplies)" :reserves="state.resources" label="Coût des bandages et des provisions" />
+    </template>
+  </fieldset>
 
   <slot />
 

@@ -42,6 +42,7 @@ import {
   warGoalText,
   type GameState,
   type Target,
+  type Supplies,
 } from '../game/rules'
 import type { ForeignArmy, HolyView, MapStructure, Neighbour, PostMarch } from './api'
 import ArmyCard from './ArmyCard.vue'
@@ -142,7 +143,9 @@ const emit = defineEmits<{
   cast: [spell: SpellId]
   craft: [family: Family, piece: GearPiece]
   hatch: []
-  march: [target: Target, troops: Army, hero: HeroId | null, dragon: boolean]
+  march: [target: Target, troops: Army, hero: HeroId | null, dragon: boolean, supplies: Supplies]
+  /** Une armée monte son campement de repos. */
+  rest: [army: number]
   order: [army: number, target: Target]
   plan: [army: number, steps: Target[]]
   attack: [request: WarRequest]
@@ -597,9 +600,9 @@ function startSortie(goal: Selection, at?: Point) {
 
 // Une nouvelle armée sort de la cité : on la choisit dès qu'elle apparaît, pour la suivre et la diriger.
 let knownArmies: number[] | null = null
-function march(to: Target, troops: Army, hero: HeroId | null, dragon: boolean) {
+function march(to: Target, troops: Army, hero: HeroId | null, dragon: boolean, supplies: Supplies) {
   knownArmies = props.state.armies.map((army) => army.id)
-  emit('march', to, troops, hero, dragon)
+  emit('march', to, troops, hero, dragon, supplies)
   void nextTick(() => (knownArmies = null))
 }
 watch(
@@ -1136,7 +1139,7 @@ onBeforeUnmount(() => {
           :state="state"
           :now="now"
           :target="sortie.target"
-          @march="(troops, hero, dragon) => march(sortie!.target, troops, hero, dragon)"
+          @march="(troops, hero, dragon, supplies) => march(sortie!.target, troops, hero, dragon, supplies)"
           @details="open({ kind: 'target', target: sortie.target })"
           @close="open(null)"
         />
@@ -1220,7 +1223,7 @@ onBeforeUnmount(() => {
           :now="now"
           :holy="holy"
           :guild="guildInfo?.id ?? null"
-          @march="(troops, hero, dragon) => march(target!, troops, hero, dragon)"
+          @march="(troops, hero, dragon, supplies) => march(target!, troops, hero, dragon, supplies)"
           @order="(army) => command(army, target!)"
           @attack="sendFar"
           @garrison="(request) => sendFar(request, true)"
@@ -1284,6 +1287,7 @@ onBeforeUnmount(() => {
           @planning="(on) => (planning = on)"
           @plan="(steps) => sendPlan(selectedArmy!.id, steps)"
           @group="open({ kind: 'group', ids: [selectedArmy!.id] })"
+          @rest="emit('rest', selectedArmy!.id)"
         />
 
         <GroupCard

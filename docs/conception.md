@@ -452,7 +452,10 @@ Demandés par le propriétaire le 1er janvier 2027 (il les appelle « raids » ;
 - **[Décidé]** (1er janvier 2027) Les blessés **restent avec leur armée** : l'Hôpital ne les reçoit qu'à son retour à la cité. Ceux d'un siège y vont tout de suite.
 - **[Proposition]** En chemin, ils ne se battent pas, ne portent rien et ne mangent pas. Une armée entièrement vaincue disparaît de la carte, et on ramène tous ses blessés à la cité, le temps de la marche.
 - **[Proposition]** Les **lits** ne décident plus qui survit, mais combien de blessés l'Hôpital soigne à la fois. Tous peuvent attendre, même sans Hôpital.
-- **[Demandé]** À venir : avant de partir, une armée emporte des provisions et des bandages, et soigne ses blessés en route, dans un petit campement de repos, modélisé et animé pour chaque peuple.
+- **[Décidé]** (1er janvier 2027) Avant de partir, une armée peut emporter des **bandages** et des **provisions**, et soigner ses blessés en route, dans un petit **campement de repos**, modélisé et animé pour chaque peuple.
+- **[Proposition]** On choisit au départ : rien, de quoi relever la moitié de l'armée, ou toute l'armée. Un bandage (15 bois, 5 nourriture) relève une troupe de rang I ; il en faut 2 au rang II, 3 au rang III, 6 au rang IV et 10 au rang V. Une ration (10 nourriture) nourrit un soldat vingt minutes. Ce qui reste au retour est rendu ; une armée entièrement vaincue perd ses réserves.
+- **[Proposition]** L'armée s'arrête où elle est et monte son campement en une minute. Ensuite, chaque minute, jusqu'à 5 % de l'armée se relève, tant qu'il reste des bandages et des provisions. Puis elle reprend son plan de marche, ou attend tes ordres. Un nouvel ordre, ou une attaque, lève le campement ; les blessés déjà relevés le restent.
+- **[Proposition]** Pas de campement pendant une attaque contre un joueur, une garnison ou un ralliement : au retour seulement.
 
 ### Le brouillard de guerre et les éclaireurs
 

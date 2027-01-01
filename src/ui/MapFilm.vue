@@ -22,8 +22,10 @@ withDefaults(
     delay?: number
     /** Arrêté sur sa première case. */
     still?: boolean
+    /** Arrêté sur cette case-là (un montage, qui avance avec le jeu). */
+    frame?: number
   }>(),
-  { pace: 1, offset: 0, delay: 0, once: undefined },
+  { pace: 1, offset: 0, delay: 0, once: undefined, frame: undefined },
 )
 </script>
 
@@ -31,7 +33,8 @@ withDefaults(
   <svg :x="x" :y="y" :width="size" :height="size" viewBox="0 0 100 100">
     <image
       :key="film.href"
-      :class="still ? undefined : once ? `film-${once}` : 'film'"
+      :x="-100 * (frame ?? 0)"
+      :class="still || frame !== undefined ? undefined : once ? `film-${once}` : 'film'"
       :href="film.href"
       :width="film.frames * 100"
       height="100"

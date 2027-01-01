@@ -51,6 +51,7 @@ export const STATUS_ICONS: Record<ArmyStatus, string> = {
   idle: '⛺',
   fighting: '⚔️',
   gathering: '⛏️',
+  resting: '🏕️',
 }
 
 /** Le nom d'une bande : « Meute de loups (niv. 2) », ou « Raid : Meute de loups (niv. 2) ». */
@@ -279,5 +280,7 @@ export function armyStatusText(state: GameState, army: FieldArmy): string {
     }
     case 'gathering':
       return order ? `Récolte : ${targetName(state, order)}` : 'Récolte'
+    case 'resting':
+      return army.rest && state.updatedAt < army.rest.readyAt ? 'Monte son campement' : 'Soigne ses blessés'
   }
 }

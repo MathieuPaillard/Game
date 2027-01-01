@@ -53,11 +53,13 @@ import {
   targetPosition,
   targetRef,
   rallyGoal,
+  checkPacked,
   type Check,
   type GameState,
   type Monsters,
   type PostOrder,
   type Target,
+  type Supplies,
 } from '../game/rules'
 import { getInvasionTheme } from '../game/events'
 import { getPlace, guardianCamp, placeKind } from '../game/holy'
@@ -95,7 +97,7 @@ const props = withDefaults(
   { holy: () => [], guild: null },
 )
 const emit = defineEmits<{
-  march: [troops: Army, hero: HeroId | null, dragon: boolean]
+  march: [troops: Army, hero: HeroId | null, dragon: boolean, supplies: Supplies]
   order: [army: number]
   attack: [request: WarRequest]
   garrison: [request: GarrisonRequest]
@@ -294,10 +296,14 @@ const sidePercent = Math.round(SIDE_ATTACK_BONUS * 100)
 // Le premier rang : combien de soldats au corps à corps se battent à la fois sur un pan.
 const width = computed(() => frontRank(props.state))
 const rearPercent = Math.round(REAR_ATTACK_BONUS * 100)
-const check = computed(() => checkMarch(props.state, props.target, { ...newArmy.selection }, newArmy.hero, newArmy.takeDragon))
+const check = computed(() => {
+  const troops = { ...newArmy.selection }
+  const march = checkMarch(props.state, props.target, troops, newArmy.hero, newArmy.takeDragon)
+  return checkPacked(march, props.state, troops, newArmy.supplies)
+})
 
 function send() {
-  if (check.value.ok) emit('march', { ...newArmy.selection }, newArmy.hero, newArmy.takeDragon)
+  if (check.value.ok) emit('march', { ...newArmy.selection }, newArmy.hero, newArmy.takeDragon, newArmy.supplies)
 }
 
 // --- L'attaquer avec sa guilde : un camp, ou un chef d'un grand campement ---

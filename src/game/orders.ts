@@ -1,6 +1,7 @@
 // Les ordres du joueur : chacun fait d'abord passer le temps jusqu'à maintenant (advance), vérifie qu'il est possible
 // (check…), puis s'applique.
 
+import { checkRest, checkSupplies, NO_SUPPLIES, pitchCamp } from './camping.ts'
 import {
   DRAGON_HATCH_COST,
   DRAGON_HATCH_SECONDS,
@@ -347,12 +348,15 @@ export function startMarch(
   now: number,
   hero: HeroId | null = null,
   dragon = false,
+  supplies = NO_SUPPLIES,
 ): GameState {
   const current = advance(state, now)
   const check = checkMarch(current, target, troops, hero, dragon)
   if (!check.ok) throw new Error(check.reason)
+  const packed = checkSupplies(current, troops, supplies)
+  if (!packed.ok) throw new Error(packed.reason)
   // L'armée peut s'éloigner : bandes, gisements et camps viendront aussi autour d'elle.
-  return wakeSpawns(leaving(current, troops, hero, dragon, now, { order: { ...target } }), now)
+  return wakeSpawns(leaving(current, troops, hero, dragon, now, { order: { ...target } }, supplies), now)
 }
 
 /**
@@ -382,7 +386,7 @@ export function orderArmy(state: GameState, armyId: number, target: Target, now:
     : current
   const army = getArmy(next, armyId)
   if (!army) return next
-  return updateArmy(next, { ...army, order: { ...target }, plan: [], status: 'marching', outrun: null })
+  return updateArmy(next, { ...army, order: { ...target }, plan: [], status: 'marching', rest: null, outrun: null })
 }
 
 /**
@@ -394,6 +398,8 @@ export function setPlan(state: GameState, armyId: number, steps: Target[], now: 
   const check = checkPlan(current, armyId, steps)
   if (!check.ok) throw new Error(check.reason)
   const army: FieldArmy = { ...getArmy(current, armyId)!, plan: steps.map((step) => ({ ...step })), outrun: null }
+  // Au campement, elle finit d'abord de soigner ses blessés.
+  if (army.rest) return updateArmy(current, army)
   if (steps.length === 0 || (army.order && army.order.type !== 'city')) return updateArmy(current, army)
   // En pleine bataille, elle partira une fois le combat fini.
   const next = nextStep(current, army)
@@ -442,12 +448,15 @@ export function startWar(
   now: number,
   hero: HeroId | null = null,
   dragon = false,
+  supplies = NO_SUPPLIES,
 ): GameState {
   const current = advance(state, now)
   const check = checkWarMarch(current, order.place, troops, hero, dragon)
   if (!check.ok) throw new Error(check.reason)
+  const packed = checkSupplies(current, troops, supplies)
+  if (!packed.ok) throw new Error(packed.reason)
   const war = newWar(current, order, current.city, hero, now)
-  return { ...leaving(current, troops, hero, dragon, now, { war }), shieldUntil: 0 }
+  return { ...leaving(current, troops, hero, dragon, now, { war }, supplies), shieldUntil: 0 }
 }
 
 /** Une armée déjà dehors marche sur la cité d'un autre joueur (ou un poste), d'où elle est : elle cesse de récolter, ou quitte sa garnison. */
@@ -458,7 +467,10 @@ export function sendToWar(state: GameState, armyId: number, order: WarOrder, now
   const army = getArmy(current, armyId)!
   const from = armyPosition(army, now)
   const war = newWar(current, order, from, army.hero, now)
-  return { ...updateArmy(current, { ...army, position: from, order: null, plan: [], status: 'marching', post: null, war }), shieldUntil: 0 }
+  return {
+    ...updateArmy(current, { ...army, position: from, order: null, plan: [], status: 'marching', rest: null, post: null, war }),
+    shieldUntil: 0,
+  }
 }
 
 /** Une nouvelle armée sort de la cité pour tenir garnison à un poste de sa guilde (le serveur a vérifié le poste). */
@@ -469,11 +481,14 @@ export function startPosting(
   now: number,
   hero: HeroId | null = null,
   dragon = false,
+  supplies = NO_SUPPLIES,
 ): GameState {
   const current = advance(state, now)
   const check = checkPostMarch(current, order.place, troops, hero, dragon)
   if (!check.ok) throw new Error(check.reason)
-  return leaving(current, troops, hero, dragon, now, { post: newPosting(current, order, current.city, hero, now) })
+  const packed = checkSupplies(current, troops, supplies)
+  if (!packed.ok) throw new Error(packed.reason)
+  return leaving(current, troops, hero, dragon, now, { post: newPosting(current, order, current.city, hero, now) }, supplies)
 }
 
 /** Une armée déjà dehors va tenir garnison à un poste de sa guilde, d'où elle est (elle quitte son ancien poste). */
@@ -488,13 +503,31 @@ export function sendToPost(state: GameState, armyId: number, order: PostOrder, n
 }
 
 /** Une nouvelle armée sort de la cité pour rejoindre un ralliement de sa guilde (le serveur l'a noté : `order`). */
-export function startRally(state: GameState, order: RallyOrder, troops: Army, now: number, hero: HeroId | null, dragon = false): GameState {
+export function startRally(
+  state: GameState,
+  order: RallyOrder,
+  troops: Army,
+  now: number,
+  hero: HeroId | null,
+  dragon = false,
+  supplies = NO_SUPPLIES,
+): GameState {
   const current = advance(state, now)
   const check = checkRally(current, order, troops, hero, dragon, now)
   if (!check.ok) throw new Error(check.reason)
-  const next = leaving(current, troops, hero, dragon, now, { rally: newRally(current, order, hero, now) })
+  const packed = checkSupplies(current, troops, supplies)
+  if (!packed.ok) throw new Error(packed.reason)
+  const next = leaving(current, troops, hero, dragon, now, { rally: newRally(current, order, hero, now) }, supplies)
   // Qui part attaquer un autre joueur n'est plus à l'abri lui-même.
   return order.target.type === 'player' ? { ...next, shieldUntil: 0 } : next
+}
+
+/** L'armée monte son campement là où elle est, pour soigner ses blessés. */
+export function restArmy(state: GameState, armyId: number, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkRest(current, armyId)
+  if (!check.ok) throw new Error(check.reason)
+  return pitchCamp(current, armyId, now)
 }
 
 // --- Les éclaireurs ---

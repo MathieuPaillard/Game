@@ -52,11 +52,13 @@ import type {
   WarPlayer,
   WarReport,
   WarResult,
+  Supplies,
 } from './state.ts'
 import { routeLength, walk } from './terrain.ts'
 import { addArmies, apportion, armySize, distance, emptyArmy, getArmy, getUnit, removeArmy, SECOND, TICK, updateArmy } from './basics.ts'
 import { castersIn, keepMana, manaNow } from './mana.ts'
-import { admitWounded, castleAt, protectedAmount } from './city.ts'
+import { NO_SUPPLIES, suppliesCost } from './camping.ts'
+import { addResources, admitWounded, castleAt, protectedAmount } from './city.ts'
 import { cityBandGrowth } from './monsters.ts'
 import {
   checkCommand,
@@ -388,6 +390,7 @@ export function leaving(
   dragon: boolean,
   now: number,
   march: Partial<FieldArmy>,
+  supplies: Supplies = NO_SUPPLIES,
 ): GameState {
   const home = { ...state.troops }
   for (const id of UNIT_IDS) home[id] -= troops[id]
@@ -395,6 +398,8 @@ export function leaving(
     id: state.nextId,
     troops: { ...troops },
     wounded: emptyArmy(),
+    supplies: { ...supplies },
+    rest: null,
     position: { ...state.city },
     order: null,
     plan: [],
@@ -413,7 +418,8 @@ export function leaving(
     outrun: null,
     ...march,
   }
-  return { ...keepFormation(state, hero, troops), troops: home, armies: [...state.armies, army], nextId: state.nextId + 1 }
+  const resources = addResources(state.resources, suppliesCost(supplies), -1)
+  return { ...keepFormation(state, hero, troops), resources, troops: home, armies: [...state.armies, army], nextId: state.nextId + 1 }
 }
 
 /** Une nouvelle armée peut-elle sortir de la cité pour tenir garnison à cette place ? (Le Château des attaques, comme pour attaquer.) */

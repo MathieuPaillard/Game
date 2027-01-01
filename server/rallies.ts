@@ -25,6 +25,7 @@ import {
   withIncoming,
   withRallyLeave,
   withRallyStart,
+  checkPacked,
   type GameState,
   type Journey,
   type RallyOrder,
@@ -210,7 +211,7 @@ export function rallyRoutes(
 
   /** L'armée rejoint le ralliement : dans sa partie, et dans la base. */
   function enlist(account: Account, game: GameState, order: RallyOrder, army: NonNullable<ReturnType<typeof parseRallyArmy>>, now: number) {
-    const next = startRally(game, order, army.troops, now, army.hero, army.dragon)
+    const next = startRally(game, order, army.troops, now, army.hero, army.dragon, army.supplies)
     const sent = next.armies.at(-1)!
     store.rallies.join({
       rallyId: order.id,
@@ -250,7 +251,8 @@ export function rallyRoutes(
       const goal = city ? { place: { ...city.game.city }, name: `Cité ${of(playerName(player(city.enemy)))}` } : rallyGoal(game, target)!
       const meet = { ...game.city }
       const leavesAt = now + request.delay * MINUTE
-      const check = checkRally(game, { meet, leavesAt, target }, request.troops, request.hero, request.dragon, now)
+      const fit = checkRally(game, { meet, leavesAt, target }, request.troops, request.hero, request.dragon, now)
+      const check = checkPacked(fit, game, request.troops, request.supplies)
       if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
       if (armySize(request.troops) > RALLY_MAX_TROOPS) return c.json({ error: tooMany }, 409)
       const { route } = journeyTo(game, meet, goal.place, 1, now)
@@ -277,7 +279,8 @@ export function rallyRoutes(
       if (typeof asked === 'string') return c.json({ error: asked }, 409)
       const rally = store.rallies.find(idParam(c.req.param('id')) ?? 0)
       if (!rally || rally.guildId !== asked.guildId) return c.json({ error: 'Ce ralliement est parti, ou a été annulé.' }, 404)
-      const check = checkRally(asked.game, rally, army.troops, army.hero, army.dragon, now)
+      const fit = checkRally(asked.game, rally, army.troops, army.hero, army.dragon, now)
+      const check = checkPacked(fit, asked.game, army.troops, army.supplies)
       if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
       const gathered = store.rallies.armies(rally.id).reduce((sum, one) => sum + one.troops, 0)
       if (gathered + armySize(army.troops) > RALLY_MAX_TROOPS) return c.json({ error: tooMany }, 409)

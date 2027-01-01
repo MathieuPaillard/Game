@@ -319,6 +319,19 @@ export const HOSPITAL_BEDS_BASE = 50
 export const HEAL_COST_SHARE = 0.3
 /** …et dure cette part de son temps d'entraînement. */
 export const HEAL_TIME_SHARE = 0.3
+
+// Les soins en campagne (camping.ts). Avant de partir, une armée emporte des bandages et des provisions ; arrêtée, elle monte
+// un petit campement où ses blessés se relèvent peu à peu. C'est plus cher qu'à l'hôpital, mais l'armée reprend la route.
+/** Ce que coûtent un bandage et une ration. Ce qui reste au retour est rendu. */
+export const BANDAGE_COST: Partial<Record<ResourceId, number>> = { food: 5, wood: 15 }
+export const RATION_COST: Partial<Record<ResourceId, number>> = { food: 10 }
+/** Le temps de monter le campement, puis entre deux tournées de soins. */
+export const REST_SETUP_SECONDS = 60
+export const REST_ROUND_SECONDS = 60
+/** À chaque tournée, se relève au plus cette part de l'armée (ses blessés compris)… */
+export const REST_ROUND_SHARE = 0.05
+/** …et chaque ration nourrit un soldat pendant autant de tournées : une ration par soldat suffit à relever toute une armée. */
+export const RATION_ROUNDS = 20
 /** Un seul chantier à la fois au début : un second s'ouvre à ce niveau du Château. */
 export const SECOND_CONSTRUCTION_CASTLE_LEVEL = 5
 

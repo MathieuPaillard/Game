@@ -27,6 +27,18 @@
 
 export type * from './state.ts'
 export {
+  bandagesFor,
+  checkPacked,
+  checkRest,
+  checkSupplies,
+  nextHealed,
+  NO_SUPPLIES,
+  rationsPerRound,
+  restForecast,
+  suppliesCost,
+  suppliesFor,
+} from './camping.ts'
+export {
   armyOf,
   armySize,
   distance,
@@ -376,6 +388,7 @@ export {
   startWar,
   teleportCity,
   unequipItem,
+  restArmy,
 } from './orders.ts'
 
 export { campNumber, fieldArmies, inWorld } from './spawns.ts'

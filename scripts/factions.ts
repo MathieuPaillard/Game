@@ -58,6 +58,8 @@ function side(race: RaceId, castle: number, level: number, shares: Partial<Army>
     war: null,
     post: null,
     wounded: emptyArmy(),
+    supplies: { bandages: 0, rations: 0 },
+    rest: null,
     rally: null,
     duel: null,
   }

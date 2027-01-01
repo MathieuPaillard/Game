@@ -574,6 +574,7 @@ describe('restoreState', () => {
       spells: [],
       // Avant l'hôpital, personne n'était blessé.
       wounded: emptyArmy(),
+      stretchers: [],
       healing: null,
       // Avant les pierres de passage, personne n'en avait.
       travelStones: 0,
@@ -758,6 +759,8 @@ describe('restoreState', () => {
         duel: null,
         post: null,
         wounded: emptyArmy(),
+        supplies: { bandages: 0, rations: 0 },
+        rest: null,
         rally: null,
         outrun: null,
       },

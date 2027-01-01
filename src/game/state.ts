@@ -708,7 +708,20 @@ export interface Outrun {
 }
 
 /** Ce que fait une armée : elle marche, attend, se bat ou récolte. */
-export type ArmyStatus = 'marching' | 'idle' | 'fighting' | 'gathering'
+export type ArmyStatus = 'marching' | 'idle' | 'fighting' | 'gathering' | 'resting'
+
+/** Ce qu'une armée emporte pour soigner ses blessés en route. */
+export interface Supplies {
+  bandages: number
+  rations: number
+}
+
+/** Le campement de repos d'une armée : monté entre `since` et `readyAt`, il soigne à chaque tournée, la prochaine à `nextAt`. */
+export interface RestCamp {
+  since: number
+  readyAt: number
+  nextAt: number
+}
 
 /** Une armée sortie de la cité. Elle reste sur la carte et suit les ordres, jusqu'à ce qu'elle rentre. */
 export interface FieldArmy {
@@ -717,6 +730,10 @@ export interface FieldArmy {
   troops: Army
   /** Ses blessés : ils la suivent sans se battre, rien porter ni manger, jusqu'à la cité, où l'Hôpital les accueille. */
   wounded: Army
+  /** Ses bandages et ses provisions, pour soigner ses blessés en route. */
+  supplies: Supplies
+  /** Son campement de repos, pendant qu'elle se repose (`status` 'resting') ; sinon null. */
+  rest: RestCamp | null
   position: Point
   /** Son ordre : où elle va, ce qu'elle attaque ou récolte. null quand elle attend sur place. */
   order: Target | null

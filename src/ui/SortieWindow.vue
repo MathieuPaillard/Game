@@ -4,7 +4,16 @@
 // va. Ses troupes sont déjà choisies (newArmy.ts) : le plus souvent, un héros et « Partir » suffisent.
 import { computed, onMounted, ref } from 'vue'
 import type { Army, HeroId } from '../game/config'
-import { bandsNearPath, checkMarch, marchDuration, targetPosition, type GameState, type Target } from '../game/rules'
+import {
+  bandsNearPath,
+  checkMarch,
+  marchDuration,
+  targetPosition,
+  checkPacked,
+  type GameState,
+  type Target,
+  type Supplies,
+} from '../game/rules'
 import { agree } from '../game/words'
 import NewArmyPicks from './NewArmyPicks.vue'
 import { formatAmount, formatDuration } from './format'
@@ -16,7 +25,7 @@ const say = useSpeech()
 
 const props = defineProps<{ state: GameState; now: number; target: Target }>()
 const emit = defineEmits<{
-  march: [troops: Army, hero: HeroId | null, dragon: boolean]
+  march: [troops: Army, hero: HeroId | null, dragon: boolean, supplies: Supplies]
   /** Voir la fiche de la cible : ses monstres, son butin. */
   details: []
   close: []
@@ -29,10 +38,14 @@ if (props.target.type === 'point') newArmy.withDragon = false
 const place = computed(() => targetPosition(props.state, props.target, props.now))
 const march = computed(() => (place.value ? marchDuration(props.state, props.state.city, place.value, newArmy.hero) : 0))
 const dangers = computed(() => (place.value ? bandsNearPath(props.state, props.state.city, place.value, props.target).map(bandName) : []))
-const check = computed(() => checkMarch(props.state, props.target, { ...newArmy.selection }, newArmy.hero, newArmy.takeDragon))
+const check = computed(() => {
+  const troops = { ...newArmy.selection }
+  const march = checkMarch(props.state, props.target, troops, newArmy.hero, newArmy.takeDragon)
+  return checkPacked(march, props.state, troops, newArmy.supplies)
+})
 
 function send() {
-  if (check.value.ok) emit('march', { ...newArmy.selection }, newArmy.hero, newArmy.takeDragon)
+  if (check.value.ok) emit('march', { ...newArmy.selection }, newArmy.hero, newArmy.takeDragon, newArmy.supplies)
 }
 
 // Au clavier, et pour un lecteur d'écran, on arrive dans la fenêtre dès qu'elle s'ouvre.
