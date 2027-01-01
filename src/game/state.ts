@@ -512,6 +512,23 @@ export interface ResourceNode {
   position: Point
   /** Ce qu'il reste à récolter. */
   remaining: number
+  /** En ligne, l'autre joueur dont une armée le récolte en ce moment : il est pris. null s'il est libre (ou à une de tes armées). */
+  takenBy: WarPlayer | null
+}
+
+/** Une nouvelle d'un gisement commun que vise une armée, écrite par le serveur : pris, libéré, ou épuisé (il ne reste rien). */
+export interface NodeNews {
+  at: number
+  node: number
+  remaining: number
+  takenBy: WarPlayer | null
+}
+
+/** Un autre joueur a pris avant cette armée le gisement qu'elle visait. */
+export interface Outrun {
+  at: number
+  by: WarPlayer
+  resource: ResourceId
 }
 
 /** Ce que fait une armée : elle marche, attend, se bat ou récolte. */
@@ -548,6 +565,8 @@ export interface FieldArmy {
   war: WarMarch | null
   /** La garnison qu'elle tient à un poste de sa guilde (ou vers laquelle elle marche), ou null. Sa place se lit de même. */
   post: Posting | null
+  /** Le dernier gisement qu'un autre joueur a pris avant elle, jusqu'à son prochain ordre ; sinon null. */
+  outrun: Outrun | null
 }
 
 /**
@@ -980,6 +999,17 @@ export interface GameState {
   nodes: ResourceNode[]
   /** Quand le prochain gisement apparaîtra, ou null si la carte en a assez. */
   nextNodeAt: number | null
+  /**
+   * En ligne, depuis quand les gisements sont communs à tous les joueurs (voir commons.ts) : à cette heure, ceux de cette
+   * partie s'effacent, et c'est le serveur qui dit ce qu'il y a dans `nodes`. null sans compte : la partie a les siens.
+   */
+  commonNodesAt: number | null
+  /** Ce passage est fait. */
+  commonNodes: boolean
+  /** Ce que le serveur a prévu de dire des gisements que visent les armées, chacune à son heure. */
+  nodeNews: NodeNews[]
+  /** Ce que cette partie a tiré de chaque gisement commun, en tout : le serveur le retire du gisement. */
+  harvested: Record<number, number>
   /** Les camps de monstres sur la carte des alentours. */
   camps: Camp[]
   /** Quand le prochain camp s'installera, ou null si la carte en a assez. */

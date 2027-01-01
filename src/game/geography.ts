@@ -18,6 +18,9 @@ import {
   BARRIER_TAPER,
   BARRIER_WAVES,
   CAMP_CELL,
+  COMMON_NODE_CAMP_CLEAR,
+  COMMON_NODE_CELL,
+  COMMON_NODE_START_CLEAR,
   CAMP_KINDS,
   CAMP_SPOT_CLEAR,
   CIRQUE_SIDES,
@@ -563,11 +566,12 @@ function freeLand(point: Point, clearance: number, land: Land): boolean {
   return clearOfMountains(point, clearance, land.mountains)
 }
 
-/** Un point de la case (i, j) d'une grille de `cell` de côté, un peu déplacé, toujours le même (`salt` distingue les grilles). */
-function cellPoint(salt: number, cell: number, i: number, j: number): Point {
+/** Un point de la case (i, j) d'une grille de `cell` de côté, un peu déplacé, toujours le même (`salt` distingue les grilles ; `stray`, la part de la case où il peut tomber). */
+function cellPoint(salt: number, cell: number, i: number, j: number, stray = 0.7): Point {
+  const edge = (1 - stray) / 2
   return {
-    x: Math.round((i + 0.15 + 0.7 * hashed(i * 64 + salt, j)) * cell),
-    y: Math.round((j + 0.15 + 0.7 * hashed(j * 64 + salt, i + 4096 * salt)) * cell),
+    x: Math.round((i + edge + stray * hashed(i * 64 + salt, j)) * cell),
+    y: Math.round((j + edge + stray * hashed(j * 64 + salt, i + 4096 * salt)) * cell),
   }
 }
 
@@ -710,6 +714,45 @@ export function bandSpotsNear(center: Point, radius: number): Point[] {
 /** Les places où un gisement peut apparaître, à moins de `radius` de `center`, à l'écart des places de départ. */
 export function nodeSpotsNear(center: Point, radius: number): Point[] {
   return gridSpots(2, NODE_CELL, NODE_CLEAR, center, radius).filter((spot) => !nearStart(spot, START_SPOT_CLEAR))
+}
+
+/** Une place de gisement commun : son numéro (celui de sa case, dans la grille) et son endroit. */
+export interface CommonSpot {
+  spot: number
+  position: Point
+}
+
+const COMMON_COLUMNS = Math.ceil(MAP_SIZE / COMMON_NODE_CELL)
+/** Les places déjà cherchées (null : cette case n'en a pas) : la carte ne change jamais. */
+const commonSpots = new Map<number, Point | null>()
+
+/** L'endroit de cette place de gisement commun, ou null si sa case n'en a pas (une montagne, une place de départ…). */
+export function commonSpotAt(spot: number): Point | null {
+  const known = commonSpots.get(spot)
+  if (known !== undefined) return known
+  if (!Number.isInteger(spot) || spot < 0 || spot >= COMMON_COLUMNS ** 2) return null
+  const point = cellPoint(4, COMMON_NODE_CELL, spot % COMMON_COLUMNS, Math.floor(spot / COMMON_COLUMNS), 0.45)
+  const free =
+    freeLand(point, NODE_CLEAR, GEOGRAPHY) &&
+    !nearStart(point, COMMON_NODE_START_CLEAR) &&
+    campSpotsNear(point, COMMON_NODE_CAMP_CLEAR).length === 0
+  commonSpots.set(spot, free ? point : null)
+  return free ? point : null
+}
+
+/** Les places des gisements communs à tous les joueurs (en ligne), à moins de `radius` de `center`. */
+export function commonSpotsNear(center: Point, radius: number): CommonSpot[] {
+  const first = (at: number) => Math.max(0, Math.floor((at - radius) / COMMON_NODE_CELL))
+  const last = (at: number) => Math.min(COMMON_COLUMNS - 1, Math.floor((at + radius) / COMMON_NODE_CELL))
+  const spots: CommonSpot[] = []
+  for (let j = first(center.y); j <= last(center.y); j++) {
+    for (let i = first(center.x); i <= last(center.x); i++) {
+      const spot = j * COMMON_COLUMNS + i
+      const position = commonSpotAt(spot)
+      if (position && gap(position, center) <= radius) spots.push({ spot, position })
+    }
+  }
+  return spots
 }
 
 /** Les places de départ, rangées par case de leur nid d'abeilles, pour ne regarder que les plus proches d'un point. */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { TRAVEL_STONE } from '../game/config'
-import { getBuilding, newGame, type GameState } from '../game/rules'
+import { NODE_KINDS, TRAVEL_STONE } from '../game/config'
+import { armyOf, getBuilding, newGame, startMarch, type GameState } from '../game/rules'
+import { makeAwayReport } from './away'
 import { newsBetween } from './news'
 import { bandName } from './world'
 
@@ -28,6 +29,17 @@ describe('les nouvelles qui s’annoncent pendant qu’on joue', () => {
   it('un chantier qui disparaît avant sa fin (annulé, recommencé) ne s’annonce pas', () => {
     const before = building()
     expect(newsBetween(before, { ...before, constructions: [], updatedAt: T0 + 1000 })).toEqual([])
+  })
+
+  it('un gisement pris avant une armée s’annonce une fois, et se raconte au retour', () => {
+    const game = { ...building(), constructions: [], nodes: [], troops: armyOf({ warrior: 10 }) }
+    const before = startMarch(game, { type: 'point', x: game.city.x + 50, y: game.city.y }, armyOf({ warrior: 10 }), T0)
+    const outrun = { at: T0 + 1000, by: { account: 2, name: 'Arthur', tag: null }, resource: 'wood' as const }
+    const after = { ...before, armies: [{ ...before.armies[0], outrun }], updatedAt: T0 + 5 * MINUTE }
+    const text = `⛏️ Trop tard : l’armée d’Arthur était la première à ce gisement (${NODE_KINDS.wood.name}).`
+    expect(newsBetween(before, after)).toEqual([{ text, good: false }])
+    expect(newsBetween(after, after)).toEqual([])
+    expect(makeAwayReport(before, after)?.events).toContain(text)
   })
 
   it('une pierre de passage gagnée s’annonce ; plusieurs, avec leur nombre', () => {

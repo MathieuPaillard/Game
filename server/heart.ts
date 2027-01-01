@@ -9,9 +9,10 @@
 // copies ne sont donc qu'une avance sur ce que le joueur trouvera. Il n'y a rien à enregistrer à l'arrêt, et au démarrage
 // elles rattrapent le temps perdu.
 
-import { advance, distance, warPosition, type GameState } from '../src/game/rules.ts'
+import { advance, distance, gatheredNodes, warPosition, withNodeNews, type GameState, type ResourceNode } from '../src/game/rules.ts'
 import { armyTraces, type ArmyTrace } from '../src/game/sightings.ts'
 import type { ForeignArmy, LiveMessage } from '../src/game/views.ts'
+import type { Commons } from './commons.ts'
 import { armiesInSight } from './armies.ts'
 import type { Store } from './db.ts'
 
@@ -22,6 +23,10 @@ const SLICE_MS = 60 * SECOND
 const CATCH_UP_BUDGET_MS = 100
 /** Les traces d'une partie sont revues quand ses armées changent d'ordre ou d'état, et sinon à ce rythme. */
 const TRACES_EVERY_MS = 10 * SECOND
+/** Ce que récoltent les armées est compté quand elles arrivent à un gisement ou le quittent, et sinon à ce rythme. */
+const HARVESTS_EVERY_MS = 10 * SECOND
+/** Les gisements qu'un joueur voit sont relus quand l'un d'eux change, n'importe où ; et sinon à ce rythme (la brume levée, ceux qui reviennent). */
+const NODES_EVERY_MS = 10 * SECOND
 /** Sans nouvelles, un message part quand même à ce rythme : le navigateur sait ainsi que la connexion vit. */
 export const HEARTBEAT_MS = 20 * SECOND
 /** Le navigateur ne connaît que le bout de chemin des armées en marche (SIGHT_HORIZON_SECONDS) : on l'allonge à temps. */
@@ -43,6 +48,9 @@ interface Life {
   doing: string
   tracedAt: number
   traces: ArmyTrace[] | null
+  /** Les gisements communs que ses armées récoltaient au dernier compte, et son heure (null : jamais compté). */
+  gathering: string | null
+  countedAt: number
 }
 
 /** Un joueur connecté. */
@@ -61,13 +69,18 @@ interface Link extends Watcher {
   sentAt: number
   armies: ForeignArmy[] | null
   armiesAt: number
+  /** Les derniers gisements communs envoyés (en JSON, pour voir s'ils ont changé). */
+  nodes: string
+  /** Quand on les a relus, et où en étaient alors les gisements de tous (voir commonStore.ts). */
+  nodesAt: number
+  nodesSeen: number
   /** Un message est en route depuis cette heure. */
   sending: number | null
 }
 
 export type Heart = ReturnType<typeof createHeart>
 
-export function createHeart({ store, clock, tick }: { store: Store; clock: () => number; tick: () => number }) {
+export function createHeart({ store, clock, tick, mines }: { store: Store; clock: () => number; tick: () => number; mines: Commons }) {
   const lives = new Map<number, Life>()
   const links = new Set<Link>()
 
@@ -80,7 +93,7 @@ export function createHeart({ store, clock, tick }: { store: Store; clock: () =>
     for (const account of accounts) {
       const save = store.changes.save(account)
       if (lives.get(account)?.save === save) continue
-      lives.set(account, { save, state: store.loadGame(account), doing: '', tracedAt: 0, traces: null })
+      lives.set(account, { save, state: store.loadGame(account), doing: '', tracedAt: 0, traces: null, gathering: null, countedAt: 0 })
     }
     return [...lives]
   }
@@ -111,11 +124,47 @@ export function createHeart({ store, clock, tick }: { store: Store; clock: () =>
         live(account, life, Math.min(now, life.state.updatedAt + SLICE_MS))
       }
     }
-    const traced = all.filter(([, life]) => life.state?.updatedAt === now && retrace(life, now))
-    if (traced.length === 0) return
-    store.transaction(() => {
-      for (const [account, life] of traced) store.armies.replace(account, life.traces!)
+    const current = all.filter(([, life]) => life.state?.updatedAt === now)
+    const traced = current.filter(([, life]) => retrace(life, now))
+    if (traced.length > 0) {
+      store.transaction(() => {
+        for (const [account, life] of traced) store.armies.replace(account, life.traces!)
+      })
+    }
+    shareNodes(current, now)
+  }
+
+  /**
+   * Les gisements communs : on compte ce que les armées ont récolté, le premier arrivé prend celui où il est, et ceux dont
+   * une armée le visait l'apprennent. C'est écrit dans leur partie enregistrée, à l'heure qu'il est, et dans sa copie : les
+   * deux continuent pareil.
+   */
+  function shareNodes(current: [number, Life][], now: number) {
+    const due = current.filter(([, life]) => {
+      const gathering = JSON.stringify(gatheredNodes(life.state!))
+      if (gathering === life.gathering && (gathering === '[]' || now - life.countedAt < HARVESTS_EVERY_MS)) return false
+      life.gathering = gathering
+      life.countedAt = now
+      return true
     })
+    if (due.length > 0) {
+      store.transaction(() => {
+        for (const [account, life] of due) mines.account(account, life.state!, now)
+      })
+    }
+    mines.sweep((account) => Boolean(lives.get(account)?.state?.armies.length), now)
+    for (const [account, life] of current) {
+      const news = mines.newsFor(account, life.state!, now)
+      const saved = news.length > 0 ? store.loadGame(account) : null
+      if (!saved) continue
+      store.transaction(() => {
+        store.saveGame(account, withNodeNews(saved, news), now)
+        // (Enregistrer refait les traces d'après la dernière visite : celles de la copie sont à l'heure.)
+        if (life.traces) store.armies.replace(account, life.traces)
+      })
+      life.state = withNodeNews(life.state!, news)
+      life.save = store.changes.save(account)
+    }
   }
 
   /** Revoit les traces des armées de cette partie, s'il est temps. Vrai si elles ont changé : il faut les écrire. */
@@ -159,7 +208,20 @@ export function createHeart({ store, clock, tick }: { store: Store; clock: () =>
       link.armies = armies
       link.armiesAt = now
     }
-    if (last && !beat && !message.armies && message.game === last.game && message.guild === last.guild) return
+    // Ce que répond le serveur à un ordre a pu laisser au navigateur des gisements d'avant : ils suivent chaque changement.
+    const answered = message.game !== last?.game
+    const stale = answered || link.nodesSeen !== store.commons.changes() || now - link.nodesAt >= NODES_EVERY_MS
+    const nodes = stale && state?.commonNodes ? mines.view(account, state, now) : null
+    const written = nodes ? JSON.stringify(nodes.map(sameNode)) : ''
+    if (nodes) {
+      link.nodesAt = now
+      link.nodesSeen = store.commons.changes()
+    }
+    if (nodes && (answered || written !== link.nodes)) {
+      message.nodes = nodes
+      link.nodes = written
+    }
+    if (last && !beat && !message.armies && !message.nodes && message.game === last.game && message.guild === last.guild) return
     link.last = message
     link.sentAt = now
     link.sending = now
@@ -219,7 +281,17 @@ export function createHeart({ store, clock, tick }: { store: Store; clock: () =>
     watch(watcher: Watcher): () => void {
       const own = [...links].filter((link) => link.account === watcher.account)
       if (own.length >= MAX_WATCHERS) end(own[0])
-      const link: Link = { ...watcher, last: null, sentAt: 0, armies: null, armiesAt: 0, sending: null }
+      const link: Link = {
+        ...watcher,
+        last: null,
+        sentAt: 0,
+        armies: null,
+        armiesAt: 0,
+        nodes: '',
+        nodesAt: 0,
+        nodesSeen: -1,
+        sending: null,
+      }
       links.add(link)
       return () => end(link)
     },
@@ -227,6 +299,9 @@ export function createHeart({ store, clock, tick }: { store: Store; clock: () =>
     watching: () => links.size,
   }
 }
+
+/** Ce qui fait qu'un gisement a changé aux yeux d'un joueur. */
+const sameNode = ({ id, remaining, takenBy }: ResourceNode) => [id, Math.round(remaining), takenBy?.account, takenBy?.tag]
 
 /** Ces deux traces d'une armée disent-elles la même chose à partir de `now` ? Alors inutile de la récrire. */
 function sameTrace(before: ArmyTrace, after: ArmyTrace, now: number): boolean {

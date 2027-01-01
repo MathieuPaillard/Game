@@ -12,6 +12,7 @@ import {
   GUILD_TECHS,
   ITEM_KINDS,
   RARITIES,
+  RESOURCE_IDS,
   GUILD_TECH_MAX_LEVEL,
   MORALE_MAX,
   QUESTS,
@@ -133,7 +134,8 @@ type SavedReport = Partial<Omit<BattleReport, 'foe' | 'foes'>> & { foe?: SavedFo
  * Une armée enregistrée : avant qu'il y ait plusieurs grands campements, elle portait ou non la clef du
  * seul ; et avant le mana, elle n'en avait pas.
  */
-type SavedArmy = Omit<FieldArmy, 'keys' | 'mana' | 'war' | 'post'> & {
+type SavedArmy = Omit<FieldArmy, 'keys' | 'mana' | 'war' | 'post' | 'outrun'> & {
+  outrun?: FieldArmy['outrun']
   keys?: EncampmentId[]
   key?: boolean
   mana?: ManaPool
@@ -354,6 +356,7 @@ export function restoreState(saved: unknown): GameState | null {
         // portait ou non celle du seul. Et avant les poursuites, aucune bande n'avait été semée.
         keys: (army.keys ?? (key ? [OLD_ENCAMPMENT] : [])).filter(isEncampment),
         escaped: army.escaped ?? [],
+        outrun: isOutrun(army.outrun) ? army.outrun! : null,
         // Avant les plans de marche, une armée n'avait qu'un ordre ; une étape abîmée est retirée.
         plan: Array.isArray(army.plan) ? army.plan.filter(isTarget).slice(0, PLAN_MAX_STEPS) : [],
         mana: restoreMana(army.mana, state.updatedAt),
@@ -410,7 +413,12 @@ export function restoreState(saved: unknown): GameState | null {
             ? state.updatedAt + RAID_FIRST_SECONDS * 1000
             : null
           : state.nextRaidAt,
-      nodes: state.nodes ?? [],
+      // Avant les gisements communs, aucun n'était pris par un autre joueur ; une partie en ligne y passe à l'heure dite.
+      nodes: (state.nodes ?? []).map((node) => ({ ...node, takenBy: isWarPlayer(node.takenBy) ? node.takenBy : null })),
+      commonNodesAt: state.commonNodesAt ?? null,
+      commonNodes: state.commonNodes ?? false,
+      nodeNews: (state.nodeNews ?? []).filter(isNodeNews),
+      harvested: state.harvested ?? {},
       nextNodeAt: state.nextNodeAt === undefined ? state.updatedAt : state.nextNodeAt,
       // Avant les camps qui apparaissent au hasard, ils avaient leur place sur la carte : les nouveaux
       // s'installent dès la reprise, un à un. Un camp d'une sorte qui n'existe plus a disparu.
@@ -471,13 +479,13 @@ function isSound(state: GameState): boolean {
     finite(state.travelStones) &&
     state.travelStones >= 0 &&
     isPoint(state.city) &&
-    [state.nextBandAt, state.nextNodeAt, state.nextCampAt, state.nextRaidAt].every(finiteOrNull) &&
+    [state.commonNodesAt, state.nextBandAt, state.nextNodeAt, state.nextCampAt, state.nextRaidAt].every(finiteOrNull) &&
     finite(state.assaultAt) &&
     state.guildChanges.every((change) => finite(change.at)) &&
     state.challenges.every((c) => isObject(c) && typeof c.id === 'string' && finite(c.points) && finite(c.tiers)) &&
     state.contracts.every((c) => isObject(c) && finite(c.day) && finite(c.progress)) &&
     Array.isArray(state.eventRewards) &&
-    [state.resources, state.levels, state.techs, state.troops, state.wounded, state.spellsReadyAt].every(isCounts) &&
+    [state.resources, state.levels, state.techs, state.troops, state.wounded, state.spellsReadyAt, state.harvested].every(isCounts) &&
     isPool(state.garrisonMana) &&
     (state.healing === null || (isCounts(state.healing.troops) && finite(state.healing.startedAt))) &&
     typeof state.trial === 'boolean' &&
@@ -564,6 +572,16 @@ function isSound(state: GameState): boolean {
 /** Un joueur d'une attaque : un compte, un nom, un sigle ou null. */
 function isWarPlayer(value: unknown): boolean {
   return isObject(value) && finite(value.account) && typeof value.name === 'string' && (value.tag === null || typeof value.tag === 'string')
+}
+
+/** Une nouvelle d'un gisement commun. */
+function isNodeNews(value: unknown): boolean {
+  return isObject(value) && [value.at, value.node, value.remaining].every(finite) && (value.takenBy === null || isWarPlayer(value.takenBy))
+}
+
+/** Le gisement qu'un autre joueur a pris avant une armée. */
+function isOutrun(value: unknown): boolean {
+  return isObject(value) && finite(value.at) && isWarPlayer(value.by) && RESOURCE_IDS.some((id) => id === value.resource)
 }
 
 /** Ce qu'une attaque a coûté à l'autre camp, pour les rapports. */

@@ -2,7 +2,7 @@
 
 import { CHASE_SPEED, NODE_KINDS, type MonsterId } from '../game/config'
 import { getPlace } from '../game/holy'
-import { of } from '../game/words'
+import { of, playerName } from '../game/words'
 import {
   aggroRadius,
   armyBattle,
@@ -24,6 +24,7 @@ import {
   type FieldArmy,
   type GameState,
   type Monsters,
+  type Outrun,
   type Target,
 } from '../game/rules'
 import { foeName } from './battleLog'
@@ -156,6 +157,11 @@ export function targetName(state: GameState, target: Target): string {
     case 'city':
       return 'la cité'
   }
+}
+
+/** Un autre joueur a pris avant cette armée le gisement qu'elle visait : « Trop tard : l’armée de Morgane récoltait déjà… ». */
+export function outrunText({ by, resource }: Outrun): string {
+  return `Trop tard : l’armée ${of(playerName(by))} était la première à ce gisement (${NODE_KINDS[resource].name}).`
 }
 
 /** Un ordre, en quelques mots : « Attaquer Tanière de loups », « Récolter Champs (niv. 1) »… */

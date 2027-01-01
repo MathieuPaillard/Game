@@ -15,7 +15,7 @@ import {
 } from './config.ts'
 import { ENCAMPMENTS, MOUNTAINS } from './geography.ts'
 import { getPlace } from './holy.ts'
-import type { FieldArmy, GameState, GuildPost, Target, WarMarch } from './state.ts'
+import type { FieldArmy, GameState, GuildPost, ResourceNode, Target, WarMarch, WarPlayer } from './state.ts'
 import { findRoute, routeLength, type Polygon } from './terrain.ts'
 import { of } from './words.ts'
 import { armySize, distance, getUnit, SECOND, trialBoost } from './basics.ts'
@@ -65,6 +65,11 @@ export function nextStep(state: GameState, army: FieldArmy): FieldArmy {
   const free = army.plan.findIndex((step) => step.type !== 'node' || !nodeGatherer(state, step.node))
   if (free < 0) return { ...army, order: null, plan: [], status: 'idle' }
   return { ...army, order: army.plan[free], plan: army.plan.slice(free + 1), status: 'marching' }
+}
+
+/** Un autre joueur (`by`) a pris ce gisement avant cette armée : elle le retient, et passe à la suite de son plan, ou attend sur place. */
+export function outrunAt(state: GameState, army: FieldArmy, node: ResourceNode, by: WarPlayer, at: number): FieldArmy {
+  return { ...nextStep(state, army), outrun: { at, by, resource: node.resource } }
 }
 
 /** Vitesse de marche d'une armée, en unités de carte par seconde : la Marche forcée, son héros et les sorts l'augmentent. */

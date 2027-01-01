@@ -3117,6 +3117,24 @@ export const MAX_NODES = 10
 /** Un gisement épuisé est remplacé : un nouveau apparaît toutes les 60 secondes, tant qu'il reste de la place. */
 export const NODE_SPAWN_SECONDS = 60
 
+// En ligne, les gisements sont communs à tous les joueurs (voir commons.ts) : il y en a un à chaque place d'une grille plus
+// serrée, et il faut se les partager. Ils sont donc plus gros, et chacun revient à sa place.
+
+/** Le côté des cases de la grille des gisements communs (celle d'une partie sans compte : NODE_CELL). */
+export const COMMON_NODE_CELL = 145
+/** Ce qui reste libre entre un gisement commun et une place de départ, ou une place où un camp peut s'installer. */
+export const COMMON_NODE_START_CLEAR = 115
+export const COMMON_NODE_CAMP_CLEAR = 90
+/** Un gisement commun contient autant de fois ce que contient celui d'une partie sans compte. */
+export const COMMON_NODE_RICHNESS = 5
+/** Épuisé, il revient au bout de ce temps… */
+export const COMMON_NODE_RETURN_SECONDS = 5 * 60
+/** … et entamé puis laissé là, il se remplit au bout de celui-ci : la carte ne se couvre pas de restes. */
+export const COMMON_NODE_REFILL_SECONDS = 60 * 60
+/** Le joueur voit ceux qui sont à cette distance de sa cité, ou à celle-ci d'une de ses armées, sur les terres explorées. */
+export const COMMON_NODES_CITY_RADIUS = 1000
+export const COMMON_NODES_ARMY_RADIUS = 600
+
 /** Nombre de rapports de bataille conservés. */
 export const MAX_REPORTS = 8
 

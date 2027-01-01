@@ -23,8 +23,6 @@ import {
   INVASION_SHARE,
   MAX_ATTACKERS,
   MAX_REPORTS,
-  NODE_GROWTH,
-  NODE_KINDS,
   NODE_SPAWN_SECONDS,
   PATROL_RADIUS,
   PLAN_MAX_STEPS,
@@ -45,7 +43,6 @@ import {
   type HeroId,
   type Point,
   type RaceId,
-  type ResourceId,
 } from './config.ts'
 import { assaultAfter, invasionAt } from './events.ts'
 import { emptyFog, reveal } from './fog.ts'
@@ -53,6 +50,7 @@ import { bandSpotsNear, campKindAt, campSpotsNear, ENCAMPMENTS, nodeSpotsNear, s
 import { getPlace } from './holy.ts'
 import type { Band, BandInvasion, BattleReport, Camp, Chase, Check, FieldArmy, GameState, ManaPool, ResourceNode, Target } from './state.ts'
 import { clear, insideAny, routeLength, walk } from './terrain.ts'
+import { of, playerName } from './words.ts'
 import {
   addArmies,
   along,
@@ -94,6 +92,7 @@ import {
   patrolOf,
   regrouping,
   updateBand,
+  nodeAmount,
 } from './monsters.ts'
 import { checkCommand, checkDragon, getHero, getHeroDef, heroArmy } from './heroes.ts'
 import {
@@ -108,6 +107,7 @@ import {
   nextStep,
   nodeGatherer,
   obstaclesFrom,
+  outrunAt,
   routeBetween,
   sameTarget,
   WALLS,
@@ -196,6 +196,10 @@ export function newGame(race: RaceId, now: number, seed = now, city: Point = sol
     nextRaidAt: null,
     nodes: [],
     nextNodeAt: null,
+    commonNodesAt: null,
+    commonNodes: false,
+    nodeNews: [],
+    harvested: {},
     camps: [],
     nextCampAt: null,
     seed: seed | 0,
@@ -462,7 +466,9 @@ function checkTargetKind(state: GameState, target: Target, armyId: number | null
     case 'band':
       return getBand(state, target.band) ? { ok: true } : { ok: false, reason: 'Cette bande n’est plus là' }
     case 'node': {
-      if (!getNode(state, target.node)) return { ok: false, reason: 'Ce gisement est épuisé' }
+      const node = getNode(state, target.node)
+      if (!node) return { ok: false, reason: 'Ce gisement est épuisé' }
+      if (node.takenBy) return { ok: false, reason: `L’armée ${of(playerName(node.takenBy))} récolte déjà ici` }
       const gatherer = nodeGatherer(state, target.node)
       if (gatherer && gatherer.id !== armyId) return { ok: false, reason: 'Une de tes armées récolte déjà ici' }
       return { ok: true }
@@ -742,10 +748,13 @@ function arrive(state: GameState, id: number, at: number): GameState {
     case 'place':
       // Une compagnie de gardiens l'attend toujours : vaincue, une autre la remplace à la bataille suivante.
       return engage(state, armyRef(army.id), placeRef(army.order.place), at)
-    case 'node':
-      return getNode(state, army.order.node)
-        ? updateArmy(state, { ...army, status: 'gathering' })
-        : updateArmy(state, nextStep(state, army))
+    case 'node': {
+      const node = getNode(state, army.order.node)
+      if (!node) return updateArmy(state, nextStep(state, army))
+      // Un autre joueur est arrivé le premier.
+      if (node.takenBy) return updateArmy(state, outrunAt(state, army, node, node.takenBy, at))
+      return updateArmy(state, { ...army, status: 'gathering' })
+    }
     case 'band':
     case 'point':
       return updateArmy(state, nextStep(state, army))
@@ -782,7 +791,9 @@ function gather(state: GameState, army: FieldArmy, at: number): GameState {
   const exhausted = remaining <= 1e-9
   // Un gisement entier rapporte 10 points aux défis et aux contrats, quel que soit son niveau.
   const points = (amount / nodeAmount(node.resource, node.level)) * 10
-  const counted = recordActivity({ ...state, stats: { ...state.stats, gathered: state.stats.gathered + amount } }, 'gather', points, at)
+  const harvested = state.commonNodes ? { ...state.harvested, [node.id]: (state.harvested[node.id] ?? 0) + amount } : state.harvested
+  const stats = { ...state.stats, gathered: state.stats.gathered + amount }
+  const counted = recordActivity({ ...state, stats, harvested }, 'gather', points, at)
   const next = exhausted ? removeNode(counted, node.id, at) : updateNode(counted, { ...node, remaining })
   const done = exhausted || room - amount <= 1e-9
   const loaded = { ...army, load }
@@ -1131,11 +1142,6 @@ export function gateOpen(state: GameState, id: EncampmentId): boolean {
 
 // --- Les gisements de ressources ---
 
-/** Ce que contient un gisement neuf, selon sa ressource et son niveau. */
-export function nodeAmount(resource: ResourceId, level: number): number {
-  return Math.round(NODE_KINDS[resource].amount * NODE_GROWTH ** (level - 1))
-}
-
 /**
  * Les gisements trop loin du joueur disparaissent : ceux qui se trouvent hors de toute zone d'activité
  * (d'au moins ACTIVITY_MARGIN), sans qu'aucune armée ne les récolte ou ne s'y rende.
@@ -1153,6 +1159,8 @@ function despawnNodes(state: GameState, areas: ActivityArea[]): GameState {
  * disparaissent). Tant qu'une zone a de la place, ou qu'une armée est dehors, un autre viendra plus tard.
  */
 export function spawnNode(state: GameState, at: number): GameState {
+  // En ligne, les gisements sont ceux du serveur : aucun n'apparaît dans la partie elle-même.
+  if (state.commonNodes) return { ...state, nextNodeAt: null }
   const areas = activityAreas(state)
   let next = despawnNodes(state, areas)
   const current = next
@@ -1179,6 +1187,7 @@ export function spawnNode(state: GameState, at: number): GameState {
       level,
       position: { ...position },
       remaining: nodeAmount(resource, level),
+      takenBy: null,
     }
     next = { ...current, nodes: [...current.nodes, node], seed, nextId: current.nextId + 1 }
   }
@@ -1226,7 +1235,8 @@ export function spawnCamp(state: GameState, at: number): GameState {
       (spot) =>
         !nearCampOf(current, spot) &&
         current.bands.every((band) => band.encampment !== null || distance(band.home, spot) >= CAMP_SPOT_CLEAR) &&
-        current.nodes.every((node) => distance(node.position, spot) >= CAMP_SPOT_CLEAR) &&
+        // (Les places des gisements communs sont déjà à l'écart de celles des camps : commonSpotAt.)
+        (current.commonNodes || current.nodes.every((node) => distance(node.position, spot) >= CAMP_SPOT_CLEAR)) &&
         fieldArmies(current).every((army) => distance(army.position, spot) >= CAMP_SPOT_CLEAR),
     )
   const free =

@@ -1,14 +1,16 @@
 // La base de données du serveur : un simple fichier SQLite, géré par Node.js lui-même.
 // Les comptes, les sessions (qui est connecté) et les parties ; puis les guildes (voir guildStore.ts), les lieux saints
 // (holyStore.ts), les attaques entre joueurs (warStore.ts), les garnisons (garrisonStore.ts) et les espionnages
-// (spyStore.ts), et la trace des armées dehors (armyStore.ts).
+// (spyStore.ts), la trace des armées dehors (armyStore.ts) et les gisements communs (commonStore.ts).
 
+import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { armyTraces, type GameState } from '../src/game/rules.ts'
 import type { Point } from '../src/game/config.ts'
 import { restoreState } from '../src/game/save.ts'
 import type { Neighbour } from '../src/game/views.ts'
 import { ARMY_TABLES, armyStore } from './armyStore.ts'
+import { COMMON_TABLES, commonStore } from './commonStore.ts'
 import { createChanges } from './changes.ts'
 import { GARRISON_TABLES, garrisonStore } from './garrisonStore.ts'
 import { GUILD_TABLES, TERRITORY_TABLES, guildStore } from './guildStore.ts'
@@ -68,6 +70,8 @@ const MIGRATIONS = [
   'ALTER TABLE accounts ADD COLUMN restarted_at INTEGER;',
   // Les armées dehors, telles que les autres joueurs peuvent les voir passer.
   ARMY_TABLES,
+  // Les gisements communs : ce qu'il en reste, et qui les récolte. Chaque partie y passe à l'heure de cette mise à jour.
+  COMMON_TABLES,
 ]
 
 export interface Account {
@@ -81,6 +85,7 @@ export type Store = ReturnType<typeof openStore>
 export function openStore(file: string) {
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
+  keepBefore(db, file)
   migrate(db)
 
   const armies = armyStore(db)
@@ -279,6 +284,9 @@ export function openStore(file: string) {
     /** Les armées dehors, pour les montrer aux autres joueurs. */
     armies,
 
+    /** Les gisements communs à tous les joueurs. */
+    commons: commonStore(db),
+
     /** Les numéros des parties et des guildes qui changent. */
     changes,
 
@@ -288,8 +296,21 @@ export function openStore(file: string) {
   }
 }
 
+const versionOf = (db: DatabaseSync) => Number(db.prepare('PRAGMA user_version').get()?.user_version ?? 0)
+
+/**
+ * Juste avant une mise à jour, une copie de la base est gardée à côté d'elle (« royaume.db.avant-v12 ») : de quoi revenir
+ * en arrière. Une base neuve, ou déjà à jour, n'en a pas besoin.
+ */
+function keepBefore(db: DatabaseSync, file: string) {
+  const version = versionOf(db)
+  if (file === ':memory:' || version === 0 || version >= MIGRATIONS.length) return
+  const copy = `${file}.avant-v${MIGRATIONS.length}`
+  if (!existsSync(copy)) db.prepare('VACUUM INTO ?').run(copy)
+}
+
 function migrate(db: DatabaseSync) {
-  const version = Number(db.prepare('PRAGMA user_version').get()?.user_version ?? 0)
+  const version = versionOf(db)
   for (let step = version; step < MIGRATIONS.length; step++) {
     // Chaque étape s'applique en entier, ou pas du tout.
     db.exec('BEGIN')

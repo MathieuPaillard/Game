@@ -117,7 +117,7 @@ function campPlace(state: GameState, level: number, now: number): QuestPlace {
 function nodePlace(state: GameState, now: number): QuestPlace {
   const fog = exploredAt(state, now)
   const nodes = state.nodes
-    .filter((node) => isExplored(fog, node.position) && !nodeGatherer(state, node.id))
+    .filter((node) => isExplored(fog, node.position) && !node.takenBy && !nodeGatherer(state, node.id))
     .map((node) => ({ id: node.id, level: 0, position: node.position }))
   const node = easiest(state, nodes)
   return node

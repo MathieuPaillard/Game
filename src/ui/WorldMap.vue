@@ -783,6 +783,7 @@ const nodes = computed<NodeMark[]>(() =>
         level: node.level,
         remaining: formatShort(node.remaining),
         busy: nodeGatherer(props.state, node.id)?.status === 'gathering',
+        takenBy: node.takenBy && playerName(node.takenBy),
         selected: isSelectedTarget(target) || isOrdered(target),
       }
     }),

@@ -9,6 +9,7 @@
 //   - monsters.ts : la taille, le niveau et le butin des bandes, des camps et des raids ;
 //   - heroes.ts : les héros, leur équipement, et le dragon ;
 //   - armies.ts : les armées dehors (vitesse, chemin, charge, marches que les bandes laissent passer) ;
+//   - commons.ts : les gisements communs à tous les joueurs (en ligne) ;
 //   - spawns.ts : les zones d'activité, où vivent bandes, camps et gisements ;
 //   - melee.ts : les batailles, des mêlées manche par manche ;
 //   - world.ts : le monde autour de la cité (sa place, les ordres des armées, leur marche, les poursuites, les pièges) ;
@@ -125,6 +126,7 @@ export {
   foeLoot,
   fullBand,
   monsterGrowth,
+  nodeAmount,
   nodeLevelAt,
   patrolDistance,
   patrolLoop,
@@ -223,6 +225,7 @@ export {
   relativeSlot,
   siegeOf,
 } from './melee.ts'
+export { aimedNodes, commonNode, commonNodeId, commonNodeOf, gatheredNodes, withCommonNodes, withNodeNews } from './commons.ts'
 export {
   bandsNearPath,
   checkDismiss,
@@ -236,7 +239,6 @@ export {
   helpersNear,
   maxHelpers,
   newGame,
-  nodeAmount,
   relocateCity,
   sightRadius,
   targetPosition,

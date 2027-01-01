@@ -143,6 +143,10 @@ Ce dossier est sur ton ordinateur, **hors du volume** : il survit donc à un `do
 
 Elles contiennent les comptes des joueurs (les mots de passe y sont chiffrés à sens unique, mais pas les noms ni les parties) : ne les publie pas. Git les ignore, comme Docker quand il construit l'image. Attention, `git clean -fdx` les effacerait, et supprimer le dossier du projet aussi.
 
+### La copie d'avant une mise à jour
+
+Quand une nouvelle version du jeu change la base, le serveur en garde d'abord une copie à côté d'elle, dans le volume : `royaume.db.avant-v12`, par exemple. Revenir à cette copie, c'est perdre ce qui a été joué depuis, et il faut aussi reprendre l'ancienne version du jeu.
+
 ### Restaurer une sauvegarde
 
 Arrête le jeu, puis demande la liste des sauvegardes :
