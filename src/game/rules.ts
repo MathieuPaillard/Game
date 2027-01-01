@@ -6,6 +6,7 @@
 //   - mana.ts : le mana des lanceurs de sorts ;
 //   - layout.ts : le plan de la cité (la place des bâtiments, et où l'on peut les poser) ;
 //   - city.ts : la cité (production, chantiers, recherches, entraînement, hôpital, sorts, objectifs, événements, guilde) ;
+//   - forge.ts : les armes et les armures de la Forge, et le savoir-faire de chaque peuple ;
 //   - monsters.ts : la taille, le niveau et le butin des bandes, des camps et des raids ;
 //   - heroes.ts : les héros, leur équipement, et le dragon ;
 //   - armies.ts : les armées dehors (vitesse, chemin, charge, marches que les bandes laissent passer) ;
@@ -108,6 +109,7 @@ export {
   wallHealthBonus,
   workInProgress,
 } from './city.ts'
+export { checkCraft, forgedFamily, gearCost, gearDuration, gearForgeLevel, gearHealth, noGear, specialtyOf } from './forge.ts'
 export {
   aggroRadius,
   bandGrowth,
@@ -205,6 +207,7 @@ export {
 export {
   cityDefenders,
   allySurvivors,
+  troopHealth,
   armyBattle,
   attackersOf,
   bandBattle,
@@ -340,6 +343,7 @@ export {
   startHealing,
   startMarch,
   startPosting,
+  startCrafting,
   startResearch,
   startSpying,
   startTraining,

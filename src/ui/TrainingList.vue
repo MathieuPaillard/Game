@@ -137,7 +137,7 @@ const counterPercent = Math.round((COUNTER_BONUS - 1) * 100)
         plus longue), un rang à la fois, jusqu’à
         {{ batch }} troupes à la fois. Touche son nom pour voir ses rangs et ses forces : elle inflige {{ counterPercent }} % de dégâts en
         plus à la famille qu’elle domine. Tous les {{ RANK_STEP }} niveaux de Caserne, un nouveau rang s’ouvre, après sa grande recherche à
-        l’Académie : deux fois plus fort.
+        l’Académie (qui demande aussi la Forge au même niveau) : deux fois plus fort.
       </p>
     </details>
 

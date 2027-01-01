@@ -9,6 +9,8 @@ import {
   RAID_CASTLE_LEVEL,
   type Army,
   type BuildingId,
+  type Family,
+  type GearPiece,
   type AttributeId,
   type HeroId,
   type SlotId,
@@ -57,6 +59,7 @@ import { groupOrders, groupPlans, heldBy, toggled, type Refusal } from './group'
 import GroupCard from './GroupCard.vue'
 import HeroPanel from './HeroPanel.vue'
 import HospitalCard from './HospitalCard.vue'
+import ForgePanel from './ForgePanel.vue'
 import HudWorks from './HudWorks.vue'
 import MenuPanel from './MenuPanel.vue'
 import MomentBanner from './MomentBanner.vue'
@@ -130,6 +133,7 @@ const emit = defineEmits<{
   salvage: [item: number]
   claim: [quest: string]
   cast: [spell: SpellId]
+  craft: [family: Family, piece: GearPiece]
   hatch: []
   march: [target: Target, troops: Army, hero: HeroId | null, dragon: boolean]
   order: [army: number, target: Target]
@@ -245,6 +249,7 @@ const PANEL_LABELS: Record<Panel['kind'], string> = {
 const BUILDING_TASKS: Partial<Record<BuildingId, string>> = {
   barracks: 'Entraîner',
   academy: 'Rechercher',
+  forge: 'Forger',
   mageTower: 'Sorts',
   walls: 'Défense',
   hospital: 'Soins',
@@ -1087,6 +1092,12 @@ onBeforeUnmount(() => {
           <TrainingList v-if="buildingId === 'barracks'" :state="state" :now="now" @train="(unit, count) => emit('train', unit, count)" />
           <ResearchPanel v-else-if="buildingId === 'academy'" :state="state" :now="now" @research="(tech) => emit('research', tech)" />
           <SpellList v-else-if="buildingId === 'mageTower'" :state="state" :now="now" @cast="(spell) => emit('cast', spell)" />
+          <ForgePanel
+            v-else-if="buildingId === 'forge'"
+            :state="state"
+            :now="now"
+            @craft="(family, piece) => emit('craft', family, piece)"
+          />
           <DefenseCard v-else-if="buildingId === 'walls'" :state="state" :now="now" @show-raid="showRaid" />
           <HospitalCard v-else-if="buildingId === 'hospital'" :state="state" :now="now" @heal="(troops) => emit('heal', troops)" />
           <DragonCard

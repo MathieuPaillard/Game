@@ -8,6 +8,8 @@ import {
   type Army,
   type AttributeId,
   type BuildingId,
+  type Family,
+  type GearPiece,
   type HeroId,
   type Point,
   type Resources,
@@ -54,6 +56,7 @@ import {
   talentRank,
   updateHero,
 } from './heroes.ts'
+import { checkCraft, gearCost, gearDuration } from './forge.ts'
 import { checkArrange } from './layout.ts'
 import { nextStep } from './armies.ts'
 import { afterLeave, armyBattle, leave, switchTarget, targetRef } from './melee.ts'
@@ -133,6 +136,21 @@ export function startResearch(state: GameState, techId: TechId, now: number): Ga
     ...current,
     resources: addResources(current.resources, researchCost(tech, targetLevel), -1),
     research: { tech: techId, targetLevel, startedAt: now, endsAt: now + researchDuration(tech, targetLevel) },
+  }
+}
+
+// --- La Forge ---
+
+/** La Forge se met à l'ouvrage : retire le coût de la pièce, toute la famille en profite à la fin. */
+export function startCrafting(state: GameState, family: Family, piece: GearPiece, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkCraft(current, family, piece)
+  if (!check.ok) throw new Error(check.reason)
+  const targetLevel = current.gear[family][piece] + 1
+  return {
+    ...current,
+    resources: addResources(current.resources, gearCost(piece, targetLevel), -1),
+    crafting: { family, piece, targetLevel, startedAt: now, endsAt: now + gearDuration(targetLevel) },
   }
 }
 
@@ -379,7 +397,7 @@ export function setTrial(state: GameState, on: boolean, now: number): GameState 
 }
 
 /**
- * Le mode d'essai, pour tester sans attendre : les chantiers, la recherche, les entraînements, les
+ * Le mode d'essai, pour tester sans attendre : les chantiers, la recherche, la Forge, les entraînements, les
  * soins et l'éclosion en cours se terminent tout de suite, comme si leur heure était venue. Les sorts,
  * les marches et les batailles, eux, suivent leur cours.
  */
@@ -394,6 +412,7 @@ export function finishNow(state: GameState, now: number): GameState {
       constructions: current.constructions.map((works) => ({ ...works, endsAt: now })),
       trainings: current.trainings.map((training) => ({ ...training, endsAt: now })),
       research: current.research && { ...current.research, endsAt: now },
+      crafting: current.crafting && { ...current.crafting, endsAt: now },
       healing: current.healing && { ...current.healing, endsAt: now },
       dragon: dragon?.stage === 'hatching' ? { ...dragon, hatchAt: now } : dragon,
     },

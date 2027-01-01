@@ -45,6 +45,8 @@ export interface Stack {
    * tient, les coups du corps à corps ne tombent que sur lui, et épargnent ceux qui attendent derrière.
    */
   exposed?: boolean
+  /** Ses armes frappent par-dessus le premier rang : quand il est plein, le deuxième se bat aussi, à cette part de sa force. */
+  reach?: number
 }
 
 /** Un combattant simple : il touche toujours, n'esquive rien, sans armure ni coup critique. */
@@ -187,7 +189,7 @@ export function strike(
       const armor = a.magic ? t.resistance : t.defense * (1 - (a.pierce ?? 0))
       const kept = ARMOR_SCALE / (ARMOR_SCALE + Math.max(0, armor))
       const bonus = isStrongAgainst(attacker.family, target.family) ? COUNTER_BONUS : 1
-      const dealt = (hits + crits * (CRITICAL_POWER - 1)) * attacker.attack * bonus * kept * BATTLE_DAMAGE_SCALE
+      const dealt = (hits + crits * ((a.criticalPower ?? CRITICAL_POWER) - 1)) * attacker.attack * bonus * kept * BATTLE_DAMAGE_SCALE
       damage[j] += dealt
       result.missed += aimed - landed
       result.dodged += landed - hits

@@ -50,6 +50,7 @@ import {
   type MonsterId,
   type Point,
   type Resources,
+  type UnitDef,
   type UnitId,
 } from './config.ts'
 import { getPlace, type PlaceId } from './holy.ts'
@@ -116,6 +117,7 @@ import {
   wallHealthBonus,
   woundFallen,
 } from './city.ts'
+import { forgedFamilies, gearHealth } from './forge.ts'
 import {
   bandPhase,
   bandPosition,
@@ -308,25 +310,34 @@ export function frontRank(state: GameState): number {
 /**
  * Le premier rang d'un combattant de la mêlée : la largeur d'un pan, ses pans au contact (un par adversaire
  * encore debout), ses soldats au corps à corps encore debout, et combien d'entre eux se battent (les autres
- * attendent leur tour).
+ * attendent leur tour). `second` : ceux du deuxième rang que leurs lances font frapper aussi (Stack.reach).
  */
 export function frontLine(
   state: GameState,
   battle: Battle,
   fighter: AllyFighter | FoeFighter,
-): { width: number; pans: number; melee: number; engaged: number } {
+): { width: number; pans: number; melee: number; engaged: number; second: number } {
   const width = frontRank(state)
   const standing = (other: AllyFighter | FoeFighter) => fighterHealth(other).now > 1e-9
   const pans = opponentsOf(battle, fighter).filter(standing).length
   let melee = 0
+  let long = 0
   if (isAlly(fighter)) {
     const troops = allySurvivors(fighter).troops
-    for (const id of UNIT_IDS) if (inFront(getUnit(id).family)) melee += troops[id]
+    const forged = forgedFamilies(state)
+    for (const id of UNIT_IDS) {
+      const { family } = getUnit(id)
+      if (!inFront(family)) continue
+      melee += troops[id]
+      if (forged[family].reach > 0) long += troops[id]
+    }
   } else {
     const monsters = foeSurvivors(fighter)
     for (const id of Object.keys(monsters) as MonsterId[]) if (inFront(getMonster(id).family)) melee += monsters[id] ?? 0
   }
-  return { width, pans, melee, engaged: Math.min(melee, pans * width) }
+  const engaged = Math.min(melee, pans * width)
+  const behind = Math.min(melee - engaged, pans * width)
+  return { width, pans, melee, engaged, second: melee > 0 ? Math.round((behind * long) / melee) : 0 }
 }
 
 /**
@@ -397,11 +408,16 @@ function sumOf(values: Partial<Record<string, number>>): number {
   return Object.values(values).reduce<number>((sum, value) => sum + (value ?? 0), 0)
 }
 
+/** La vie d'une troupe de cet allié : la sienne, grandie par tout ce qui protège son armée, et par l'armure de sa famille. */
+export function troopHealth(ally: Pick<AllyFighter, 'healthFactor' | 'armor'>, unit: UnitDef): number {
+  return unit.health * (ally.healthFactor + (ally.armor?.[unit.family] ?? 0))
+}
+
 /** Les troupes, les gardes des Remparts et le dragon encore debout d'un combattant de ton camp. */
 export function allySurvivors(ally: AllyFighter): { troops: Army; guards: number; dragon: boolean } {
   const troops = emptyArmy()
   for (const id of UNIT_IDS) {
-    troops[id] = Math.max(0, Math.ceil(ally.health[id] / (getUnit(id).health * ally.healthFactor) - 1e-9))
+    troops[id] = Math.max(0, Math.ceil(ally.health[id] / troopHealth(ally, getUnit(id)) - 1e-9))
   }
   const guards = ally.siege ? Math.max(0, Math.ceil(ally.siege.guardHealth / WALL_GUARD.health - 1e-9)) : 0
   return { troops, guards, dragon: ally.dragon !== null && ally.dragon.health > 1e-9 }
@@ -438,7 +454,8 @@ function newAlly(
   company: Pick<AllyFighter, 'army' | 'ambush' | 'siege' | 'dragon' | 'mana' | 'hero'>,
 ): AllyFighter {
   const health = emptyArmy()
-  for (const id of UNIT_IDS) health[id] = sent[id] * getUnit(id).health * healthFactor
+  const armor = gearHealth(state)
+  for (const id of UNIT_IDS) health[id] = sent[id] * troopHealth({ healthFactor, armor }, getUnit(id))
   const fighter: AllyFighter = {
     ref,
     joinedAt: at,
@@ -450,6 +467,7 @@ function newAlly(
     sent: { ...sent },
     health,
     healthFactor,
+    armor,
     starving: isStarving(state),
     ambush: company.ambush,
     siege: company.siege,
@@ -674,7 +692,7 @@ function addMonsters(groups: Monsters[]): Monsters {
 }
 
 /**
- * Les groupes d'un combattant de ton camp, avec leurs forces du moment (la Forge, les talents du
+ * Les groupes d'un combattant de ton camp, avec leurs forces du moment (les recherches, les armes de la Forge, les talents du
  * héros, les sorts et la faim comptent à chaque manche, et les mages à court de mana frappent de leur
  * bâton), et la vie qui leur reste. Après les troupes vient le héros, s'il se bat en personne ; pendant
  * un siège, les gardes des Remparts forment un groupe de plus ; puis vient le dragon (le dernier).
@@ -683,17 +701,25 @@ export function allyStacks(state: GameState, ally: AllyFighter): { stacks: Stack
   const hero = ally.army === null ? null : (getArmy(state, ally.army)?.hero ?? null)
   const hunger = (isStarving(state) ? 1 - STARVATION_ATTACK_MALUS : 1) * trialBoost(state)
   const attackBonus = techBonus(state, 'attack') + heroBonus(state, hero, 'attack') + spellBonus(state, 'attack')
+  const forged = forgedFamilies(state)
   const stacks: Stack[] = UNIT_IDS.map((id) => {
     const unit = getUnit(id)
-    const factor = (1 + attackBonus + heroBonus(state, hero, 'familyAttack', unit.family)) * hunger * spellPower(unit, ally.mana[id])
+    const gear = forged[unit.family]
+    const factor =
+      (1 + attackBonus + gear.attack + heroBonus(state, hero, 'familyAttack', unit.family)) *
+      gear.edge *
+      hunger *
+      spellPower(unit, ally.mana[id])
+    const stats = fightingStats(unit, ally.mana[id])
     return {
       family: unit.family,
       attack: unit.attack * factor,
-      health: unit.health * ally.healthFactor,
+      health: troopHealth(ally, unit),
       count: 0,
-      stats: fightingStats(unit, ally.mana[id]),
+      stats: gear.stats(stats),
       front: inFront(unit.family),
       exposed: inFront(unit.family),
+      reach: gear.reach,
     }
   })
   const health = UNIT_IDS.map((id) => ally.health[id])
@@ -754,7 +780,7 @@ function fightingStats(def: { family: Family; stats?: Partial<CombatStats>; spel
  */
 function healTroops(ally: AllyFighter, standing: number[], health: number[], boost: number): { healed: number; casters: UnitId[] } {
   // UNITS est rangée comme UNIT_IDS : UNITS[i] est la troupe UNIT_IDS[i].
-  const missing = UNIT_IDS.map((id, i) => Math.max(0, ally.sent[id] * UNITS[i].health * ally.healthFactor - health[i]))
+  const missing = UNIT_IDS.map((id, i) => Math.max(0, ally.sent[id] * troopHealth(ally, UNITS[i]) - health[i]))
   const wanted = total(missing)
   const casters = UNIT_IDS.filter((id, i) => standing[i] > 0 && UNITS[i].heal !== undefined && canCast(UNITS[i].spellCost, ally.mana[id]))
   if (wanted <= 0 || casters.length === 0) return { healed: 0, casters: [] }
@@ -902,15 +928,17 @@ export function strikingAt(stacks: Stack[], speed: number, factor: number, bite:
  * la part du k-ième, groupe par groupe). Au corps à corps, seul le premier rang de chaque pan au contact se bat :
  * `width` soldats au plus par pan, partagés également entre les pans (chaque pan frappe l'ennemi qui lui fait face) ;
  * les autres attendent. Les archers, les mages, le héros, le dragon et les gardes tirent par-dessus : ils frappent tous,
- * et leurs coups se partagent entre les adversaires selon leur nombre.
+ * et leurs coups se partagent entre les adversaires selon leur nombre. Derrière un premier rang plein, les armes longues
+ * (Stack.reach, les lances des Humains) font frapper aussi le deuxième, aussi large, à une part de sa force.
  */
 export function sharesOf(stacks: Stack[], health: number[], weights: number[], width: number): (k: number) => number[] {
   const standing = counts(stacks, health)
   const pans = weights.filter((weight) => weight > 0).length
   const melee = total(stacks.map((stack, i) => (stack.front ? standing[i] : 0)))
   const engaged = melee > 0 ? Math.min(1, (pans * width) / melee) : 0
+  const second = melee > 0 ? Math.min(1 - engaged, (pans * width) / melee) : 0
   const people = total(weights)
-  return (k) => stacks.map((stack) => (stack.front ? engaged / pans : weights[k] / people))
+  return (k) => stacks.map((stack) => (stack.front ? (engaged + second * (stack.reach ?? 0)) / pans : weights[k] / people))
 }
 
 /**

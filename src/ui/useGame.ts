@@ -10,6 +10,8 @@ import {
   type Army,
   type AttributeId,
   type BuildingId,
+  type Family,
+  type GearPiece,
   type HeroId,
   type RaceId,
   type SlotId,
@@ -582,6 +584,7 @@ export function useGame() {
     salvage: (item: number) => perform({ type: 'salvage', item }),
     claim: (quest: string) => perform({ type: 'claim', quest }),
     cast: (spell: SpellId) => perform({ type: 'cast', spell }),
+    craft: (family: Family, piece: GearPiece) => perform({ type: 'craft', family, piece }),
     hatch: () => perform({ type: 'hatch' }),
     /** Une armée sort de la cité ; sans héros ni dragon, l'ordre n'en parle pas. */
     march: (target: Target, troops: Army, hero: HeroId | null, dragon = false) =>

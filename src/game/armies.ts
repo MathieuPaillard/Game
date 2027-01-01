@@ -126,7 +126,7 @@ export function routeBetween(state: GameState, from: Point, to: Point): Point[] 
 
 // --- Ce qu'une armée porte, et sa vie ---
 
-/** Ce qui donne plus de vie aux troupes d'une armée : les Armures, son héros, les sorts (et le mode d'essai). */
+/** Ce qui donne plus de vie aux troupes d'une armée : l'Endurance, son héros, les sorts (et le mode d'essai). Les armures de la Forge, qui changent d'une famille à l'autre, s'y ajoutent (gearHealth). */
 export function armyHealthFactor(state: GameState, hero: HeroId | null): number {
   return (1 + techBonus(state, 'health') + heroBonus(state, hero, 'health') + spellBonus(state, 'health')) * trialBoost(state)
 }

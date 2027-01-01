@@ -11,6 +11,7 @@ import {
   getHeroDef,
   getMonster,
   getUnit,
+  troopHealth,
   type AllyFighter,
   type Battle,
   type FoeFighter,
@@ -44,7 +45,7 @@ const ours = computed<(Row & { id: UnitId })[]>(() => {
   const survivors = allySurvivors(props.ally).troops
   return UNIT_IDS.filter((id) => props.ally.sent[id] > 0).map((id) => {
     const unit = getUnit(id)
-    const full = props.ally.sent[id] * unit.health * props.ally.healthFactor
+    const full = props.ally.sent[id] * troopHealth(props.ally, unit)
     return {
       id,
       key: `ally:${id}`,

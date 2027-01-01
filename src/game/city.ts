@@ -194,7 +194,7 @@ export function maxLevelOf(building: BuildingDef): number {
 }
 
 /** Coût d'un niveau : le coût de base, grandi par levelScale (COST_POWER). */
-function levelCost(baseCost: Partial<Resources>, level: number): Partial<Resources> {
+export function levelCost(baseCost: Partial<Resources>, level: number): Partial<Resources> {
   const cost: Partial<Resources> = {}
   for (const id of RESOURCE_IDS) {
     const base = baseCost[id]
@@ -330,8 +330,8 @@ export function checkResearch(state: GameState, techId: TechId): Check {
   if (level >= tech.maxLevel) return { ok: false, reason: 'Niveau maximum atteint' }
   const needed = researchAcademyLevel(tech, level + 1)
   if (academy < needed) return { ok: false, reason: `Nécessite l’Académie niveau ${needed}` }
-  if (tech.barracksLevel && state.levels.barracks < tech.barracksLevel) {
-    return { ok: false, reason: `Nécessite la Caserne niveau ${tech.barracksLevel}` }
+  for (const [id, needed] of Object.entries(tech.buildings ?? {}) as [BuildingId, number][]) {
+    if (state.levels[id] < needed) return { ok: false, reason: `Nécessite la ${getBuilding(id).name} niveau ${needed}` }
   }
   if (state.research) return { ok: false, reason: 'Une recherche est déjà en cours' }
   return checkPay(state, researchCost(tech, level + 1))

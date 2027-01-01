@@ -7,6 +7,9 @@ import {
   CAMP_LOOT,
   CITY_SIGHT,
   DRAGON_NATURES,
+  FAMILIES,
+  GEAR_MAX_LEVEL,
+  GEAR_PIECES,
   HEROES,
   PLAN_MAX_STEPS,
   GUILD_TECHS,
@@ -29,6 +32,7 @@ import {
   type CampId,
   type CampKindId,
   type EncampmentId,
+  type Gear,
   type MonsterId,
   type Point,
   type RaceId,
@@ -53,6 +57,7 @@ import {
   getMonster,
   getUnit,
   noAttributes,
+  noGear,
   restoreTalents,
   relocateCity,
   type AllyFighter,
@@ -317,6 +322,9 @@ export function restoreState(saved: unknown): GameState | null {
       constructions: state.constructions ?? (state.construction ? [state.construction] : []),
       techs: { ...emptyTechs(), ...state.techs },
       research: state.research ?? null,
+      // Avant la Forge, personne n'avait d'armes ni d'armures forgées.
+      gear: restoreGear(state.gear),
+      crafting: isCrafting(state.crafting) ? state.crafting! : null,
       spells: state.spells ?? [],
       // Avant les sorts qui se rechargent, chaque sort pouvait être relancé dès sa fin.
       spellsReadyAt: state.spellsReadyAt ?? {},
@@ -482,6 +490,7 @@ function isSound(state: GameState): boolean {
     ...state.trainings,
     ...state.spells,
     ...(state.research ? [state.research] : []),
+    ...(state.crafting ? [state.crafting] : []),
     ...(state.healing ? [state.healing] : []),
   ]
   const dragon = state.dragon
@@ -543,7 +552,7 @@ function isSound(state: GameState): boolean {
             (ally.hero === null ||
               (isObject(ally.hero) && [ally.hero.attack, ally.hero.start, ally.hero.health, ally.hero.rage].every(finite))) &&
             (ally.inspired === null || (isObject(ally.inspired) && finite(ally.inspired.attack) && finite(ally.inspired.until))) &&
-            [ally.sent, ally.health, ally.mana].every(isCounts) &&
+            [ally.sent, ally.health, ally.mana, ally.armor ?? {}].every(isCounts) &&
             Array.isArray(ally.rounds),
         ) &&
         battle.foes.every(
@@ -565,6 +574,33 @@ function isSound(state: GameState): boolean {
       (camp) => isObject(camp) && typeof camp.id === 'string' && isPoint(camp.position) && finite(camp.growth) && camp.growth > 0,
     ) &&
     (dragon === null || (isObject(dragon) && finite(dragon.xp) && finiteOrNull(dragon.hatchAt) && finiteOrNull(dragon.restUntil)))
+  )
+}
+
+/** Les pièces de la Forge, famille par famille : des niveaux entiers qui existent ; une valeur abîmée repart de zéro. */
+function restoreGear(saved: unknown): Gear {
+  const gear = noGear()
+  if (!isObject(saved)) return gear
+  for (const family of FAMILIES) {
+    const pieces = saved[family]
+    if (!isObject(pieces)) continue
+    for (const piece of GEAR_PIECES) {
+      const level = pieces[piece]
+      if (Number.isInteger(level)) gear[family][piece] = Math.min(GEAR_MAX_LEVEL, Math.max(0, level as number))
+    }
+  }
+  return gear
+}
+
+/** Une pièce en fabrication qui a du sens : connue, et dont les heures et le niveau sont des nombres. */
+function isCrafting(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    FAMILIES.some((family) => family === value.family) &&
+    GEAR_PIECES.some((piece) => piece === value.piece) &&
+    Number.isInteger(value.targetLevel) &&
+    finite(value.startedAt) &&
+    finite(value.endsAt)
   )
 }
 

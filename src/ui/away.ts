@@ -1,6 +1,6 @@
 // Le résumé « Bon retour » : ce qui s'est passé pendant que le joueur n'était pas là.
 
-import { FORT_HITS, GUILD_TECHS, RESOURCE_IDS, TRAVEL_STONE, type Resources } from '../game/config'
+import { FORT_HITS, GEAR_NAMES, GUILD_TECHS, RESOURCE_IDS, TRAVEL_STONE, type Resources } from '../game/config'
 import {
   armySize,
   currentQuest,
@@ -65,6 +65,10 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   for (const training of before.trainings) {
     const finished = !after.trainings.some((t) => t.unit === training.unit && t.startedAt === training.startedAt)
     if (finished) events.push(`Entraînement terminé : ${getUnit(training.unit).name} +${training.count}.`)
+  }
+  const crafting = before.crafting
+  if (crafting && after.crafting?.startedAt !== crafting.startedAt) {
+    events.push(`La Forge a fini : ${GEAR_NAMES[crafting.family][crafting.piece].name}, niveau ${crafting.targetLevel}.`)
   }
   // Les soins finis à l'hôpital.
   const cared = before.healing

@@ -1,7 +1,7 @@
 // Les nouvelles qui s'annoncent pendant qu'on joue, en bas de la carte : un travail terminé, une bataille contre un autre
 // joueur, un rapport d'éclaireur, une pierre de passage gagnée, un lieu saint que la guilde prend ou perd.
 
-import { TRAVEL_STONE } from '../game/config'
+import { GEAR_NAMES, TRAVEL_STONE } from '../game/config'
 import { getPlace } from '../game/holy'
 import { armySize, getBuilding, getTech, getUnit, type GameState } from '../game/rules'
 import { agree, of, playerName, plural } from '../game/words'
@@ -41,6 +41,14 @@ function worksOf(state: GameState): { key: string; endsAt: number; done: string 
       key: `train-${unit.id}-${training.endsAt}`,
       endsAt: training.endsAt,
       done: `⚔️ ${unit.name} : +${formatAmount(training.count)}`,
+    })
+  }
+  if (state.crafting) {
+    const { family, piece, targetLevel, endsAt } = state.crafting
+    list.push({
+      key: `craft-${family}-${piece}-${targetLevel}`,
+      endsAt,
+      done: `⚒️ ${GEAR_NAMES[family][piece].name} : niveau ${targetLevel} forgé`,
     })
   }
   if (state.healing) {

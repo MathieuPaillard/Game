@@ -103,6 +103,7 @@ import {
   updateBand,
   nodeAmount,
 } from './monsters.ts'
+import { gearHealth, noGear } from './forge.ts'
 import { checkCommand, checkDragon, getHero, getHeroDef, heroArmy } from './heroes.ts'
 import {
   armyHealthFactor,
@@ -171,6 +172,8 @@ export function newGame(race: RaceId, now: number, seed = now, city: Point = sol
     constructions: [],
     techs: emptyTechs(),
     research: null,
+    gear: noGear(),
+    crafting: null,
     spells: [],
     spellsReadyAt: {},
     troops: emptyArmy(),
@@ -376,8 +379,8 @@ function trapOn(state: GameState, from: Point, to: Point): { encampment: Encampm
 
 /**
  * L'armée qui va de sa position à `to` passe-t-elle sur un piège encore armé d'un grand campement ? Il
- * se déclenche : ses dégâts se répartissent entre les troupes selon leur nombre (les Armures, le héros
- * et les sorts les protègent), et il reste désarmé jusqu'au repeuplement. Ce que portaient les troupes
+ * se déclenche : ses dégâts se répartissent entre les troupes selon leur nombre (l'Endurance, leurs armures,
+ * le héros et les sorts les protègent), et il reste désarmé jusqu'au repeuplement. Ce que portaient les troupes
  * tombées reste sur place. Renvoie la partie, et l'armée, ou null si personne n'a survécu.
  */
 function springTrap(state: GameState, army: FieldArmy, to: Point, at: number): { state: GameState; army: FieldArmy | null } {
@@ -385,12 +388,13 @@ function springTrap(state: GameState, army: FieldArmy, to: Point, at: number): {
   const camp = found && state.encampments[found.encampment]
   if (!found || !camp) return { state, army }
   const factor = armyHealthFactor(state, army.hero)
+  const armor = gearHealth(state)
   const size = armySize(army.troops)
   const troops = { ...army.troops }
   const lost = emptyArmy()
   for (const id of UNIT_IDS) {
     const damage = (TRAP_DAMAGE * army.troops[id]) / size
-    lost[id] = Math.min(army.troops[id], Math.floor(damage / (getUnit(id).health * factor) + 1e-9))
+    lost[id] = Math.min(army.troops[id], Math.floor(damage / (getUnit(id).health * (factor + (armor[getUnit(id).family] ?? 0))) + 1e-9))
     troops[id] -= lost[id]
   }
   const wiped = armySize(troops) === 0
@@ -636,6 +640,7 @@ export function checkFinish(state: GameState): Check {
     state.constructions.length > 0 ||
     state.trainings.length > 0 ||
     state.research !== null ||
+    state.crafting !== null ||
     state.healing !== null ||
     state.dragon?.stage === 'hatching'
   return busy ? { ok: true } : { ok: false, reason: 'Rien n’est en cours' }

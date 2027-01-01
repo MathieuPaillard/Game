@@ -1,4 +1,6 @@
 import type { BuildingId } from '../game/config'
+import { getBuilding } from '../game/rules'
+import { emojiHref } from './MapEmoji'
 import type { Film, Picture } from './MapPicture'
 
 // Les bâtiments de la cité : leur image, celles de leur chantier, et la place de leurs ouvriers.
@@ -325,6 +327,27 @@ const PLANS: Record<BuildingId, Plan> = {
     ],
     path: [0.32, 0.594, 0.923],
   },
+  // La Forge n'a pas encore son dessin (docs/graphismes.md) : ses ouvriers prennent les places de ceux de la Caserne.
+  forge: {
+    file: 'forge',
+    size: 186,
+    ground: 0.663,
+    posts: [
+      [
+        [0.314, 0.576],
+        [0.623, 0.791],
+      ],
+      [
+        [0.314, 0.465],
+        [0.54, 0.61],
+      ],
+      [
+        [0.314, 0.355],
+        [0.54, 0.5],
+      ],
+    ],
+    path: [0.212, 0.748, 0.828],
+  },
 }
 
 /** Les étapes d'un chantier : trois où les murs montent, puis le bâtiment entier sous son échafaudage. */
@@ -335,10 +358,17 @@ export function workStage(level: number, progress: number): number {
   return level > 0 ? WORK_STAGES - 1 : Math.min(WORK_STAGES - 1, Math.floor(progress * WORK_STAGES))
 }
 
+/** Le côté et le sol de l'émoji qui remplace l'image d'un bâtiment pas encore dessiné. */
+const EMOJI_SIZE = 90
+const EMOJI_GROUND = 0.75
+
 /** L'image d'un bâtiment, et son côté ; `stage` : l'étape de son chantier, ou rien quand il est fini. */
 export function buildingPicture(id: BuildingId, stage: number | null): { picture: Picture; size: number } {
   const { file, size, ground } = PLANS[id]
-  return { picture: { href: fileOf(stage === null ? file : `${file}-${stage}`), ground }, size }
+  const href = fileOf(stage === null ? file : `${file}-${stage}`)
+  // Un bâtiment pas encore dessiné se montre par son émoji, sur le même sol.
+  if (!href) return { picture: { href: emojiHref(getBuilding(id).icon), ground: EMOJI_GROUND }, size: EMOJI_SIZE }
+  return { picture: { href, ground }, size }
 }
 
 /** Les ouvriers, les mêmes pour tous les bâtiments : l'un cloue, l'autre porte une planche. */

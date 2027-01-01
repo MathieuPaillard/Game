@@ -1,7 +1,7 @@
 // Le rythme de la progression sur des années : un bâtisseur virtuel, sans armée, passe dans sa cité
 // cinq fois par jour (à 8 h, 12 h, 16 h, 20 h et minuit) et lance ce qu'il peut : le Château d'abord,
 // puis le bâtiment le plus en retard. Les réserves n'ont pas de limite. À chaque
-// palier (Château 10, 20, 30, 40), il monte l'Académie et la Caserne au niveau du palier et mène la
+// palier (Château 10, 20, 30, 40), il monte l'Académie, la Caserne et la Forge au niveau du palier et mène la
 // grande recherche du rang suivant, sans laquelle le Château ne passe pas. Il ne fait pas d'autre
 // recherche, et ne vit que de sa production (ni butin, ni récolte) : un joueur qui se bat ira plus vite.
 //
@@ -11,7 +11,7 @@
 // Il dit au bout de combien de jours le Château atteint chaque niveau, et où en sont les autres
 // bâtiments. À relancer après avoir changé les coûts, les durées ou la production dans config.ts.
 
-import { BUILDINGS, MAX_LEVEL, MAX_RANK, RACES, RANK_STEP, type BuildingId, type RaceId } from '../src/game/config.ts'
+import { BUILDINGS, MAX_LEVEL, MAX_RANK, RACES, RANK_BUILDINGS, RANK_STEP, type BuildingId, type RaceId } from '../src/game/config.ts'
 import {
   advance,
   checkResearch,
@@ -69,9 +69,9 @@ function visit(state: GameState, now: number): GameState {
       g = next
       continue
     }
-    // Puis il prépare le prochain palier : l'Académie et la Caserne à son niveau, pour sa grande recherche.
+    // Puis il prépare le prochain palier : l'Académie, la Caserne et la Forge à son niveau, pour sa grande recherche.
     const palier = nextRank(g)
-    const ready = (['academy', 'barracks'] as BuildingId[])
+    const ready = (['academy', ...RANK_BUILDINGS] as BuildingId[])
       .filter((id) => palier && g.levels[id] < palier.level)
       .map((id) => upgrade(g, id, now))
       .find((s) => s !== null)

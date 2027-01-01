@@ -82,11 +82,12 @@ watch(building, (id) => id && viewport.value?.centerOn(places.value[id]), { flus
 watch(siegeId, (id, before) => id !== null && before === null && focusSiege(), { flush: 'post' })
 onMounted(() => (props.selection ? focus(props.selection) : siegeId.value !== null && focusSiege()))
 
-// Ce qui s'active dans un bâtiment : un entraînement à la Caserne, une recherche à l'Académie, un sort
+// Ce qui s'active dans un bâtiment : un entraînement à la Caserne, une recherche à l'Académie, une pièce à la Forge, un sort
 // lancé depuis la Tour des mages, des blessés en soins à l'Hôpital.
 const busy = computed<Partial<Record<string, string>>>(() => ({
   ...(props.state.trainings.length > 0 ? { barracks: '⚔️' } : {}),
   ...(props.state.research ? { academy: '✨' } : {}),
+  ...(props.state.crafting ? { forge: '⚒️' } : {}),
   ...(props.state.spells.length > 0 ? { mageTower: '✨' } : {}),
   ...(props.state.healing ? { hospital: '🩹' } : {}),
 }))

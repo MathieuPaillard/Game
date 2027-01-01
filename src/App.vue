@@ -43,6 +43,7 @@ const {
   salvage,
   claim,
   cast,
+  craft,
   hatch,
   march,
   order,
@@ -130,6 +131,7 @@ watch(
     @salvage="salvage"
     @claim="claim"
     @cast="cast"
+    @craft="craft"
     @hatch="hatch"
     @march="march"
     @order="order"

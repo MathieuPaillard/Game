@@ -71,6 +71,7 @@ Pour chaque image : le nom du fichier à utiliser, puis ce qu'il faut écrire ap
 | `batiment-mine-or.png` | Bâtiment : l'entrée d'une mine creusée dans la roche, étayée de poutres, avec un wagonnet rempli d'or. |
 | `batiment-puits-mana.png` | Bâtiment : un puits de pierre ancien d'où s'élève une lumière violette, entouré de runes gravées. |
 | `batiment-caserne.png` | Bâtiment : une caserne en pierre et en bois, avec un râtelier d'armes et un mannequin d'entraînement. |
+| `batiment-forge.png` | Bâtiment : une forge en pierre, son foyer rougeoyant, une enclume et des armes posées devant. Dans le jeu : `forge.webp` et son chantier, `forge-0.webp` à `forge-3.webp`, dans `src/ui/images/cite/` ; d'ici là, l'émoji ⚒️ la remplace. |
 | `batiment-academie.png` | Bâtiment : une bibliothèque de pierre à coupole, avec des parchemins et une longue-vue sur le balcon. |
 | `batiment-tour-mages.png` | Bâtiment : une haute tour de pierre bleu nuit, au sommet pointu entouré d'un halo violet et d'étincelles. |
 | `batiment-remparts.png` | Bâtiment : une porte fortifiée en pierre grise, entre deux tours crénelées, avec une herse de bois et de fer à demi levée. |

@@ -369,7 +369,11 @@ const load = computed(() =>
           {{ formatAmount(fight.front.engaged) }} de ses {{ formatAmount(fight.front.melee) }} soldats au corps à corps se battent ({{
             formatAmount(fight.front.width)
           }}
-          au plus par pan au contact) ; les autres attendent leur tour, et remplacent ceux qui tombent.</template
+          au plus par pan au contact)
+          <template v-if="fight.front.second > 0"
+            >, et {{ formatAmount(fight.front.second) }} lances du deuxième rang frappent par-dessus</template
+          >
+          ; les autres attendent leur tour, et remplacent ceux qui tombent.</template
         ><template v-else>
           tous ses soldats au corps à corps se battent ({{ formatAmount(fight.front.width) }} au plus par pan au contact).</template
         >
