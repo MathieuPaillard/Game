@@ -1032,6 +1032,12 @@ const cityFight = computed(() => {
 const clashes = computed(() => clashesOf(props.state.battles, placed.value))
 const shots = computed(() => shotsOf(clashes.value))
 const battles = computed(() => battleMarks(props.state.battles, placed.value))
+/** Une de ces mêlées est-elle à l'écran ? La musique de combat en dépend. */
+function seesBattle(): boolean {
+  const area = viewport.value?.visible()
+  return area !== undefined && battles.value.some((mark) => inArea(area, mark.x, mark.y))
+}
+defineExpose({ seesBattle })
 </script>
 
 <template>

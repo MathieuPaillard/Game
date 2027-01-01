@@ -129,3 +129,23 @@ export function battleVoices(before: GameState, state: GameState, all: boolean):
   }
   return [...voices]
 }
+
+// --- La musique ---
+
+/** Un combat hors de l'écran garde sa musique un moment : en promenant la carte, elle ne change pas à chaque geste. */
+const LINGER_MS = 8_000
+
+/**
+ * Faut-il la musique de combat ? Pendant un siège de la cité, toujours ; sinon quand une bataille est à l'écran, ou vient
+ * d'en sortir (`seenAt` : la dernière fois qu'on en a vu une). La bataille finie, elle s'arrête aussitôt.
+ */
+export function fightMusic(state: GameState, seenAt: number, now: number): boolean {
+  if (state.battles.some((battle) => battle.allies.some((ally) => ally.army === null))) return true
+  return state.battles.length > 0 && now - seenAt < LINGER_MS
+}
+
+/** Les deux musiques de paix : la harpe, qui ne joue que devant la cité, et la brume du matin. */
+export type CalmId = 'harpe' | 'brume'
+
+/** La prochaine musique de paix : devant la cité, les deux alternent, la harpe d'abord. */
+export const nextCalm = (scene: 'city' | 'world', last: CalmId | null): CalmId => (scene === 'city' && last !== 'harpe' ? 'harpe' : 'brume')
