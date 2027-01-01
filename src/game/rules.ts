@@ -11,6 +11,7 @@
 //   - heroes.ts : les héros, leur équipement, et le dragon ;
 //   - power.ts : la puissance, le score de la cité ;
 //   - armies.ts : les armées dehors (vitesse, chemin, charge, marches que les bandes laissent passer) ;
+//   - rallies.ts : les armées d'une guilde qui partent ensemble contre un campement ;
 //   - convoys.ts : les ressources qu'un membre d'une guilde envoie à un autre ;
 //   - commons.ts : les gisements communs à tous les joueurs (en ligne) ;
 //   - spawns.ts : les zones d'activité, où vivent bandes, camps et gisements ;
@@ -212,6 +213,7 @@ export {
   marchDuration,
   marchSpeed,
   maxArmies,
+  soloArmies,
   obstaclesFrom,
   postText,
   routeBetween,
@@ -348,6 +350,7 @@ export {
   finishNow,
   giveResources,
   sendConvoy,
+  startRally,
   hatchEgg,
   learnTalent,
   orderArmy,
@@ -374,3 +377,14 @@ export {
 
 export { campNumber, fieldArmies, inWorld } from './spawns.ts'
 export { checkConvoy, checkReceive, convoyDuration, convoyLoad, convoyRoom, withConvoy } from './convoys.ts'
+export {
+  checkRally,
+  checkRallyGoal,
+  rallyGoal,
+  rallyJourney,
+  withRallyLeave,
+  withRallyStart,
+  type RallyGoal,
+  type RallyOrder,
+} from './rallies.ts'
+export { journeyTo } from './wars.ts'

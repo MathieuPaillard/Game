@@ -186,7 +186,7 @@ export function endDuel(state: GameState, armyId: number, at: number): GameState
 // --- L'armée d'un joueur absent ---
 
 /** Une armée qui attend là où elle est, sans rien à faire ensuite. */
-const waits = (army: FieldArmy) => army.status === 'idle' && !army.war && !army.post && !army.duel
+const waits = (army: FieldArmy) => army.status === 'idle' && !army.war && !army.post && !army.rally && !army.duel
 
 /** Quand les armées qui attendent rentreront d'elles-mêmes, leur joueur absent ; null : aucune n'attend, ou jamais. */
 export function idleReturnAt(state: GameState): number | null {

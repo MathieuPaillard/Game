@@ -307,7 +307,7 @@ export function createHeart({
   function retrace(life: Life, now: number): boolean {
     const state = life.state!
     const doing = JSON.stringify(
-      state.armies.map(({ id, status, order, plan, war, post, duel }) => [
+      state.armies.map(({ id, status, order, plan, war, post, rally, duel }) => [
         id,
         status,
         order,
@@ -315,6 +315,7 @@ export function createHeart({
         war?.id,
         war?.arriveAt,
         post?.place,
+        rally?.arriveAt,
         duel?.id,
       ]),
     )

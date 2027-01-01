@@ -67,9 +67,10 @@ export function clockTime(at: number): string {
   return new Date(at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 }
 
-/** Ce qui attend le joueur dans sa guilde : des demandes d'aide à donner, des demandes d'entrée à traiter. */
+/** Ce qui attend le joueur dans sa guilde : des demandes d'aide à donner, des demandes d'entrée à traiter, des ralliements à rejoindre. */
 export function guildWaiting(page: GuildPage | null): number {
   if (!page?.guild) return 0
   const helps = page.helps.filter((help) => !help.mine && !help.helped && help.helps < help.max).length
-  return helps + page.requests.length
+  const rallies = page.rallies.filter((rally) => !rally.armies.some((army) => army.mine)).length
+  return helps + page.requests.length + rallies
 }

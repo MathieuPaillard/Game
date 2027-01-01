@@ -197,6 +197,7 @@ describe('ce que la Forge change au combat', () => {
       mana: { points: {}, at: T0 },
       war: null,
       post: null,
+      rally: null,
       duel: null,
     }
     return { ...base, gear, armies: [army] }

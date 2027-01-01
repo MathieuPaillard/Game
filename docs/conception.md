@@ -433,6 +433,19 @@ Un score, calculé par le jeu, qui dit en un nombre où en est une cité (le 1er
 - **[Proposition]** Vingt convois reçus par jour au plus. Un joueur qui recommence sa partie attend 24 heures avant de donner, comme pour le trésor. On les envoie depuis l'onglet Membres ; un convoi en route y est annoncé, et le résumé « Bon retour » dit ceux qui sont arrivés.
 - **[À trancher]** Faudra-t-il pouvoir piller les convois en chemin ?
 
+### Les ralliements
+
+Demandés par le propriétaire le 1er janvier 2027 (il les appelle « raids » ; dans le jeu, ce mot désigne déjà les monstres qui attaquent une cité).
+
+- **[Décidé]** Un membre d'une guilde lance un **ralliement** contre un campement de monstres, ou (à venir) la cité d'un autre joueur. Les autres membres choisissent de le rejoindre ou non. Après un **délai choisi par le meneur** (5, 15, 30 ou 60 minutes), tous partent ensemble.
+- **[Décidé]** **20 000 troupes au plus par ralliement, tous joueurs confondus**, et autant de héros qu'on veut : chacun peut envoyer plusieurs armées, une par héros libre. Elles s'ajoutent à celles qu'il peut avoir dehors.
+- **[Décidé]** Les armées se rassemblent à la cité du meneur, puis marchent à l'allure de la plus lente. Une armée qui arriverait après le départ est refusée. Le meneur peut annuler avant.
+- **[Proposition]** On vise un camp de monstres, ou un chef d'un grand campement (une bande qui rôde ne serait plus là). Les bandes laissent passer les armées ralliées, et un autre joueur ne peut pas les attaquer. Elles attaquent toutes à la même seconde ; le butin se partage d'après les coups de chacun, comme pour tout monstre combattu à plusieurs. La bataille finie, chacune rentre à sa cité.
+- **[Proposition]** Chacun peut rappeler son armée avant l'arrivée. Avant le départ, un meneur qui rappelle la sienne, ou quitte la guilde, annule le ralliement ; de même si la cible est vaincue entre-temps. Un seul ralliement à la fois par meneur.
+- **[Proposition]** Les armées qui attendent à la cité du meneur ne la défendent pas.
+- **[À venir]** Les ralliements contre les cités des autres joueurs (Château 10 pour tous, comme pour une attaque ; la cité visée voit venir l'armée au départ).
+- **[À trancher]** Des améliorations pour dépasser les 20 000 troupes (une recherche de guilde, la Maison de la guilde…) : le propriétaire verra plus tard.
+
 ### Le brouillard de guerre et les éclaireurs
 
 - **[Décidé]** La brume cache les **terres inexplorées** : la grande carte en est couverte, sauf autour de la cité et là où ses armées et ses éclaireurs sont passés ; une terre explorée le reste. Sous la brume, on ne voit ni les lieux saints, ni les grands campements, ni les cités des autres joueurs, ni leurs territoires (le 6 décembre 2026).

@@ -45,9 +45,10 @@ export function armyName(army: FieldArmy): string {
  * Ce qui retient une armée : un toucher sur la carte ne la dégage pas d'une bataille, d'une marche de guerre ou d'une
  * garnison, seul le bouton de sa fiche le fait. Se tourner vers un autre adversaire de sa mêlée reste possible.
  */
-export function heldBy(state: GameState, army: FieldArmy, to: Target): 'battle' | 'war' | 'post' | null {
+export function heldBy(state: GameState, army: FieldArmy, to: Target): 'battle' | 'war' | 'post' | 'rally' | null {
   if (army.war) return 'war'
   if (army.post) return 'post'
+  if (army.rally) return 'rally'
   if (army.status !== 'fighting') return null
   const sameMelee = armyBattle(state, army.id)?.battle.foes.some(
     (foe) =>
@@ -62,6 +63,7 @@ function heldText(state: GameState, army: FieldArmy, to: Target): string | null 
   const held = heldBy(state, army, to)
   if (held === 'battle') return 'elle se bat'
   if (held === 'war' && army.war) return `elle ${army.war.prey ? 'poursuit' : 'marche sur'} ${warGoalText(army.war)}`
+  if (held === 'rally') return 'elle participe à un ralliement'
   if (held === 'post' && army.post) return `elle est en garnison (${postText(army.post)})`
   return null
 }

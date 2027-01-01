@@ -3,7 +3,7 @@
 // troupes). Le parent dit lesquelles il propose, et lesquelles ne peuvent pas y aller (`allowed`).
 import { computed } from 'vue'
 import { armySize, getHeroDef, type FieldArmy, type GameState } from '../game/rules'
-import { STATUS_ICONS, armyStatusText } from './world'
+import { armyIcon, armyStatusText } from './world'
 
 const props = defineProps<{
   state: GameState
@@ -17,7 +17,7 @@ const emit = defineEmits<{ send: [army: number] }>()
 const chips = computed(() =>
   props.armies.map((army) => ({
     id: army.id,
-    icon: army.post ? '🛡️' : STATUS_ICONS[army.status],
+    icon: armyIcon(army),
     hero: army.hero === null ? null : getHeroDef(army.hero).icon,
     size: armySize(army.troops),
     status: armyStatusText(props.state, army),

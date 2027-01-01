@@ -59,6 +59,7 @@ import {
   type Battle,
   type Camp,
   type EncampmentState,
+  type FieldArmy,
   type FoeFighter,
   type GameState,
   type MonsterChanges,
@@ -102,6 +103,17 @@ interface RaidRow {
   read: Band
   /** Ceux qui le combattaient l'ont laissé repartir, et la partie de ce joueur ne le sait pas encore. */
   loose: boolean
+}
+
+/**
+ * Les armées autour desquelles une partie doit connaître les monstres : celles du monde, et celles d'un ralliement, comme si
+ * elles étaient déjà devant leur cible. Leur partie la connaîtra donc à leur arrivée.
+ */
+function watched(game: GameState): FieldArmy[] {
+  const rallied = game.armies.flatMap((army) =>
+    army.rally ? [{ ...army, position: army.rally.place, order: army.rally.target, plan: [] }] : [],
+  )
+  return [...fieldArmies(game), ...rallied]
 }
 
 export type Realm = ReturnType<typeof monsters>
@@ -538,7 +550,7 @@ export function monsters(store: Store) {
       }
     }
     look(game.city, COMMON_MONSTERS_CITY_RADIUS, (point) => isExplored(fog, point))
-    for (const army of fieldArmies(game)) look(army.position, COMMON_MONSTERS_ARMY_RADIUS, () => true)
+    for (const army of watched(game)) look(army.position, COMMON_MONSTERS_ARMY_RADIUS, () => true)
     // Les raids qui visent la guilde, où qu'ils soient : on peut aller aider.
     for (const [id, row] of raids) {
       const band = bands.has(id) || !allies(account, row.account, now) ? null : raidSeenBy(account, id, now)
@@ -553,6 +565,9 @@ export function monsters(store: Store) {
     view,
     blowsFor,
 
+    /** Ce monstre est-il là, et debout ? */
+    standing: (id: number, now: number) => isCommonMonster(id) && alive(id, now),
+
     /** La partie d'un joueur, avancée jusqu'à maintenant : ses victoires et ses batailles comptées, et les monstres tels qu'ils sont. */
     settle(account: number, game: GameState, now: number): GameState {
       report(account, game, now)
@@ -564,7 +579,7 @@ export function monsters(store: Store) {
     /** Ce que cette partie (sa copie vivante, à l'heure) ne sait pas encore des monstres autour de ses armées ; null : rien. */
     newsFor(account: number, game: GameState, now: number, margin = 0): MonsterChanges | null {
       if (!game.commonMonsters) return null
-      const armies = fieldArmies(game)
+      const armies = watched(game)
       const news = { ...nothing(), ...ownRaidNews(account, game, now) }
       const bands = new Set<number>()
       const camps = new Set<number>()

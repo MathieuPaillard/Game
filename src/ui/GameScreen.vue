@@ -402,7 +402,7 @@ function announce(text: string, good: boolean) {
 const planning = ref(false)
 watch([() => selectedArmy.value?.id, () => group.value !== null, view], () => (planning.value = false))
 watch(
-  () => Boolean(selectedArmy.value?.war || selectedArmy.value?.post),
+  () => Boolean(selectedArmy.value?.war || selectedArmy.value?.post || selectedArmy.value?.rally),
   (away) => {
     if (away) planning.value = false
   },
@@ -637,6 +637,15 @@ const guildApi = useGuild()
 const guildPage = computed(() => (props.player === null ? null : (guildApi?.page.value ?? null)))
 const guildInfo = computed(() => guildPage.value?.guild ?? null)
 const guildCount = computed(() => guildWaiting(guildPage.value))
+// Un nouveau ralliement dans la guilde : on l'annonce (sauf au premier coup d'œil, et le sien).
+watch(
+  () => (guildPage.value?.guild ? guildPage.value.rallies : null),
+  (rallies, before) => {
+    const me = guildPage.value?.guild ? guildPage.value.me.id : null
+    const fresh = before && rallies?.find((rally) => rally.leader.account !== me && !before.some((old) => old.id === rally.id))
+    if (fresh) flash(`📯 ${fresh.leader.name} lance un ralliement (${fresh.name}) : rejoins-le depuis ta guilde`, true)
+  },
+)
 const rates = computed(() => netPerHour(props.state))
 const safe = computed(() => protectedAmount(props.state))
 const power = computed(() => totalPower(props.state))
@@ -1300,6 +1309,7 @@ onBeforeUnmount(() => {
           :holy="holy"
           @show-structure="(id) => open({ kind: 'structure', id })"
           @show-place="(id) => open({ kind: 'target', target: { type: 'place', place: id } })"
+          @show-target="(goal) => open({ kind: 'target', target: goal })"
         />
 
         <MenuPanel

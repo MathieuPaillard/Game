@@ -757,6 +757,7 @@ describe('restoreState', () => {
         war: null,
         duel: null,
         post: null,
+        rally: null,
         outrun: null,
       },
     ])

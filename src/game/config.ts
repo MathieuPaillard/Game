@@ -4063,6 +4063,10 @@ export const CONVOYS_MAX = 20
 /** La part des ressources qui se perd en route (0.1 : 10 %). */
 export const CONVOY_LOSS = 0.1
 
+/** Les ralliements : les délais avant le départ que le meneur peut choisir, en minutes, et les troupes de toute l'armée réunie. */
+export const RALLY_DELAYS = [5, 15, 30, 60]
+export const RALLY_MAX_TROOPS = 20_000
+
 /** Les recherches de guilde. */
 export type GuildTechId = 'granaries' | 'brotherhood' | 'shields' | 'forges' | 'worksites' | 'roads' | 'helpingHands'
 

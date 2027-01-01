@@ -67,7 +67,7 @@ import {
   keepFormation,
   skillPower,
 } from './heroes.ts'
-import { carryCapacity, fitLoad, loadSize, marchSpeed, maxArmies, mergeLoot, routeBetween, warGoalText } from './armies.ts'
+import { carryCapacity, fitLoad, loadSize, marchSpeed, maxArmies, soloArmies, mergeLoot, routeBetween, warGoalText } from './armies.ts'
 import { returnKeys } from './spawns.ts'
 import {
   afterBlows,
@@ -160,7 +160,7 @@ export function warWalked(journey: Journey, at: number): number {
 
 /** Où se trouve une armée à l'instant `at` : sur son chemin si elle marche sur une autre cité ou vers sa garnison, sinon là où elle est. */
 export function armyPosition(army: FieldArmy, at: number): Point {
-  const journey = army.war ?? army.post
+  const journey = army.war ?? army.post ?? army.rally
   return journey ? warPosition(journey, at) : army.position
 }
 
@@ -214,6 +214,8 @@ export function checkWarTarget(state: GameState, at: number): Check {
   return { ok: true }
 }
 
+const RALLIED = 'Elle participe à un ralliement : rappelle-la d’abord'
+
 /** Le chemin d'une marche de guerre (ou vers une garnison) jusqu'à cette place, ou la raison qui l'empêche. */
 function warRoute(state: GameState, from: Point, place: Point): Point[] | string {
   if (distance(place, state.city) < 1) return 'C’est ta propre cité'
@@ -233,11 +235,15 @@ export function checkWarMarch(state: GameState, place: Point, troops: Army, hero
   return checkLeaving(state, place, troops, hero, dragon)
 }
 
-/** Une nouvelle armée peut-elle sortir de la cité avec ces troupes, et marcher jusqu'à cette place sans détour par les bandes ? */
-function checkLeaving(state: GameState, place: Point, troops: Army, hero: HeroId | null, dragon: boolean): Check {
+/**
+ * Une nouvelle armée peut-elle sortir de la cité avec ces troupes, et marcher jusqu'à cette place sans détour par les
+ * bandes ? `rallied` : elle rejoint un ralliement, et ne compte pas parmi les armées dehors ; sa place peut être sa propre
+ * cité, quand son joueur est le meneur.
+ */
+export function checkLeaving(state: GameState, place: Point, troops: Army, hero: HeroId | null, dragon: boolean, rallied = false): Check {
   if (siegeOf(state)) return { ok: false, reason: BESIEGED }
   const max = maxArmies(state)
-  if (state.armies.length >= max) {
+  if (!rallied && soloArmies(state).length >= max) {
     return { ok: false, reason: max === 1 ? 'Ton armée est déjà dehors' : `Tes ${max} armées sont déjà dehors` }
   }
   const selection = checkSelection(state, troops)
@@ -250,6 +256,7 @@ function checkLeaving(state: GameState, place: Point, troops: Army, hero: HeroId
     const fit = checkDragon(state)
     if (!fit.ok) return fit
   }
+  if (rallied && distance(place, state.city) < 1) return { ok: true }
   return checkWarRoute(state, state.city, place)
 }
 
@@ -260,6 +267,7 @@ export function checkWarOrder(state: GameState, armyId: number, place: Point): C
   const army = getArmy(state, armyId)
   if (!army) return { ok: false, reason: 'Cette armée n’est plus dehors' }
   if (army.war) return { ok: false, reason: `Elle marche déjà sur ${warGoalText(army.war)}` }
+  if (army.rally) return { ok: false, reason: RALLIED }
   if (army.duel || armyBattle(state, armyId)) return { ok: false, reason: 'Elle se bat : fais-la d’abord battre en retraite' }
   return checkWarRoute(state, armyPosition(army, state.updatedAt), place)
 }
@@ -369,6 +377,7 @@ export function leaving(
     mana: { points: manaNow(state.garrisonMana, castersIn(troops), now), at: now },
     war: null,
     post: null,
+    rally: null,
     duel: null,
     outrun: null,
     ...march,
@@ -398,6 +407,7 @@ export function checkPostOrder(state: GameState, armyId: number, target: PostOrd
   const army = getArmy(state, armyId)
   if (!army) return { ok: false, reason: 'Cette armée n’est plus dehors' }
   if (army.war) return { ok: false, reason: `Elle marche sur ${warGoalText(army.war)}` }
+  if (army.rally) return { ok: false, reason: RALLIED }
   if (army.post && samePost(army.post.post, target.post)) return { ok: false, reason: 'Elle tient déjà garnison ici' }
   if (army.duel || armyBattle(state, armyId)) return { ok: false, reason: 'Elle se bat : fais-la d’abord battre en retraite' }
   return checkWarRoute(state, armyPosition(army, state.updatedAt), target.place)
@@ -954,7 +964,7 @@ export function afterWarBattle(
 }
 
 /** L'armée rentre à la cité depuis cette place : de retour dans le monde, les bandes la voient de nouveau. */
-function homeFrom(state: GameState, army: FieldArmy, place: Point, at: number): GameState {
+export function homeFrom(state: GameState, army: FieldArmy, place: Point, at: number): GameState {
   return wakeSpawns(updateArmy(state, { ...army, position: { ...place }, order: { type: 'city' }, status: 'marching' }), at)
 }
 

@@ -3,11 +3,11 @@
 // navigateur les lit (src/ui/api.ts) : tous deux prennent leurs types ici, pour qu'un champ ne puisse pas changer d'un
 // côté sans que l'autre le sache. Rien que des types : ce fichier ne contient pas de code.
 
-import type { GuildRankId, GuildTechId, Point, RaceId, Resources } from './config.ts'
+import type { GuildRankId, GuildTechId, HeroId, Point, RaceId, Resources } from './config.ts'
 import type { GuildResearch } from './guilds.ts'
 import type { PlaceId } from './holy.ts'
 import type { ArmySighting } from './sightings.ts'
-import type { MonsterChanges, HelpWork, ResourceNode, WarPlayer } from './state.ts'
+import type { MonsterChanges, HelpWork, ResourceNode, Target, WarPlayer } from './state.ts'
 import type { GuildStructure } from './territory.ts'
 
 /** Un compte ouvert (en le créant, ou en se connectant) : le jeton à renvoyer avec chaque demande, et son joueur. */
@@ -187,6 +187,21 @@ export interface GuildMember {
   seenAt: number | null
 }
 
+/** Un ralliement de sa guilde qui se rassemble. */
+export interface GuildRally {
+  id: number
+  leader: WarPlayer
+  target: Target
+  /** Le nom de sa cible, et sa place. */
+  name: string
+  place: Point
+  /** Le lieu de rassemblement : la cité du meneur. */
+  meet: Point
+  leavesAt: number
+  /** Les armées qui l'ont rejoint, dans l'ordre de leur arrivée. */
+  armies: { name: string; hero: HeroId; troops: number; arriveAt: number; mine: boolean }[]
+}
+
 export interface GuildHelp {
   id: number
   /** Qui demande l'aide. */
@@ -222,6 +237,8 @@ export type GuildPage =
       /** Les demandes d'entrée, pour qui peut y répondre. */
       requests: { id: number; name: string; at: number }[]
       helps: GuildHelp[]
+      /** Les ralliements qui se rassemblent, le premier à partir d'abord. */
+      rallies: GuildRally[]
       messages: GuildMessage[]
       /** Le territoire de la guilde : son fort et ses tours, finis ou en chantier. */
       structures: GuildStructure[]

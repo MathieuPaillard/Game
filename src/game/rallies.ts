@@ -1,0 +1,149 @@
+// Les ralliements (en ligne seulement) : un membre d'une guilde vise un campement de monstres, les autres membres qui le
+// veulent le rejoignent, et tous partent ensemble à l'heure dite.
+//
+// Une armée ralliée porte un `Rally`. D'abord, elle marche jusqu'à la cité du meneur et y attend. À l'heure du départ, le
+// serveur écrit dans chaque partie le même chemin et la même heure d'arrivée (`next`), à l'allure de la plus lente. Les
+// bandes laissent passer les armées ralliées : elles sont hors du monde, comme en marche de guerre. À l'arrivée, chacune y
+// revient à la même seconde et attaque, dans sa partie : le combat contre un même monstre à plusieurs joueurs est celui de
+// commonMonsters.ts. La bataille gagnée (ou la cible disparue), elle rentre à sa cité.
+
+import type { Army, HeroId, Point } from './config.ts'
+import { ENCAMPMENTS } from './geography.ts'
+import type { Check, FieldArmy, GameState, Journey, Rally, Target } from './state.ts'
+import { distance, getArmy, getBand, getBandKind, getCamp, getCampKind, updateArmy } from './basics.ts'
+import { foeLevel } from './monsters.ts'
+import { marchSpeed } from './armies.ts'
+import { wakeSpawns } from './world.ts'
+import { armyPosition, checkLeaving, checkWarRoute, homeFrom, journeyTo, warArrival } from './wars.ts'
+import { routeLength } from './terrain.ts'
+
+/** Ce que le serveur dit d'un ralliement à l'armée qui le rejoint. */
+export type RallyOrder = Pick<Rally, 'id' | 'leader' | 'target' | 'name' | 'place' | 'meet' | 'leavesAt'>
+
+/** Un campement qu'on peut viser à plusieurs : sa place, et son nom (« Tanière de loups, niveau 3 »). */
+export interface RallyGoal {
+  place: Point
+  name: string
+}
+
+/**
+ * Ce qu'un ralliement peut viser : un camp de monstres, ou un chef d'un grand campement (il ne quitte pas sa place). Les
+ * bandes qui rôdent, non : elles ne seraient plus là. null si ce n'en est pas un, ou s'il n'y est plus.
+ */
+export function rallyGoal(state: GameState, target: Target): RallyGoal | null {
+  if (target.type === 'camp') {
+    const camp = getCamp(state, target.camp)
+    if (!camp) return null
+    const kind = getCampKind(camp.kind)
+    return { place: { ...camp.position }, name: `${kind.name}, niveau ${kind.level}` }
+  }
+  const band = target.type === 'band' ? getBand(state, target.band) : undefined
+  if (!band?.still || band.encampment === null) return null
+  const def = ENCAMPMENTS.find((one) => one.id === band.encampment)
+  const where = def ? ` (${def.name})` : ''
+  return { place: { ...band.home }, name: `${getBandKind(band.kind).name}, niveau ${foeLevel(band.kind, band.level)}${where}` }
+}
+
+/** Peut-on lancer un ralliement contre cette cible, depuis sa cité ? */
+export function checkRallyGoal(state: GameState, target: Target): Check {
+  const goal = rallyGoal(state, target)
+  if (!goal) return { ok: false, reason: 'Un ralliement vise un camp de monstres, ou un chef d’un grand campement' }
+  return checkWarRoute(state, state.city, goal.place)
+}
+
+/** Le chemin de sa cité jusqu'au lieu de rassemblement : aucun, pour le meneur. */
+function journeyToMeet(state: GameState, meet: Point, hero: HeroId | null, now: number): Journey {
+  if (distance(meet, state.city) < 1) return { route: [{ ...meet }, { ...meet }], departAt: now, arriveAt: now }
+  return journeyTo(state, state.city, meet, marchSpeed(state, hero), now)
+}
+
+/**
+ * Une nouvelle armée peut-elle sortir de la cité pour ce ralliement ? Un héros la mène toujours ; en échange, elle ne
+ * compte pas parmi les armées qu'on peut avoir dehors : on en envoie autant qu'on a de héros libres. Elle doit arriver au
+ * rassemblement avant le départ.
+ */
+export function checkRally(
+  state: GameState,
+  rally: Pick<Rally, 'meet' | 'leavesAt'>,
+  troops: Army,
+  hero: HeroId | null,
+  dragon = false,
+  now = state.updatedAt,
+): Check {
+  if (hero === null) return { ok: false, reason: 'Une armée ralliée a toujours un héros à sa tête' }
+  const leaves = checkLeaving(state, rally.meet, troops, hero, dragon, true)
+  if (!leaves.ok) return leaves
+  if (journeyToMeet(state, rally.meet, hero, now).arriveAt > rally.leavesAt) {
+    return { ok: false, reason: 'Cette armée arriverait après le départ' }
+  }
+  return { ok: true }
+}
+
+/** L'armée qui rejoint ce ralliement à l'instant `now`. (checkRally l'a permis.) */
+export function newRally(state: GameState, order: RallyOrder, hero: HeroId | null, now: number): Rally {
+  const { id, leader, target, name, place, meet, leavesAt } = order
+  return {
+    id,
+    leader: { ...leader },
+    target: { ...target },
+    name,
+    place: { ...place },
+    meet: { ...meet },
+    leavesAt,
+    ...journeyToMeet(state, meet, hero, now),
+    next: null,
+    started: false,
+    leaveAt: null,
+  }
+}
+
+/** La marche commune, du rassemblement à la cible : partie à l'instant `at`, à cette allure (celle de la plus lente). */
+export function rallyJourney(route: Point[], speed: number, at: number): Journey {
+  return { route, departAt: at, arriveAt: warArrival(at, routeLength(route), speed) }
+}
+
+// --- Ce que le serveur écrit dans les parties, telles qu'elles sont enregistrées ---
+
+const change = (state: GameState, armyId: number, rally: (current: Rally) => Rally): GameState => ({
+  ...state,
+  armies: state.armies.map((army) => (army.id === armyId && army.rally ? { ...army, rally: rally(army.rally) } : army)),
+})
+
+/** L'heure du départ : cette armée prendra ce chemin, avec toutes les autres. */
+export function withRallyStart(state: GameState, armyId: number, journey: Journey): GameState {
+  return change(state, armyId, (rally) => ({ ...rally, next: journey }))
+}
+
+/** Le ralliement est annulé (ou son joueur quitte la guilde) : à l'heure `at`, cette armée rentrera. */
+export function withRallyLeave(state: GameState, armyId: number, at: number): GameState {
+  return change(state, armyId, (rally) => (rally.started || rally.next || rally.leaveAt !== null ? rally : { ...rally, leaveAt: at }))
+}
+
+// --- Ce qui arrive à son heure ---
+
+/** Le ralliement part : l'armée prend le chemin commun. */
+export function rallyStarts(state: GameState, armyId: number): GameState {
+  return change(state, armyId, (rally) => (rally.next ? { ...rally, ...rally.next, next: null, started: true } : rally))
+}
+
+/** Arrivée devant sa cible : de retour dans le monde, elle l'attaque à la seconde suivante, puis rentrera à la cité. */
+export function rallyArrives(state: GameState, armyId: number, at: number): GameState {
+  const army = getArmy(state, armyId)
+  const rally = army?.rally
+  if (!army || !rally) return state
+  const back: FieldArmy = {
+    ...army,
+    rally: null,
+    position: { ...rally.place },
+    order: { ...rally.target },
+    plan: [{ type: 'city' }],
+    status: 'marching',
+  }
+  return wakeSpawns(updateArmy(state, back), at)
+}
+
+/** Le ralliement n'aura pas lieu : l'armée rentre, d'où elle est. */
+export function leaveRally(state: GameState, armyId: number, at: number): GameState {
+  const army = getArmy(state, armyId)
+  return army?.rally ? homeFrom(state, { ...army, rally: null }, armyPosition(army, at), at) : state
+}

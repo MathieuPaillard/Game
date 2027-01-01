@@ -16,6 +16,7 @@ import { endDuel, idleReturn, idleReturnAt, startDuel } from './duels.ts'
 import { joinCommonNodes, nodeNewsArrives } from './commons.ts'
 import { joinCommonMonsters, monsterNewsArrives } from './commonMonsters.ts'
 import { convoyArrives } from './convoys.ts'
+import { leaveRally, rallyArrives, rallyStarts } from './rallies.ts'
 import { scoutArrives, scoutReturns, spotSpy } from './scouts.ts'
 
 // --- Le temps qui passe ---
@@ -148,6 +149,14 @@ function nextEvent(state: GameState): PendingEvent | null {
     }
     const leaveAt = army.post?.leaveAt ?? null
     if (leaveAt !== null) wars.push({ at: leaveAt, id: Number.MAX_SAFE_INTEGER, apply: (s) => leavePost(s, army.id, leaveAt) })
+  }
+  // Les ralliements : le départ commun, l'arrivée devant la cible, ou l'annulation.
+  for (const { id: army, rally } of state.armies) {
+    if (!rally) continue
+    const { id, next, leaveAt } = rally
+    if (next) wars.push({ at: next.departAt, id, apply: (s) => rallyStarts(s, army) })
+    else if (rally.started) wars.push({ at: rally.arriveAt, id, apply: (s) => rallyArrives(s, army, rally.arriveAt) })
+    else if (leaveAt !== null) wars.push({ at: leaveAt, id, apply: (s) => leaveRally(s, army, leaveAt) })
   }
   for (const attack of state.incoming) {
     if (attack.result) wars.push({ at: attack.arriveAt, id: attack.id, apply: (s) => defendWar(s, attack.id, attack.arriveAt) })

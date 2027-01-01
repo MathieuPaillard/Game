@@ -60,6 +60,7 @@ import { DamagedGame, NO_GAME, readJson, textField, type Env } from './http.ts'
 import { commons } from './commons.ts'
 import { monsters } from './monsters.ts'
 import { TooBusy, rateLimit, visitorKey, workQueue } from './limits.ts'
+import { rallies, rallyRoutes } from './rallies.ts'
 import { spies, spyRoutes } from './spies.ts'
 import { warRoutes, wars } from './wars.ts'
 
@@ -104,6 +105,7 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
   const scouting = spies(store, posts, attacks)
   const mines = commons(store)
   const realm = monsters(store)
+  const gatherings = rallies(store, realm, attacks.player)
   /** La partie d'un joueur, avancée jusqu'à maintenant, avec les gisements et les monstres communs tels qu'ils sont. */
   const settle = (accountId: number, game: GameState, now: number) => realm.settle(accountId, mines.settle(accountId, game, now), now)
   /**
@@ -115,6 +117,16 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
   const tick = () => {
     const now = clock()
     for (;;) {
+      // Les ralliements partent avant tout le reste : leur départ n'attend l'issue d'aucune bataille.
+      const rally = gatherings.nextDue(now)
+      if (rally) {
+        playOrAbandon(
+          `Le départ du ralliement ${rally.id}`,
+          () => gatherings.depart(rally),
+          () => gatherings.abandon(rally),
+        )
+        continue
+      }
       const war = store.wars.nextDue(now)
       const spy = store.spies.nextDue(now)
       if (war && (!spy || war.arriveAt <= spy.arriveAt)) {
@@ -302,6 +314,7 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
         // Une cité qui a dû changer de place a fait rentrer ses armées : leurs attaques sont oubliées, leurs garnisons quittées.
         attacks.reconcile(account.id, current, now)
         posts.reconcile(account.id, current)
+        gatherings.reconcile(account.id, current, now)
         scouting.reconcile(account.id, current)
       }
       return c.json({ player: { name: account.name }, game, now })
@@ -348,6 +361,7 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
       // Une armée rappelée renonce à son attaque : la cité qu'elle visait ne la voit plus venir. Ou elle quitte sa garnison.
       attacks.reconcile(account.id, current, now)
       posts.reconcile(account.id, current)
+      gatherings.reconcile(account.id, current, now)
       scouting.reconcile(account.id, current)
       if (!result.ok) return c.json({ ok: false, reason: result.reason, game: current, now })
       return c.json({ ok: true, game: current, now })
@@ -366,6 +380,7 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
       realm.sweep((other) => other !== account.id, now)
       attacks.reconcile(account.id, null, now)
       posts.reconcile(account.id, null)
+      gatherings.reconcile(account.id, null, now)
       scouting.reconcile(account.id, null)
       return c.body(null, 204)
     })
@@ -479,9 +494,10 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
     const member = c.req.method !== 'GET' && c.res.ok && c.get('account') && store.guilds.memberOf(c.get('account').id)
     if (member) store.changes.touchGuild(member.guildId)
   })
-  for (const path of ['/api/guild', '/api/guild/*', '/api/garrison', '/api/war']) app.use(path, tellGuild)
+  for (const path of ['/api/guild', '/api/guild/*', '/api/garrison', '/api/war', '/api/rally', '/api/rally/*']) app.use(path, tellGuild)
 
-  guildRoutes(app, { store, clock: tick, signedIn, garrisons: posts })
+  guildRoutes(app, { store, clock: tick, signedIn, garrisons: posts, rallies: gatherings })
+  rallyRoutes(app, { store, rallies: gatherings, tick, signedIn, loadGame, settle, player: attacks.player })
   warRoutes(app, { store, wars: attacks, garrisons: posts, lives: heart, tick, signedIn, loadGame })
   spyRoutes(app, { store, garrisons: posts, wars: attacks, tick, signedIn, loadGame })
   garrisonRoutes(app, { store, garrisons: posts, tick, signedIn, loadGame })

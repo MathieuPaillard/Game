@@ -256,6 +256,29 @@ export interface Posting extends Journey, GuildPost {
   leaveAt: number | null
 }
 
+/**
+ * Une armée qui participe à un ralliement de sa guilde (voir rallies.ts) : elle marche vers la cité du meneur et y attend,
+ * puis part avec les autres. Son chemin (`route`, `departAt`, `arriveAt`) est celui de l'étape en cours ; les bandes la
+ * laissent passer.
+ */
+export interface Rally extends Journey {
+  /** Le numéro du ralliement, sur le serveur. */
+  id: number
+  leader: WarPlayer
+  /** Ce qu'elles attaqueront toutes, son nom pour le joueur, et sa place. */
+  target: Target
+  name: string
+  place: Point
+  /** Le lieu de rassemblement, et l'heure prévue du départ. */
+  meet: Point
+  leavesAt: number
+  /** Le chemin commun, écrit par le serveur à l'heure du départ ; puis l'armée est en route avec les autres (`started`). */
+  next: Journey | null
+  started: boolean
+  /** Le ralliement est annulé : à cette heure, elle rentre. */
+  leaveAt: number | null
+}
+
 /** Une attaque qu'une armée en garnison a subie : son numéro, son heure, l'assaillant, et l'issue pour l'armée. */
 export interface PostDefense {
   id: number
@@ -701,6 +724,8 @@ export interface FieldArmy {
   war: WarMarch | null
   /** La garnison qu'elle tient à un poste de sa guilde (ou vers laquelle elle marche), ou null. Sa place se lit de même. */
   post: Posting | null
+  /** Le ralliement auquel elle participe, ou null. Sa place se lit de même. */
+  rally: Rally | null
   /** La bataille contre l'armée d'un autre joueur, en pleine carte, ou null. Commencée, elle sort l'armée du monde : les bandes la laissent. */
   duel: Duel | null
   /** Le dernier gisement qu'un autre joueur a pris avant elle, jusqu'à son prochain ordre ; sinon null. */

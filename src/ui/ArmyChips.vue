@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { armySize, bandFighting, getHeroDef, type GameState } from '../game/rules'
+import { armySize, bandFighting, getHeroDef, soloArmies, type GameState } from '../game/rules'
 import { maxArmies } from '../game/rules'
 import { plural } from '../game/words'
 import { huntersOf } from './duels'
-import { STATUS_ICONS, armyStatusText, chasers, reinforcements } from './world'
+import { armyIcon, armyStatusText, chasers, reinforcements } from './world'
 
 // Tes armées dehors, en haut à droite de l'écran, aux alentours : une étiquette chacune (ce qu'elle fait, ses troupes, son
 // héros, et un « ❗ » quand une bande la poursuit). La toucher la choisit sur la carte. Leur allure, celle des étiquettes
@@ -31,8 +31,7 @@ const allSelected = computed(() => props.state.armies.every((army) => props.sele
 const armies = computed(() =>
   props.state.armies.map((army) => ({
     id: army.id,
-    // En marche sur la cité d'un autre joueur : les épées croisées.
-    icon: army.war ? '⚔️' : army.post ? '🛡️' : STATUS_ICONS[army.status],
+    icon: armyIcon(army),
     hero: army.hero === null ? null : getHeroDef(army.hero).icon,
     size: armySize(army.troops),
     status: armyStatusText(props.state, army),
@@ -49,10 +48,10 @@ const armies = computed(() =>
 <template>
   <div class="armies">
     <button v-if="armies.length > 1" type="button" class="hud-chip count" :aria-pressed="allSelected" @click="emit('all')">
-      Armées dehors : {{ armies.length }} / {{ maxArmies(state) }}
+      Armées dehors : {{ soloArmies(state).length }} / {{ maxArmies(state) }}
       <span class="tag">{{ allSelected ? 'Aucune' : 'Toutes' }}</span>
     </button>
-    <p v-else class="hud-chip static count">Armées dehors : {{ armies.length }} / {{ maxArmies(state) }}</p>
+    <p v-else class="hud-chip static count">Armées dehors : {{ soloArmies(state).length }} / {{ maxArmies(state) }}</p>
     <ul v-if="armies.length" class="army-list" aria-label="Tes armées dehors">
       <li v-for="army in armies" :key="army.id">
         <button type="button" class="hud-chip army-chip" :aria-pressed="selected.includes(army.id)" @click="press(army.id, $event)">

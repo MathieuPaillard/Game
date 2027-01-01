@@ -59,8 +59,8 @@ export function inActivity(areas: ActivityArea[], point: Point, margin = 0): boo
   return areas.some((area) => distance(area.center, point) <= area.radius + margin)
 }
 
-/** Cette armée est-elle dans le monde des bandes ? Pas en marche de guerre, ni en garnison, ni aux prises avec l'armée d'un autre joueur. */
-export const inWorld = (army: FieldArmy): boolean => army.war === null && army.post === null && !army.duel?.started
+/** Cette armée est-elle dans le monde des bandes ? Pas en marche de guerre, ni en garnison, ni dans un ralliement, ni aux prises avec l'armée d'un autre joueur. */
+export const inWorld = (army: FieldArmy): boolean => army.war === null && army.post === null && army.rally === null && !army.duel?.started
 
 /**
  * Les armées dehors que le monde touche : toutes, sauf celles qui marchent sur une autre cité ou sur le poste d'une

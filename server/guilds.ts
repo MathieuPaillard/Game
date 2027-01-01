@@ -76,6 +76,7 @@ import { MAX_STRUCTURE_RADIUS, checkStructure, getStructure, isStructureKind, st
 import type { GuildHelp, GuildMember, GuildPage, GuildSummary } from '../src/game/views.ts'
 import type { Store } from './db.ts'
 import type { Garrisons } from './garrisons.ts'
+import type { Rallies } from './rallies.ts'
 import type { Guild, HelpRequest, Member } from './guildStore.ts'
 import { rateLimit } from './limits.ts'
 import { NO_GAME, field, idParam, pointField, readJson, textField, type Env } from './http.ts'
@@ -138,7 +139,13 @@ function helpView(help: HelpRequest, me: number, max: number): GuildHelp {
 
 export function guildRoutes(
   app: Hono<Env>,
-  { store, clock, signedIn, garrisons }: { store: Store; clock: () => number; signedIn: MiddlewareHandler<Env>; garrisons: Garrisons },
+  {
+    store,
+    clock,
+    signedIn,
+    garrisons,
+    rallies,
+  }: { store: Store; clock: () => number; signedIn: MiddlewareHandler<Env>; garrisons: Garrisons; rallies: Rallies },
 ) {
   const guilds = store.guilds
 
@@ -186,6 +193,7 @@ export function guildRoutes(
   /** Un membre s'en va (départ, exclusion, dissolution) : sa cité perd les recherches de la guilde, et ses garnisons rentrent. */
   function depart(accountId: number, now: number) {
     garrisons.releaseMember(accountId, now)
+    rallies.releaseMember(accountId, now)
     guilds.removeMember(accountId)
     guilds.deleteHelpsOf(accountId)
     updateGame(accountId, now, (state) => scheduleGuild(state, now, null))
@@ -271,6 +279,7 @@ export function guildRoutes(
           ? guilds.requestsFor(guild.id).map((request) => ({ id: request.accountId, name: request.name, at: request.createdAt }))
           : [],
         helps: guilds.helpsFor(guild.id, now).map((help) => helpView(help, account.id, maxHelps(guild.techs, help.hallHelps))),
+        rallies: rallies.view(guild.id, account.id),
         messages: guilds.messagesAfter(guild.id, 0, MESSAGES_SENT),
         structures: guilds.structuresOf(guild.id),
       } satisfies GuildPage)

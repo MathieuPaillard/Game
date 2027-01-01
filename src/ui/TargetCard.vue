@@ -52,6 +52,7 @@ import {
   siegeOf,
   targetPosition,
   targetRef,
+  rallyGoal,
   type Check,
   type GameState,
   type Monsters,
@@ -74,6 +75,7 @@ import { useNewArmy } from './newArmy'
 import { monsterMana, tired } from './mana'
 import { statLines, traitLines } from './stats'
 import { bandName, comradesOf, foreignRaidText, playersText, takenText } from './world'
+import RallyForm from './RallyForm.vue'
 import { useSpeech } from './speech'
 
 const say = useSpeech()
@@ -298,6 +300,17 @@ function send() {
   if (check.value.ok) emit('march', { ...newArmy.selection }, newArmy.hero, newArmy.takeDragon)
 }
 
+// --- L'attaquer avec sa guilde : un camp, ou un chef d'un grand campement ---
+
+const rallying = ref(false)
+/** On vient d'en lancer un d'ici. */
+const called = ref(false)
+function launched() {
+  rallying.value = false
+  called.value = true
+}
+const canRally = computed(() => props.guild !== null && rallyGoal(props.state, props.target) !== null)
+
 // --- La garnison d'un lieu saint que tient une guilde : la tenir (la sienne), ou l'attaquer (une autre) ---
 
 /** Un lieu saint tenu montre ses gardiens, puis sa garnison dans un second onglet. */
@@ -339,7 +352,7 @@ function assaultGarrison(request: ArmyRequest) {
 
 // --- Les armées déjà dehors : un geste suffit pour les envoyer ici ---
 
-const fieldArmies = computed(() => props.state.armies.filter((army) => army.status !== 'fighting'))
+const fieldArmies = computed(() => props.state.armies.filter((army) => army.status !== 'fighting' && army.rally === null))
 
 /** Le mot du bouton : un raid s'arrête en chemin, ou devant la cité d'un allié qu'il assiège déjà. */
 const verb = computed(() => {
@@ -569,9 +582,26 @@ const verb = computed(() => {
         <template v-else>Une seule armée ne les alerte pas ; chaque armée de plus peut en faire accourir une.</template>
       </p>
 
-      <FieldArmies :state="state" :armies="fieldArmies" title-id="field-title" @send="emit('order', $event)" />
+      <!-- Seul, ou avec sa guilde -->
+      <div v-if="canRally" class="chips" role="group" aria-label="Comment l’attaquer">
+        <button type="button" class="chip" :aria-pressed="!rallying" @click="rallying = false">⚔️ Attaquer seul</button>
+        <button type="button" class="chip" :aria-pressed="rallying" @click="rallying = true">📯 Ralliement</button>
+      </div>
+      <template v-if="canRally && rallying">
+        <p class="muted">
+          Appelle ta guilde : ses membres ont jusqu’au départ pour rejoindre ta cité avec leurs armées. Vous partez ensemble, et attaquez à
+          la même seconde.
+        </p>
+        <RallyForm :state="state" :now="now" :target="target" @sent="launched" />
+      </template>
 
-      <form v-if="!blocked" :id="`send-${info.key}`" class="send" @submit.prevent="send">
+      <p v-if="called && !rallying" class="hint" role="status">
+        📯 Ralliement lancé : ta guilde est prévenue. Suis-le dans ta guilde, onglet Ralliements.
+      </p>
+
+      <FieldArmies v-if="!rallying" :state="state" :armies="fieldArmies" title-id="field-title" @send="emit('order', $event)" />
+
+      <form v-if="!blocked && !rallying" :id="`send-${info.key}`" class="send" @submit.prevent="send">
         <h3 class="sub-title">Nouvelle armée, depuis la cité</h3>
         <NewArmyPicks :state="state" :army="newArmy" :form-id="`send-${info.key}`" :march="march">
           <p v-if="harvest && harvest.amount > 0 && info.kind === 'node'" class="muted">
@@ -580,10 +610,10 @@ const verb = computed(() => {
           </p>
         </NewArmyPicks>
       </form>
-      <p v-else class="reason">{{ say(blocked) }}</p>
+      <p v-else-if="blocked && !rallying" class="reason">{{ say(blocked) }}</p>
 
       <!-- Le départ de la nouvelle armée, collé en bas du panneau : on le voit sans défiler -->
-      <div v-if="!blocked" class="action-bar">
+      <div v-if="!blocked && !rallying" class="action-bar">
         <p class="reason">
           {{ check.ok ? `${formatAmount(newArmy.sentCount)} ${agree(newArmy.sentCount, 'troupe')}` : say(check.reason) }}
         </p>

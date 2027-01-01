@@ -1,40 +1,44 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { GUILD_MAX_MEMBERS } from '../game/config'
-import type { GameState } from '../game/rules'
+import type { GameState, Target } from '../game/rules'
 import type { HolyView } from './api'
 import GuildChat from './GuildChat.vue'
 import GuildHelp from './GuildHelp.vue'
 import GuildJoin from './GuildJoin.vue'
 import GuildMembers from './GuildMembers.vue'
+import GuildRallies from './GuildRallies.vue'
 import GuildTerritory from './GuildTerritory.vue'
 import GuildTreasury from './GuildTreasury.vue'
 import { useGuild } from './guild'
 
 // La page de la guilde (en ligne seulement) : sans guilde, en trouver ou en fonder une ; dans une guilde,
-// ses onglets Membres, Discussion, Entraide, Trésor et Territoire. Ouverte, elle se relit toutes les 5 secondes.
+// ses onglets Membres, Ralliements, Discussion, Entraide, Trésor et Territoire. Ouverte, elle se relit toutes les 5 secondes.
 defineProps<{ state: GameState; now: number; holy: HolyView[] }>()
-const emit = defineEmits<{ showStructure: [id: number]; showPlace: [id: string] }>()
+const emit = defineEmits<{ showStructure: [id: number]; showPlace: [id: string]; showTarget: [target: Target] }>()
 const guild = useGuild()
 const page = computed(() => guild?.page.value ?? null)
 
-type Tab = 'members' | 'chat' | 'help' | 'treasury' | 'territory'
+type Tab = 'members' | 'rallies' | 'chat' | 'help' | 'treasury' | 'territory'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'members', label: 'Membres' },
+  { id: 'rallies', label: 'Ralliements' },
   { id: 'chat', label: 'Discussion' },
   { id: 'help', label: 'Entraide' },
   { id: 'treasury', label: 'Trésor' },
   { id: 'territory', label: 'Territoire' },
 ]
-const tab = ref<Tab>('members')
+// Un ralliement à rejoindre n'attend pas : la page s'ouvre dessus.
+const tab = ref<Tab>(page.value?.guild && page.value.rallies.length > 0 ? 'rallies' : 'members')
 
-/** Ce qui attend dans un onglet : des demandes d'aide à donner, des demandes d'entrée. */
+/** Ce qui attend dans un onglet : des demandes d'aide à donner, des demandes d'entrée, des ralliements à rejoindre. */
 const waiting = computed<Partial<Record<Tab, number>>>(() => {
   const current = page.value
   if (!current?.guild) return {}
   return {
     help: current.helps.filter((help) => !help.mine && !help.helped && help.helps < help.max).length,
     members: current.requests.length,
+    rallies: current.rallies.filter((rally) => !rally.armies.some((army) => army.mine)).length,
   }
 })
 
@@ -80,6 +84,7 @@ onUnmounted(() => window.clearInterval(timer))
         </button>
       </div>
       <GuildMembers v-if="tab === 'members'" :page="page" :state="state" :now="now" />
+      <GuildRallies v-else-if="tab === 'rallies'" :page="page" :state="state" :now="now" @show="(target) => emit('showTarget', target)" />
       <GuildChat v-else-if="tab === 'chat'" :messages="page.messages" />
       <GuildHelp v-else-if="tab === 'help'" :page="page" :state="state" :now="now" />
       <GuildTreasury v-else-if="tab === 'treasury'" :page="page" :state="state" :now="now" />

@@ -6,7 +6,7 @@ import { armySize, getArmy, getHeroDef, type GameState, type Target } from '../g
 import { plural } from '../game/words'
 import { formatAmount } from './format'
 import { armyName, type Refusal } from './group'
-import { STATUS_ICONS, armyStatusText } from './world'
+import { armyIcon, armyStatusText } from './world'
 import { useSpeech } from './speech'
 
 const say = useSpeech()
@@ -40,11 +40,11 @@ const armies = computed(() =>
         icon: army.hero === null ? '🚩' : getHeroDef(army.hero).icon,
         size: armySize(army.troops),
         status: armyStatusText(props.state, army),
-        statusIcon: army.war ? '⚔️' : army.post ? '🛡️' : STATUS_ICONS[army.status],
+        statusIcon: armyIcon(army),
         steps: army.plan.length,
         refusal: props.refusals.find((one) => one.army === id)?.reason ?? null,
         // Un retour à la cité ne la dégagerait pas : sa fiche seule le fait.
-        held: army.status === 'fighting' || army.war !== null || army.post !== null,
+        held: army.status === 'fighting' || army.war !== null || army.post !== null || army.rally !== null,
         returning: army.order?.type === 'city',
       },
     ]

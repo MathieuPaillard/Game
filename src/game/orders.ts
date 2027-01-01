@@ -74,6 +74,7 @@ import {
   type WarOrder,
 } from './wars.ts'
 import { checkConvoy } from './convoys.ts'
+import { checkRally, newRally, type RallyOrder } from './rallies.ts'
 import { withdraw } from './duels.ts'
 import { checkScout, checkSpy, copyScoutTarget, scoutLeaves, type SpyOrder } from './scouts.ts'
 import { advance, settle } from './time.ts'
@@ -367,11 +368,11 @@ export function orderArmy(state: GameState, armyId: number, target: Target, now:
   if (getArmy(advanced, armyId)?.duel) return withdraw(advanced, armyId, target, now)
 
   // En marche sur une autre cité, elle renonce à son attaque (le serveur l'oublie) et part d'où elle est ; en garnison
-  // (ou en chemin), elle quitte son poste.
+  // (ou en chemin), elle quitte son poste ; dans un ralliement, elle le quitte.
   const marching = getArmy(advanced, armyId)
   const current =
-    marching?.war || marching?.post
-      ? wakeSpawns(updateArmy(advanced, { ...marching, war: null, post: null, position: armyPosition(marching, now) }), now)
+    marching?.war || marching?.post || marching?.rally
+      ? wakeSpawns(updateArmy(advanced, { ...marching, war: null, post: null, rally: null, position: armyPosition(marching, now) }), now)
       : advanced
   const fighting = armyBattle(current, armyId)
   const foe = fighting?.battle.foes.find((f) => f.ref === targetRef(target))
@@ -484,6 +485,14 @@ export function sendToPost(state: GameState, armyId: number, order: PostOrder, n
   const from = armyPosition(army, now)
   const post = newPosting(current, order, from, army.hero, now)
   return updateArmy(current, { ...army, position: from, order: null, plan: [], status: 'marching', post })
+}
+
+/** Une nouvelle armée sort de la cité pour rejoindre un ralliement de sa guilde (le serveur l'a noté : `order`). */
+export function startRally(state: GameState, order: RallyOrder, troops: Army, now: number, hero: HeroId | null, dragon = false): GameState {
+  const current = advance(state, now)
+  const check = checkRally(current, order, troops, hero, dragon, now)
+  if (!check.ok) throw new Error(check.reason)
+  return leaving(current, troops, hero, dragon, now, { rally: newRally(current, order, hero, now) })
 }
 
 // --- Les éclaireurs ---

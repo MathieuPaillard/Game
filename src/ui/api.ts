@@ -1,6 +1,6 @@
 // Les échanges avec le serveur du jeu (voir server/app.ts pour la liste des adresses).
 
-import type { Action, GarrisonRequest, SpyRequest, WarRequest } from '../game/actions'
+import type { Action, GarrisonRequest, RallyArmyRequest, RallyRequest, SpyRequest, WarRequest } from '../game/actions'
 import type { GuildRankId, GuildTechId, Point, RaceId, Resources, StructureKind } from '../game/config'
 import type { GameState, HelpWork } from '../game/rules'
 import type { ArmiesView, GuildMessage, GuildPage, GuildSummary, Session, WorldView } from '../game/views'
@@ -118,6 +118,10 @@ export const guildServer = {
   convoy: (token: string, account: number, resources: Partial<Resources>) =>
     call<WithGame & { arriveAt: number }>('POST', `guild/members/${account}/convoy`, { token, body: { resources } }),
   research: (token: string, tech: GuildTechId) => call<WithGame>('POST', 'guild/research', { token, body: { tech } }),
+  /** Lancer un ralliement contre un campement, le rejoindre avec une armée de plus, ou l'annuler (son meneur). */
+  rally: (token: string, request: RallyRequest) => call<WithGame>('POST', 'rally', { token, body: request }),
+  joinRally: (token: string, id: number, army: RallyArmyRequest) => call<WithGame>('POST', `rally/${id}`, { token, body: army }),
+  cancelRally: (token: string, id: number) => call<WithGame>('DELETE', `rally/${id}`, { token }),
   /** Mettre en chantier le fort ou une tour, à cet endroit. */
   build: (token: string, kind: StructureKind, place: Point) =>
     call<WithGame & { id: number }>('POST', 'guild/structures', { token, body: { kind, x: place.x, y: place.y } }),

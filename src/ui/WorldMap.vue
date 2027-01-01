@@ -40,6 +40,7 @@ import {
   type Band,
   type FieldArmy,
   type GameState,
+  type Rally,
   type Target,
   type WarMarch,
 } from '../game/rules'
@@ -83,7 +84,7 @@ import {
 } from './maps'
 import { duelClashes, duelFoes, duelFx, duelMarks, duelPlaces, duelView, onCity } from './duels'
 import { atTheGates, battleMarks, battlePlaces, clashesOf, fightFx, shotsOf } from './melee'
-import { STATUS_ICONS, comingToHelp, foreignRaidText, monstersGroup, takenText, type Selection } from './world'
+import { armyIcon, comingToHelp, foreignRaidText, monstersGroup, takenText, type Selection } from './world'
 
 // Les alentours de la cité : les camps, les gisements, les bandes qui patrouillent (avec la zone où
 // elles voient venir une armée, et leur poursuite), les raids qui marchent sur la cité, tes armées et
@@ -352,9 +353,14 @@ function armyPosition(army: FieldArmy): Point {
   // Arrivée à sa garnison, elle se tient à côté de son poste, sans le cacher.
   if (army.post && inGarrison(army, props.now))
     return { x: army.post.place.x + GARRISON_OFFSET.x, y: army.post.place.y + GARRISON_OFFSET.y }
-  const journey = army.war ?? army.post
+  // Au rassemblement d'un ralliement, elle attend à côté de la cité du meneur.
+  if (army.rally && gathered(army.rally)) return { x: army.rally.meet.x + GARRISON_OFFSET.x, y: army.rally.meet.y + GARRISON_OFFSET.y }
+  const journey = army.war ?? army.post ?? army.rally
   return journey ? warPosition(journey, props.now) : army.position
 }
+
+/** Arrivée au rassemblement, et pas encore repartie. */
+const gathered = (rally: Rally) => !rally.started && rally.arriveAt <= props.now
 
 /** Où se tient une armée en garnison, par rapport à son poste : en bas à gauche, sous son badge. */
 const GARRISON_OFFSET = { x: -70, y: 40 }
@@ -521,7 +527,7 @@ function awaitSecondTap(id: number, at: { x: number; y: number }) {
   const seen = props.state.armies.filter((army) => {
     if (army.id === id) return true
     const place = armyPosition(army)
-    return !army.war && !army.post && area !== undefined && inArea(area, place.x, place.y)
+    return !army.war && !army.post && !army.rally && area !== undefined && inArea(area, place.x, place.y)
   })
   const ids = seen.map((army) => army.id)
   const near = (e: MouseEvent) => Math.hypot(e.clientX - at.x, e.clientY - at.y) <= DOUBLE_TAP_REACH
@@ -966,13 +972,13 @@ const armies = computed<ArmyMark[]>(() =>
       key: army.id,
       ...position,
       // En marche sur la cité d'un autre joueur (ou un poste) : les épées croisées ; en garnison, le bouclier.
-      icon: army.war ? '⚔️' : army.post ? '🛡️' : STATUS_ICONS[army.status],
+      icon: armyIcon(army),
       hero: army.hero === null ? null : getHeroDef(army.hero),
       size: armySize(view ? view.ours.left : army.troops),
       selected: selectedArmies.value.includes(army),
       dragged: aimed.value.includes(army),
       status: army.status,
-      walking: army.status === 'marching' && !inGarrison(army, props.now),
+      walking: army.status === 'marching' && !inGarrison(army, props.now) && !(army.rally && gathered(army.rally)),
       fight: view ? duelFx(army, view, 'ours') : fighting ? fightFx(fighting.battle, fighting.ally) : null,
       // Attaquée d'au moins trois côtés : son attaque baisse.
       surrounded: fighting ? encircled(fighting.battle, fighting.ally.ref) : false,
@@ -1026,11 +1032,12 @@ const scouts = computed(() =>
 const warPaths = computed(() =>
   props.state.armies.flatMap((army) => (army.war && army.war.arriveAt > props.now ? [{ key: army.id, points: marchLeft(army.war) }] : [])),
 )
-// Le reste du chemin de tes armées qui rejoignent leur garnison.
+// Le reste du chemin de tes armées qui rejoignent leur garnison, ou un ralliement (puis sa cible).
 const postPaths = computed(() =>
-  props.state.armies.flatMap((army) =>
-    army.post && army.post.arriveAt > props.now && army.post.leaveAt === null ? [{ key: army.id, points: marchLeft(army.post) }] : [],
-  ),
+  props.state.armies.flatMap((army) => {
+    const journey = army.post ?? army.rally
+    return journey && journey.arriveAt > props.now && journey.leaveAt === null ? [{ key: army.id, points: marchLeft(journey) }] : []
+  }),
 )
 
 /** Un poste de sa guilde, d'après son nom sur le serveur (`structure:12`, `place:altar`) : « une de tes tours »… */

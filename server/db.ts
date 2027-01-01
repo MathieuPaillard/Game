@@ -17,6 +17,7 @@ import { GUILD_TABLES, TERRITORY_TABLES, guildStore } from './guildStore.ts'
 import { HOLY_TABLES, holyStore } from './holyStore.ts'
 import { MONSTER_TABLES, monsterStore } from './monsterStore.ts'
 import { SPY_TABLES, spyStore } from './spyStore.ts'
+import { RALLY_TABLES, rallyStore } from './rallyStore.ts'
 import { WAR_TABLES, warStore } from './warStore.ts'
 
 /**
@@ -82,6 +83,8 @@ const MIGRATIONS = [
   // La puissance de chaque cité, la part que tous voient (cityPower). Seules les règles savent la calculer : `fillPower`
   // s'en charge pour les parties déjà enregistrées (null : pas encore fait).
   'ALTER TABLE games ADD COLUMN power INTEGER;',
+  // Les ralliements qui se rassemblent, et leurs armées.
+  RALLY_TABLES,
 ]
 
 export interface Account {
@@ -307,6 +310,9 @@ export function openStore(file: string) {
 
     /** Les gisements communs à tous les joueurs. */
     commons: commonStore(db),
+
+    /** Les ralliements qui se rassemblent. */
+    rallies: rallyStore(db),
 
     /** Les monstres communs à tous les joueurs. */
     monsters: lairs,
