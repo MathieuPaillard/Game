@@ -9,10 +9,10 @@ it('chaque troupe a une image et une attaque à chacun de ses rangs, et aucune n
   expect(new Set(files).size).toBe(files.length)
 })
 
-it('chaque peuple a ses propres images pour ses quatre troupes de base, et les mêmes que tous pour les autres', () => {
-  const own = RACES.flatMap(({ id }) => FAMILIES.map((family) => unitPicture(family, id)))
+it('chaque peuple a ses propres images et ses propres attaques pour ses quatre troupes de base, et les mêmes que tous pour les autres', () => {
+  const own = RACES.flatMap(({ id }) => FAMILIES.flatMap((family) => [unitPicture(family, id), unitStrike(family, id)]))
   expect(own).not.toContain('')
-  expect(new Set(own).size).toBe(RACES.length * FAMILIES.length)
+  expect(new Set(own).size).toBe(RACES.length * FAMILIES.length * 2)
   for (const { id } of RACES) expect(unitPicture('warrior2', id)).toBe(unitPicture('warrior2', 'humans'))
 })
 

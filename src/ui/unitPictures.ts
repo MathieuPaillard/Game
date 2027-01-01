@@ -46,8 +46,7 @@ export const unitPicture = (id: UnitId, race: RaceId): string => fileOf(nameOf(i
 
 /**
  * L'attaque d'une troupe, au combat : ses images côte à côte (la première est son repos). Une case est plus large que
- * l'image fixe (`STRIKE_WIDE` fois) : le coup sort du cadre, à droite. Les troupes de base des Elfes, des Nains et des
- * Orcs n'ont pas encore la leur ('') : UnitFigure les fait seulement s'élancer.
+ * l'image fixe (`STRIKE_WIDE` fois) : le coup sort du cadre, à droite.
  */
 export const unitStrike = (id: UnitId, race: RaceId): string => fileOf(`${nameOf(id, race)}-attaque`)
 export const STRIKE_FRAMES = 6

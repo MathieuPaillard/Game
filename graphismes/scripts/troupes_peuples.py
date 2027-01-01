@@ -10,7 +10,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rangs import *  # noqa: E402,F403
-from troupes import K, M, PEAUX, R, TAILLE, TAILLE_ORC, TAU, acier, arc, bois, carquois, casque, cuir, en_selle, lance  # noqa: E402
+from troupes import K, M, PEAUX, R, TAILLE, TAILLE_ORC, SUIVI, TAU, acier, arc, bois, carquois, casque, cuir, en_selle, lance  # noqa: E402
 
 
 # --- Les Elfes ---
@@ -133,6 +133,7 @@ def ravageur():
         k.boule((0.032 * s, -0.43, 0.59), (0.02, 0.015, 0.024), noir())
     for x, l in ((-0.2, 0.27), (0, 0.36), (0.2, 0.27)):
         k.plume((x, -0.31, 0.54), (x * 0.5, -0.12, -1), l, 0.23, cuir())
+    n = len(bpy.context.scene.objects)
     for m in ((-0.5, -0.4, 0.94), (0.36, -0.46, 0.56)):  # les bracelets
         k.boule((m[0] * 1.03, m[1] + 0.09, m[2] + 0.02), (0.12, 0.1, 0.12), fer)
     # La grande hache, tenue à deux mains en travers du corps
@@ -147,6 +148,7 @@ def ravageur():
         q = [(0.35, 0.33), (0.45, 0.14), (0.47, -0.06), (0.42, -0.24), (0.3, -0.36), (0.35, -0.21), (0.39, -0.05), (0.37, 0.12)]
         a.plaque((0, -0.05, 0), [(x * s * e, z * e) for x, z in q][:: -s], 0.1, poli())
     a.boite((0, 0, -0.12), (0.13, 0.13, 0.24), fer, 0.02)
+    SUIVI['arme'] = (list(bpy.context.scene.objects)[n:], c, d)  # pour gestes_peuples.py
     return cadre(3.8, 1.2, 118)
 
 
@@ -205,7 +207,9 @@ def lanceur_de_haches():
         k.boule((0.57 * s if s > 0 else -0.645, -0.27, 0.68 if s > 0 else 1.1), (0.115, 0.1, 0.1), bronze)
     for x, a in ((-0.3, 160), (0.2, 200)):
         hachette(k, (x, -0.38, 0.6), a, acier(), 0.62)
+    n = len(bpy.context.scene.objects)
     hachette(k, (-0.68, -0.3, 1.16), -24, acier(), 1.12)
+    SUIVI['arme'] = list(bpy.context.scene.objects)[n:]
     hachette(k, (0.58, -0.42, 0.62), 38, acier(), 1.12)
     return cadre(3.3, 1.05, 104)
 
@@ -235,9 +239,11 @@ def lanceur_de_javelots():
         k.plume((x, -0.29, 0.54), (x * 0.5, -0.12, -1), l, 0.21, matiere('pagneO', '#8a5a34', '#b07c4c', 3))
     # Le javelot, prêt à partir
     d, m = Vector((-0.86, -0.1, 0.34)).normalized(), Vector((-0.68, -0.3, 1.17))
+    n = len(bpy.context.scene.objects)
     lance(k, m - d * 0.66, m + d * 0.2, fer=fer, r=0.034)
     for s in (-1, 1):
         k.plume(tuple(m - d * 0.6), (0.7, 0, 0.5 * s - 0.2), 0.24, 0.1, rouge)
+    SUIVI['arme'] = list(bpy.context.scene.objects)[n:]
     # Une targe de bois cloutée
     p = k.ici(0.44, -0.52, 0.64, R(-12), e=0.9)
     p.tour((0, 0.04, 0), [(0.27, 0), (0.27, 0.06), (0.25, 0.08)], fer, 24, rot=(0, 90, 0))
