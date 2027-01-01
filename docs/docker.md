@@ -145,7 +145,7 @@ Elles contiennent les comptes des joueurs (les mots de passe y sont chiffrés à
 
 ### La copie d'avant une mise à jour
 
-Quand une nouvelle version du jeu change la base, le serveur en garde d'abord une copie à côté d'elle, dans le volume : `royaume.db.avant-v12`, par exemple. Revenir à cette copie, c'est perdre ce qui a été joué depuis, et il faut aussi reprendre l'ancienne version du jeu.
+Quand une nouvelle version du jeu change la base, le serveur en garde d'abord une copie à côté d'elle, dans le volume : `royaume.db.avant-v13`, par exemple. Revenir à cette copie, c'est perdre ce qui a été joué depuis, et il faut aussi reprendre l'ancienne version du jeu.
 
 ### Restaurer une sauvegarde
 

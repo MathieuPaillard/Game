@@ -384,6 +384,7 @@ export function monsters(store: Store) {
     const seen = nothing()
     const bands = new Map<number, Band>()
     const camps = new Map<number, Camp>()
+    const own = [...holds].filter(([, all]) => all.has(account)).map(([id]) => id)
     const look = (center: Point, radius: number, visible: (point: Point) => boolean) => {
       const near = around(center, radius, now)
       for (const id of near.bands) {
@@ -398,7 +399,7 @@ export function monsters(store: Store) {
     look(game.city, COMMON_MONSTERS_CITY_RADIUS, (point) => isExplored(fog, point))
     for (const army of fieldArmies(game)) look(army.position, COMMON_MONSTERS_ARMY_RADIUS, () => true)
     ENCAMPMENTS.forEach((def, index) => (seen.encampments[def.id as EncampmentId] = gateNow(index, now)))
-    return { ...seen, bands: [...bands.values()], camps: [...camps.values()] }
+    return { ...seen, bands: [...bands.values()], camps: [...camps.values()], own }
   }
 
   return {

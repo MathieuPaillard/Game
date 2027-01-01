@@ -330,13 +330,20 @@ export function useGame() {
       state.value = withCommonMonsters(game, changes)
       return
     }
-    const old = new Set([...changes.gone, ...changes.bands.map((band) => band.id), ...changes.camps.map((camp) => campNumber(camp.id))])
+    const own = changes.own ?? monstersSeen.own ?? []
+    const old = new Set([
+      ...own,
+      ...changes.gone,
+      ...changes.bands.map((band) => band.id),
+      ...changes.camps.map((camp) => campNumber(camp.id)),
+    ])
     monstersSeen = {
       bands: [...monstersSeen.bands.filter((band) => !old.has(band.id)), ...changes.bands],
       camps: [...monstersSeen.camps.filter((camp) => !old.has(campNumber(camp.id))), ...changes.camps],
       gone: [],
       encampments: { ...monstersSeen.encampments, ...changes.encampments },
       blows: [],
+      own,
     }
     state.value = withMonsterChanges(game, changes)
   }

@@ -191,16 +191,21 @@ describe('les monstres communs', () => {
 
   it('une bande lancée après l’armée d’Arthur se voit bouger chez Morgane, et le message en direct le dit', async () => {
     const { server, tokens, act, march, until, game, beat } = await rivals()
-    const response = await server.app.request('/api/live', { headers: { Authorization: `Bearer ${tokens.Morgane}` } })
-    const reader = response.body!.getReader()
-    const messages: LiveMessage[] = []
-    void (async () => {
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        for (const data of new TextDecoder().decode(value).matchAll(/^data: (.*)$/gm)) messages.push(JSON.parse(data[1]))
-      }
-    })()
+    const connect = async (name: string) => {
+      const response = await server.app.request('/api/live', { headers: { Authorization: `Bearer ${tokens[name]}` } })
+      const reader = response.body!.getReader()
+      const messages: LiveMessage[] = []
+      void (async () => {
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          for (const data of new TextDecoder().decode(value).matchAll(/^data: (.*)$/gm)) messages.push(JSON.parse(data[1]))
+        }
+      })()
+      return messages
+    }
+    const messages = await connect('Morgane')
+    const own = await connect('Arthur')
     const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
     beat()
     await settled()
@@ -214,9 +219,12 @@ describe('les monstres communs', () => {
     await settled()
     const seen = messages.flatMap((message) => message.monsters?.bands ?? []).at(-1)!
     expect(seen.taken).toMatchObject({ by: { name: 'Arthur' } })
+    // Pour Arthur, elle n'a pas disparu : elle vit dans sa partie.
+    expect(own.flatMap((message) => message.monsters?.gone ?? [])).toEqual([])
+    expect(own.flatMap((message) => (message.monsters?.own ? [message.monsters.own] : [])).at(-1)).toEqual([BAND])
     // Morgane peut l'attaquer aussi.
     expect(await act('Morgane', { type: 'march', target: toBand, troops: { warrior: 50 } })).toMatchObject({ ok: true })
-    await reader.cancel()
+    server.heart.stop()
   })
 
   it('le serveur redémarre en pleine bataille à deux : elle continue, et finit pour les deux', async () => {

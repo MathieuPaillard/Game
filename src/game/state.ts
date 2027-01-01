@@ -505,12 +505,14 @@ export interface MonsterChanges {
   /** Les bandes et les camps nouveaux, ou qui ont changé. */
   bands: Band[]
   camps: Camp[]
-  /** Ceux qui ne sont plus là, par leur numéro (celui d'un camp : commonCampNumber). */
+  /** Ceux qui ne sont plus là, par leur numéro (celui d'un camp : campNumber). */
   gone: number[]
   /** Les grands campements dont la porte ou les pièges ont changé, ou qui se sont repeuplés. */
   encampments: Partial<Record<EncampmentId, EncampmentState>>
   /** Les coups que d'autres joueurs portent à ses adversaires, par leur nom dans la mêlée ; `over` : il est tombé. */
   blows: (Comrades & { ref: string; over: boolean })[]
+  /** Les bandes que fait vivre cette partie (elles la combattent, la poursuivent) : elle les connaît mieux que personne. */
+  own?: number[]
 }
 
 /** Ce que le serveur a prévu de dire des monstres communs à une partie, à cette heure. */

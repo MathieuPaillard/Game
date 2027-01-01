@@ -261,7 +261,7 @@ export function withMonsterChanges(state: GameState, changes: MonsterChanges, at
 /** La partie, avec les monstres communs tels que le serveur les connaît en ce moment (`view` : tous ceux que voit le joueur). */
 export function withCommonMonsters(state: GameState, view: MonsterChanges): GameState {
   const joined = state.commonMonsters ? state : joinCommonMonsters(state)
-  const seen = new Set([...view.bands.map((band) => band.id), ...view.camps.map((camp) => campNumber(camp.id))])
+  const seen = new Set([...(view.own ?? []), ...view.bands.map((band) => band.id), ...view.camps.map((camp) => campNumber(camp.id))])
   const gone = [
     ...joined.bands.filter((band) => !band.raid && !holdsBand(joined, band)).map((band) => band.id),
     ...joined.camps.map((camp) => campNumber(camp.id)),
