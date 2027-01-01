@@ -38,6 +38,7 @@ import {
   talentPoints,
   protectedAmount,
   timeUntilFamine,
+  totalPower,
   warGoalText,
   type GameState,
   type Target,
@@ -80,12 +81,13 @@ import { onCity } from './duels'
 import { doing } from './foreignArmies'
 import NeighbourCard from './NeighbourCard.vue'
 import PlaceCard from './PlaceCard.vue'
+import PowerPanel from './PowerPanel.vue'
 import ScoutsCard from './ScoutsCard.vue'
 import StructureCard from './StructureCard.vue'
 import TargetCard from './TargetCard.vue'
 import TrainingList from './TrainingList.vue'
 import WorldMap from './WorldMap.vue'
-import { formatAmount, formatClock, formatDuration, resourcesText } from './format'
+import { formatAmount, formatClock, formatDuration, formatShort, resourcesText } from './format'
 import { newsBetween } from './news'
 import { rewardTitle } from './events'
 import { festivalAt } from '../game/events'
@@ -244,6 +246,7 @@ const PANEL_LABELS: Record<Panel['kind'], string> = {
   structure: 'Territoire',
   place: 'Cet endroit',
   quest: 'Objectif',
+  power: 'Puissance',
   reports: 'Rapports',
   events: 'Événements',
   guild: 'Guilde',
@@ -288,7 +291,7 @@ function open(next: Panel | null) {
 }
 
 /** Les boutons de l'écran : un second appui referme le panneau. */
-function toggle(kind: 'heroes' | 'quest' | 'reports' | 'events' | 'guild' | 'menu') {
+function toggle(kind: 'heroes' | 'quest' | 'power' | 'reports' | 'events' | 'guild' | 'menu') {
   open(panel.value?.kind === kind ? null : { kind })
 }
 
@@ -636,6 +639,7 @@ const guildInfo = computed(() => guildPage.value?.guild ?? null)
 const guildCount = computed(() => guildWaiting(guildPage.value))
 const rates = computed(() => netPerHour(props.state))
 const safe = computed(() => protectedAmount(props.state))
+const power = computed(() => totalPower(props.state))
 // La famine ne s'affiche sur la carte que lorsqu'elle approche : avant, le débit rouge du registre suffit.
 const FAMINE_ALERT_MS = 2 * 60 * 60 * 1000
 const famine = computed(() => {
@@ -999,11 +1003,22 @@ onBeforeUnmount(() => {
             />
           </div>
 
-          <!-- En haut à droite, dans la cité : aménager -->
+          <!-- En haut à droite, dans la cité : aménager, et la puissance -->
           <div v-else class="hud-right">
             <button v-if="!arranging" type="button" class="hud-chip" @click="startArranging">
               <span aria-hidden="true">🏗️</span>
               <span class="text">Aménager</span>
+            </button>
+            <button
+              v-if="!arranging"
+              type="button"
+              class="hud-chip"
+              :aria-label="`Puissance : ${formatAmount(power)}`"
+              :aria-pressed="panel?.kind === 'power'"
+              @click="toggle('power')"
+            >
+              <span aria-hidden="true">⚡</span>
+              <span class="text">{{ formatShort(power) }}</span>
             </button>
           </div>
 
@@ -1275,6 +1290,7 @@ onBeforeUnmount(() => {
           <p v-if="!quest">Tous les objectifs sont atteints. Bravo, ton royaume est bien lancé !</p>
         </template>
 
+        <PowerPanel v-else-if="panel.kind === 'power'" :state="state" />
         <ReportsPanel v-else-if="panel.kind === 'reports'" :state="state" :now="now" :scouts="reportsOnScouts" />
         <EventsPanel v-else-if="panel.kind === 'events'" :state="state" :now="now" />
         <GuildPanel

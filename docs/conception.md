@@ -127,6 +127,18 @@ Boucle de jeu : récolter des ressources → construire et améliorer → entra�
 - **[Proposition]** Ce que vaut chaque savoir-faire, en troupes de plus entre deux armées semblables (`npm run combats:factions`, au Château 10) : pour une armée mêlée, 2 % pour les Humains, 4 % pour les autres ; aux trois quarts de guerriers, 4,5 % pour les Humains, les Nains et les Orcs, et 3 % pour les Elfes ; avec des guerriers seuls, 19 % pour les Humains, 6 % pour les Nains, 4,5 % pour les Orcs et rien pour les Elfes. Les lances ne servent vraiment qu'à un grand mur de guerriers : sans les 12 % d'attaque, elles ne valaient presque rien aux armées mêlées, dont le premier rang n'est pas plein.
 - **[Proposition]** Les recherches « Forge » et « Armures » s'appellent maintenant « Maniement des armes » et « Endurance », et donnent un point de moins par niveau (4 % au premier cercle au lieu de 5 %), puisque la Forge s'y ajoute. Les parties en cours gardent leurs niveaux de recherche et les rangs déjà ouverts : la Forge n'est demandée que pour ouvrir le suivant. Si la place de la Forge est prise dans une cité déjà aménagée, elle s'installe à la place libre la plus proche.
 
+### La puissance
+
+Un score, calculé par le jeu, qui dit en un nombre où en est une cité (étape 1, le 1er janvier 2027 : le joueur voit la sienne).
+
+- **[Décidé]** Les autres joueurs voient la **puissance de la cité**, sans ses troupes. Pour en savoir plus, on envoie des **éclaireurs** l'espionner (décidé par le propriétaire le 1er janvier 2027).
+- **[Décidé]** La puissance ne prédit pas l'issue d'un combat, et aucune « force conseillée » ne s'affiche (voir « Armées et héros »).
+- **[Proposition]** La part publique, ce sont les bâtiments et les recherches, rien d'autre : la Forge, les héros, le dragon et les troupes restent cachés. Elle ne trahit donc ni une armée partie, ni une armée perdue.
+- **[Proposition]** L'étalon : un Guerrier de rang I vaut 10 points. Une troupe vaut √(attaque × vie) ÷ 2,236 (un soigneur : 10), et deux fois plus à chaque rang ; un bâtiment 150, une recherche 50 et une pièce de la Forge 100 au niveau 1, puis de plus en plus (la puissance 2,5 du niveau ; pour une recherche ou une pièce, du niveau d'Académie ou de Forge qu'elle demande) ; un héros 200, qui grandissent comme sa force, avec 2,5 % de plus par point d'attribut ou de talent ; le dragon 490, et 1,3 fois plus par niveau. Repère, d'après la simulation : environ 89 000 au Château 10, dont 20 500 publics.
+- **[Proposition]** La puissance **baisse quand des troupes meurent**. Les blessés ne comptent pas ; soignés, ils comptent de nouveau. Les troupes dehors comptent comme celles de la cité.
+- **[Proposition]** Sur la carte de la cité, une étiquette « ⚡ 12 450 » ouvre le détail. Les fiches d'un bâtiment, d'une recherche, d'une pièce de la Forge et de l'entraînement disent ce que l'action ajoute (« ⚡ +316 »).
+- **[À trancher]** Au premier cercle, quelques niveaux de recherche n'ajoutent rien (Alchimie 2, Marche forcée 2 et 3…) : ils demandent la même Académie que le niveau d'avant. Faut-il compter aussi le niveau de la recherche ?
+
 ## 6. Armées et héros
 
 - **[Décidé]** Quatre familles de troupes : Guerriers, Archers, Cavaliers et Mages, avec des forces et des faiblesses entre elles.

@@ -21,7 +21,14 @@ export interface Arranging {
 
 /**
  * Le panneau ouvert à côté de la carte : ce qu'on vient de toucher (dans la cité ou aux alentours),
- * ou l'une des pages du jeu (l'objectif, les rapports de bataille, le menu).
+ * ou l'une des pages du jeu (l'objectif, la puissance, les rapports de bataille, le menu).
  */
 export type Panel =
-  CitySelection | Selection | { kind: 'quest' } | { kind: 'reports' } | { kind: 'events' } | { kind: 'guild' } | { kind: 'menu' }
+  | CitySelection
+  | Selection
+  | { kind: 'quest' }
+  | { kind: 'power' }
+  | { kind: 'reports' }
+  | { kind: 'events' }
+  | { kind: 'guild' }
+  | { kind: 'menu' }

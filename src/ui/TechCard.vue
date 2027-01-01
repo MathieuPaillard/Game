@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { type TechDef } from '../game/config'
-import { checkResearch, rankNumeral, researchCost, researchDuration, type GameState } from '../game/rules'
+import { checkResearch, rankNumeral, researchCost, researchDuration, researchPower, type GameState } from '../game/rules'
 import { plural } from '../game/words'
 import { formatDuration } from './format'
 import CostList from './CostList.vue'
@@ -30,6 +30,8 @@ const check = computed(() => checkResearch(props.state, props.tech.id))
 const reason = computed(() => (check.value.ok ? null : check.value.reason))
 const cost = computed(() => researchCost(props.tech, target.value))
 const duration = computed(() => researchDuration(props.tech, target.value))
+/** Ce que ce niveau ajoute à la puissance : rien, quand il demande la même Académie que le précédent. */
+const power = computed(() => researchPower(props.tech, target.value) - researchPower(props.tech, level.value))
 
 /** L'effet cumulé des niveaux déjà atteints : « +20 % », « −10 % », « +1 armée » ou « rang II ouvert ». */
 const effectNow = computed(() => {
@@ -69,7 +71,7 @@ const effectNow = computed(() => {
       <p v-else-if="maxed" class="muted">{{ great ? `✓ ${effectNow}` : 'Niveau maximum atteint' }}</p>
 
       <template v-else>
-        <CostList :cost="cost" :reserves="state.resources" :duration="duration" />
+        <CostList :cost="cost" :reserves="state.resources" :duration="duration" :power="power" />
         <p v-if="reason" class="reason">{{ say(reason) }}</p>
         <button class="btn" type="button" :disabled="!check.ok" @click="emit('research')">
           {{ great ? 'Lancer la grande recherche' : `Rechercher le niveau ${target}` }}

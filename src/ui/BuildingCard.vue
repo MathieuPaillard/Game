@@ -4,6 +4,7 @@ import { GUILD_HALL_BOOST, MAX_RANK, RANK_STEP, RESOURCES, SECOND_CONSTRUCTION_C
 import { guildHallHelps } from '../game/guilds'
 import {
   buildingOutput,
+  buildingPower,
   checkUpgrade,
   constructionOf,
   getRace,
@@ -46,6 +47,8 @@ const reason = computed(() => (check.value.ok ? null : check.value.reason))
 
 const cost = computed(() => upgradeCost(props.building, target.value))
 const duration = computed(() => upgradeDuration(props.state, props.building, target.value))
+/** Ce que ce niveau ajoute à la puissance. */
+const power = computed(() => buildingPower(target.value) - buildingPower(level.value))
 const outputNow = computed(() => buildingOutput(props.state, props.building, level.value))
 const outputNext = computed(() => buildingOutput(props.state, props.building, target.value))
 // L'Entrepôt : ce qu'il met à l'abri des pillards, de chaque ressource, maintenant et au niveau suivant.
@@ -126,7 +129,7 @@ const palier = computed(() => {
 
       <template v-else>
         <div class="action-info">
-          <CostList :cost="cost" :reserves="state.resources" :duration="duration" />
+          <CostList :cost="cost" :reserves="state.resources" :duration="duration" :power="power" />
           <p v-if="reason" class="reason">{{ say(reason) }}</p>
         </div>
         <button class="btn" type="button" :disabled="!check.ok" @click="emit('upgrade')">
