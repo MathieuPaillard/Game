@@ -17,7 +17,7 @@ export interface GhostMark {
 import { computed } from 'vue'
 import MapPuff from './MapPuff.vue'
 import MonsterFigure from './MonsterFigure.vue'
-import { bandFigures, MONSTER_FILMS } from './monsterPictures'
+import { bandFigures } from './monsterPictures'
 import type { Lod } from './maps'
 
 // Ses monstres tombent et s'effacent, détalent en se retournant vers leur salut, ou s'évanouissent dans la poussière.
@@ -25,7 +25,7 @@ const props = defineProps<{ ghost: GhostMark; lod: Lod }>()
 const FEET = 24
 const figures = computed(() => bandFigures(props.ghost.group))
 const near = computed(() => props.lod === 'near')
-const mirrored = computed(() => props.ghost.leftward && near.value && figures.value.some((f) => MONSTER_FILMS[f.id]))
+const mirrored = computed(() => props.ghost.leftward && near.value)
 </script>
 
 <template>
