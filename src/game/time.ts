@@ -12,6 +12,7 @@ import { resetEncampment, spawnBand, spawnCamp, spawnNode, worldIsQuiet, worldTi
 import { ASSAULT_MARCH, endInvasions, invasionEndAt, launchAssault, raidArrival, spawnRaid, startSiege } from './raids.ts'
 import { defendPost, defendWar, endWar, leavePost } from './wars.ts'
 import { joinCommonNodes, nodeNewsArrives } from './commons.ts'
+import { joinCommonMonsters, monsterNewsArrives } from './commonMonsters.ts'
 import { scoutArrives, scoutReturns, spotSpy } from './scouts.ts'
 
 // --- Le temps qui passe ---
@@ -81,6 +82,12 @@ function nextEvent(state: GameState): PendingEvent | null {
   const { commonNodesAt } = state
   if (commonNodesAt !== null && !state.commonNodes) events.push({ at: commonNodesAt, apply: joinCommonNodes })
   for (const news of state.nodeNews) events.push({ at: news.at, apply: (s) => nodeNewsArrives(s, news) })
+  const { commonMonstersAt } = state
+  if (commonMonstersAt !== null && !state.commonMonsters) {
+    events.push({ at: commonMonstersAt, apply: (s) => joinCommonMonsters(s, Math.max(s.updatedAt, commonMonstersAt)) })
+  }
+  const monsterNews = state.monsterNews[0]
+  if (monsterNews) events.push({ at: monsterNews.at, apply: monsterNewsArrives })
   if (nextCampAt !== null) events.push({ at: nextCampAt, apply: (s) => spawnCamp(s, nextCampAt) })
   if (nextRaidAt !== null) events.push({ at: nextRaidAt, apply: (s) => spawnRaid(s, nextRaidAt) })
   // Le grand assaut part à temps pour arriver à l'heure annoncée.
@@ -90,7 +97,8 @@ function nextEvent(state: GameState): PendingEvent | null {
   const invasionEnd = invasionEndAt(state)
   if (invasionEnd !== null) events.push({ at: invasionEnd, apply: (s) => endInvasions(s, invasionEnd) })
   for (const def of ENCAMPMENTS) {
-    const resetAt = state.encampments[def.id]?.resetAt
+    // (Communs à tous, c'est le serveur qui les repeuple.)
+    const resetAt = state.commonMonsters ? undefined : state.encampments[def.id]?.resetAt
     if (resetAt !== undefined) events.push({ at: resetAt, apply: (s) => resetEncampment(s, def.id, resetAt) })
   }
   const hatchAt = state.dragon?.stage === 'hatching' ? state.dragon.hatchAt : null

@@ -17,7 +17,10 @@ const CATCH_UP_MS = 15_000
 export function bandFatesBetween(before: GameState, state: GameState): BandFate[] {
   if (state === before || state.updatedAt - before.updatedAt > CATCH_UP_MS) return []
   const known = new Set(before.bands.map((band) => band.id))
-  const fates: BandFate[] = state.bands.filter((band) => !known.has(band.id)).map((band) => ({ band: band.id, fate: 'born' }))
+  const fates: BandFate[] = state.bands
+    // (En ligne, une bande qu'on découvre était souvent déjà là : celle qui vient d'arriver se tient d'abord tranquille.)
+    .filter((band) => !known.has(band.id) && (!state.commonMonsters || band.raid || (band.regroupUntil ?? 0) > state.updatedAt))
+    .map((band) => ({ band: band.id, fate: 'born' }))
   // Les batailles finies depuis l'état d'avant.
   const since = before.reports[0]?.at ?? -Infinity
   const ended = state.reports.filter((report) => report.at > since)

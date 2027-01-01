@@ -139,7 +139,8 @@ export function aggroRadius(level: number): number {
 
 /** Cette bande prend-elle en chasse les armées qu'elle voit ? Les chefs gardent leur place, et les raids leur route. */
 export function canChase(band: Band): boolean {
-  return !band.raid && !band.still
+  // (Celle qui a affaire à un autre joueur ne s'occupe que de lui.)
+  return !band.raid && !band.still && !band.taken
 }
 
 /** Sortie d'une bataille, cette bande se regroupe-t-elle encore ? (Elle n'attaque ni ne poursuit personne.) */
@@ -294,6 +295,7 @@ export function bandPhase(band: Band, at: number): number {
  * cité), sauf pendant un combat ; ou bien elle a quitté sa ronde pour poursuivre une armée.
  */
 export function bandPosition(band: Band, at: number): Point {
+  if (band.taken) return { ...band.taken.position }
   if (band.chase) return { ...band.chase.position }
   if (band.still) return { ...band.home }
   if (band.raid) {

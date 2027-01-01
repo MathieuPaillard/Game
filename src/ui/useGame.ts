@@ -17,7 +17,18 @@ import {
   type TechId,
   type UnitId,
 } from '../game/config'
-import { advance, newGame, withCommonNodes, type GameState, type ResourceNode, type Target } from '../game/rules'
+import {
+  advance,
+  campNumber,
+  newGame,
+  withCommonMonsters,
+  withCommonNodes,
+  withMonsterChanges,
+  type GameState,
+  type MonsterChanges,
+  type ResourceNode,
+  type Target,
+} from '../game/rules'
 import {
   guildServer,
   openLive,
@@ -217,6 +228,8 @@ export function useGame() {
       player.value = response.player.name
       if (lastInLine()) {
         receive(response)
+        // La partie reçue est celle de la dernière visite : les monstres communs, eux, ont vécu depuis.
+        if (monstersSeen && state.value) state.value = withCommonMonsters(state.value, monstersSeen)
         if (welcome && response.game && state.value) awayReport.value = makeAwayReport(response.game, state.value)
       }
       screen.value = 'game'
@@ -298,11 +311,34 @@ export function useGame() {
     holy.value = answer.holy ?? []
     marches.value = answer.marches ?? []
     if (!live.connected() && answer.nodes) showNodes(answer.nodes)
+    if (!live.connected() && answer.monsters) showMonsters({ ...answer.monsters, all: true })
   }
 
   /** Les gisements communs à tous les joueurs, tels que le serveur les voit : la partie en garde une copie. */
   function showNodes(nodes: ResourceNode[]) {
     if (state.value?.commonNodes) state.value = withCommonNodes(state.value, nodes)
+  }
+
+  /** Tous les monstres communs qu'on voit, d'après les derniers messages du serveur. */
+  let monstersSeen: MonsterChanges | null = null
+
+  function showMonsters({ all, ...changes }: NonNullable<LiveMessage['monsters']>) {
+    const game = state.value
+    if (!game) return
+    if (all || !monstersSeen) {
+      monstersSeen = { ...changes, blows: [] }
+      state.value = withCommonMonsters(game, changes)
+      return
+    }
+    const old = new Set([...changes.gone, ...changes.bands.map((band) => band.id), ...changes.camps.map((camp) => campNumber(camp.id))])
+    monstersSeen = {
+      bands: [...monstersSeen.bands.filter((band) => !old.has(band.id)), ...changes.bands],
+      camps: [...monstersSeen.camps.filter((camp) => !old.has(campNumber(camp.id))), ...changes.camps],
+      gone: [],
+      encampments: { ...monstersSeen.encampments, ...changes.encampments },
+      blows: [],
+    }
+    state.value = withMonsterChanges(game, changes)
   }
 
   // --- En direct (en ligne) ---
@@ -321,6 +357,7 @@ export function useGame() {
     if (!session) return
     if (message.armies) foreignArmies.value = message.armies
     if (message.nodes) showNodes(message.nodes)
+    if (message.monsters) showMonsters(message.monsters)
     if (message.guild !== knownGuild) {
       knownGuild = message.guild
       void refreshGuild()
@@ -414,6 +451,7 @@ export function useGame() {
     live.stop()
     knownGuild = undefined
     knownGame = 0
+    monstersSeen = null
     guildPage.value = null
     neighbours.value = []
     structures.value = []

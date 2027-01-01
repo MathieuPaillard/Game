@@ -11,6 +11,7 @@ import {
   distance,
   getBuilding,
   newGame,
+  withCommonMonsters,
   withCommonNodes,
   startMarch,
   upgradeDuration,
@@ -19,16 +20,10 @@ import {
 } from '../src/game/rules.ts'
 import type { Neighbour } from '../src/game/views.ts'
 import { LOGIN_LOCK_MS, LOGIN_MAX_FAILURES, SESSION_IDLE_MS } from './app.ts'
-import { ABC, richGame, T0, testServer } from './testServer.ts'
+import { ABC, richGame, spotNear, T0, testServer } from './testServer.ts'
 
 // Des armées de toute taille : la limite de commandement a ses propres tests (command.test.ts).
 vi.mock('../src/game/config.ts', async (original) => (await import('../src/game/testCommand.ts')).withoutCommandLimit(await original()))
-
-/** Le camp le plus proche de la cité d'une nouvelle partie (ses camps sont tirés de sa graine du hasard). */
-const DEN = (() => {
-  const { city, camps } = newGame('humans', T0)
-  return [...camps].sort((a, b) => distance(a.position, city) - distance(b.position, city))[0].id
-})()
 
 describe('les comptes', () => {
   it('crée un compte, puis s’y connecte', async () => {
@@ -184,10 +179,12 @@ describe('la partie', () => {
     const started = await server.call('POST', '/api/game', { token, body: { race: 'elves' } })
     expect(started.status).toBe(201)
     // Sa cité prend la place libre que lui donne le monde partagé.
-    // Ses gisements sont ceux de tous les joueurs (commons.test.ts).
-    const { nodes } = started.data.game
+    // Ses gisements et ses monstres sont ceux de tous les joueurs (commons.test.ts, monsters.test.ts).
+    const { nodes, bands, camps, encampments } = started.data.game
     expect(nodes.length).toBeGreaterThan(20)
-    expect(started.data.game).toEqual(withCommonNodes(newGame('elves', T0, T0, freeStart(new Set(), T0)!), nodes))
+    expect(bands).toEqual([])
+    const alone = withCommonNodes(newGame('elves', T0, T0, freeStart(new Set(), T0)!), nodes)
+    expect(started.data.game).toEqual(withCommonMonsters(alone, { bands, camps, gone: [], encampments, blows: [] }))
     expect((await server.call('POST', '/api/game', { token, body: { race: 'orcs' } })).status).toBe(409)
     expect((await server.call('GET', '/api/game', { token })).data.game.race).toBe('elves')
   })
@@ -227,11 +224,11 @@ describe('la partie', () => {
   })
 
   it('envoie une armée attaquer une bande de monstres', async () => {
-    const server = testServer()
+    const server = testServer({ monsters: true })
     const token = await server.register()
-    const game = { ...richGame(), troops: armyOf({ warrior: 50 }) }
-    const band = game.bands[0]
-    server.giveGame('Arthur', game)
+    server.giveGame('Arthur', { ...richGame(), troops: armyOf({ warrior: 50 }) })
+    await server.call('GET', '/api/game', { token })
+    const [band] = server.savedGame('Arthur').bands
     const attack = { type: 'march', target: { type: 'band', band: band.id }, troops: { warrior: 20 } }
     const response = await server.call('POST', '/api/game/actions', { token, body: attack })
     expect(response.data.ok).toBe(true)
@@ -280,7 +277,7 @@ describe('la partie', () => {
     const vigor = await act({ type: 'attribute', hero: 'ysolde', attribute: 'vigor' })
     expect(vigor.data.game.heroes[0].attributes).toMatchObject({ vigor: 1, strength: 0 })
     expect((await act({ type: 'attribute', hero: 'ysolde', attribute: 'luck' })).status).toBe(400)
-    const march = { type: 'march', target: { type: 'camp', camp: DEN }, troops: { warrior: 10 }, hero: 'ysolde' }
+    const march = { type: 'march', target: { type: 'point', ...spotNear(game.city, 300, 500) }, troops: { warrior: 10 }, hero: 'ysolde' }
     const sent = await act(march)
     expect(sent.data.ok).toBe(true)
     expect(sent.data.game.armies[0].hero).toBe('ysolde')
@@ -316,7 +313,7 @@ describe('la partie', () => {
     }
     // Des archers avec les guerriers : au corps à corps, seul le premier rang se bat, mais tous les archers tirent.
     server.giveGame('Arthur', { ...game, bands: [raid], nextBandAt: null, troops: armyOf({ warrior: 500, archer: 500 }) })
-    const march = { type: 'march', target: { type: 'camp', camp: DEN }, troops: { warrior: 10 } }
+    const march = { type: 'march', target: { type: 'point', ...spotNear(game.city, 300, 500) }, troops: { warrior: 10 } }
 
     server.wait(5000)
     const besieged = await server.call('POST', '/api/game/actions', { token, body: march })
@@ -505,7 +502,7 @@ describe('le reste', () => {
     mkdirSync(join(dir, 'assets'))
     writeFileSync(join(dir, 'index.html'), '<!doctype html><title>Royaume</title>')
     writeFileSync(join(dir, 'assets', 'jeu-1234.js'), 'console.log("royaume")')
-    const server = testServer(dir)
+    const server = testServer({ staticDir: dir })
 
     const page = await server.call('GET', '/')
     expect(page.status).toBe(200)

@@ -46,7 +46,7 @@ import { foeName } from './battleLog'
 import { formatAmount, formatArmy, formatDuration, formatMonsters } from './format'
 import { fightingMana, restingMana, tired } from './mana'
 import { heroWords, moraleWord } from './stats'
-import { STATUS_ICONS, armyStatusText, bandName, chasers, reinforcements, outrunText } from './world'
+import { STATUS_ICONS, armyStatusText, bandName, chasers, comradesOf, playersText, reinforcements, outrunText } from './world'
 
 // La fiche d'une armée dehors : où elle en est, et ce qu'elle porte. Pour lui donner un ordre, on
 // touche la carte : elle part aussitôt.
@@ -154,6 +154,7 @@ const fight = computed(() => {
     riposte: attackers.some((attacker) => attacker.key !== ally.target),
     // Son premier rang : ceux de ses soldats au corps à corps qui se battent, sur chaque pan au contact.
     front: frontLine(props.state, battle, ally),
+    comrades: playersText(comradesOf(props.state, ally.target)),
     encircled: encircled(battle, ally.ref),
     // D'autres adversaires dans la mêlée : on peut s'y tourner.
     others: battle.foes.length > 1,
@@ -294,6 +295,9 @@ const load = computed(() =>
         {{ fight.target.monsters || 'plus personne' }} (moral : {{ fight.target.morale }})
       </p>
       <p v-else class="muted">Elle attend une place : huit troupes entourent déjà chaque adversaire.</p>
+      <p v-if="fight.comrades" class="hint" role="status">
+        ⚔️ {{ fight.comrades }} : vous combattez cet adversaire ensemble. Ses coups se partagent entre vous, et son butin aussi.
+      </p>
       <p v-if="fight.attackers.length">
         La frappent :
         <template v-for="(attacker, i) in fight.attackers" :key="attacker.key"

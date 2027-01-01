@@ -225,7 +225,27 @@ export {
   plunderOf,
   relativeSlot,
   siegeOf,
+  targetRef,
+  pressureOn,
 } from './melee.ts'
+export {
+  bandSpot,
+  campSpot,
+  canReturn,
+  chiefSpot,
+  commonBand,
+  commonCamp,
+  encampmentCycle,
+  holdsBand,
+  isCommonMonster,
+  lairOf,
+  monsterId,
+  monsterOf,
+  monsterRef,
+  withCommonMonsters,
+  withMonsterChanges,
+  withMonsterNews,
+} from './commonMonsters.ts'
 export { aimedNodes, commonNode, commonNodeId, commonNodeOf, gatheredNodes, withCommonNodes, withNodeNews } from './commons.ts'
 export {
   bandsNearPath,
@@ -323,3 +343,5 @@ export {
   teleportCity,
   unequipItem,
 } from './orders.ts'
+
+export { campNumber, fieldArmies } from './spawns.ts'

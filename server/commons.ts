@@ -40,6 +40,13 @@ const CRUMBS = 1e-6
 
 export type Commons = ReturnType<typeof commons>
 
+/** Ce joueur, tel qu'on le montre aux autres (sur le gisement qu'il récolte, contre la bande qu'il combat). */
+export function playerOf(store: Store, accountId: number): WarPlayer | null {
+  const account = store.accountById(accountId)
+  const member = account && store.guilds.memberOf(accountId)
+  return account && { account: account.id, name: account.name, tag: (member && store.guilds.findGuild(member.guildId)?.tag) ?? null }
+}
+
 export function commons(store: Store) {
   /** Ce qu'il y a à cette place en ce moment. Son heure venue, un gisement épuisé est remplacé par un neuf, un entamé se remplit. */
   function spotNow(spot: number, now: number): SpotRow | null {
@@ -57,17 +64,10 @@ export function commons(store: Store) {
     return row && row.times === times && row.remaining > CRUMBS ? row : null
   }
 
-  /** Ce joueur, tel qu'on le montre aux autres sur le gisement qu'il récolte. */
-  function player(accountId: number): WarPlayer | null {
-    const account = store.accountById(accountId)
-    const member = account && store.guilds.memberOf(accountId)
-    return account && { account: account.id, name: account.name, tag: (member && store.guilds.findGuild(member.guildId)?.tag) ?? null }
-  }
-
   /** Ce gisement, tel que le voit ce joueur (le sien n'est pris par personne d'autre). */
   function seenBy(accountId: number, row: SpotRow): ResourceNode {
     const node = commonNode(commonNodeId(row.spot, row.times))!
-    const takenBy = row.holder === null || row.holder === accountId ? null : player(row.holder)
+    const takenBy = row.holder === null || row.holder === accountId ? null : playerOf(store, row.holder)
     return { ...node, remaining: row.remaining, takenBy }
   }
 

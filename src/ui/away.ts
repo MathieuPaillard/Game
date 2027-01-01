@@ -209,7 +209,8 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
     events.push(`Objectif atteint : ${quest.name}. Touche l’objectif, en haut de l’écran, pour recevoir ta récompense.`)
   }
   const fresh = after.bands.filter((band) => !before.bands.some((b) => b.id === band.id))
-  const newBands = fresh.filter((band) => !band.raid).length
+  // (En ligne, les monstres sont à tous, comme les gisements, et reviennent d'eux-mêmes : rien à annoncer.)
+  const newBands = after.commonMonsters ? 0 : fresh.filter((band) => !band.raid).length
   if (newBands === 1) events.push('Une nouvelle bande de monstres rôde aux alentours.')
   if (newBands > 1) events.push(`${newBands} nouvelles bandes de monstres rôdent aux alentours.`)
   // L'armée d'un autre joueur en marche sur la cité.
@@ -219,12 +220,11 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   // Un raid encore en route : le joueur a peut-être le temps de l'arrêter.
   if (siegeOf(after)) events.push('En ce moment, un raid assiège ta cité !')
   else if (after.bands.some((band) => band.raid)) events.push('Un raid de monstres marche sur ta cité !')
-  // (En ligne, ils sont à tous, et reviennent à leur place : rien à annoncer.)
   const newNodes = after.commonNodes ? 0 : after.nodes.filter((node) => !before.nodes.some((n) => n.id === node.id)).length
   if (newNodes === 1) events.push('Un nouveau gisement de ressources est apparu.')
   if (newNodes > 1) events.push(`${newNodes} nouveaux gisements de ressources sont apparus.`)
   // Les camps qui se sont installés : on les nomme (il en vient peu).
-  const newCamps = after.camps.filter((camp) => !before.camps.some((c) => c.id === camp.id))
+  const newCamps = after.commonMonsters ? [] : after.camps.filter((camp) => !before.camps.some((c) => c.id === camp.id))
   if (newCamps.length > 0) {
     const names = newCamps.map((camp) => getCampKind(camp.kind).name).join(', ')
     events.push(

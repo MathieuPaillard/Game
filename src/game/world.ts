@@ -16,6 +16,7 @@ import {
   CITY_SPOT_CLEAR,
   DRAGON_REST_SECONDS,
   GATE_REACH,
+  GATE_SHELTER,
   HELP_ALONE_CASTLE_LEVEL,
   HELP_CASTLE_LEVEL,
   HELP_RADIUS,
@@ -208,6 +209,10 @@ export function newGame(race: RaceId, now: number, seed = now, city: Point = sol
     commonNodes: false,
     nodeNews: [],
     harvested: {},
+    commonMonstersAt: null,
+    commonMonsters: false,
+    monsterNews: [],
+    felled: [],
     camps: [],
     nextCampAt: null,
     seed: seed | 0,
@@ -325,6 +330,8 @@ function spotsIn(state: GameState, area: ActivityArea, near: (center: Point, rad
  * la cité dès le début, et quand une armée en approche (bien avant d'y entrer).
  */
 function wakeEncampments(state: GameState, at: number): GameState {
+  // En ligne, ils sont à tous : le serveur les peuple.
+  if (state.commonMonsters) return state
   const areas = activityAreas(state)
   let next = state
   for (const def of ENCAMPMENTS) {
@@ -679,7 +686,7 @@ function revealAroundArmies(state: GameState): GameState {
  * tant que personne ne donne d'ordre.
  */
 function threatens(state: GameState, band: Band, army: FieldArmy, towers: Map<EncampmentId | null, Band>): boolean {
-  if (army.fought.includes(band.id)) return false
+  if (army.fought.includes(band.id) || band.taken || atGates(state, army)) return false
   const hunts = canChase(band) && !army.escaped.includes(band.id)
   const tower = band.encampment === null ? undefined : towers.get(band.encampment)
   if (hunts && tower && towerSees(state, tower, army.position)) return true
@@ -827,11 +834,17 @@ function checkAggro(state: GameState, at: number): GameState {
       const position = bandPosition(band, at)
       if (distance(army.position, position) > aggroRadius(band.level) || !inSight(next, position, army.position)) continue
       const targeted = army.status !== 'fighting' && army.order?.type === 'band' && army.order.band === band.id
-      if (regrouping(band, at) && !targeted) continue
+      // (Elle se regroupe, ou a affaire à un autre joueur ; ou l'armée est à l'abri, aux portes de la cité.)
+      if ((regrouping(band, at) || band.taken || (!band.raid && atGates(next, army))) && !targeted) continue
       next = targeted ? engage(next, armyRef(id), bandRef(band.id), at) : engage(next, bandRef(band.id), armyRef(id), at, true)
     }
   }
   return next
+}
+
+/** En ligne, les bandes rôdent plus près des cités : chacune protège ses armées à ses portes (GATE_SHELTER). */
+function atGates(state: GameState, army: FieldArmy): boolean {
+  return state.commonMonsters && distance(army.position, state.city) < GATE_SHELTER
 }
 
 // --- Les poursuites ---
@@ -882,7 +895,7 @@ function spotArmies(state: GameState, at: number): GameState {
     if (regrouping(band, at) || (band.chase && distance(band.home, position) > CHASE_LEASH)) continue
     let prey: FieldArmy | undefined
     for (const army of fieldArmies(next)) {
-      if (army.fought.includes(band.id) || army.escaped.includes(band.id)) continue
+      if (army.fought.includes(band.id) || army.escaped.includes(band.id) || atGates(next, army)) continue
       const alerted = band.encampment !== null && (watched.get(band.encampment)?.includes(army.id) ?? false)
       const gap = distance(position, army.position)
       const seen = gap <= sightRadius(band.level) && inSight(next, position, army.position)
@@ -999,7 +1012,8 @@ function stepChase(state: GameState, band: Band, chase: Chase, at: number): Game
   if (chase.army !== null) {
     const army = getArmy(state, chase.army)
     // Partie sur une autre cité, l'armée est hors d'atteinte : la bande renonce.
-    if (!army || army.war || army.post || army.fought.includes(band.id)) return giveUp(state, band, chase, undefined)
+    if (!army || army.war || army.post || army.fought.includes(band.id) || atGates(state, army))
+      return giveUp(state, band, chase, undefined)
     // Elle l'a rattrapée : elle attaque (ou attend que l'armée ait fini le combat qu'elle livre).
     if (distance(chase.position, army.position) <= aggroRadius(band.level) && inSight(state, chase.position, army.position)) {
       return state
@@ -1048,6 +1062,8 @@ function despawnBands(state: GameState, areas: ActivityArea[]): GameState {
  * de la place, ou qu'une armée est dehors (elle peut s'éloigner), une autre viendra plus tard.
  */
 export function spawnBand(state: GameState, at: number): GameState {
+  // En ligne, les bandes et les camps sont ceux du serveur : aucun n'apparaît dans la partie elle-même.
+  if (state.commonMonsters) return { ...state, nextBandAt: null }
   const areas = activityAreas(state)
   let next = despawnBands(wakeEncampments(state, at), areas)
   const current = next
@@ -1236,6 +1252,7 @@ function nearCampOf(state: GameState, point: Point): boolean {
  * la place, ou qu'une armée est dehors, un autre viendra plus tard.
  */
 export function spawnCamp(state: GameState, at: number): GameState {
+  if (state.commonMonsters) return { ...state, nextCampAt: null }
   const areas = activityAreas(state)
   let next = state
   const current = next

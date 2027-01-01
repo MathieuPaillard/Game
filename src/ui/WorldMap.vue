@@ -79,7 +79,7 @@ import {
   type Point,
 } from './maps'
 import { battleMarks, battlePlaces, clashesOf, fightFx, shotsOf } from './melee'
-import { STATUS_ICONS, comingToHelp, monstersGroup, type Selection } from './world'
+import { STATUS_ICONS, comingToHelp, monstersGroup, takenText, type Selection } from './world'
 
 // Les alentours de la cité : les camps, les gisements, les bandes qui patrouillent (avec la zone où
 // elles voient venir une armée, et leur poursuite), les raids qui marchent sur la cité, tes armées et
@@ -637,6 +637,7 @@ const camps = computed<CampMark[]>(() =>
         level: kind.level,
         kind: kind.id,
         selected: isSelectedTarget(target) || isOrdered(target),
+        taken: camp.taken ? playerName(camp.taken.by) : null,
         // Le cône du dragon vient de toucher ses défenseurs : la manche où il les a touchés, sinon null.
         flames: campFlames(camp.id),
       }
@@ -830,15 +831,19 @@ const bands = computed<BandMark[]>(() => {
     const hunting = !battle && band.chase !== null && band.chase.army !== null
     const returning = !battle && band.chase !== null && band.chase.army === null
     const helping = comingToHelp(props.state, band)
+    // En ligne, elle a affaire à un autre joueur.
+    const taken = battle ? undefined : band.taken
     const doing = battle
       ? 'au combat'
-      : helping
-        ? 'accourt aider les siens'
-        : hunting
-          ? 'poursuit ton armée'
-          : returning
-            ? 'regagne sa ronde'
-            : 'en patrouille'
+      : taken
+        ? takenText(taken)
+        : helping
+          ? 'accourt aider les siens'
+          : hunting
+            ? 'poursuit ton armée'
+            : returning
+              ? 'regagne sa ronde'
+              : 'en patrouille'
     const chief = band.kind === 'watchtower' ? 'tour de guet du grand campement' : 'chef du grand campement'
     // Un envahisseur porte l'insigne de son invasion ; un raid du grand assaut est nommé.
     const invasion = band.invasion ? getInvasionTheme(band.invasion.theme) : null
@@ -862,13 +867,15 @@ const bands = computed<BandMark[]>(() => {
         name: band.raid ? raidName : name,
         sublabel: band.raid
           ? raidState
-          : helping
-            ? 'Vient en renfort !'
-            : hunting
-              ? 'Te poursuit !'
-              : returning
-                ? 'Regagne sa ronde'
-                : null,
+          : taken
+            ? `${taken.fighting ? '⚔️' : '⚑'} ${playerName(taken.by)}`
+            : helping
+              ? 'Vient en renfort !'
+              : hunting
+                ? 'Te poursuit !'
+                : returning
+                  ? 'Regagne sa ronde'
+                  : null,
         label: band.raid
           ? `${raidName}, niveau ${level}, ${besieging ? 'assiège la cité' : left === null ? 'au combat' : `arrive à la cité dans ${formatDuration(left)}`}`
           : band.still
@@ -881,11 +888,12 @@ const bands = computed<BandMark[]>(() => {
         fight: fighting ? fightFx(fighting.battle, fighting.foe) : null,
         hunting,
         helping,
+        taken: taken?.fighting ?? false,
         // Au grand campement, les cercles se chevauchent tous : on n'en trace le bord que pour la bande
         // choisie, ou celles qui guettent le chemin.
         faint: band.encampment !== null,
         // Elle avance : sur sa ronde, vers la cité, ou à la poursuite d'une armée (en courant).
-        walking: (band.since !== null && band.since <= props.now) || hunting || returning,
+        walking: (band.since !== null && band.since <= props.now) || hunting || returning || (taken !== undefined && !taken.fighting),
         hurry: band.raid || hunting,
         foeOnLeft: foeAt ? foeAt.x < position.x : null,
         mood: moods.value.get(band.id) ?? null,

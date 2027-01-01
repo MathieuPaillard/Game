@@ -115,6 +115,8 @@ export function newBand(id: number, kind: BandKindId, level: number, home: Point
 export function removeBand(state: GameState, id: number, at: number): GameState {
   const band = getBand(state, id)
   const rest = { ...state, bands: state.bands.filter((other) => other.id !== id) }
+  // Commune à tous : le serveur la retire de la carte des autres, et la remplacera.
+  if (band && !band.raid && state.commonMonsters) return { ...rest, felled: [...state.felled, id] }
   if (!band || !isPatrol(band)) return rest
   const full = activityAreas(state).every((area) => patrolsIn(state, area) >= area.bands)
   return { ...rest, nextBandAt: full || state.nextBandAt === null ? at + BAND_SPAWN_SECONDS * SECOND : state.nextBandAt }
@@ -138,7 +140,8 @@ export function placeEncampmentBand(state: GameState, id: EncampmentId, def: Enc
  */
 export function returnKey(state: GameState, id: EncampmentId, at: number): GameState {
   const camp = state.encampments[id]
-  if (!camp || camp.gateOpen) return state
+  // (En ligne, le serveur s'en charge : un autre joueur porte peut-être la clef.)
+  if (!camp || camp.gateOpen || state.commonMonsters) return state
   if (state.armies.some((army) => army.keys.includes(id))) return state
   if (state.bands.some((band) => band.encampment === id && band.kind === 'keeper')) return state
   const keeper = getEncampment(id).bands.find((def) => def.kind === 'keeper')
@@ -159,6 +162,11 @@ export function nodesIn(state: GameState, area: ActivityArea): number {
 
 // --- Les camps d'une zone, et ceux qui s'en vont ---
 
+/** Le numéro d'un camp, dans son nom (`camp-57`). */
+export function campNumber(id: CampId): number {
+  return Number(id.slice('camp-'.length))
+}
+
 /** Les camps de cette zone d'activité. */
 export function campsIn(state: GameState, area: ActivityArea): number {
   return state.camps.filter((camp) => distance(camp.position, area.center) <= area.radius).length
@@ -169,6 +177,9 @@ export function campsIn(state: GameState, area: ActivityArea): number {
  * CAMP_SPAWN_SECONDS plus tard.
  */
 export function removeCamp(state: GameState, id: CampId, at: number): GameState {
+  if (state.commonMonsters) {
+    return { ...state, camps: state.camps.filter((camp) => camp.id !== id), felled: [...state.felled, campNumber(id)] }
+  }
   const full = activityAreas(state).every((area) => campsIn(state, area) >= area.camps)
   return {
     ...state,

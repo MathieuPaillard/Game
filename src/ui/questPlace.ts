@@ -88,7 +88,7 @@ function easiest<T extends { level: number; position: Point }>(state: GameState,
 function bandPlace(state: GameState, now: number): QuestPlace {
   const fog = exploredAt(state, now)
   const bands = state.bands
-    .filter((band) => !band.raid && band.encampment === null)
+    .filter((band) => !band.raid && !band.taken && band.encampment === null)
     .map((band) => ({ id: band.id, level: foeLevel(band.kind, band.level), position: bandPosition(band, now) }))
     .filter((band) => isExplored(fog, band.position))
   const band = easiest(state, bands)

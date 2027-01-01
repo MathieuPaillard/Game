@@ -15,6 +15,7 @@ import { createChanges } from './changes.ts'
 import { GARRISON_TABLES, garrisonStore } from './garrisonStore.ts'
 import { GUILD_TABLES, TERRITORY_TABLES, guildStore } from './guildStore.ts'
 import { HOLY_TABLES, holyStore } from './holyStore.ts'
+import { MONSTER_TABLES, monsterStore } from './monsterStore.ts'
 import { SPY_TABLES, spyStore } from './spyStore.ts'
 import { WAR_TABLES, warStore } from './warStore.ts'
 
@@ -72,6 +73,7 @@ const MIGRATIONS = [
   ARMY_TABLES,
   // Les gisements communs : ce qu'il en reste, et qui les récolte. Chaque partie y passe à l'heure de cette mise à jour.
   COMMON_TABLES,
+  MONSTER_TABLES,
 ]
 
 export interface Account {
@@ -287,6 +289,9 @@ export function openStore(file: string) {
     /** Les gisements communs à tous les joueurs. */
     commons: commonStore(db),
 
+    /** Les monstres communs à tous les joueurs. */
+    monsters: monsterStore(db),
+
     /** Les numéros des parties et des guildes qui changent. */
     changes,
 
@@ -299,7 +304,7 @@ export function openStore(file: string) {
 const versionOf = (db: DatabaseSync) => Number(db.prepare('PRAGMA user_version').get()?.user_version ?? 0)
 
 /**
- * Juste avant une mise à jour, une copie de la base est gardée à côté d'elle (« royaume.db.avant-v12 ») : de quoi revenir
+ * Juste avant une mise à jour, une copie de la base est gardée à côté d'elle (« royaume.db.avant-v13 ») : de quoi revenir
  * en arrière. Une base neuve, ou déjà à jour, n'en a pas besoin.
  */
 function keepBefore(db: DatabaseSync, file: string) {

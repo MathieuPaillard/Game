@@ -3153,6 +3153,31 @@ export const COMMON_NODE_REFILL_SECONDS = 60 * 60
 export const COMMON_NODES_CITY_RADIUS = 1000
 export const COMMON_NODES_ARMY_RADIUS = 600
 
+// --- Les monstres communs à tous les joueurs (en ligne) ---
+
+/**
+ * La carte est découpée en carrés de BAND_BLOCK de côté : chacun a au plus une bande à la fois, qui s'installe chaque fois
+ * sur un de ses repaires. De même pour les camps (CAMP_BLOCK), toujours à la même place. BAND_BLOCK_SHARE et
+ * CAMP_BLOCK_SHARE : la part des carrés qui en ont. (BAND_BLOCK est un multiple de BAND_CELL, CAMP_BLOCK de CAMP_CELL.)
+ */
+export const BAND_BLOCK = 400
+export const BAND_BLOCK_SHARE = 0.85
+export const CAMP_BLOCK = 600
+export const CAMP_BLOCK_SHARE = 0.7
+/** Vaincus, ils sont remplacés au bout de ce temps (une bande qui revient n'attaque personne pendant COMMON_BAND_CALM_SECONDS)… */
+export const COMMON_BAND_RETURN_SECONDS = 5 * 60
+export const COMMON_CAMP_RETURN_SECONDS = 20 * 60
+export const COMMON_BAND_CALM_SECONDS = 30
+/** … et une bande qui a perdu des monstres, puis qu'on laisse tranquille, est de nouveau au complet après celui-ci. */
+export const COMMON_BAND_HEAL_SECONDS = 60 * 60
+/** Près d'une cité (à moins de cette distance), pas de bande plus forte que son endroit. */
+export const COMMON_BAND_CITY_CLEAR = 220
+/** Une cité protège ses armées à ses portes : à moins de cette distance, les bandes communes ne les attaquent pas. */
+export const GATE_SHELTER = 130
+/** Ce que voit un joueur des monstres communs : à cette distance de sa cité, et de ses armées. */
+export const COMMON_MONSTERS_CITY_RADIUS = 1000
+export const COMMON_MONSTERS_ARMY_RADIUS = 600
+
 /** Nombre de rapports de bataille conservés. */
 export const MAX_REPORTS = 8
 

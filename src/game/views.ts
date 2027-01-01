@@ -7,7 +7,7 @@ import type { GuildRankId, GuildTechId, Point, Resources } from './config.ts'
 import type { GuildResearch } from './guilds.ts'
 import type { PlaceId } from './holy.ts'
 import type { ArmySighting } from './sightings.ts'
-import type { HelpWork, ResourceNode, WarPlayer } from './state.ts'
+import type { MonsterChanges, HelpWork, ResourceNode, WarPlayer } from './state.ts'
 import type { GuildStructure } from './territory.ts'
 
 /** Un compte ouvert (en le créant, ou en se connectant) : le jeton à renvoyer avec chaque demande, et son joueur. */
@@ -107,6 +107,8 @@ export interface WorldView {
   marches: PostMarch[]
   /** Les gisements communs que le joueur voit, avec ce qu'il en reste et qui les récolte. */
   nodes: ResourceNode[]
+  /** Les monstres communs qu'il voit (null tant que sa partie n'y est pas passée). */
+  monsters: MonsterChanges | null
   now: number
 }
 
@@ -141,6 +143,11 @@ export interface LiveMessage {
   armies?: ForeignArmy[]
   /** Les gisements communs qu'il voit, de même. */
   nodes?: ResourceNode[]
+  /**
+   * Les monstres communs qu'il voit : tous la première fois et après chacun de ses ordres (`all`), sinon seulement ce qui a
+   * changé ; et les coups que d'autres joueurs portent à ses adversaires.
+   */
+  monsters?: MonsterChanges & { all: boolean }
 }
 
 // --- Les guildes (GET /api/guild, GET /api/guilds…) ---

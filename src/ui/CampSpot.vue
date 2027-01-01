@@ -12,6 +12,8 @@ export interface CampMark {
   level: number
   kind: CampKindId
   selected: boolean
+  /** En ligne, le joueur qui s'y bat en ce moment (null : personne). */
+  taken: string | null
   /** Le cône du dragon vient de toucher ses défenseurs : la manche où il les a touchés, sinon null. */
   flames: number | null
 }
@@ -45,7 +47,7 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
     <!-- D'assez loin, plus de noms : on ne les lirait plus -->
     <template v-if="lod !== 'mid'">
       <text class="map-label" y="74">{{ camp.name }}</text>
-      <text class="map-sublabel" y="98">Niveau {{ camp.level }}</text>
+      <text class="map-sublabel" y="98">{{ camp.taken ? `⚔️ ${camp.taken}` : `Niveau ${camp.level}` }}</text>
     </template>
   </MapButton>
 </template>

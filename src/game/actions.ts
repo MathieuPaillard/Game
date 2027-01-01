@@ -412,8 +412,8 @@ function isOneOf<T extends string>(value: unknown, allowed: readonly T[]): value
   return typeof value === 'string' && (allowed as readonly string[]).includes(value)
 }
 
-/** Le numéro d'un gisement : ceux qui sont communs à tous les joueurs en ont de très grands (commonNodeId). */
-function isNodeId(value: unknown): value is number {
+/** Le numéro d'un gisement ou d'une bande : ceux qui sont communs à tous les joueurs en ont de très grands. */
+function isMapId(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0
 }
 
@@ -438,9 +438,9 @@ function parseTarget(value: unknown): Target | null {
     case 'camp':
       return typeof value.camp === 'string' && CAMP_ID.test(value.camp) ? { type: 'camp', camp: value.camp } : null
     case 'band':
-      return isCount(value.band) ? { type: 'band', band: value.band } : null
+      return isMapId(value.band) ? { type: 'band', band: value.band } : null
     case 'node':
-      return isNodeId(value.node) ? { type: 'node', node: value.node } : null
+      return isMapId(value.node) ? { type: 'node', node: value.node } : null
     case 'place':
       return isPlaceId(value.place) ? { type: 'place', place: value.place } : null
     case 'city':

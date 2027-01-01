@@ -51,6 +51,7 @@ import {
   raidArrival,
   siegeOf,
   targetPosition,
+  targetRef,
   type Check,
   type GameState,
   type Monsters,
@@ -72,7 +73,7 @@ import { holyOf, ownProgress, placeBonusText } from './holy'
 import { useNewArmy } from './newArmy'
 import { monsterMana, tired } from './mana'
 import { statLines, traitLines } from './stats'
-import { bandName } from './world'
+import { bandName, comradesOf, playersText, takenText } from './world'
 
 // La fiche d'une cible : un camp, une bande de monstres (ou un raid en marche vers la cité), un gisement, ou
 // les gardiens d'un lieu saint. On y compose une nouvelle armée, qui part aussitôt de la cité, ou on y envoie
@@ -129,6 +130,7 @@ const info = computed(() => {
       loot: foeLoot(campFoe(camp)),
       // Il se bat contre une de tes armées : une autre peut le prendre à revers.
       fighting: props.state.battles.some((battle) => battle.foes.some((foe) => foe.camp === camp.id)),
+      taken: camp.taken ? takenText({ by: camp.taken.by, fighting: true, position: camp.position }) : null,
     }
   }
   if (target.type === 'band') {
@@ -156,6 +158,8 @@ const info = computed(() => {
       // Elle se bat contre une de tes armées : une autre armée peut la prendre à revers.
       fighting: bandFighting(props.state, band.id),
       encampment: band.encampment !== null,
+      // En ligne, elle a affaire à un autre joueur.
+      taken: band.taken ? takenText(band.taken) : null,
       // Quand son grand campement se repeuplera.
       resetAt: band.encampment === null ? null : (props.state.encampments[band.encampment]?.resetAt ?? null),
       bandKind: band.kind,
@@ -226,6 +230,8 @@ const newArmy = useNewArmy(props, gathering.value)
 
 const position = computed(() => targetPosition(props.state, props.target))
 const march = computed(() => (position.value ? marchDuration(props.state, props.state.city, position.value, newArmy.hero) : 0))
+/** Les autres joueurs qui le combattent avec tes armées. */
+const comrades = computed(() => playersText(comradesOf(props.state, targetRef(props.target))))
 const foes = computed(() =>
   (Object.entries(info.value?.monsters ?? {}) as [MonsterId, number][])
     .filter(([, count]) => count > 0)
@@ -427,6 +433,10 @@ const fieldArmies = computed(() => props.state.armies.filter((army) => army.stat
           <p v-if="info.mine > 0" class="muted">Tu y as vaincu {{ plural(info.mine, 'compagnie') }} de gardiens.</p>
         </template>
         <template v-else-if="info.kind === 'camp'">
+          <p v-if="comrades" class="hint" role="status">⚔️ {{ comrades }} : vous le combattez ensemble.</p>
+          <p v-else-if="info.taken && !info.fighting" class="warning" role="status">
+            Il {{ info.taken }}. Attaque-le aussi : vous vous partagerez ses coups, et son butin d’après les vôtres.
+          </p>
           <p v-if="info.fighting" class="warning" role="status">
             Il se bat contre une de tes armées. Envoie d’autres armées le frapper de côté (+{{ sidePercent }} % d’attaque) ou de dos (+{{
               rearPercent
@@ -440,10 +450,12 @@ const fieldArmies = computed(() => props.state.armies.filter((army) => army.stat
           </p>
           <p class="muted">
             Ses défenseurs ne quittent pas leur camp et n’attaquent personne, mais chaque bataille les trouve au complet. Vaincu, il
-            disparaît, et un autre camp s’installera ailleurs.
+            disparaît, et un autre camp {{ state.commonMonsters ? 'viendra prendre sa place' : 's’installera ailleurs' }}.
           </p>
         </template>
         <template v-else-if="info.kind === 'band' && info.encampment">
+          <p v-if="comrades" class="hint" role="status">⚔️ {{ comrades }} : vous la combattez ensemble.</p>
+          <p v-else-if="info.taken" class="warning" role="status">Elle {{ info.taken }}. Tu peux l’attaquer aussi.</p>
           <p class="muted">{{ ENCAMPMENT_TEXTS[info.bandKind] ?? '' }}</p>
           <p v-if="info.hunting" class="warning" role="status">Elle poursuit une de tes armées !</p>
           <p class="warning">
@@ -460,6 +472,10 @@ const fieldArmies = computed(() => props.state.armies.filter((army) => army.stat
           <p v-if="info.invasion" class="hint" role="status">
             <span aria-hidden="true">{{ info.invasion.icon }}</span> Une bande d’invasion ({{ info.invasion.name }}) : deux fois plus de
             butin, et 2 points pour la Grande Chasse. Elle s’en ira dans {{ formatDuration(Math.max(0, info.invasionEnds - now)) }}.
+          </p>
+          <p v-if="comrades" class="hint" role="status">⚔️ {{ comrades }} : vous la combattez ensemble.</p>
+          <p v-else-if="info.taken" class="warning" role="status">
+            Elle {{ info.taken }}. Attaque-la aussi : vous vous partagerez ses coups, et son butin d’après les vôtres.
           </p>
           <p v-if="info.fighting" class="warning" role="status">
             Elle se bat contre une de tes armées. Envoie une autre armée la frapper de côté (+{{ sidePercent }} % d’attaque) ou de dos (+{{

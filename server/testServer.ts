@@ -3,14 +3,25 @@
 
 import type { Context } from 'hono'
 import { expect } from 'vitest'
-import { RESOURCE_IDS, type Army, type BuildingId, type Point } from '../src/game/config.ts'
+import { MAP_SIZE, RESOURCE_IDS, type Army, type BuildingId, type Point } from '../src/game/config.ts'
 import { FOG_CELLS, emptyFog, revealCells } from '../src/game/fog.ts'
-import { GEOGRAPHY } from '../src/game/geography.ts'
-import { armyOf, distance, emptyResources, newGame, withCommonNodes, type GameState } from '../src/game/rules.ts'
+import { bandBlocksNear, campBlocksNear, ENCAMPMENTS, GEOGRAPHY, MAP_CENTER } from '../src/game/geography.ts'
+import {
+  armyOf,
+  bandSpot,
+  campSpot,
+  chiefSpot,
+  distance,
+  emptyResources,
+  newGame,
+  withCommonMonsters,
+  withCommonNodes,
+  type GameState,
+} from '../src/game/rules.ts'
 import { buildable } from '../src/game/territory.ts'
 import { createApp } from './app.ts'
 import { nameKey } from './auth.ts'
-import { openStore } from './db.ts'
+import { openStore, type Store } from './db.ts'
 
 export const T0 = Date.UTC(2026, 0, 1)
 export const HOUR = 60 * 60 * 1000
@@ -25,9 +36,25 @@ export const [NEXT_DOOR, FAR] = GEOGRAPHY.starts
 export const ABC = { name: 'Les Compagnons', tag: 'ABC', emblem: '🦁', description: 'Pour la gloire.', open: true }
 export const LYS = { name: 'Les Lys', tag: 'LYS', emblem: '🌹', description: 'Fidèles.', open: true }
 
-/** Un serveur complet, avec une base de données en mémoire et une horloge qu'on avance à la main. */
-export function testServer(staticDir?: string) {
+/** Tous les monstres communs, vaincus pour de bon : les armées des tests vont sans mauvaise rencontre. */
+function withoutMonsters(store: Store) {
+  const spots = [
+    ...bandBlocksNear(MAP_CENTER, MAP_SIZE).map(bandSpot),
+    ...campBlocksNear(MAP_CENTER, MAP_SIZE).map(campSpot),
+    ...ENCAMPMENTS.flatMap((def, index) => def.bands.map((_, i) => chiefSpot(index, i))),
+  ]
+  store.transaction(() => {
+    for (const spot of spots) store.monsters.save({ spot, times: 5e8, dead: true, band: null, renewsAt: null })
+  })
+}
+
+/**
+ * Un serveur complet, avec une base de données en mémoire et une horloge qu'on avance à la main. Sa carte n'a pas de
+ * monstres, sauf si le test les demande (`monsters`).
+ */
+export function testServer({ staticDir, monsters = false }: { staticDir?: string; monsters?: boolean } = {}) {
   const store = openStore(':memory:')
+  if (!monsters) withoutMonsters(store)
   let time = T0
   // Chaque requête vient d'une autre adresse, sauf si le test en choisit une (`from`) : les limites ne le gênent pas.
   let visitors = 0
@@ -123,17 +150,20 @@ export const ALL_EXPLORED = revealCells(
   Array.from({ length: FOG_CELLS }, (_, cell) => cell),
 )
 
-/** Une partie en ligne aux ressources illimitées (ses gisements sont ceux du serveur), qui a exploré toute la carte (les tests de la brume en posent une autre). */
+/** Ni bande, ni camp : le serveur donnera ceux de tous les joueurs. */
+const NO_MONSTERS = { bands: [], camps: [], gone: [], encampments: {}, blows: [] }
+
+/** Une partie en ligne aux ressources illimitées (ses gisements et ses monstres sont ceux du serveur), qui a exploré toute la carte (les tests de la brume en posent une autre). */
 export function richGame(levels: Partial<Record<BuildingId, number>> = {}): GameState {
-  const game = withCommonNodes(newGame('humans', T0), [])
+  const game = withCommonMonsters(withCommonNodes(newGame('humans', T0), []), NO_MONSTERS)
   const resources = emptyResources()
   for (const id of RESOURCE_IDS) resources[id] = 1e9
   return { ...game, resources, levels: { ...game.levels, ...levels }, explored: ALL_EXPLORED }
 }
 
-/** Une telle partie, sa cité à cette place, avec ces troupes, et sans bandes autour (pour ne pas dépendre du hasard). */
+/** Une telle partie, sa cité à cette place, avec ces troupes. */
 export function cityAt(place: Point, troops: Partial<Army> = {}, levels: Partial<Record<BuildingId, number>> = {}): GameState {
-  return { ...richGame(levels), city: { ...place }, troops: armyOf(troops), bands: [], nextBandAt: null }
+  return { ...richGame(levels), city: { ...place }, troops: armyOf(troops) }
 }
 
 /** Le premier endroit où l'on peut bâtir autour de `center`, entre ces distances (en cercles de plus en plus grands). */
