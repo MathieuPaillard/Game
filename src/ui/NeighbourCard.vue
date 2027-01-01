@@ -6,13 +6,13 @@
 import { computed } from 'vue'
 import type { ArmyRequest, SpyRequest, WarRequest } from '../game/actions'
 import { WAR_CASTLE_LEVEL, WAR_PLUNDER_SHARE, WAR_RESPITE_SECONDS, type Army, type HeroId } from '../game/config'
-import { checkWarMarch, checkWarOrder, marchDuration, type Check, type GameState, type WarMarch } from '../game/rules'
+import { checkWarMarch, checkWarOrder, cityPower, marchDuration, type Check, type GameState, type WarMarch } from '../game/rules'
 import type { Neighbour } from './api'
 import ArmySender from './ArmySender.vue'
 import MarchingArmies from './MarchingArmies.vue'
 import SpySection from './SpySection.vue'
 import { aimsAtCity } from './duels'
-import { formatDuration } from './format'
+import { formatAmount, formatDuration } from './format'
 import { foreignRaidText } from './world'
 import { inWordsOf } from '../game/peoples'
 import { useSpeech } from './speech'
@@ -81,6 +81,13 @@ const respite = formatDuration(WAR_RESPITE_SECONDS * 1000)
       </div>
     </header>
 
+    <p v-if="city.power" class="power">
+      <span aria-hidden="true">⚡</span>
+      <span>
+        Puissance <strong>{{ formatAmount(city.power) }}</strong>
+        <span class="muted"> · la tienne : {{ formatAmount(cityPower(state)) }} (bâtiments et recherches)</span>
+      </span>
+    </p>
     <p v-if="city.guild" class="guild" :class="{ allied }">
       <span aria-hidden="true">{{ city.guild.emblem }}</span>
       <span>
@@ -131,7 +138,8 @@ const respite = formatDuration(WAR_RESPITE_SECONDS * 1000)
   flex: 1 0 auto;
 }
 
-.guild {
+.guild,
+.power {
   display: flex;
   align-items: baseline;
   gap: 0.5rem;

@@ -5,7 +5,7 @@
 
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
-import { armyTraces, type GameState } from '../src/game/rules.ts'
+import { armyTraces, cityPower, type GameState } from '../src/game/rules.ts'
 import type { Point, RaceId } from '../src/game/config.ts'
 import { restoreState } from '../src/game/save.ts'
 import type { Neighbour } from '../src/game/views.ts'
@@ -79,6 +79,9 @@ const MIGRATIONS = [
   // Le peuple de chaque cité, tiré de sa partie : la grande carte montre son Château à tous.
   `ALTER TABLE games ADD COLUMN race TEXT NOT NULL DEFAULT 'humans';
    UPDATE games SET race = coalesce(json_extract(state, '$.race'), 'humans');`,
+  // La puissance de chaque cité, la part que tous voient (cityPower). Seules les règles savent la calculer : `fillPower`
+  // s'en charge pour les parties déjà enregistrées (null : pas encore fait).
+  'ALTER TABLE games ADD COLUMN power INTEGER;',
 ]
 
 export interface Account {
@@ -94,6 +97,7 @@ export function openStore(file: string) {
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
   keepBefore(db, file)
   migrate(db)
+  fillPower(db)
 
   const armies = armyStore(db)
   const changes = createChanges()
@@ -114,9 +118,10 @@ export function openStore(file: string) {
     deleteOldSessions: db.prepare('DELETE FROM sessions WHERE used_at < ?'),
     loadGame: db.prepare('SELECT state FROM games WHERE account_id = ?'),
     saveGame: db.prepare(
-      `INSERT INTO games (account_id, state, saved_at, city_x, city_y, castle, race) VALUES (?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO games (account_id, state, saved_at, city_x, city_y, castle, race, power) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (account_id) DO UPDATE SET state = excluded.state, saved_at = excluded.saved_at,
-         city_x = excluded.city_x, city_y = excluded.city_y, castle = excluded.castle, race = excluded.race`,
+         city_x = excluded.city_x, city_y = excluded.city_y, castle = excluded.castle, race = excluded.race,
+         power = excluded.power`,
     ),
     raided: db.prepare('SELECT account_id FROM games WHERE castle >= ? AND saved_at >= ?'),
     takenPlaces: db.prepare('SELECT city_x, city_y FROM games WHERE city_x IS NOT NULL'),
@@ -124,7 +129,7 @@ export function openStore(file: string) {
     placeHolder: db.prepare('SELECT account_id FROM games WHERE city_x = ? AND city_y = ? AND account_id < ? ORDER BY account_id LIMIT 1'),
     placeOf: db.prepare('SELECT city_x, city_y FROM games WHERE account_id = ? AND city_x IS NOT NULL'),
     neighbours: db.prepare(
-      `SELECT accounts.id, accounts.name, games.city_x, games.city_y, games.castle, games.race,
+      `SELECT accounts.id, accounts.name, games.city_x, games.city_y, games.castle, games.race, games.power,
          guilds.id AS guild_id, guilds.name AS guild_name, guilds.tag, guilds.emblem
        FROM games
        JOIN accounts ON accounts.id = games.account_id
@@ -215,7 +220,8 @@ export function openStore(file: string) {
 
     /** Enregistre une partie. `visit` : elle n'a fait qu'avancer jusqu'à maintenant (voir changes.ts). */
     saveGame(accountId: number, state: GameState, now: number, visit = false) {
-      sql.saveGame.run(accountId, JSON.stringify(state), now, state.city.x, state.city.y, state.levels.castle, state.race)
+      const { city, levels, race } = state
+      sql.saveGame.run(accountId, JSON.stringify(state), now, city.x, city.y, levels.castle, race, cityPower(state))
       armies.replace(accountId, armyTraces(state))
       if (visit) changes.visited(accountId)
       else changes.touchGame(accountId)
@@ -254,6 +260,7 @@ export function openStore(file: string) {
           y: Number(row.city_y),
           castle: Number(row.castle),
           race: String(row.race) as RaceId,
+          power: Number(row.power ?? 0),
           guild:
             row.guild_id === null
               ? null
@@ -340,4 +347,20 @@ function migrate(db: DatabaseSync) {
       throw error
     }
   }
+}
+
+/** Calcule la puissance des parties enregistrées avant qu'on la garde à part. Une partie abîmée vaut 0 : sa cité n'en montre pas. */
+function fillPower(db: DatabaseSync) {
+  const update = db.prepare('UPDATE games SET power = ? WHERE account_id = ?')
+  const powerOf = (json: string) => {
+    try {
+      const state = restoreState(JSON.parse(json))
+      return state ? cityPower(state) : 0
+    } catch {
+      return 0
+    }
+  }
+  const missing = db.prepare('SELECT account_id FROM games WHERE power IS NULL').all()
+  const load = db.prepare('SELECT state FROM games WHERE account_id = ?')
+  for (const { account_id } of missing) update.run(powerOf(String(load.get(account_id)?.state)), account_id)
 }

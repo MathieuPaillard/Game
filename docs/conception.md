@@ -140,11 +140,12 @@ Boucle de jeu : récolter des ressources → construire et améliorer → entra�
 
 ### La puissance
 
-Un score, calculé par le jeu, qui dit en un nombre où en est une cité (étape 1, le 1er janvier 2027 : le joueur voit la sienne).
+Un score, calculé par le jeu, qui dit en un nombre où en est une cité (le 1er janvier 2027 : le joueur voit la sienne, et celle des autres cités).
 
 - **[Décidé]** Les autres joueurs voient la **puissance de la cité**, sans ses troupes. Pour en savoir plus, on envoie des **éclaireurs** l'espionner (décidé par le propriétaire le 1er janvier 2027).
 - **[Décidé]** La puissance ne prédit pas l'issue d'un combat, et aucune « force conseillée » ne s'affiche (voir « Armées et héros »).
 - **[Proposition]** La part publique, ce sont les bâtiments et les recherches, rien d'autre : la Forge, les héros, le dragon et les troupes restent cachés. Elle ne trahit donc ni une armée partie, ni une armée perdue.
+- **[Décidé]** Sur la grande carte, vue de près, la puissance s'affiche **au-dessus de chaque cité**, pour savoir où en est son voisin (le 1er janvier 2027). Au-dessus de la sienne, c'est la même part publique, pour se comparer. La fiche d'une cité met les deux chiffres côte à côte. Pour un joueur absent, c'est la puissance de sa dernière visite.
 - **[Proposition]** L'étalon : un Guerrier de rang I vaut 10 points. Une troupe vaut √(attaque × vie) ÷ 2,236 (un soigneur : 10), et deux fois plus à chaque rang ; un bâtiment 150, une recherche 50 et une pièce de la Forge 100 au niveau 1, puis de plus en plus (la puissance 2,5 du niveau ; pour une recherche ou une pièce, du niveau d'Académie ou de Forge qu'elle demande) ; un héros 200, qui grandissent comme sa force, avec 2,5 % de plus par point d'attribut ou de talent ; le dragon 490, et 1,3 fois plus par niveau. Repère, d'après la simulation : environ 89 000 au Château 10, dont 20 500 publics.
 - **[Proposition]** La puissance **baisse quand des troupes meurent**. Les blessés ne comptent pas ; soignés, ils comptent de nouveau. Les troupes dehors comptent comme celles de la cité.
 - **[Proposition]** Sur la carte de la cité, une étiquette « ⚡ 12 450 » ouvre le détail. Les fiches d'un bâtiment, d'une recherche, d'une pièce de la Forge et de l'entraînement disent ce que l'action ajoute (« ⚡ +316 »).

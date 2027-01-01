@@ -29,6 +29,7 @@ import {
   sameTarget,
   scoutPosition,
   cityDefenders,
+  cityPower,
   siegeOf,
   sightRadius,
   targetPosition,
@@ -60,6 +61,7 @@ import ForeignArmySpot, { type ForeignArmyMark } from './ForeignArmySpot.vue'
 import { doing, doingIcon, doingText, foreignPosition, sizeName } from './foreignArmies'
 import NeighbourSpot, { type NeighbourMark } from './NeighbourSpot.vue'
 import NodeSpot, { type NodeMark } from './NodeSpot.vue'
+import PowerMark from './PowerMark.vue'
 import PlaceSpot, { type PlaceMark } from './PlaceSpot.vue'
 import ShotFlight from './ShotFlight.vue'
 import WorldGround from './WorldGround.vue'
@@ -745,6 +747,7 @@ const neighbourCities = computed<NeighbourMark[]>(() =>
           name: city.name,
           castle: city.castle,
           race: city.race,
+          power: city.power,
           guild: city.guild,
           allied: allied(city),
           selected: props.selection?.kind === 'neighbour' && props.selection.id === city.id,
@@ -1477,6 +1480,13 @@ defineExpose({ seesBattle })
         </g>
       </g>
 
+      <!-- La puissance de ta cité, telle que les autres joueurs la voient : par-dessus les gisements d'à côté -->
+      <g v-if="lod === 'near' && !cityFight" class="city-power" :transform="`translate(${city.x} ${city.y})`">
+        <g class="far-scale steady">
+          <PowerMark :power="cityPower(state)" :y="-116" />
+        </g>
+      </g>
+
       <!-- Tes éclaireurs : les bandes les laissent passer -->
       <g
         v-for="scout in scouts"
@@ -1714,6 +1724,7 @@ defineExpose({ seesBattle })
   pointer-events: none;
 }
 
+.city-power,
 .scout {
   pointer-events: none;
 }

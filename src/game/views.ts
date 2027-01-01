@@ -26,7 +26,7 @@ export interface GuildBadge {
   emblem: string
 }
 
-/** La cité d'un autre joueur, sur la grande carte : où elle est, son Château, son peuple, sa guilde. */
+/** La cité d'un autre joueur, sur la grande carte : où elle est, son Château, son peuple, sa puissance, sa guilde. */
 export interface Neighbour {
   /** Le compte de son joueur. */
   id: number
@@ -35,6 +35,8 @@ export interface Neighbour {
   y: number
   castle: number
   race: RaceId
+  /** La puissance de la cité, la part que tous voient (`cityPower`) : ses bâtiments et ses recherches (0 : inconnue). */
+  power: number
   guild: GuildBadge | null
 }
 
