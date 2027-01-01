@@ -97,6 +97,8 @@ const props = defineProps<{
   holy: HolyView[]
   /** Les armées d'autres joueurs en marche sur les postes de sa guilde (en ligne). */
   marches?: PostMarch[]
+  /** Où ira l'armée qu'on fait sortir de la cité, pendant qu'on choisit son héros et ses troupes. */
+  sortie?: Target | null
 }>()
 
 /** L'insigne des chefs des grands campements, et de leur tour de guet. */
@@ -159,6 +161,8 @@ const emit = defineEmits<{
   tap: [point: Point]
   /** Une armée tirée du doigt jusqu'à une cible ou un endroit. */
   command: [army: number, target: Target]
+  /** Une nouvelle armée tirée hors de la cité, jusqu'à ce qu'elle vise ; `at` : où l'on a relâché, à l'écran. */
+  sortie: [goal: Selection, at: Point]
   /** Une armée à ajouter au choix, ou à en retirer (Ctrl ou Maj et un clic). */
   add: [army: number]
 }>()
@@ -406,7 +410,9 @@ const selectedArmies = computed(() => {
   const ids = selection?.kind === 'army' ? [selection.id] : selection?.kind === 'group' ? selection.ids : []
   return ids.flatMap((id) => getArmy(props.state, id) ?? [])
 })
-const isSelectedTarget = (target: Target) => props.selection?.kind === 'target' && sameTarget(props.selection.target, target)
+const isSelectedTarget = (target: Target) =>
+  (props.selection?.kind === 'target' && sameTarget(props.selection.target, target)) ||
+  (props.sortie != null && sameTarget(props.sortie, target))
 /** La cible que vise une armée choisie : elle ressort sur la carte. */
 function isOrdered(target: Target): boolean {
   return selectedArmies.value.some((army) => army.order !== null && sameTarget(army.order, target))
@@ -414,19 +420,20 @@ function isOrdered(target: Target): boolean {
 
 // --- Tirer une armée du doigt (ou à la souris) jusqu'à sa destination ---
 
-/** L'armée qu'on est en train de tirer, et l'endroit de la carte sous le doigt. */
-const aim = ref<{ id: number; to: Point } | null>(null)
-let drag: { id: number; x: number; y: number; moved: boolean } | null = null
+/** L'armée qu'on est en train de tirer (null : une nouvelle, hors de la cité), et l'endroit de la carte sous le doigt. */
+const aim = ref<{ id: number | null; to: Point } | null>(null)
+let drag: { id: number | null; x: number; y: number; moved: boolean } | null = null
 // Juste après avoir relâché une armée, le « clic » qui suit ne compte pas comme un toucher.
 let justDragged = false
 /** Où le doigt vient de se poser sur une armée, et si Ctrl ou Maj était tenu (null : on la choisit au clavier). */
 let press: { x: number; y: number; add: boolean } | null = null
 
-function onArmyPointerDown(id: number, e: PointerEvent) {
+/** Le doigt se pose sur une armée, ou sur la cité (null) : on la tire, ou ce n'est qu'un toucher. */
+function startDrag(id: number | null, e: PointerEvent) {
   if (e.pointerType === 'mouse' && e.button !== 0) return
   // La carte ne doit pas glisser : c'est l'armée qu'on tire.
   e.stopPropagation()
-  press = { x: e.clientX, y: e.clientY, add: e.ctrlKey || e.metaKey || e.shiftKey }
+  press = id === null ? null : { x: e.clientX, y: e.clientY, add: e.ctrlKey || e.metaKey || e.shiftKey }
   drag = { id, x: e.clientX, y: e.clientY, moved: false }
   window.addEventListener('pointermove', onDragMove)
   window.addEventListener('pointerup', onDragEnd)
@@ -457,9 +464,19 @@ function onDragEnd(e: PointerEvent) {
   justDragged = true
   window.setTimeout(() => (justDragged = false), 0)
   // Relâchée sur un repère (camp, bande, gisement, cité) : c'est sa cible. Sinon, elle va à cet endroit.
-  const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-target]')
-  const target = under ? (JSON.parse(under.getAttribute('data-target') ?? 'null') as Target | null) : null
-  emit('command', current.id, target ?? { type: 'point', x: Math.round(to.x), y: Math.round(to.y) })
+  const under = document.elementFromPoint(e.clientX, e.clientY)
+  const spot = under?.closest('[data-target]')
+  const target = spot ? (JSON.parse(spot.getAttribute('data-target') ?? 'null') as Target | null) : null
+  const goal = target ?? { type: 'point' as const, x: Math.round(to.x), y: Math.round(to.y) }
+  if (current.id !== null) {
+    emit('command', current.id, goal)
+    return
+  }
+  // Une nouvelle armée : ramenée sur la cité, ou relâchée hors de la carte (sur un bouton), elle ne sort pas.
+  if (!under?.closest('svg.map') || goal.type === 'city') return
+  // La cité d'un autre joueur, un fort ou une tour : leur fiche sait y envoyer une armée.
+  const other = under.closest('[data-selection]')?.getAttribute('data-selection')
+  emit('sortie', other ? (JSON.parse(other) as Selection) : { kind: 'target', target: goal }, { x: e.clientX, y: e.clientY })
 }
 
 onBeforeUnmount(stopDrag)
@@ -530,14 +547,19 @@ onBeforeUnmount(() => forgetTap?.())
 /** Les armées qu'on tire : celle qui est sous le doigt, et tout son groupe si elle en est. */
 const aimed = computed(() => {
   const id = aim.value?.id
-  if (id === undefined) return []
+  if (id == null) return []
   const group = props.selection?.kind === 'group' && props.selection.ids.includes(id)
   return props.state.armies.filter((army) => army.id === id || (group && selectedArmies.value.includes(army)))
 })
 
 const routes = computed<{ key: number; from: Point; to: Point; target: Target | null }[]>(() => {
   const at = aim.value
+  if (at?.id === null) return [{ key: 0, from: city.value, to: at.to, target: null }]
   if (at) return aimed.value.map((army) => ({ key: army.id, from: army.position, to: at.to, target: null }))
+  if (props.sortie) {
+    const to = targetPosition(props.state, props.sortie, props.now)
+    return to ? [{ key: 0, from: city.value, to, target: props.sortie }] : []
+  }
   const selection = props.selection
   if (selection?.kind === 'target') {
     const to = targetPosition(props.state, selection.target, props.now)
@@ -1199,7 +1221,7 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
         <circle r="4" class="plan-dot" />
       </g>
 
-      <!-- La cité : la toucher y fait entrer, ou y fait rentrer l'armée choisie -->
+      <!-- La cité : la toucher y fait entrer, ou y fait rentrer l'armée choisie ; la tirer en fait sortir une nouvelle -->
       <CitySpot
         :place="city"
         :name="cityName"
@@ -1207,6 +1229,7 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
         :army-selected="selectedArmies.length > 0"
         :fight="cityFight"
         @select="select"
+        @grab="startDrag(null, $event)"
       />
 
       <!-- Les cités des autres joueurs : on les touche pour voir qui y vit -->
@@ -1310,14 +1333,7 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
       </g>
 
       <!-- Tes armées : on les touche pour les choisir, ou on les tire jusqu'à leur destination -->
-      <ArmySpot
-        v-for="army in armies"
-        :key="army.key"
-        :army="army"
-        :lod="lod"
-        @grab="onArmyPointerDown(army.key, $event)"
-        @select="select"
-      />
+      <ArmySpot v-for="army in armies" :key="army.key" :army="army" :lod="lod" @grab="startDrag(army.key, $event)" @select="select" />
 
       <!-- Les numéros des étapes du plan de marche, au-dessus de leur cible -->
       <g v-for="step in planSteps" :key="`plan-${step.key}`" class="plan-step" aria-hidden="true">

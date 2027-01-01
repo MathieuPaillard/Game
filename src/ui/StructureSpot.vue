@@ -42,6 +42,7 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
     :transform="`translate(${spot.x} ${spot.y})`"
     :aria-label="`${spot.name}, de la guilde ${spot.guildName}${spot.building ? ', en chantier' : ''}${spot.garrison ? `, gardé par ${plural(spot.garrison, 'armée')}` : ''}`"
     :aria-pressed="spot.selected"
+    :data-selection="JSON.stringify({ kind: 'structure', id: spot.key })"
     @press="emit('select', { kind: 'structure', id: spot.key })"
   >
     <ellipse class="spot-base structure-base" :rx="spot.fort ? 56 : 40" :ry="spot.fort ? 21 : 15" :cy="spot.fort ? 30 : 22" />

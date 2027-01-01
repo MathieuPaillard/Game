@@ -17,6 +17,8 @@ import {
   type UnitId,
 } from '../game/config'
 import {
+  armySize,
+  checkMarchSlot,
   checkOrder,
   checkPlan,
   currentQuest,
@@ -66,6 +68,7 @@ import ReportsPanel from './ReportsPanel.vue'
 import ResearchPanel from './ResearchPanel.vue'
 import ResourceBar from './ResourceBar.vue'
 import SidePanel from './SidePanel.vue'
+import SortieWindow from './SortieWindow.vue'
 import SpellList from './SpellList.vue'
 import NeighbourCard from './NeighbourCard.vue'
 import PlaceCard from './PlaceCard.vue'
@@ -243,6 +246,7 @@ const panelTitle = computed(() => {
 /** Ouvre un panneau, et montre la carte qui va avec. */
 function open(next: Panel | null) {
   opened.value = next
+  sortie.value = null
   if (!next) return
   if (next.kind === 'building' || next.kind === 'garrison') view.value = 'city'
   if (WORLD_PANELS.includes(next.kind)) view.value = 'world'
@@ -258,6 +262,7 @@ function toggle(kind: 'heroes' | 'quest' | 'reports' | 'events' | 'guild' | 'men
 function switchView() {
   view.value = view.value === 'city' ? 'world' : 'city'
   opened.value = null
+  sortie.value = null
 }
 
 function targetKey(t: Target): string {
@@ -444,7 +449,7 @@ function tapWorld(point: Point) {
     command(army.id, { type: 'point', x: Math.round(point.x), y: Math.round(point.y) })
     return
   }
-  if (panel.value) {
+  if (panel.value || sortie.value) {
     open(null)
     return
   }
@@ -462,6 +467,28 @@ const preview = computed(() => {
   const kind = page.structures.some((s) => s.kind === 'fort') ? 'tower' : 'fort'
   return { ...spot, radius: getStructure(kind).radius, icon: getStructure(kind).icon }
 })
+
+// --- Sortir une armée de la cité ---
+
+/** Où elle ira, et le côté de la carte où poser sa petite fenêtre : loin de là où on a relâché, pour ne pas le cacher. */
+const sortie = ref<{ target: Target; left: boolean; top: boolean } | null>(null)
+const stage = ref<HTMLElement | null>(null)
+
+/** Une armée tirée hors de la cité jusqu'à `goal`, relâchée en `at` (à l'écran) : sa fenêtre s'ouvre, ou on dit pourquoi elle ne peut pas sortir. */
+function startSortie(goal: Selection, at?: Point) {
+  // La cité d'un autre joueur ou un poste : leur fiche compose l'armée, et passe par le serveur.
+  if (goal.kind !== 'target') return open(goal)
+  const slot = checkMarchSlot(props.state, goal.target)
+  if (!slot.ok) return flash(`${slot.reason}.`)
+  if (armySize(props.state.troops) === 0) return flash('Aucune troupe dans la cité : entraîne-en à la Caserne.')
+  const box = stage.value?.getBoundingClientRect()
+  open(null)
+  sortie.value = {
+    target: goal.target,
+    left: at !== undefined && box !== undefined && at.x > box.left + box.width / 2,
+    top: at !== undefined && box !== undefined && at.y > box.top + box.height / 2,
+  }
+}
 
 // Une nouvelle armée sort de la cité : on la choisit dès qu'elle apparaît, pour la suivre et la diriger.
 let knownArmies: number[] | null = null
@@ -685,7 +712,7 @@ function dismissRotateHint() {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && panel.value) open(null)
+  if (e.key === 'Escape' && (panel.value || sortie.value)) open(null)
 }
 
 onMounted(() => {
@@ -718,7 +745,7 @@ onBeforeUnmount(() => {
     </header>
 
     <div class="body">
-      <main class="stage">
+      <main ref="stage" class="stage">
         <!-- Chaque carte garde sa vue (où l'on regardait, et le zoom) quand on passe à l'autre. -->
         <KeepAlive>
           <CityMap v-if="view === 'city'" :state="state" :now="now" :selection="citySelection" @select="open" @tap="open(null)" />
@@ -734,9 +761,11 @@ onBeforeUnmount(() => {
             :marches="marches"
             :preview="preview"
             :guild="guildInfo?.id ?? null"
+            :sortie="sortie?.target ?? null"
             @select="selectInWorld"
             @tap="tapWorld"
             @command="onDragged"
+            @sortie="startSortie"
             @add="addArmy"
           />
         </KeepAlive>
@@ -880,6 +909,19 @@ onBeforeUnmount(() => {
             </button>
           </nav>
         </div>
+
+        <SortieWindow
+          v-if="sortie"
+          :key="targetKey(sortie.target)"
+          class="sortie-window"
+          :class="{ left: sortie.left, top: sortie.top }"
+          :state="state"
+          :now="now"
+          :target="sortie.target"
+          @march="(troops, hero, dragon) => march(sortie!.target, troops, hero, dragon)"
+          @details="open({ kind: 'target', target: sortie.target })"
+          @close="open(null)"
+        />
       </main>
 
       <SidePanel
@@ -991,6 +1033,7 @@ onBeforeUnmount(() => {
           :structures="structures"
           @flash="flash"
           @scout="(at) => emit('scout', at.x, at.y)"
+          @sortie="(at) => startSortie({ kind: 'target', target: { type: 'point', x: at.x, y: at.y } })"
         />
 
         <ArmyCard
@@ -1284,6 +1327,41 @@ onBeforeUnmount(() => {
 
 .toast.good {
   border-color: var(--gilt);
+}
+
+/* Sortir une armée : sa petite fenêtre, posée sur la carte, du côté opposé à sa destination. */
+.sortie-window {
+  position: absolute;
+  z-index: 4;
+  right: max(0.6rem, env(safe-area-inset-right, 0px));
+  top: 50%;
+  width: min(21rem, calc(100% - 1.2rem));
+  max-height: calc(100% - 1rem);
+  transform: translateY(-50%);
+}
+
+.sortie-window.left {
+  right: auto;
+  left: max(0.6rem, env(safe-area-inset-left, 0px));
+}
+
+/* Écran tenu en hauteur : elle prend la largeur, en bas ou en haut, sans dépasser la moitié de la carte. */
+@media (orientation: portrait) {
+  .sortie-window,
+  .sortie-window.left {
+    left: 0.6rem;
+    right: 0.6rem;
+    top: auto;
+    bottom: 0.6rem;
+    width: auto;
+    max-height: 47%;
+    transform: none;
+  }
+
+  .sortie-window.top {
+    top: 0.6rem;
+    bottom: auto;
+  }
 }
 
 /* L'astuce « tourne ton téléphone » ne se montre que lorsque l'écran est tenu en hauteur. */

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Un endroit de la grande carte, touché sur le sol : sa région et les monstres qui y vivent (une fois explorée), et la
-// guilde dont c'est le territoire. On y envoie un éclaireur, du Relais des éclaireurs. Dans une guilde, les
+// guilde dont c'est le territoire. On y envoie une armée, ou un éclaireur du Relais des éclaireurs. Dans une guilde, les
 // Sénéchaux et le Suzerain y bâtissent le fort, puis des tours ; sur le territoire de sa guilde, chacun peut y
 // installer sa cité avec une pierre de passage.
 import { computed } from 'vue'
@@ -18,7 +18,7 @@ import TravelStones from './TravelStones.vue'
 import CostList from './CostList.vue'
 
 const props = defineProps<{ state: GameState; now: number; place: Point; structures: MapStructure[] }>()
-const emit = defineEmits<{ flash: [text: string, good: boolean]; scout: [place: Point] }>()
+const emit = defineEmits<{ flash: [text: string, good: boolean]; scout: [place: Point]; sortie: [place: Point] }>()
 const guild = useGuild()
 
 /** L'endroit est-il exploré ? Sous la brume, on n'en sait rien. */
@@ -128,6 +128,7 @@ async function settle() {
     </p>
 
     <div class="action-bar">
+      <button class="btn" type="button" @click="emit('sortie', place)">🚩 Sortir une armée ici</button>
       <button class="btn" type="button" :disabled="!scouting.ok" @click="emit('scout', place)">🔭 Envoyer un éclaireur</button>
       <button v-if="settleable" class="btn" type="button" :disabled="!teleport.ok" @click="settle">
         {{ TRAVEL_STONE.icon }} Installer ma cité ici
