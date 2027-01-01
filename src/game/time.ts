@@ -16,6 +16,7 @@ import { endDuel, idleReturn, idleReturnAt, startDuel } from './duels.ts'
 import { joinCommonNodes, nodeNewsArrives } from './commons.ts'
 import { joinCommonMonsters, monsterNewsArrives } from './commonMonsters.ts'
 import { convoyArrives } from './convoys.ts'
+import { restRound } from './camping.ts'
 import { leaveRally, rallyArrives, rallyStarts } from './rallies.ts'
 import { scoutArrives, scoutReturns, spotSpy } from './scouts.ts'
 
@@ -80,6 +81,9 @@ function nextEvent(state: GameState): PendingEvent | null {
           training.endsAt,
         ),
     })
+  }
+  for (const { id, rest } of state.armies) {
+    if (rest) events.push({ at: rest.nextAt, apply: (s) => restRound(s, id, rest.nextAt) })
   }
   for (const group of state.stretchers) {
     events.push({

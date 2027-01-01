@@ -12,6 +12,14 @@ import bosquet1 from './images/bosquet1.webp'
 import bosquet2 from './images/bosquet2.webp'
 import butte1 from './images/butte1.webp'
 import butte2 from './images/butte2.webp'
+import campHumains from './images/campement/campement-humains-repos.webp'
+import montageHumains from './images/campement/campement-humains-montage.webp'
+import campElfes from './images/campement/campement-elfes-repos.webp'
+import montageElfes from './images/campement/campement-elfes-montage.webp'
+import campNains from './images/campement/campement-nains-repos.webp'
+import montageNains from './images/campement/campement-nains-montage.webp'
+import campOrcs from './images/campement/campement-orcs-repos.webp'
+import montageOrcs from './images/campement/campement-orcs-montage.webp'
 import carriere from './images/carriere.webp'
 import champ1 from './images/champ1.webp'
 import champ2 from './images/champ2.webp'
@@ -98,6 +106,23 @@ export const ARMY_FILMS: Record<'walk' | 'walkBack' | 'idle' | 'attack' | 'death
   death: { href: armeeMort, frames: 8, seconds: 1.1, ...ARMY_WIDE },
   victory: { href: armeeVictoire, frames: 8, seconds: 0.9, ...ARMY_WIDE },
 }
+
+/**
+ * Le campement de repos de chaque peuple : sa boucle (le feu, le soigneur et ses blessés, la bannière), et les trois étapes
+ * de son montage.
+ */
+const camping = (rest: string, pitch: string): Record<'rest' | 'pitch', Film> => ({
+  rest: { href: rest, frames: 8, seconds: 1.8, ground: 0.645 },
+  pitch: { href: pitch, frames: 3, seconds: 3, ground: 0.645 },
+})
+const REST_CAMPS = {
+  humans: camping(campHumains, montageHumains),
+  elves: camping(campElfes, montageElfes),
+  dwarves: camping(campNains, montageNains),
+  orcs: camping(campOrcs, montageOrcs),
+} satisfies Record<RaceId, unknown>
+
+export const restCampFilms = (race: RaceId) => REST_CAMPS[race]
 
 const PINES = [sapin1, sapin2, sapin3].map((href): Picture => ({ href, ground: 0.885 }))
 const LEAFY = [feuillu1, feuillu2, feuillu3].map((href): Picture => ({ href, ground: 0.885 }))

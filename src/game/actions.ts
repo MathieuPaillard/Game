@@ -76,9 +76,14 @@ import {
   startTraining,
   startUpgrade,
   unequipItem,
+  checkPacked,
+  checkRest,
+  NO_SUPPLIES,
+  restArmy,
   type Check,
   type GameState,
   type Target,
+  type Supplies,
 } from './rules.ts'
 
 export type Action =
@@ -117,6 +122,8 @@ export type Action =
   | { type: 'order'; army: number; target: Target }
   /** Le plan de marche d'une armée dehors : ses étapes après l'ordre en cours (elles remplacent l'ancien plan). */
   | { type: 'plan'; army: number; steps: Target[] }
+  /** Une armée dehors monte son campement là où elle est, pour soigner ses blessés. */
+  | { type: 'rest'; army: number }
   /** Un éclaireur part explorer cet endroit de la grande carte. */
   | { type: 'scout'; x: number; y: number }
   /** Activer ou couper le mode d'essai (parties sans compte : le serveur refuse cet ordre). */
@@ -131,6 +138,8 @@ export interface MarchAction {
   troops: Army
   hero?: HeroId | null
   dragon?: boolean
+  /** Ses bandages et ses provisions. */
+  supplies?: Supplies
 }
 
 /** La partie après un ordre, et la raison du refus si l'ordre était impossible. */
@@ -145,7 +154,7 @@ export type ActionResult = { ok: true; state: GameState } | { ok: false; reason:
 export type PostRequest = { structure: number } | { place: PlaceId }
 
 /** L'armée d'une attaque ou d'une garnison : une nouvelle, qui sort de la cité, ou une armée déjà dehors. */
-export type ArmyRequest = { troops: Army; hero: HeroId | null; dragon: boolean } | { army: number }
+export type ArmyRequest = { troops: Army; hero: HeroId | null; dragon: boolean; supplies: Supplies } | { army: number }
 
 /**
  * Une attaque : sur la cité d'un autre joueur (`target`, son compte), sur le poste d'une autre guilde (`post`), ou sur
@@ -200,8 +209,12 @@ export function checkAction(state: GameState, action: Action): Check {
       return checkCast(state, action.spell)
     case 'hatch':
       return checkHatch(state)
-    case 'march':
-      return checkMarch(state, action.target, action.troops, action.hero ?? null, action.dragon ?? false)
+    case 'march': {
+      const check = checkMarch(state, action.target, action.troops, action.hero ?? null, action.dragon ?? false)
+      return checkPacked(check, state, action.troops, action.supplies ?? NO_SUPPLIES)
+    }
+    case 'rest':
+      return checkRest(state, action.army)
     case 'order':
       return checkOrder(state, action.army, action.target)
     case 'plan':
@@ -260,7 +273,9 @@ function run(state: GameState, action: Action, now: number): GameState {
     case 'hatch':
       return hatchEgg(state, now)
     case 'march':
-      return startMarch(state, action.target, action.troops, now, action.hero ?? null, action.dragon ?? false)
+      return startMarch(state, action.target, action.troops, now, action.hero ?? null, action.dragon ?? false, action.supplies)
+    case 'rest':
+      return restArmy(state, action.army, now)
     case 'order':
       return orderArmy(state, action.army, action.target, now)
     case 'plan':
@@ -343,6 +358,8 @@ export function parseAction(input: unknown): Action | null {
       return isCount(input.item) ? { type: 'salvage', item: input.item } : null
     case 'hatch':
       return { type: 'hatch' }
+    case 'rest':
+      return isCount(input.army) ? { type: 'rest', army: input.army } : null
     case 'march': {
       const target = parseTarget(input.target)
       const troops = parseArmy(input.troops)
@@ -357,6 +374,12 @@ export function parseAction(input: unknown): Action | null {
       if (input.dragon !== undefined && input.dragon !== false) {
         if (input.dragon !== true) return null
         march.dragon = true
+      }
+      // Les bandages et les provisions de même : absents, elle part sans.
+      if (input.supplies !== undefined) {
+        const supplies = parseSupplies(input.supplies)
+        if (!supplies) return null
+        march.supplies = supplies
       }
       return march
     }
@@ -407,6 +430,7 @@ export interface RallyArmyRequest {
   troops: Army
   hero: HeroId
   dragon: boolean
+  supplies: Supplies
 }
 
 /** Un ralliement à lancer : sa cible (un camp, une bande d'un grand campement, ou la cité d'un joueur, par son compte), son délai en minutes, et l'armée du meneur. */
@@ -417,7 +441,9 @@ export interface RallyRequest extends RallyArmyRequest {
 
 export function parseRallyArmy(input: unknown): RallyArmyRequest | null {
   const army = isRecord(input) ? parseArmyRequest(input) : null
-  return army && 'troops' in army && army.hero ? { troops: army.troops, hero: army.hero, dragon: army.dragon } : null
+  return army && 'troops' in army && army.hero
+    ? { troops: army.troops, hero: army.hero, dragon: army.dragon, supplies: army.supplies }
+    : null
 }
 
 function parseRallyTarget(target: unknown): RallyRequest['target'] | null {
@@ -459,7 +485,7 @@ function parseArmyRequest(input: Record<string, unknown>): ArmyRequest | null {
     if (Object.keys(input).some((key) => key !== 'army')) return null
     return isCount(input.army) ? { army: input.army } : null
   }
-  if (Object.keys(input).some((key) => !['troops', 'hero', 'dragon'].includes(key))) return null
+  if (Object.keys(input).some((key) => !['troops', 'hero', 'dragon', 'supplies'].includes(key))) return null
   const troops = parseArmy(input.troops)
   if (!troops) return null
   // Le héros et le dragon sont facultatifs : absents (ou null, false), l'armée part sans eux.
@@ -467,7 +493,14 @@ function parseArmyRequest(input: Record<string, unknown>): ArmyRequest | null {
   if (hero !== null && !isOneOf(hero, HERO_IDS)) return null
   const dragon = input.dragon ?? false
   if (typeof dragon !== 'boolean') return null
-  return { troops, hero, dragon }
+  const supplies = input.supplies === undefined ? { ...NO_SUPPLIES } : parseSupplies(input.supplies)
+  return supplies && { troops, hero, dragon, supplies }
+}
+
+function parseSupplies(value: unknown): Supplies | null {
+  if (!isRecord(value) || Object.keys(value).length !== 2) return null
+  const { bandages, rations } = value
+  return isCount(bandages) && isCount(rations) ? { bandages, rations } : null
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

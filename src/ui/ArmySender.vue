@@ -6,7 +6,7 @@
 import { computed } from 'vue'
 import type { ArmyRequest } from '../game/actions'
 import type { Army, HeroId, Point } from '../game/config'
-import { marchDuration, type Check, type GameState } from '../game/rules'
+import { marchDuration, checkPacked, type Check, type GameState } from '../game/rules'
 import { agree } from '../game/words'
 import FieldArmies from './FieldArmies.vue'
 import NewArmyPicks from './NewArmyPicks.vue'
@@ -42,11 +42,14 @@ const fieldArmies = computed(() =>
 const newArmy = useNewArmy(props)
 /** Le temps de marche depuis sa cité, montagnes contournées, avec le héros choisi. */
 const march = computed(() => marchDuration(props.state, props.state.city, props.place, newArmy.hero))
-const check = computed(() => props.checkNew({ ...newArmy.selection }, newArmy.hero, newArmy.takeDragon))
+const check = computed(() => {
+  const troops = { ...newArmy.selection }
+  return checkPacked(props.checkNew(troops, newArmy.hero, newArmy.takeDragon), props.state, troops, newArmy.supplies)
+})
 
 function send() {
   if (!check.value.ok) return
-  emit('send', { troops: { ...newArmy.selection }, hero: newArmy.hero, dragon: newArmy.takeDragon })
+  emit('send', { troops: { ...newArmy.selection }, hero: newArmy.hero, dragon: newArmy.takeDragon, supplies: { ...newArmy.supplies } })
 }
 </script>
 

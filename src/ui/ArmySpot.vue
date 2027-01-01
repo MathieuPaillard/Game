@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { HeroDef } from '../game/config'
+import type { HeroDef, RaceId } from '../game/config'
 import type { FieldArmy } from '../game/rules'
 import type { FightFx } from './melee'
 
@@ -30,6 +30,8 @@ export interface ArmyMark {
   hurry: boolean
   /** Ce qui vient de lui arriver, quelques instants (voir armyFates.ts). */
   mood: 'born' | 'won' | 'fled' | null
+  /** Son campement de repos : le peuple, et où en est le montage (0 à 2 ; null une fois monté) ; null hors d'un campement. */
+  camp: { race: RaceId; pitching: number | null } | null
 }
 </script>
 
@@ -39,7 +41,7 @@ import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import MapFilm from './MapFilm.vue'
-import MapPicture, { ARMY, ARMY_FILMS } from './MapPicture'
+import MapPicture, { ARMY, ARMY_FILMS, restCampFilms } from './MapPicture'
 import MapPuff from './MapPuff.vue'
 import { formatShort } from './format'
 import { useHeading } from './heading'
@@ -66,6 +68,12 @@ const film = computed(() => (props.lod === 'near' ? ARMY_FILMS[move.value] : nul
 const filmSize = computed(() => SIZE * (film.value?.scale ?? 1))
 /** Au combat, elle fait face à son adversaire ; en marche, à son chemin. */
 const mirrored = computed(() => (props.army.fight ? props.army.foeOnLeft : props.army.walking && leftward.value))
+/** Le côté de son campement de repos. */
+const CAMP_SIZE = 230
+const camp = computed(() => {
+  const rest = props.army.camp
+  return rest && { film: restCampFilms(rest.race)[rest.pitching === null ? 'rest' : 'pitch'], frame: rest.pitching ?? undefined }
+})
 const running = computed(() => props.army.walking && props.army.hurry && !props.army.fight)
 </script>
 
@@ -86,7 +94,17 @@ const running = computed(() => props.army.walking && props.army.hurry && !props.
       <!-- Ce qu'on touche : les soldats et leur bannière, pas tout le carré de l'image -->
       <ellipse rx="46" ry="58" cy="-22" fill="transparent" />
       <MapPuff v-if="army.mood === 'born'" />
-      <g class="walker" :class="{ walking: army.walking && !film, born: army.mood === 'born' }">
+      <g v-if="camp" pointer-events="none">
+        <MapFilm
+          :film="camp.film"
+          :size="CAMP_SIZE"
+          :x="-CAMP_SIZE / 2"
+          :y="20 - CAMP_SIZE * (camp.film.ground ?? 0.5)"
+          :frame="camp.frame"
+          :still="lod !== 'near'"
+        />
+      </g>
+      <g v-else class="walker" :class="{ walking: army.walking && !film, born: army.mood === 'born' }">
         <g :key="`army-hit-${army.fight?.round ?? 0}`" :class="{ hit: (army.fight?.round ?? 0) > 0 }">
           <g pointer-events="none" :transform="film && mirrored ? 'scale(-1 1)' : undefined">
             <!-- En pleine course, elle se penche et soulève la poussière -->
@@ -112,7 +130,7 @@ const running = computed(() => props.army.walking && props.army.hurry && !props.
           </g>
         </g>
       </g>
-      <g transform="translate(-58 24)">
+      <g :transform="camp ? 'translate(-98 34)' : 'translate(-58 24)'">
         <circle r="16" class="badge" />
         <MapEmoji class="emoji" :class="{ swing: army.status === 'gathering' }" :icon="army.icon" :size="19" />
       </g>
@@ -128,7 +146,7 @@ const running = computed(() => props.army.walking && props.army.hurry && !props.
         <circle r="15" class="badge key-badge" />
         <MapEmoji class="emoji" icon="🗝️" :size="18" />
       </g>
-      <text class="map-label" y="-94">{{ army.size }}</text>
+      <text class="map-label" :y="camp ? -136 : -94">{{ army.size }}</text>
       <g v-if="army.fight" transform="translate(0 -48)">
         <HealthBar :ratio="army.fight.ratio" :y="-74" />
         <text

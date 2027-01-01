@@ -15,6 +15,8 @@ import {
   heroArmy,
   heroResting,
   lastFormation,
+  NO_SUPPLIES,
+  suppliesFor,
   type GameState,
 } from '../game/rules'
 import { restingMana, tired } from './mana'
@@ -61,6 +63,9 @@ export function useNewArmy(props: { state: GameState; now: number }, gathering =
   })
   const withDragon = ref(!gathering && checkDragon(props.state).ok)
   const takeDragon = computed(() => withDragon.value && dragon.value?.ok === true)
+  // Ce qu'elle emporte pour soigner ses blessés en route : rien, de quoi en relever la moitié, ou toute l'armée.
+  const kit = ref(0)
+  const supplies = computed(() => (kit.value === 0 ? { ...NO_SUPPLIES } : suppliesFor({ ...selection }, kit.value)))
   const available = computed(() => UNIT_IDS.filter((id) => props.state.troops[id] > 0))
   /** Les troupes choisies. */
   const sentCount = computed(() => armySize({ ...selection }))
@@ -84,6 +89,9 @@ export function useNewArmy(props: { state: GameState; now: number }, gathering =
   function reduce() {
     Object.assign(selection, fitTroops({ ...selection }, limit.value))
   }
+  function chooseKit(share: number) {
+    kit.value = share
+  }
   function toggleDragon() {
     withDragon.value = !withDragon.value
   }
@@ -92,6 +100,8 @@ export function useNewArmy(props: { state: GameState; now: number }, gathering =
   }
 
   return reactive({
+    kit,
+    supplies,
     gathering,
     freeHeroes,
     hero,
@@ -110,6 +120,7 @@ export function useNewArmy(props: { state: GameState; now: number }, gathering =
     takeMost,
     reduce,
     toggleDragon,
+    chooseKit,
     setCount,
   })
 }

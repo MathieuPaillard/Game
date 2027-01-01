@@ -50,6 +50,7 @@ import {
   withIncoming,
   withPostDefense,
   withWarResult,
+  checkPacked,
   type Check,
   type FieldArmy,
   type IncomingAttack,
@@ -593,7 +594,12 @@ export function warRoutes(
       const check =
         'army' in request
           ? checkWarOrder(current, request.army, aim.place)
-          : checkWarMarch(current, aim.place, request.troops, request.hero, request.dragon)
+          : checkPacked(
+              checkWarMarch(current, aim.place, request.troops, request.hero, request.dragon),
+              current,
+              request.troops,
+              request.supplies,
+            )
       if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
 
       // Une armée qui bouge : il faut pouvoir la rattraper.
@@ -611,7 +617,7 @@ export function warRoutes(
       const next =
         'army' in request
           ? sendToWar(current, request.army, order, now)
-          : startWar(current, order, request.troops, now, request.hero, request.dragon)
+          : startWar(current, order, request.troops, now, request.hero, request.dragon, request.supplies)
       const march = next.armies.find((army) => army.war?.id === id)!.war!
       store.wars.setArrival(id, march.arriveAt, aim.post || march.prey ? march.route : null)
       store.saveGame(account.id, next, now)

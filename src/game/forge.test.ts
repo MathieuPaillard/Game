@@ -199,6 +199,8 @@ describe('ce que la Forge change au combat', () => {
       war: null,
       post: null,
       wounded: emptyArmy(),
+      supplies: { bandages: 0, rations: 0 },
+      rest: null,
       rally: null,
       duel: null,
     }

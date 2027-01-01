@@ -84,6 +84,13 @@ export function newsBetween(before: GameState, state: GameState): News[] {
     const old = before.armies.find((one) => one.id === army.id)
     if (army.outrun && army.outrun.at !== old?.outrun?.at) news.push({ text: `⛏️ ${outrunText(army.outrun)}`, good: false })
   }
+  // Un campement levé, ses blessés soignés (ou ses réserves épuisées).
+  for (const army of state.armies) {
+    if (army.status !== 'idle' || !before.armies.find((one) => one.id === army.id)?.rest) continue
+    const hurt = armySize(army.wounded)
+    const rest = hurt > 0 ? ` : il lui reste ${plural(hurt, 'blessé')}` : ' : plus aucun blessé'
+    news.push({ text: `🏕️ Ton armée a levé son campement${rest}`, good: true })
+  }
   // Une bataille contre un autre joueur, jouée par le serveur : son issue s'annonce.
   const since = before.reports[0]?.at ?? -Infinity
   const wars = state.reports.filter((r) => r.at > since && (r.foe.type === 'player' || r.foe.type === 'post')).slice(0, 2)

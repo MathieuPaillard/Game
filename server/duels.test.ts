@@ -33,6 +33,8 @@ function withArmyAt(game: GameState, troops: Partial<Army>, place: Point, load =
     war: null,
     post: null,
     wounded: emptyArmy(),
+    supplies: { bandages: 0, rations: 0 },
+    rest: null,
     rally: null,
     duel: null,
     outrun: null,

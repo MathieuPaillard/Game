@@ -574,7 +574,7 @@ function holdFighter(state: GameState, ref: string, at: number): GameState {
   const [kind, id] = ref.split(':')
   if (kind === 'army') {
     const army = getArmy(state, Number(id))
-    return army ? updateArmy(state, { ...army, status: 'fighting' }) : state
+    return army ? updateArmy(state, { ...army, status: 'fighting', rest: null }) : state
   }
   if (kind === 'band') {
     const band = getBand(state, Number(id))

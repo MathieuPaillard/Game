@@ -107,7 +107,7 @@ export function startDuel(state: GameState, armyId: number): GameState {
   const army = getArmy(state, armyId)
   if (!army?.duel) return state
   const duel = { ...army.duel, started: true }
-  return updateArmy(state, { ...army, duel, war: null, position: { ...duel.place }, status: 'fighting' })
+  return updateArmy(state, { ...army, duel, war: null, position: { ...duel.place }, status: 'fighting', rest: null })
 }
 
 /** La bataille s'arrête après la manche `round`, avec cette issue pour cette armée. */

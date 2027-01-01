@@ -36,12 +36,14 @@ import {
   targetPosition,
   warGoalText,
   armySize,
+  checkRest,
+  restForecast,
   type FieldArmy,
   type FoeFighter,
   type GameState,
   type Target,
 } from '../game/rules'
-import { of, plural, playerName } from '../game/words'
+import { of, plural, playerName, agree } from '../game/words'
 import BattleScene from './BattleScene.vue'
 import DuelScene from './DuelScene.vue'
 import ManaList from './ManaList.vue'
@@ -65,7 +67,7 @@ const props = defineProps<{
   /** On prépare son plan de marche : toucher la carte ajoute une étape. */
   planning: boolean
 }>()
-const emit = defineEmits<{ order: [target: Target]; planning: [on: boolean]; plan: [steps: Target[]]; group: [] }>()
+const emit = defineEmits<{ order: [target: Target]; planning: [on: boolean]; plan: [steps: Target[]]; group: []; rest: [] }>()
 
 const CITY: Target = { type: 'city' }
 
@@ -143,6 +145,19 @@ const rally = computed(() => {
   // Le meneur : on se rassemble à sa cité.
   const mine = current.meet.x === props.state.city.x && current.meet.y === props.state.city.y
   return { ...current, mine, march, departure: Math.max(0, current.leavesAt - props.now) }
+})
+
+// Son campement de repos : ce qu'il lui reste à faire ; et si elle peut en monter un ici, ce qu'il donnerait.
+const resting = computed(() => {
+  const { rest } = props.army
+  if (!rest) return null
+  const { healed, endsAt } = restForecast(props.army, props.now)
+  return { setup: rest.readyAt > props.now ? rest.readyAt - props.now : null, healed, left: Math.max(0, endsAt - props.now) }
+})
+const canRest = computed(() => {
+  if (!checkRest(props.state, props.army.id).ok) return null
+  const { healed, endsAt } = restForecast(props.army, props.now)
+  return { healed, left: endsAt - props.now }
 })
 
 // Le temps qu'il lui reste à marcher.
@@ -423,7 +438,18 @@ const load = computed(() =>
     </div>
     <p v-else-if="!duel">Troupes : {{ say(formatArmy(army.troops)) }}</p>
     <p v-if="armySize(army.wounded) > 0" class="muted">
-      🩹 Blessés : {{ say(formatArmy(army.wounded)) }}. Ils la suivent sans se battre, et seront soignés à la cité.
+      🩹 Blessés : {{ say(formatArmy(army.wounded)) }}. {{ resting ? '' : 'Ils la suivent sans se battre, et seront soignés à la cité.' }}
+    </p>
+    <p v-if="army.supplies.bandages > 0 || army.supplies.rations >= 1" class="muted">
+      De quoi soigner : 🩹 {{ formatAmount(army.supplies.bandages) }} bandages · 🍞
+      {{ formatAmount(Math.floor(army.supplies.rations)) }} rations.
+    </p>
+    <p v-if="resting" class="hint" role="status">
+      🏕️
+      <template v-if="resting.setup !== null">Elle monte son campement : prêt dans {{ formatDuration(resting.setup) }}.</template>
+      <template v-else>Au campement, ses blessés se relèvent peu à peu.</template>
+      {{ plural(resting.healed, 'blessé') }} {{ agree(resting.healed, 'relevé') }} dans {{ formatDuration(resting.left) }} si rien ne la
+      dérange. Un ordre, ou une attaque, lève le campement.
     </p>
     <template v-if="mana.length && !duel">
       <p v-if="fighting" class="muted">Le mana de ses lanceurs de sorts (+ un peu à chaque manche) :</p>
@@ -469,6 +495,9 @@ const load = computed(() =>
         @click="emit('order', CITY)"
       >
         {{ war ? 'Renoncer et rentrer' : posting ? 'Quitter la garnison' : rally ? 'Quitter le ralliement' : 'Rentrer à la cité' }}
+      </button>
+      <button v-if="canRest" class="btn" type="button" @click="emit('rest')">
+        🏕️ Soigner ici ({{ plural(canRest.healed, 'blessé') }}, {{ formatDuration(canRest.left) }})
       </button>
       <button v-if="state.armies.length > 1" class="btn-quiet" type="button" @click="emit('group')">Choisir plusieurs armées</button>
     </div>

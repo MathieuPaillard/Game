@@ -41,6 +41,7 @@ import {
   type FieldArmy,
   type GameState,
   type Rally,
+  type RestCamp,
   type Target,
   type WarMarch,
 } from '../game/rules'
@@ -357,6 +358,11 @@ function armyPosition(army: FieldArmy): Point {
   if (army.rally && gathered(army.rally)) return { x: army.rally.meet.x + GARRISON_OFFSET.x, y: army.rally.meet.y + GARRISON_OFFSET.y }
   const journey = army.war ?? army.post ?? army.rally
   return journey ? warPosition(journey, props.now) : army.position
+}
+
+/** Où en est le montage d'un campement de repos, en trois étapes ; null une fois monté. */
+function pitchingStage({ since, readyAt }: RestCamp, now: number): number | null {
+  return now >= readyAt ? null : Math.min(2, Math.max(0, Math.floor(((now - since) / (readyAt - since)) * 3)))
 }
 
 /** Arrivée au rassemblement, et pas encore repartie. */
@@ -984,6 +990,7 @@ const armies = computed<ArmyMark[]>(() =>
       surrounded: fighting ? encircled(fighting.battle, fighting.ally.ref) : false,
       dragon: army.dragon,
       hasKey: army.keys.length > 0,
+      camp: army.rest && { race: props.state.race, pitching: pitchingStage(army.rest, props.now) },
       foeOnLeft: foeAt ? foeAt.x < position.x : null,
       // Elle fuit, ou accourt dans une bataille où d'autres se battent déjà.
       hurry: mood === 'fled' || (army.order?.type === 'band' && bandBattle(props.state, army.order.band) !== undefined),

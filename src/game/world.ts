@@ -84,6 +84,7 @@ import {
   updateArmy,
 } from './basics.ts'
 import { castersIn, fullMana, keepMana, mergeMana } from './mana.ts'
+import { leftovers } from './camping.ts'
 import { addResources, dragonLevel, recordActivity, admitWounded } from './city.ts'
 import {
   aggroRadius,
@@ -275,7 +276,7 @@ export function relocateCity(state: GameState, city: Point): GameState {
     const back = fighting.get(army.id) ?? (army.duel?.started ? { ...army, troops: army.duel.result.survivors } : army)
     garrisonMana = mergeMana(garrisonMana, troops, back.mana, back.troops, at)
     troops = addArmies(troops, back.troops)
-    resources = addResources(resources, army.load)
+    resources = addResources(addResources(resources, army.load), leftovers(army.supplies))
     wounded = addArmies(wounded, army.wounded)
     for (const id of UNIT_IDS) wounded[id] += Math.max(0, army.troops[id] - back.troops[id])
   }
@@ -701,7 +702,9 @@ export function worldIsQuiet(state: GameState): boolean {
   // Un raid en marche peut croiser une armée, même immobile.
   if (state.bands.some((band) => band.raid && !band.victim)) return false
   const towers = towersByEncampment(state)
-  return armies.every((army) => army.status === 'idle' && state.bands.every((band) => !threatens(state, band, army, towers)))
+  return armies.every(
+    (army) => (army.status === 'idle' || army.rest !== null) && state.bands.every((band) => !threatens(state, band, army, towers)),
+  )
 }
 
 /** Les armées dans le monde voient autour d'elles (ARMY_SIGHT) : la brume s'y lève. */
@@ -749,7 +752,7 @@ function patrolSees(state: GameState, home: Point, point: Point, radius: number)
 function stepArmy(state: GameState, id: number, at: number): GameState {
   const army = getArmy(state, id)
   // Une armée en marche sur une autre cité (ou vers sa garnison) suit son chemin à l'heure dite (armyPosition) : rien ne l'arrête.
-  if (!army || !inWorld(army) || army.status === 'fighting' || army.status === 'idle') return state
+  if (!army || !inWorld(army) || army.status === 'fighting' || army.status === 'idle' || army.rest) return state
   if (army.status === 'gathering') return gather(state, army, at)
 
   const order = army.order
@@ -817,7 +820,8 @@ function disband(state: GameState, army: FieldArmy, at: number): GameState {
     ...admitWounded(removeArmy(state, army.id), army.wounded),
     troops: addArmies(state.troops, army.troops),
     garrisonMana: mergeMana(state.garrisonMana, state.troops, army.mana, army.troops, at),
-    resources: addResources(state.resources, army.load),
+    // (Ce qui reste de ses bandages et de ses provisions retourne aux réserves.)
+    resources: addResources(addResources(state.resources, army.load), leftovers(army.supplies)),
   }
   // La clef d'un grand campement ne sert qu'à sa porte : rapportée à la cité, elle retourne à son gardien.
   return returnKeys(home, army.keys, at)

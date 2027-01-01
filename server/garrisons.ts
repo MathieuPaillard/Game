@@ -19,6 +19,7 @@ import {
   sendToPost,
   startPosting,
   withPostLeave,
+  checkPacked,
   type GameState,
   type GarrisonFighter,
   type GuildName,
@@ -193,13 +194,18 @@ export function garrisonRoutes(app: Hono<Env>, { store, garrisons, tick, signedI
       const check =
         'army' in request
           ? checkPostOrder(current, request.army, order)
-          : checkPostMarch(current, order.place, request.troops, request.hero, request.dragon)
+          : checkPacked(
+              checkPostMarch(current, order.place, request.troops, request.hero, request.dragon),
+              current,
+              request.troops,
+              request.supplies,
+            )
       if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
 
       const next =
         'army' in request
           ? sendToPost(current, request.army, order, now)
-          : startPosting(current, order, request.troops, now, request.hero, request.dragon)
+          : startPosting(current, order, request.troops, now, request.hero, request.dragon, request.supplies)
       const army = 'army' in request ? next.armies.find((candidate) => candidate.id === request.army)! : next.armies[next.armies.length - 1]
       store.garrisons.put({
         accountId: account.id,

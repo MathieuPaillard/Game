@@ -26,6 +26,7 @@ import {
   withCommonMonsters,
   withCommonNodes,
   withMonsterChanges,
+  NO_SUPPLIES,
   type GameState,
   type MonsterChanges,
   type ResourceNode,
@@ -588,8 +589,11 @@ export function useGame() {
     craft: (family: Family, piece: GearPiece) => perform({ type: 'craft', family, piece }),
     hatch: () => perform({ type: 'hatch' }),
     /** Une armée sort de la cité ; sans héros ni dragon, l'ordre n'en parle pas. */
-    march: (target: Target, troops: Army, hero: HeroId | null, dragon = false) =>
-      perform({ type: 'march', target, troops, ...(hero ? { hero } : {}), ...(dragon ? { dragon: true } : {}) }),
+    march: (target: Target, troops: Army, hero: HeroId | null, dragon = false, supplies = NO_SUPPLIES) => {
+      const packed = supplies.bandages > 0 || supplies.rations > 0 ? { supplies: { ...supplies } } : {}
+      return perform({ type: 'march', target, troops, ...(hero ? { hero } : {}), ...(dragon ? { dragon: true } : {}), ...packed })
+    },
+    rest: (army: number) => perform({ type: 'rest', army }),
     order: (army: number, target: Target) => perform({ type: 'order', army, target }),
     plan: (army: number, steps: Target[]) => perform({ type: 'plan', army, steps }),
     /**

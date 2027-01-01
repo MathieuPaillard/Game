@@ -367,6 +367,8 @@ export function restoreState(saved: unknown): GameState | null {
         troops: armyOf(army.troops),
         // Avant les blessés en campagne, ils partaient aussitôt à l'hôpital.
         wounded: armyOf(army.wounded ?? {}),
+        supplies: { bandages: army.supplies?.bandages ?? 0, rations: army.supplies?.rations ?? 0 },
+        rest: army.rest ?? null,
         hero: army.hero ?? null,
         dragon: army.dragon ?? false,
         // Avant le grand campement, personne ne portait de clef ; avant qu'il y en ait plusieurs, une armée
@@ -522,7 +524,10 @@ function isSound(state: GameState): boolean {
     [state.resources, state.levels, state.techs, state.troops, state.wounded, state.spellsReadyAt, state.harvested].every(isCounts) &&
     isPool(state.garrisonMana) &&
     state.stretchers.every((group) => isCounts(group.troops) && finite(group.arriveAt)) &&
-    state.armies.every((army) => isCounts(army.wounded)) &&
+    state.armies.every(
+      ({ wounded, supplies, rest }) =>
+        isCounts(wounded) && isCounts(supplies) && (rest === null || [rest.since, rest.readyAt, rest.nextAt].every(finite)),
+    ) &&
     (state.healing === null || (isCounts(state.healing.troops) && finite(state.healing.startedAt))) &&
     typeof state.trial === 'boolean' &&
     isObject(state.encampments) &&
