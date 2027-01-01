@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { MONSTER_PICTURES } from './monsterPictures'
-import { UNIT_PICTURES } from './unitPictures'
+import UnitFigure from './UnitFigure.vue'
+import { unitPicture } from './unitPictures'
 import { computed, ref, watch } from 'vue'
-import { MORALE_MAX, RAGE_MAX, UNIT_IDS, type MonsterId } from '../game/config'
+import { MORALE_MAX, RAGE_MAX, UNIT_IDS, type MonsterId, type UnitId } from '../game/config'
 import {
   allySurvivors,
   fighterOf,
@@ -30,6 +31,8 @@ interface Row {
   key: string
   /** Son image. */
   picture: string
+  /** Le côté de l'image d'un monstre, en rem. */
+  size?: number
   name: string
   count: number
   of: number
@@ -37,14 +40,15 @@ interface Row {
 }
 
 // Tes groupes : chaque troupe envoyée, et ce qu'il en reste.
-const ours = computed<Row[]>(() => {
+const ours = computed<(Row & { id: UnitId })[]>(() => {
   const survivors = allySurvivors(props.ally).troops
   return UNIT_IDS.filter((id) => props.ally.sent[id] > 0).map((id) => {
     const unit = getUnit(id)
     const full = props.ally.sent[id] * unit.health * props.ally.healthFactor
     return {
+      id,
       key: `ally:${id}`,
-      picture: UNIT_PICTURES[unit.line],
+      picture: unitPicture(id),
       name: unit.name,
       count: survivors[id],
       of: props.ally.sent[id],
@@ -81,6 +85,8 @@ const theirs = computed<Row[]>(() => {
       return {
         key: `foe:${id}`,
         picture: MONSTER_PICTURES[id].picture.href,
+        // Un gros monstre est plus grand qu'un gobelin, comme sur la carte.
+        size: MONSTER_PICTURES[id].size / 38,
         name: monster.name,
         count: left[id] ?? 0,
         of: foe.enemies[id] ?? 0,
@@ -163,7 +169,7 @@ const percent = (ratio: number) => `${Math.max(0, Math.min(1, ratio)) * 100}%`
             </div>
           </li>
           <li v-for="row in ours" :key="row.key" class="unit-row" :class="{ down: row.count === 0 }">
-            <img class="row-icon row-picture" :src="row.picture" alt="" />
+            <UnitFigure :id="row.id" class="row-icon unit-picture" :blow="row.count > 0 && target ? battle.round : 0" />
             <div class="row-body">
               <p class="row-head">
                 <span class="row-name">{{ row.name }}</span>
@@ -202,7 +208,7 @@ const percent = (ratio: number) => `${Math.max(0, Math.min(1, ratio)) * 100}%`
         </p>
         <ul class="rows">
           <li v-for="row in theirs" :key="row.key" class="unit-row" :class="{ down: row.count === 0 }">
-            <img class="row-icon row-picture" :src="row.picture" alt="" />
+            <span class="row-icon monster-picture"><img :src="row.picture" alt="" :style="{ width: `${row.size}rem` }" /></span>
             <div class="row-body">
               <p class="row-head">
                 <span class="row-name">{{ row.name }}</span>
@@ -295,10 +301,24 @@ const percent = (ratio: number) => `${Math.max(0, Math.min(1, ratio)) * 100}%`
   text-align: center;
 }
 
-.row-picture {
-  width: 2rem;
-  height: 2rem;
-  margin: -0.2rem -0.15rem -0.2rem -0.35rem;
+.unit-picture {
+  width: 2.36rem;
+  height: 3rem;
+  margin: -0.15rem 0 -0.15rem -0.2rem;
+}
+
+/* Les pieds des monstres sont à la même hauteur ; les plus gros débordent un peu. */
+.monster-picture {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  margin-left: -0.3rem;
+}
+
+.monster-picture img {
+  flex: none;
 }
 
 .row-body {
