@@ -100,6 +100,7 @@ import {
   startTraining,
   startHealing,
   startUpgrade,
+  nextToHeal,
   type BattleReport,
   type GameState,
   type Item,
@@ -380,8 +381,9 @@ function play(state: GameState, now: number): GameState {
     .sort((a, b) => g.gear[a.family][a.piece] - g.gear[b.family][b.piece])
   if (!waiting && checkCraft(g, pieces[0].family, pieces[0].piece).ok) g = startCrafting(g, pieces[0].family, pieces[0].piece, now)
 
-  // Les blessés de l'hôpital : on les soigne tous dès qu'on le peut.
-  if (checkHealing(g, g.wounded).ok) g = startHealing(g, g.wounded, now)
+  // Les blessés de l'hôpital : on en soigne autant qu'il y a de lits, dès qu'on le peut.
+  const hurt = nextToHeal(g)
+  if (checkHealing(g, hurt).ok) g = startHealing(g, hurt, now)
 
   // L'œuf de dragon : on le couve dès que l'aire est construite.
   if (checkHatch(g).ok) g = hatchEgg(g, now)

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { COMMON_NODE_REFILL_SECONDS, COMMON_NODE_RETURN_SECONDS } from '../src/game/config.ts'
 import { emptyFog } from '../src/game/fog.ts'
-import { advance, commonNode, distance, getUnit, type GameState, type ResourceNode } from '../src/game/rules.ts'
+import { advance, commonNode, distance, getUnit, emptyArmy, type GameState, type ResourceNode } from '../src/game/rules.ts'
 import type { LiveMessage } from '../src/game/views.ts'
 import { commons } from './commons.ts'
 import { createHeart } from './heart.ts'
@@ -219,6 +219,7 @@ function armyAt(game: GameState): GameState['armies'][number] {
     mana: game.garrisonMana,
     war: null,
     post: null,
+    wounded: emptyArmy(),
     rally: null,
     duel: null,
     outrun: null,

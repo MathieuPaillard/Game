@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { FORT_HITS, HERO_REST_SECONDS, STARVATION_ATTACK_MALUS, UNIT_IDS, type Army } from '../game/config'
 import { armySize, foeLoot, getHeroDef, loadSize, postText, type BattleReport, type GameState, type HeroGain } from '../game/rules'
-import { describeBattle, foesName, postTitle, reportTitle } from './battleLog'
+import { describeBattle, foesName, postTitle, reportTitle, woundedNote } from './battleLog'
 import { agree, of, playerName, plural } from '../game/words'
 import { formatAgo, formatAmount, formatArmy, formatDuration, formatMonsters, resourcesText } from './format'
 import { playersText } from './world'
@@ -146,9 +146,7 @@ function opponentLosses(report: BattleReport): string {
             <p>Ton armée est tombée dans un piège caché du grand campement. Il est désarmé jusqu’au repeuplement.</p>
             <p>Troupes : {{ ownArmy(report.sent) }}</p>
             <p>Pertes : {{ ownArmy(report.lost) || 'aucune' }}</p>
-            <p v-if="armySize(report.wounded)" class="muted">
-              🩹 Dont blessés, {{ say('partis à l’Hôpital') }} : {{ ownArmy(report.wounded) }}
-            </p>
+            <p v-if="woundedNote(report)" class="muted">🩹 {{ say(woundedNote(report)) }}</p>
             <p v-if="armySize(report.lost) >= armySize(report.sent)" class="lost">Toute l’armée est tombée.</p>
             <p v-if="report.dragon?.wounded" class="lost">🐉 Resté seul, le dragon regagne son aire pour s’y reposer.</p>
           </template>
@@ -206,9 +204,7 @@ function opponentLosses(report: BattleReport): string {
                 </span>
               </p>
               <p v-else>Pertes : {{ ownArmy(report.lost) || 'aucune' }}</p>
-              <p v-if="armySize(report.wounded)" class="muted">
-                🩹 Dont blessés, {{ say('partis à l’Hôpital') }} : {{ ownArmy(report.wounded) }}
-              </p>
+              <p v-if="woundedNote(report)" class="muted">🩹 {{ say(woundedNote(report)) }}</p>
               <p v-if="report.siege.guardsLost">
                 Gardes tombés : {{ report.siege.guardsLost }}
                 <span class="muted">· d’autres les remplacent pour le prochain siège</span>
@@ -217,9 +213,7 @@ function opponentLosses(report: BattleReport): string {
             <template v-else>
               <p>Envoyés : {{ ownArmy(report.sent) }}</p>
               <p>Pertes : {{ ownArmy(report.lost) || 'aucune' }}</p>
-              <p v-if="armySize(report.wounded)" class="muted">
-                🩹 Dont blessés, {{ say('partis à l’Hôpital') }} : {{ ownArmy(report.wounded) }}
-              </p>
+              <p v-if="woundedNote(report)" class="muted">🩹 {{ say(woundedNote(report)) }}</p>
             </template>
             <template v-if="report.war">
               <template v-if="!report.war.missed && (report.foe.type !== 'post' || report.rounds.length > 0)">

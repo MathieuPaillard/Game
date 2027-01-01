@@ -84,7 +84,7 @@ import {
   updateArmy,
 } from './basics.ts'
 import { castersIn, fullMana, keepMana, mergeMana } from './mana.ts'
-import { addResources, dragonLevel, recordActivity, woundFallen } from './city.ts'
+import { addResources, dragonLevel, recordActivity, admitWounded } from './city.ts'
 import {
   aggroRadius,
   bandGrowth,
@@ -123,6 +123,7 @@ import {
   sameTarget,
   WALLS,
   warGoalText,
+  carryHome,
 } from './armies.ts'
 import {
   activityAreas,
@@ -179,6 +180,7 @@ export function newGame(race: RaceId, now: number, seed = now, city: Point = sol
     spellsReadyAt: {},
     troops: emptyArmy(),
     garrisonMana: fullMana(now),
+    stretchers: [],
     wounded: emptyArmy(),
     healing: null,
     trainings: [],
@@ -266,12 +268,16 @@ export function relocateCity(state: GameState, city: Point): GameState {
   let troops = state.troops
   let garrisonMana = state.garrisonMana
   let resources = state.resources
+  // Tous les blessés dehors rejoignent l'hôpital, ceux d'une bataille interrompue aussi.
+  let wounded = state.stretchers.reduce((sum, group) => addArmies(sum, group.troops), state.wounded)
   for (const army of state.armies) {
     // (Aux prises avec l'armée d'un autre joueur, elle rentre avec ceux que la bataille lui laisse.)
     const back = fighting.get(army.id) ?? (army.duel?.started ? { ...army, troops: army.duel.result.survivors } : army)
     garrisonMana = mergeMana(garrisonMana, troops, back.mana, back.troops, at)
     troops = addArmies(troops, back.troops)
     resources = addResources(resources, army.load)
+    wounded = addArmies(wounded, army.wounded)
+    for (const id of UNIT_IDS) wounded[id] += Math.max(0, army.troops[id] - back.troops[id])
   }
   const moved: GameState = {
     ...state,
@@ -279,6 +285,8 @@ export function relocateCity(state: GameState, city: Point): GameState {
     troops,
     garrisonMana,
     resources,
+    wounded,
+    stretchers: [],
     armies: [],
     // La cité voit ses nouveaux alentours ; ses éclaireurs la rejoignent aussitôt (ce qu'ils allaient voir, ils ne le
     // verront pas). Ce qui était exploré le reste.
@@ -401,7 +409,7 @@ function springTrap(state: GameState, army: FieldArmy, to: Point, at: number): {
     troops[id] -= lost[id]
   }
   const wiped = armySize(troops) === 0
-  const hurt = woundFallen(state, lost)
+  const wounded = addArmies(army.wounded, lost)
   // Resté seul, le dragon regagne son aire pour s'y reposer : il ne se bat jamais sans escorte.
   const dragonRests = wiped && army.dragon && state.dragon !== null
   const report: BattleReport = {
@@ -414,7 +422,7 @@ function springTrap(state: GameState, army: FieldArmy, to: Point, at: number): {
     outcome: 'defeat',
     sent: { ...army.troops },
     lost,
-    wounded: hurt.wounded,
+    wounded: { ...lost },
     enemies: {},
     enemyLost: {},
     loot: {},
@@ -425,12 +433,12 @@ function springTrap(state: GameState, army: FieldArmy, to: Point, at: number): {
     dragon: dragonRests ? { xp: 0, level: dragonLevel(state), levelsGained: 0, wounded: true } : null,
   }
   let next: GameState = {
-    ...hurt.state,
+    ...state,
     encampments: { ...state.encampments, [found.encampment]: { ...camp, sprung: [...camp.sprung, found.trap] } },
     reports: [report, ...state.reports].slice(0, MAX_REPORTS),
   }
-  if (!wiped) return { state: next, army: { ...army, troops, load: fitLoad(army.load, carryCapacity(next, troops, army.hero)) } }
-  next = removeArmy(next, army.id)
+  if (!wiped) return { state: next, army: { ...army, troops, wounded, load: fitLoad(army.load, carryCapacity(next, troops, army.hero)) } }
+  next = carryHome(removeArmy(next, army.id), wounded, army.position, at)
   if (dragonRests && next.dragon) next = { ...next, dragon: { ...next.dragon, restUntil: at + DRAGON_REST_SECONDS * SECOND } }
   // Personne pour porter ses clefs : elles retournent à leurs gardiens.
   return { state: returnKeys(next, army.keys, at), army: null }
@@ -802,11 +810,11 @@ function arrive(state: GameState, id: number, at: number): GameState {
 
 /**
  * L'armée rentre : ses troupes retrouvent la cité (ses lanceurs de sorts partagent leur mana avec ceux
- * de la garnison), et ce qu'elle porte rejoint les réserves.
+ * de la garnison), l'hôpital accueille ses blessés, et ce qu'elle porte rejoint les réserves.
  */
 function disband(state: GameState, army: FieldArmy, at: number): GameState {
   const home = {
-    ...removeArmy(state, army.id),
+    ...admitWounded(removeArmy(state, army.id), army.wounded),
     troops: addArmies(state.troops, army.troops),
     garrisonMana: mergeMana(state.garrisonMana, state.troops, army.mana, army.troops, at),
     resources: addResources(state.resources, army.load),

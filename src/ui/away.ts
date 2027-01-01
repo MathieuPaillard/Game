@@ -7,14 +7,12 @@ import {
   dragonLevel,
   dragonNature,
   emptyResources,
-  freeBeds,
   getCampKind,
   getHeroDef,
   getRarity,
   getSpell,
   getTech,
   getUnit,
-  hospitalBeds,
   itemName,
   postText,
   questDone,
@@ -126,16 +124,16 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
     const wiped = after.reports.some((r) => r.army === army.id && armySize(r.lost) >= armySize(r.sent))
     if (!wiped) events.push('Une de tes armées est rentrée à la cité, avec ce qu’elle portait.')
   }
-  // Les blessés de ces combats, qui attendent à l'hôpital, et ses lits.
+  // Les blessés de ces combats, qui attendent à l'hôpital.
   const waiting = armySize(after.wounded)
   if (waiting > armySize(before.wounded)) {
     events.push(
       `${waiting} blessé${waiting > 1 ? 's attendent' : ' attend'} ${inWordsOf(after.race, 'à l’Hôpital')} : soigne-les pour qu’ils reprennent du service.`,
     )
   }
-  if (hospitalBeds(after) > 0 && freeBeds(after) === 0) {
-    events.push(inWordsOf(after.race, 'Plus un lit de libre à l’Hôpital : les prochains blessés mourront.'))
-  }
+  // Ceux d'une armée entièrement vaincue, encore en chemin.
+  const carried = after.stretchers.reduce((sum, group) => sum + armySize(group.troops), 0)
+  if (carried > 0) events.push(inWordsOf(after.race, `🩹 On ramène ${plural(carried, 'blessé')} à l’Hôpital.`))
   for (const hero of after.heroes) {
     const was = before.heroes.find((h) => h.id === hero.id)
     if (was && hero.level > was.level) {

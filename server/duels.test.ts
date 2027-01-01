@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { BATTLE_ROUND_SECONDS, IDLE_RETURN_SECONDS, WAR_CASTLE_LEVEL, type Army, type Point } from '../src/game/config.ts'
-import { advance, armyOf, armyPosition, armySize, distance, type GameState, type Target } from '../src/game/rules.ts'
+import { advance, armyOf, armyPosition, armySize, distance, emptyArmy, type GameState, type Target } from '../src/game/rules.ts'
 import { armyTraces } from '../src/game/sightings.ts'
 import { ABC, HOME, HOUR, NEXT_DOOR, cityAt, spotNear, testServer, type TestServer } from './testServer.ts'
 
@@ -32,6 +32,7 @@ function withArmyAt(game: GameState, troops: Partial<Army>, place: Point, load =
     mana: { points: {}, at: game.updatedAt },
     war: null,
     post: null,
+    wounded: emptyArmy(),
     rally: null,
     duel: null,
     outrun: null,

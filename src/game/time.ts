@@ -6,7 +6,7 @@ import { ENCAMPMENTS } from './geography.ts'
 import type { Construction, GameState } from './state.ts'
 import { armyOf, getBuilding, getTech, getUnit, HOUR, SECOND, TICK } from './basics.ts'
 import { joinGarrison } from './mana.ts'
-import { levelDuration, netPerHour, recordActivity, researchDuration, workMinutes } from './city.ts'
+import { levelDuration, netPerHour, recordActivity, researchDuration, workMinutes, admitWounded } from './city.ts'
 import { finishCrafting, gearDuration } from './forge.ts'
 import { hatch } from './heroes.ts'
 import { resetEncampment, spawnBand, spawnCamp, spawnNode, worldIsQuiet, worldTick } from './world.ts'
@@ -79,6 +79,12 @@ function nextEvent(state: GameState): PendingEvent | null {
           minutes,
           training.endsAt,
         ),
+    })
+  }
+  for (const group of state.stretchers) {
+    events.push({
+      at: group.arriveAt,
+      apply: (s) => ({ ...admitWounded(s, group.troops), stretchers: s.stretchers.filter((one) => one !== group) }),
     })
   }
   const healing = state.healing

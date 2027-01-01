@@ -18,6 +18,7 @@ import {
   type HeroDef,
 } from '../game/config'
 import {
+  armySize,
   foeLevel,
   getBandKind,
   getCampKind,
@@ -33,7 +34,7 @@ import {
 import { getInvasionTheme } from '../game/events'
 import { getPlace } from '../game/holy'
 import { agree, of, playerName, plural } from '../game/words'
-import { formatAmount, formatDuration } from './format'
+import { formatAmount, formatArmy, formatDuration } from './format'
 
 /** L'issue d'une bataille, pour le titre d'un rapport. */
 export const OUTCOME_NAMES: Record<Outcome, string> = {
@@ -86,6 +87,18 @@ export function reportTitle(report: BattleReport): string {
     if (fate?.counted) return 'Fort entamé'
   }
   return (report.siege ? SIEGE_OUTCOME_NAMES : OUTCOME_NAMES)[report.outcome]
+}
+
+/** Ce que deviennent les troupes tombées : toutes blessées (dans un vieux rapport, une partie seulement) ; '' sans pertes. */
+export function woundedNote(report: BattleReport): string {
+  const lost = armySize(report.lost)
+  const wounded = armySize(report.wounded)
+  if (wounded === 0) return ''
+  if (wounded < lost) return `Dont blessés, partis à l’Hôpital : ${formatArmy(report.wounded)}`
+  if (report.siege) return 'Tous blessés : ils attendent des soins à l’Hôpital.'
+  return lost >= armySize(report.sent)
+    ? 'Tous blessés : on les ramène à l’Hôpital.'
+    : 'Tous blessés : ils suivent ton armée jusqu’à la cité, où l’Hôpital les soignera.'
 }
 
 /** Le poste d'une guilde, avec une majuscule : « La tour de [LYS] », « Le fort de [LYS] », ou le nom du lieu saint. */
