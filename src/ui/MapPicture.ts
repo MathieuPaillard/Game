@@ -51,6 +51,9 @@ export interface Film {
   href: string
   frames: number
   seconds: number
+  /** Pour un geste qui déborde de l'image : le côté de ses cases, en part de celui de l'image, et où y est le sol. */
+  scale?: number
+  ground?: number
 }
 
 export const CASTLE: Picture = { href: chateau, ground: 0.78 }

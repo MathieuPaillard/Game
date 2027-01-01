@@ -1175,12 +1175,14 @@ svg.map .badge.level {
 
 /* --- La vie des cartes : ce qui marche, récolte ou travaille bouge un peu --- */
 
-/* Une armée ou une bande en marche avance d'un pas balancé ; un raid, d'un pas pressé. */
-.walker.walking {
+/* Une armée ou un monstre en marche, sans film, avance d'un pas balancé ; un raid, d'un pas pressé. */
+.walker.walking,
+.figure-still.walk {
   animation: walk 0.7s ease-in-out infinite;
 }
 
-.walker.walking.hurry {
+.walker.walking.hurry,
+.figure-still.walk.hurry {
   animation-duration: 0.5s;
 }
 
@@ -1203,6 +1205,56 @@ svg.map .badge.level {
 @keyframes film {
   to {
     transform: translateX(-100%);
+  }
+}
+
+/* Joué une seule fois : un coup, puis la garde ; ou une chute, et il reste à terre. */
+.film-back {
+  transform-box: fill-box;
+  animation: film 1s steps(8);
+}
+
+.film-stay {
+  transform-box: fill-box;
+  animation: film-stay 1s steps(7) forwards;
+}
+
+@keyframes film-stay {
+  to {
+    transform: translateX(var(--last));
+  }
+}
+
+/* Une bande qui court se penche en avant, et soulève la poussière derrière elle. */
+.lean {
+  transform-origin: 0 24px;
+  transform: rotate(7deg);
+}
+
+.dust circle {
+  fill: #cfc3a4;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: dust 0.6s ease-out infinite;
+}
+
+.dust circle:nth-child(2) {
+  animation-delay: -0.2s;
+}
+
+.dust circle:nth-child(3) {
+  animation-delay: -0.4s;
+}
+
+@keyframes dust {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.4);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-16px, -10px) scale(1.3);
   }
 }
 
@@ -1276,7 +1328,9 @@ svg.map .badge.level {
     .river-light,
     .glint,
     .walker.walking,
+    .figure-still.walk,
     .film,
+    .dust circle,
     .swing,
     .hammer,
     .mana-glow,

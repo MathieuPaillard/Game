@@ -43,6 +43,10 @@ export interface BandMark {
   faint: boolean
   walking: boolean
   hurry: boolean
+  /** Au combat : son adversaire est à sa gauche (ou à sa droite). Sinon, rien. */
+  foeOnLeft: boolean | null
+  /** Ce qui vient de lui arriver, le temps de le montrer : elle apparaît, ou fête sa victoire. */
+  mood: 'born' | 'won' | null
 }
 </script>
 
@@ -51,8 +55,9 @@ import { computed } from 'vue'
 import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
+import MapPuff from './MapPuff.vue'
 import MonsterFigure from './MonsterFigure.vue'
-import { bandFigures, MONSTER_FILMS } from './monsterPictures'
+import { bandFigures, MONSTER_FILMS, type Move } from './monsterPictures'
 import { formatShort } from './format'
 import { useHeading } from './heading'
 import type { Lod } from './maps'
@@ -66,10 +71,18 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
 /** Où ses pieds touchent le socle. */
 const FEET = 24
 const figures = computed(() => bandFigures(props.band.group))
-/** De près, une bande dont tous les monstres ont leur film marche vraiment ; les autres avancent d'un pas balancé. */
-const animated = computed(() => props.lod === 'near' && figures.value.every((f) => MONSTER_FILMS[f.id]))
+/** De près, les monstres qui ont leurs films bougent vraiment ; les autres avancent d'un pas balancé. */
+const near = computed(() => props.lod === 'near')
+const animated = computed(() => near.value && figures.value.some((f) => MONSTER_FILMS[f.id]))
+/** Ce que font ses monstres. Au combat, ils restent en garde et frappent à chaque manche. */
+const move = computed<Move>(() =>
+  props.band.fight ? 'attack' : props.band.mood === 'won' ? 'victory' : props.band.walking ? 'walk' : 'idle',
+)
+/** Elle court : à la poursuite d'une armée, ou au secours des siens. */
+const running = computed(() => move.value === 'walk' && props.band.hurry)
 /** Où elle va ; immobile, une bande sur deux regarde à gauche. */
 const { leftward, away } = useHeading(() => props.band, Math.round(props.band.x) % 2 === 0)
+const mirrored = computed(() => animated.value && (props.band.foeOnLeft ?? leftward.value))
 /** Un gros monstre dépasse : sa vie et ses insignes montent, et s'écartent, avec lui. */
 const rise = computed(() => Math.min(0, ...figures.value.map((f) => FEET + f.y - f.size * f.picture.ground + 40)))
 const spread = computed(() => Math.max(0, ...figures.value.map((f) => Math.abs(f.x) + f.size * 0.32 - 26)))
@@ -89,20 +102,30 @@ const spread = computed(() => Math.max(0, ...figures.value.map((f) => Math.abs(f
     <g :class="{ 'far-scale steady': band.raid || lod === 'far' }">
       <ellipse class="spot-base band-base" rx="34" ry="13" cy="20" />
       <ellipse class="spot-ring" rx="44" ry="19" cy="20" />
-      <g class="walker" :class="{ walking: band.walking && !animated, hurry: band.hurry }">
+      <MapPuff v-if="band.mood === 'born'" />
+      <g :class="{ born: band.mood === 'born' }">
         <g :key="`band-hit-${band.fight?.round ?? 0}`" :class="{ hit: (band.fight?.round ?? 0) > 0 }">
-          <g :transform="animated && leftward ? 'scale(-1 1)' : undefined">
-            <MonsterFigure
-              v-for="(f, i) in figures"
-              :key="i"
-              :figure="f"
-              :y="FEET"
-              :animated="animated"
-              :walking="band.walking"
-              :back="away"
-              :hurry="band.hurry"
-              :rank="i"
-            />
+          <g :transform="mirrored ? 'scale(-1 1)' : undefined">
+            <!-- En pleine course, ils se penchent et soulèvent la poussière -->
+            <g v-if="running && near" class="dust" aria-hidden="true">
+              <circle cx="-34" cy="22" r="8" />
+              <circle cx="-26" cy="26" r="10" />
+              <circle cx="-42" cy="27" r="7" />
+            </g>
+            <g :class="{ lean: running && near }">
+              <MonsterFigure
+                v-for="(f, i) in figures"
+                :key="i"
+                :figure="f"
+                :y="FEET"
+                :near="near"
+                :move="move"
+                :back="away"
+                :hurry="running"
+                :rank="i"
+                :round="band.fight?.round"
+              />
+            </g>
           </g>
           <MapEmoji v-if="!figures.length" class="emoji" icon="❔" :size="44" />
         </g>
@@ -164,6 +187,19 @@ const spread = computed(() => Math.max(0, ...figures.value.map((f) => Math.abs(f
 .band-base {
   fill: var(--map-camp);
   opacity: 0.85;
+}
+
+/* Elle sort de la poussière. */
+.born {
+  transform-origin: 0 24px;
+  animation: born 0.6s cubic-bezier(0.3, 1.5, 0.6, 1) 0.15s backwards;
+}
+
+@keyframes born {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.3);
+  }
 }
 
 /* Un raid : son socle et son niveau sont rouges. */
