@@ -54,6 +54,7 @@ import {
   talentRank,
   updateHero,
 } from './heroes.ts'
+import { checkArrange } from './layout.ts'
 import { nextStep } from './armies.ts'
 import { afterLeave, armyBattle, leave, switchTarget, targetRef } from './melee.ts'
 import { checkDismiss, checkFinish, checkMarch, checkOrder, checkPlan, checkTeleport, relocateCity, wakeSpawns } from './world.ts'
@@ -100,6 +101,21 @@ export function startUpgrade(state: GameState, buildingId: BuildingId, now: numb
       { building: buildingId, targetLevel, startedAt: now, endsAt: now + upgradeDuration(current, building, targetLevel) },
     ],
   }
+}
+
+// --- Le plan de la cité ---
+
+/** Pose un bâtiment à cette place de la cité, construit ou non. */
+export function arrangeBuilding(state: GameState, id: BuildingId, at: Point, now: number): GameState {
+  const current = advance(state, now)
+  const check = checkArrange(current, id, at)
+  if (!check.ok) throw new Error(check.reason)
+  return { ...current, plots: { ...current.plots, [id]: { x: at.x, y: at.y } } }
+}
+
+/** Remet chaque bâtiment à sa place de départ. */
+export function resetPlots(state: GameState, now: number): GameState {
+  return { ...advance(state, now), plots: {} }
 }
 
 // --- Recherches ---

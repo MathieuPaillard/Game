@@ -37,6 +37,7 @@ import {
 import { assaultAfter } from './events.ts'
 import { ENCAMPMENTS, GEOGRAPHY, soloStart } from './geography.ts'
 import { isPlaceId, knownPlaces } from './holy.ts'
+import { restorePlots } from './layout.ts'
 import { isStructureKind } from './territory.ts'
 import { emptyFog, isFog, reveal } from './fog.ts'
 import {
@@ -308,6 +309,8 @@ export function restoreState(saved: unknown): GameState | null {
       city: state.city ?? { ...OLD_CITY },
       resources,
       levels,
+      // Avant qu'on puisse déplacer les bâtiments, chacun était à sa place de départ.
+      plots: restorePlots(state.plots),
       constructions: state.constructions ?? (state.construction ? [state.construction] : []),
       techs: { ...emptyTechs(), ...state.techs },
       research: state.research ?? null,

@@ -1,8 +1,9 @@
-// Les cartes du jeu : où se trouvent les bâtiments de la cité,
-// et le décor (forêts, montagnes, rivière…). Ce sont des choix d'affichage, pas des règles.
+// Les cartes du jeu : leur décor (forêts, montagnes, rivière…). Ce sont des choix d'affichage, pas des règles
+// (la place des bâtiments de la cité, que la partie garde, est dans ../game/layout.ts).
 
 import { BARRIERS, CAMP_KINDS, CIRQUE_WALL, WORLD, ZONES, type BuildingId, type Point, type TerrainId } from '../game/config'
 import { ENCAMPMENTS, GEOGRAPHY, MAP_CENTER, MOUNTAINS, regionAt } from '../game/geography'
+import { CITY_RIVER, CITY_SIZE, occupant } from '../game/layout'
 import { insideAny } from '../game/terrain'
 
 export type { Point }
@@ -139,44 +140,10 @@ function patches(seed: number, count: number, width: number, height: number): Pa
 
 // --- La cité ---
 
-export const CITY_MAP = { width: 1400, height: 1000, center: { x: 700, y: 472 } }
-
-export const CITY_PLOTS: Record<BuildingId, Point> = {
-  castle: { x: 700, y: 450 },
-  barracks: { x: 530, y: 345 },
-  academy: { x: 870, y: 345 },
-  farm: { x: 500, y: 580 },
-  manaWell: { x: 700, y: 615 },
-  goldMine: { x: 905, y: 585 },
-  sawmill: { x: 340, y: 420 },
-  quarry: { x: 1060, y: 440 },
-  // La Tour des mages se dresse sur l'enceinte, au nord, au-dessus du Château.
-  mageTower: { x: 700, y: 245 },
-  // La porte des Remparts s'ouvre au sud, devant l'enceinte.
-  walls: { x: 700, y: 760 },
-  // L'Aire du dragon domine la cité, au nord, hors de l'enceinte.
-  dragonRoost: { x: 560, y: 165 },
-  // L'Entrepôt lui fait face, au nord-est, lui aussi hors de l'enceinte.
-  warehouse: { x: 840, y: 165 },
-  // L'Hôpital, au sud-ouest, près des champs, au calme hors de l'enceinte.
-  hospital: { x: 300, y: 610 },
-  // La Maison de la guilde, à l'ouest, au bout d'une route qui passe entre la Caserne et la Scierie.
-  guildHall: { x: 200, y: 290 },
-  // Le Relais des éclaireurs, tout à l'ouest, à l'orée de la forêt, d'où partent les chemins vers la grande carte.
-  scoutRelay: { x: 150, y: 470 },
-}
-
-/** Dans la cité, on peut aussi toucher la garnison (les troupes au repos) et le quartier des héros. */
-export const CITY_SPOTS = {
-  garrison: { x: 450, y: 480 },
-  heroes: { x: 915, y: 455 },
-}
+export const CITY_MAP = { ...CITY_SIZE, center: { x: 700, y: 472 } }
 
 /** L'enceinte de la cité : la Scierie et la Carrière sont dehors, près de la forêt et des montagnes. */
 export const CITY_WALL = { cx: 700, cy: 485, rx: 300, ry: 225 }
-
-/** Pendant un siège, les monstres se pressent ici, devant la porte sud, à côté des Remparts. */
-export const CITY_SIEGE = { x: 870, y: 790 }
 
 /**
  * Pendant une fête du calendrier, la cité se pare : ses décorations se posent ici, la plupart sur
@@ -199,40 +166,33 @@ function outsideWall(p: Point) {
   return ((p.x - cx) / (rx + 40)) ** 2 + ((p.y - cy) / (ry + 40)) ** 2 > 1
 }
 
+/** La rivière, en chemin SVG. */
+const riverPath = CITY_RIVER.map(([a, b, c, d], i) => `${i ? '' : `M${a.x} ${a.y}`}C${b.x} ${b.y} ${c.x} ${c.y} ${d.x} ${d.y}`).join('')
+
 export const CITY_DECOR = {
-  river: 'M 0 800 C 300 740 560 880 780 830 S 1120 760 1400 820',
+  river: riverPath,
   // Les taches du sol de la cité, d'un seul carré.
   patches: patchTiles(patches(17, 18, 1400, 1000), 1400),
-  fields: [
-    { x: 400, y: 635, w: 120, h: 70 },
-    { x: 530, y: 650, w: 80, h: 55 },
-  ],
-  mountains: [
-    { x: 1100, y: 270, w: 170, h: 120 },
-    { x: 1175, y: 350, w: 150, h: 140 },
-    { x: 1185, y: 590, w: 150, h: 150 },
-    { x: 1105, y: 710, w: 140, h: 100 },
-    { x: 1300, y: 210, w: 200, h: 160 },
-    { x: 1330, y: 480, w: 180, h: 170 },
-    { x: 1290, y: 740, w: 200, h: 140 },
-  ] as Mountain[],
+  // Les arbres hors de l'enceinte : CityMap ne montre que ceux qui ne gênent aucun bâtiment (`treesAround`).
   trees: [...scatter(7, 70, 10, 40, 440, 900), ...scatter(13, 30, 450, 20, 640, 130), ...scatter(11, 18, 760, 880, 520, 110)]
     .filter(outsideWall)
-    .filter(
-      farFrom(
-        [
-          CITY_PLOTS.sawmill,
-          CITY_PLOTS.quarry,
-          CITY_PLOTS.dragonRoost,
-          CITY_PLOTS.warehouse,
-          CITY_PLOTS.hospital,
-          CITY_PLOTS.guildHall,
-          CITY_PLOTS.scoutRelay,
-        ],
-        100,
-      ),
-    )
-    .sort((a, b) => a.y - b.y),
+    .sort((a, b) => a.y - b.y)
+    .map((tree, i) => ({ ...tree, icon: i % 3 === 0 ? '🌳' : '🌲' })),
+}
+
+/** Les arbres de la cité, sauf ceux qui poussent trop près d'un bâtiment : une clairière s'ouvre autour de chacun. */
+export function treesAround(plots: Record<BuildingId, Point>) {
+  const clear = farFrom(Object.values(plots), 100)
+  return CITY_DECOR.trees.filter(clear)
+}
+
+/** Les champs labourés suivent la Ferme ; un champ qui n'a pas la place ne se montre pas. */
+export function fieldsAround(plots: Record<BuildingId, Point>): { x: number; y: number; w: number; h: number }[] {
+  const { x, y } = plots.farm
+  return [
+    { x: x - 100, y: y + 55, w: 120, h: 70 },
+    { x: x + 30, y: y + 70, w: 80, h: 55 },
+  ].filter((f) => !occupant(plots, { x: f.x + f.w / 2, y: f.y + f.h / 2, halfWidth: f.w / 2, halfHeight: f.h / 2 }, 'farm'))
 }
 
 // --- Les alentours ---

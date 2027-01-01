@@ -18,6 +18,7 @@ import {
 } from '../game/config'
 import {
   armySize,
+  checkArrange,
   checkMarchSlot,
   checkOrder,
   checkPlan,
@@ -30,6 +31,7 @@ import {
   netPerHour,
   questProgress,
   siegeOf,
+  checkUpgrade,
   attributePoints,
   talentPoints,
   protectedAmount,
@@ -84,7 +86,8 @@ import { festivalAt } from '../game/events'
 import { can } from '../game/guilds'
 import { getStructure, nearestBuildable } from '../game/territory'
 import type { Point } from './maps'
-import type { CitySelection, Panel } from './screen'
+import { movable } from '../game/layout'
+import type { Arranging, CitySelection, Panel } from './screen'
 import { incomingRaids, type Selection } from './world'
 import { of, playerName, plural } from '../game/words'
 
@@ -110,6 +113,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   upgrade: [building: BuildingId]
+  arrange: [building: BuildingId, x: number, y: number]
+  resetPlots: []
   research: [tech: TechId]
   train: [unit: UnitId, count: number]
   recruit: [hero: HeroId]
@@ -247,6 +252,7 @@ const panelTitle = computed(() => {
 function open(next: Panel | null) {
   opened.value = next
   sortie.value = null
+  arranging.value = null
   if (!next) return
   if (next.kind === 'building' || next.kind === 'garrison') view.value = 'city'
   if (WORLD_PANELS.includes(next.kind)) view.value = 'world'
@@ -263,6 +269,7 @@ function switchView() {
   view.value = view.value === 'city' ? 'world' : 'city'
   opened.value = null
   sortie.value = null
+  arranging.value = null
 }
 
 function targetKey(t: Target): string {
@@ -278,6 +285,66 @@ function targetKey(t: Target): string {
     default:
       return t.type
   }
+}
+
+// --- Aménager la cité : déplacer ses bâtiments, ou choisir la place de celui qu'on va construire ---
+
+const arranging = ref<Arranging | null>(null)
+/** « Tout remettre en place » demande une seconde tape. */
+const resetAsked = ref(false)
+watch(arranging, () => (resetAsked.value = false))
+
+function startArranging() {
+  open(null)
+  arranging.value = { building: null, build: false, at: null }
+}
+
+/** Un bâtiment à construire choisit d'abord sa place ; un bâtiment déjà là (ou les Remparts, fixes) part en chantier aussitôt. */
+function upgradeBuilding(id: BuildingId) {
+  if (props.state.levels[id] > 0 || !movable(id)) return emit('upgrade', id)
+  open(null)
+  arranging.value = { building: id, build: true, at: null }
+}
+
+function pickBuilding(id: BuildingId) {
+  const mode = arranging.value
+  if (mode && mode.building !== id) arranging.value = { ...mode, building: id }
+}
+
+/** Un bâtiment posé sur la carte : il y va aussitôt, sauf celui qu'on va construire, qui attend la confirmation. */
+function putBuilding(id: BuildingId, at: Point) {
+  const check = checkArrange(props.state, id, at)
+  if (!check.ok) return flash(`${check.reason}.`)
+  toast.value = null
+  if (arranging.value?.build) arranging.value = { ...arranging.value, at }
+  else emit('arrange', id, at.x, at.y)
+}
+
+/** « Construire ici » : le bâtiment prend sa place, et son chantier commence. */
+function buildHere() {
+  const mode = arranging.value
+  if (!mode?.building) return
+  // Les réserves ont pu baisser, ou le chantier se prendre, pendant qu'on choisissait.
+  const check = checkUpgrade(props.state, mode.building)
+  if (!check.ok) return flash(`${check.reason}.`)
+  if (mode.at) emit('arrange', mode.building, mode.at.x, mode.at.y)
+  emit('upgrade', mode.building)
+  open({ kind: 'building', id: mode.building, upgrade: true })
+}
+
+/** « Annuler » : on revient à la fiche du bâtiment, sans rien construire. */
+function cancelBuild() {
+  const id = arranging.value?.building
+  open(id ? { kind: 'building', id, upgrade: true } : null)
+}
+
+function resetAll() {
+  if (!resetAsked.value) {
+    resetAsked.value = true
+    return
+  }
+  resetAsked.value = false
+  emit('resetPlots')
 }
 
 // --- Un message bref, en haut de la carte : un ordre impossible, par exemple ---
@@ -723,7 +790,9 @@ function dismissRotateHint() {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && (panel.value || sortie.value)) open(null)
+  if (e.key !== 'Escape') return
+  if (arranging.value?.build) cancelBuild()
+  else if (panel.value || sortie.value || arranging.value) open(null)
 }
 
 onMounted(() => {
@@ -756,10 +825,20 @@ onBeforeUnmount(() => {
     </header>
 
     <div class="body">
-      <main ref="stage" class="stage">
+      <main ref="stage" class="stage" :class="{ arranging }">
         <!-- Chaque carte garde sa vue (où l'on regardait, et le zoom) quand on passe à l'autre. -->
         <KeepAlive>
-          <CityMap v-if="view === 'city'" :state="state" :now="now" :selection="citySelection" @select="open" @tap="open(null)" />
+          <CityMap
+            v-if="view === 'city'"
+            :state="state"
+            :now="now"
+            :selection="citySelection"
+            :arranging="arranging"
+            @select="open"
+            @tap="open(null)"
+            @pick="pickBuilding"
+            @put="putBuilding"
+          />
           <WorldMap
             v-else
             ref="worldMap"
@@ -788,7 +867,7 @@ onBeforeUnmount(() => {
           <!-- En haut à gauche : l'objectif, les alertes, et ce qui est en cours dans la cité -->
           <div class="hud-left">
             <button
-              v-if="quest"
+              v-if="quest && !arranging"
               type="button"
               class="hud-chip quest-chip"
               :class="{ ready: quest.done }"
@@ -833,7 +912,7 @@ onBeforeUnmount(() => {
               <span class="tag" aria-hidden="true">✕</span>
             </button>
             <!-- Les travaux : une étiquette qui les résume (dépliée, une étiquette par travail), et les chantiers libres -->
-            <HudWorks :state="state" :now="now" @open="(id) => open({ kind: 'building', id })" @finish="emit('finish')" />
+            <HudWorks v-if="!arranging" :state="state" :now="now" @open="(id) => open({ kind: 'building', id })" @finish="emit('finish')" />
           </div>
 
           <!-- En haut à droite, aux alentours : tes armées -->
@@ -848,6 +927,14 @@ onBeforeUnmount(() => {
             />
           </div>
 
+          <!-- En haut à droite, dans la cité : aménager -->
+          <div v-else class="hud-right">
+            <button v-if="!arranging" type="button" class="hud-chip" @click="startArranging">
+              <span aria-hidden="true">🏗️</span>
+              <span class="text">Aménager</span>
+            </button>
+          </div>
+
           <!-- Les messages : connexion perdue, ordre refusé -->
           <div class="hud-toasts">
             <NoticeBar :notice="notice" :offline="offline" @dismiss="emit('dismissNotice')" />
@@ -856,11 +943,29 @@ onBeforeUnmount(() => {
               <span v-else>Plan de {{ plural(chosenArmies.length, 'armée') }} : touche tes cibles</span>
               <button class="btn btn-small" type="button" @click="planning = false">Terminé</button>
             </p>
+            <div v-if="arranging" class="toast good plan-toast arrange-toast" role="status">
+              <template v-if="arranging.build && arranging.building">
+                <span>{{ getBuilding(arranging.building).name }} : tire-le, ou touche sa place</span>
+                <span class="arrange-buttons">
+                  <button class="btn-quiet" type="button" @click="cancelBuild">Annuler</button>
+                  <button class="btn btn-small" type="button" @click="buildHere">Construire ici</button>
+                </span>
+              </template>
+              <template v-else>
+                <span>Tire un bâtiment, ou touche-le puis sa nouvelle place</span>
+                <span class="arrange-buttons">
+                  <button v-if="Object.keys(state.plots).length" class="btn-quiet" type="button" @click="resetAll">
+                    {{ resetAsked ? 'Tout remettre ?' : 'Remettre en place' }}
+                  </button>
+                  <button class="btn btn-small" type="button" @click="open(null)">Terminé</button>
+                </span>
+              </template>
+            </div>
             <p v-if="toast" class="toast" :class="{ good: toast.good }" role="status">{{ toast.text }}</p>
           </div>
 
           <!-- En bas à gauche : passer de la cité aux alentours -->
-          <div class="hud-bl">
+          <div v-if="!arranging" class="hud-bl">
             <button type="button" class="hud-btn big" @click="switchView">
               <span class="icon" aria-hidden="true">{{ view === 'city' ? '🗺️' : '🏰' }}</span>
               <span>{{ view === 'city' ? 'Alentours' : 'Cité' }}</span>
@@ -869,7 +974,7 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- En bas à droite : les pages du jeu -->
-          <nav class="hud-br" aria-label="Pages du jeu">
+          <nav v-if="!arranging" class="hud-br" aria-label="Pages du jeu">
             <button
               type="button"
               class="hud-btn"
@@ -955,7 +1060,7 @@ onBeforeUnmount(() => {
           :task="BUILDING_TASKS[buildingId]"
           :task-at-zero="buildingId === 'walls' || buildingId === 'dragonRoost'"
           :upgrade-first="panel.kind === 'building' && panel.upgrade"
-          @upgrade="emit('upgrade', buildingId)"
+          @upgrade="upgradeBuilding(buildingId)"
         >
           <TrainingList v-if="buildingId === 'barracks'" :state="state" :now="now" @train="(unit, count) => emit('train', unit, count)" />
           <ResearchPanel v-else-if="buildingId === 'academy'" :state="state" :now="now" @research="(tech) => emit('research', tech)" />
@@ -1337,6 +1442,32 @@ onBeforeUnmount(() => {
   pointer-events: auto;
 }
 
+/* Étroite, la barre « Aménager » passe ses boutons sous sa consigne. */
+.arrange-toast {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+/* On aménage : les boutons des pages s'effacent pour montrer toute la cité, et la barre descend à leur place. */
+.stage.arranging .hud-toasts {
+  bottom: 0.6rem;
+}
+
+.arrange-toast {
+  order: 1;
+}
+
+.arrange-toast > span:first-child {
+  flex: 1 1 11rem;
+}
+
+.arrange-buttons {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
 .toast.good {
   border-color: var(--gilt);
 }
@@ -1467,6 +1598,10 @@ onBeforeUnmount(() => {
 
   .hud-left {
     bottom: 8.5rem;
+  }
+
+  .stage.arranging :deep(.map-controls) {
+    bottom: 7rem;
   }
 }
 

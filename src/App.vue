@@ -30,6 +30,8 @@ const {
   showAccount,
   chooseRace,
   upgrade,
+  arrange,
+  resetPlots,
   research,
   train,
   recruit,
@@ -114,6 +116,8 @@ watch(
     :holy="holy"
     :marches="marches"
     @upgrade="upgrade"
+    @arrange="arrange"
+    @reset-plots="resetPlots"
     @research="research"
     @train="train"
     @recruit="recruit"
