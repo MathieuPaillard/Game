@@ -18,6 +18,7 @@ import BattleScene from './BattleScene.vue'
 import { foeName } from './battleLog'
 import { playerName } from '../game/words'
 import { formatAmount, formatArmy, formatDuration, formatMonsters } from './format'
+import { onCity } from './duels'
 import { bandName, incomingRaids, monstersIcon } from './world'
 
 // La défense de la cité, sous la fiche des Remparts : ses gardes, ce qui est à l'abri des pillards,
@@ -80,7 +81,7 @@ const nextRaid = computed(() => {
 // Les armées d'autres joueurs en marche sur la cité, et quand elles arrivent (null : aux portes, la bataille se joue).
 const attacks = computed(() =>
   props.state.incoming
-    .filter((attack) => attack.result === null)
+    .filter((attack) => attack.result === null && onCity(attack))
     .map((attack) => ({
       id: attack.id,
       name: playerName(attack.attacker),

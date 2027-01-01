@@ -75,6 +75,7 @@ import {
   type IncomingAttack,
   type Item,
   type ManaPool,
+  type Duel,
   type Monsters,
   type Posting,
   type Scout,
@@ -364,7 +365,13 @@ export function restoreState(saved: unknown): GameState | null {
         // Avant les garnisons, une armée ne marchait que sur une cité, et n'en tenait aucune.
         war: isWar(army.war) ? { ...army.war, post: army.war.post ?? null } : null,
         post: isPosting(army.post) ? army.post : null,
+        // Avant les batailles en pleine carte, aucune ; une rencontre abîmée est oubliée, et l'armée attend sur place.
+        ...(isDuel(army.duel) || !army.duel
+          ? { duel: army.duel ? restoreDuel(army.duel) : null }
+          : { duel: null, ...(army.duel.started ? { status: 'idle' as const, order: null } : {}) }),
       })),
+      // Avant elles aussi, on ne retenait pas la dernière visite du joueur.
+      seenAt: finite(state.seenAt) ? (state.seenAt as number) : null,
       // Avant le brouillard de guerre, rien n'était exploré : la cité voit ses alentours, et ses armées autour d'elles.
       explored: isFog(state.explored) ? state.explored : startingFog(state.city ?? OLD_CITY, state.armies ?? []),
       // Avant les éclaireurs, personne n'en avait envoyé ; un éclaireur, un rapport ou un espion abîmé est oublié.
@@ -627,6 +634,37 @@ function isWarOutcome(value: unknown): boolean {
   )
 }
 
+/** Une rencontre avec l'armée d'un autre joueur. */
+function isDuel(value: unknown): boolean {
+  if (!isObject(value) || !isObject(value.result)) return false
+  const { result } = value
+  return (
+    [value.id, value.foeArmy, value.startAt, value.endAt].every(finite) &&
+    isWarPlayer(value.foe) &&
+    isPoint(value.place) &&
+    isPoint(value.foePlace) &&
+    typeof result.outcome === 'string' &&
+    isCounts(result.survivors) &&
+    isCounts(result.mana) &&
+    Array.isArray(result.rounds) &&
+    isWarReport(value.foes) &&
+    isCounts(value.loot) &&
+    [value.ours, value.theirs].every(
+      (side) => Array.isArray(side) && side.length === (result.rounds as unknown[]).length && side.every(isCounts),
+    ) &&
+    (value.then === null || isTarget(value.then as Target))
+  )
+}
+
+/** Une rencontre écrite avant de nouvelles troupes : elles comptent pour zéro. */
+function restoreDuel(duel: Duel): Duel {
+  return {
+    ...duel,
+    result: { ...duel.result, survivors: armyOf(duel.result.survivors) },
+    foes: { ...duel.foes, troops: armyOf(duel.foes.troops), lost: armyOf(duel.foes.lost) },
+  }
+}
+
 /** Un chemin : au moins un point. */
 function isRoute(value: unknown): boolean {
   return Array.isArray(value) && value.length > 0 && value.every(isPoint)
@@ -642,6 +680,7 @@ function isWar(value: unknown): value is Omit<WarMarch, 'post'> & { post?: Guild
     (post === null ? isWarPlayer(target) : target === null && isGuildPost(post)) &&
     isPoint(value.place) &&
     isRoute(value.route) &&
+    (value.prey === undefined || (isObject(value.prey) && finite(value.prey.army) && finite(value.prey.speed))) &&
     (value.result === null || isWarOutcome(value.result))
   )
 }

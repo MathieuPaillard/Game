@@ -74,6 +74,8 @@ const MIGRATIONS = [
   // Les gisements communs : ce qu'il en reste, et qui les récolte. Chaque partie y passe à l'heure de cette mise à jour.
   COMMON_TABLES,
   MONSTER_TABLES,
+  // Les attaques qui poursuivent une armée, et non une cité : le numéro de cette armée chez le joueur visé.
+  'ALTER TABLE wars ADD COLUMN army INTEGER;',
 ]
 
 export interface Account {

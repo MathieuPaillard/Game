@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { FightFx } from './melee'
 /** L'armée d'un autre joueur, telle que la grande carte la montre (voir `foreigners`, dans WorldMap). */
 export interface ForeignArmyMark {
   key: string
@@ -15,15 +16,19 @@ export interface ForeignArmyMark {
   /** Une armée de la guilde du joueur. */
   allied: boolean
   selected: boolean
+  /** Elle se bat contre une de tes armées : sa vie, les coups qu'elle reçoit ; et la tienne est à sa gauche. */
+  duel: { fight: FightFx; foeOnLeft: boolean } | null
 }
 </script>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import MapFilm from './MapFilm.vue'
 import MapPicture, { ARMY, ARMY_FILMS } from './MapPicture'
+import { formatShort } from './format'
 import { useHeading } from './heading'
 import type { Lod } from './maps'
 import type { Selection } from './world'
@@ -36,8 +41,12 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
 const SIZE = 125
 const FEET = 26
 const { leftward, away } = useHeading(() => props.army, props.army.startsLeft)
-// Ses combats se jouent dans la partie de son joueur : on n'en voit pas les coups, elle se tient donc sur place.
-const film = computed(() => (props.lod === 'near' ? ARMY_FILMS[!props.army.walking ? 'idle' : away.value ? 'walkBack' : 'walk'] : null))
+// Ses combats contre des monstres se jouent dans la partie de son joueur : on n'en voit pas les coups, elle se tient donc
+// sur place. Contre une de tes armées, on les voit.
+const fight = computed(() => props.army.duel?.fight ?? null)
+const move = computed(() => (fight.value ? 'attack' : !props.army.walking ? 'idle' : away.value ? 'walkBack' : 'walk'))
+const film = computed(() => (props.lod === 'near' ? ARMY_FILMS[move.value] : null))
+const mirrored = computed(() => (props.army.duel ? props.army.duel.foeOnLeft : leftward.value))
 </script>
 
 <template>
@@ -60,13 +69,16 @@ const film = computed(() => (props.lod === 'near' ? ARMY_FILMS[!props.army.walki
         <ellipse rx="56" ry="26" cy="20" class="spot-ring" />
         <ellipse rx="40" ry="48" cy="-18" fill="transparent" />
         <g class="walker" :class="{ walking: army.walking && !film }" pointer-events="none">
-          <g :transform="leftward ? 'scale(-1 1)' : undefined">
+          <g :transform="mirrored ? 'scale(-1 1)' : undefined">
             <MapFilm
               v-if="film"
+              :key="`${move}-${fight?.round ?? 0}`"
               :film="film"
               :size="SIZE * (film.scale ?? 1)"
               :x="(-SIZE * (film.scale ?? 1)) / 2"
               :y="FEET - SIZE * (film.scale ?? 1) * (film.ground ?? ARMY.ground)"
+              :once="move === 'attack' ? 'back' : undefined"
+              :still="move === 'attack' && !fight?.round"
             />
             <MapPicture v-else :picture="ARMY" :size="SIZE" :y="FEET" />
           </g>
@@ -76,6 +88,19 @@ const film = computed(() => (props.lod === 'near' ? ARMY_FILMS[!props.army.walki
           <MapEmoji class="emoji" :icon="army.icon" :size="18" />
         </g>
         <text class="map-label foreign-name" y="-78">{{ army.name }}</text>
+        <g v-if="fight" transform="translate(0 -48)">
+          <HealthBar :ratio="fight.ratio" foe :y="-56" />
+          <text
+            v-if="fight.taken > 0"
+            :key="`foreign-taken-${fight.round}`"
+            class="float-damage"
+            :class="{ crit: fight.crits > 0 }"
+            y="-72"
+          >
+            {{ fight.crits > 0 ? '💥 ' : '' }}−{{ formatShort(fight.taken) }}
+          </text>
+          <MapEmoji v-if="fight.burned" :key="`foreign-burst-${fight.round}`" class="emoji flame-burst" icon="🔥" :size="46" :y="20" />
+        </g>
       </template>
     </g>
   </MapButton>

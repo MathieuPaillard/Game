@@ -227,6 +227,8 @@ export {
   siegeOf,
   targetRef,
   pressureOn,
+  checkWithdraw,
+  duelRound,
 } from './melee.ts'
 export {
   bandSpot,
@@ -276,8 +278,10 @@ export {
   checkWarOrder,
   checkWarReady,
   checkWarTarget,
+  huntJourney,
   inGarrison,
   missedWar,
+  withHuntRoute,
   postKey,
   samePost,
   warArrival,
@@ -310,7 +314,8 @@ export {
   withSpyResult,
   type SpyOrder,
 } from './scouts.ts'
-export { armyTraces, sightArmy, type ArmySighting, type ArmyTrace, type Halt } from './sightings.ts'
+export { duelOf, foeWithdrew, meet, withDuel } from './duels.ts'
+export { armyTraces, traceOf, sightArmy, type ArmySighting, type ArmyTrace, type Halt } from './sightings.ts'
 export { advance } from './time.ts'
 export {
   arrangeBuilding,
@@ -344,4 +349,4 @@ export {
   unequipItem,
 } from './orders.ts'
 
-export { campNumber, fieldArmies } from './spawns.ts'
+export { campNumber, fieldArmies, inWorld } from './spawns.ts'

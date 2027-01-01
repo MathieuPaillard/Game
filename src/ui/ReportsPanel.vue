@@ -153,6 +153,9 @@ function opponentLosses(report: BattleReport): string {
             <p v-if="report.war?.missed && report.foe.type === 'post'" class="muted">
               Le poste visé n’était plus là : il était tombé, démoli ou repris. Ton armée attend sur place.
             </p>
+            <p v-else-if="report.war?.missed && report.field" class="muted">
+              L’armée visée a échappé à la tienne : hors de vue, rentrée à sa cité ou à l’abri. Ton armée s’est arrêtée là où elle était.
+            </p>
             <p v-else-if="report.war?.missed" class="muted">
               La cité visée n’était plus là : elle avait changé de place, ou n’existait plus. Ton armée rentre sans combattre.
             </p>
@@ -170,6 +173,10 @@ function opponentLosses(report: BattleReport): string {
             </p>
             <p v-else-if="report.siege && report.rounds.length === 0" class="muted">
               Personne ne défendait la cité : ni troupes, ni gardes sur les Remparts.
+            </p>
+            <p v-else-if="report.field" class="muted">
+              {{ report.field === 'attack' ? 'Ton armée a rattrapé la sienne' : 'Son armée a attaqué la tienne' }} en pleine carte :
+              {{ plural(report.rounds.length, 'manche') }}, en {{ formatDuration(report.at - report.startedAt) }}.
             </p>
             <p v-else-if="report.foe.type === 'player'" class="muted">
               {{ report.siege ? 'Aux portes de la cité' : `Aux portes de la cité ${of(playerName(report.foe))}` }} :
@@ -204,13 +211,28 @@ function opponentLosses(report: BattleReport): string {
             <template v-if="report.war">
               <template v-if="!report.war.missed && (report.foe.type !== 'post' || report.rounds.length > 0)">
                 <p>
-                  {{ report.siege || report.post ? 'L’assaillant' : report.foe.type === 'post' ? 'La garnison' : 'Les défenseurs' }} :
+                  {{
+                    report.field
+                      ? 'En face'
+                      : report.siege || report.post
+                        ? 'L’assaillant'
+                        : report.foe.type === 'post'
+                          ? 'La garnison'
+                          : 'Les défenseurs'
+                  }}
+                  :
                   {{ opponentText(report) }}
                 </p>
                 <p>Abattus : {{ opponentLosses(report) }}</p>
               </template>
               <p v-if="fateText(report)" :class="report.fate?.fell || report.fate?.counted ? 'won' : 'muted'">{{ fateText(report) }}</p>
-              <p v-if="!report.siege && !report.post && report.foe.type === 'player' && report.outcome === 'victory'" class="won">
+              <p v-if="report.field && report.outcome === 'victory'" class="won">
+                Pris à l’autre armée : {{ resourcesText(report.loot) || 'rien' }}
+              </p>
+              <p v-else-if="report.field && (report.outcome === 'defeat' || report.outcome === 'retreat')" class="lost">
+                Si ton armée transportait quelque chose, c’est resté sur place.
+              </p>
+              <p v-else-if="!report.siege && !report.post && report.foe.type === 'player' && report.outcome === 'victory'" class="won">
                 Pillé : {{ resourcesText(report.loot) || 'rien' }}
                 <span class="muted">· ton armée le rapporte à la cité</span>
               </p>

@@ -184,7 +184,7 @@ describe('la partie', () => {
     expect(nodes.length).toBeGreaterThan(20)
     expect(bands).toEqual([])
     const alone = withCommonNodes(newGame('elves', T0, T0, freeStart(new Set(), T0)!), nodes)
-    expect(started.data.game).toEqual(withCommonMonsters(alone, { bands, camps, gone: [], encampments, blows: [] }))
+    expect(started.data.game).toEqual({ ...withCommonMonsters(alone, { bands, camps, gone: [], encampments, blows: [] }), seenAt: T0 })
     expect((await server.call('POST', '/api/game', { token, body: { race: 'orcs' } })).status).toBe(409)
     expect((await server.call('GET', '/api/game', { token })).data.game.race).toBe('elves')
   })

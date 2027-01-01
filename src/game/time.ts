@@ -11,6 +11,7 @@ import { hatch } from './heroes.ts'
 import { resetEncampment, spawnBand, spawnCamp, spawnNode, worldIsQuiet, worldTick } from './world.ts'
 import { ASSAULT_MARCH, endInvasions, invasionEndAt, launchAssault, raidArrival, spawnRaid, startSiege } from './raids.ts'
 import { defendPost, defendWar, endWar, leavePost } from './wars.ts'
+import { endDuel, idleReturn, idleReturnAt, startDuel } from './duels.ts'
 import { joinCommonNodes, nodeNewsArrives } from './commons.ts'
 import { joinCommonMonsters, monsterNewsArrives } from './commonMonsters.ts'
 import { scoutArrives, scoutReturns, spotSpy } from './scouts.ts'
@@ -127,6 +128,10 @@ function nextEvent(state: GameState): PendingEvent | null {
   const wars: (PendingEvent & { id: number })[] = []
   for (const army of state.armies) {
     const war = army.war
+    // Une rencontre avec l'armée d'un autre joueur : elle commence quand elles se touchent, puis s'achève.
+    const duel = army.duel
+    if (duel && !duel.started) wars.push({ at: duel.startAt, id: duel.id, apply: (s) => startDuel(s, army.id) })
+    else if (duel) wars.push({ at: duel.endAt, id: duel.id, apply: (s) => endDuel(s, army.id, duel.endAt) })
     if (war?.result) wars.push({ at: war.arriveAt, id: war.id, apply: (s) => endWar(s, army.id, war.arriveAt) })
     for (const defense of army.post?.defenses ?? []) {
       wars.push({ at: defense.at, id: defense.id, apply: (s) => defendPost(s, army.id, defense.id, defense.at) })
@@ -137,6 +142,9 @@ function nextEvent(state: GameState): PendingEvent | null {
   for (const attack of state.incoming) {
     if (attack.result) wars.push({ at: attack.arriveAt, id: attack.id, apply: (s) => defendWar(s, attack.id, attack.arriveAt) })
   }
+  // Le joueur absent depuis longtemps, ses armées qui attendent rentrent seules.
+  const idle = idleReturnAt(state)
+  if (idle !== null) events.push({ at: idle, apply: idleReturn })
   events.push(...wars.sort((a, b) => a.at - b.at || a.id - b.id))
   // À la même heure, le premier de la liste passe d'abord.
   return events.reduce<PendingEvent | null>((first, e) => (!first || e.at < first.at ? e : first), null)

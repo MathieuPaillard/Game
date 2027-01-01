@@ -5,6 +5,7 @@ import { doing, doingText, foreignPosition } from './foreignArmies'
 const ARMY: ForeignArmy = {
   key: '2-1',
   account: 2,
+  army: 1,
   name: 'Morgane',
   guild: null,
   size: 'medium',

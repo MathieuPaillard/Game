@@ -112,12 +112,15 @@ export function createHeart({
   store,
   clock,
   tick,
+  chase = () => {},
   mines,
   realm,
 }: {
   store: Store
   clock: () => number
   tick: () => number
+  /** Corrige le chemin des armées qui en poursuivent une autre (wars.ts). */
+  chase?: (now: number) => void
   mines: Commons
   realm: Realm
 }) {
@@ -261,7 +264,16 @@ export function createHeart({
   function retrace(life: Life, now: number): boolean {
     const state = life.state!
     const doing = JSON.stringify(
-      state.armies.map(({ id, status, order, plan, war, post }) => [id, status, order, plan.length, war?.id, post?.place]),
+      state.armies.map(({ id, status, order, plan, war, post, duel }) => [
+        id,
+        status,
+        order,
+        plan.length,
+        war?.id,
+        war?.arriveAt,
+        post?.place,
+        duel?.id,
+      ]),
     )
     if (life.traces && doing === life.doing && now - life.tracedAt < TRACES_EVERY_MS) return false
     const traces = armyTraces(state)
@@ -271,6 +283,30 @@ export function createHeart({
     if (same) return false
     life.traces = traces
     return true
+  }
+
+  // --- Ce que les attaques demandent aux copies (wars.ts) ---
+
+  /** La copie vivante de cette partie, si elle suit bien la partie enregistrée, à l'heure où elle en est (jamais après `at`) ; sinon null. */
+  function peek(account: number, at: number): GameState | null {
+    const life = lives.get(account)
+    return life?.state && life.save === store.changes.save(account) && life.state.updatedAt <= at ? life.state : null
+  }
+
+  /**
+   * Écrit un changement dans une partie enregistrée, et dans sa copie vivante : les deux continuent pareil, sans que la
+   * copie ait à rejouer toute l'absence du joueur. (Le changement ne touche que ce qui vient après `at`.)
+   */
+  function patch(account: number, change: (state: GameState) => GameState, at: number, now: number) {
+    const saved = store.loadGame(account)
+    if (!saved) return
+    const life = lives.get(account)
+    const copy = peek(account, at)
+    store.saveGame(account, change(saved), now)
+    if (!life || !copy) return
+    if (life.traces) store.armies.replace(account, life.traces)
+    life.state = change(copy)
+    life.save = store.changes.save(account)
   }
 
   // --- Prévenir les joueurs connectés ---
@@ -382,6 +418,7 @@ export function createHeart({
     attempt(() => (now = tick()))
     if (now === 0) return
     attempt(() => advanceAll(now))
+    attempt(() => chase(now))
     for (const link of [...links]) attempt(() => inform(link, now))
   }
 
@@ -399,6 +436,8 @@ export function createHeart({
 
   return {
     beat,
+    peek,
+    patch,
     start() {
       if (!timer) next()
     },

@@ -73,6 +73,7 @@ import SidePanel from './SidePanel.vue'
 import SortieWindow from './SortieWindow.vue'
 import SpellList from './SpellList.vue'
 import ForeignArmyCard from './ForeignArmyCard.vue'
+import { onCity } from './duels'
 import { doing } from './foreignArmies'
 import NeighbourCard from './NeighbourCard.vue'
 import PlaceCard from './PlaceCard.vue'
@@ -412,7 +413,9 @@ function command(armyId: number, to: Target, forced = false) {
   // Une armée en marche sur une autre cité (ou un poste) ne renonce que par son bouton, et une garnison ne se quitte que
   // par le sien : un toucher malheureux ne doit pas les arrêter.
   if (held === 'war' && army.war) {
-    flash(`Ton armée marche sur ${warGoalText(army.war)}. Pour la rappeler, touche « Renoncer et rentrer ».`)
+    flash(
+      `Ton armée ${army.war.prey ? 'poursuit' : 'marche sur'} ${warGoalText(army.war)}. Pour la rappeler, touche « Renoncer et rentrer ».`,
+    )
     return
   }
   if (held === 'post') {
@@ -638,13 +641,19 @@ const raidAlert = computed(() => {
 
 // L'armée d'un autre joueur marche sur la cité : son nom et le compte à rebours, jusqu'à ce que la bataille soit jouée.
 const warAlert = computed(() => {
-  const first = props.state.incoming.find((attack) => attack.result === null)
+  const coming = props.state.incoming.filter((attack) => attack.result === null)
+  const first = coming.find(onCity) ?? coming[0]
   if (!first) return null
   const name = playerName(first.attacker)
   const left = first.arriveAt - props.now
+  // Elle poursuit une de tes armées dehors : l'alerte ouvre la fiche de cette armée.
+  if (first.army !== undefined) {
+    const when = left > 0 ? `dans ${formatClock(left)}` : 'sur ton armée'
+    return { army: first.army, text: `${name} ${when}`, label: `L’armée ${of(name)} poursuit une de tes armées` }
+  }
   return left > 0
-    ? { text: `${name} dans ${formatClock(left)}`, label: `L’armée ${of(name)} arrive à ta cité dans ${formatDuration(left)}` }
-    : { text: `${name} à tes portes`, label: `L’armée ${of(name)} attaque ta cité` }
+    ? { army: null, text: `${name} dans ${formatClock(left)}`, label: `L’armée ${of(name)} arrive à ta cité dans ${formatDuration(left)}` }
+    : { army: null, text: `${name} à tes portes`, label: `L’armée ${of(name)} attaque ta cité` }
 })
 
 // Le grand assaut de la semaine : son compte à rebours s'affiche le jour d'avant (s'il vise la cité).
@@ -900,7 +909,7 @@ onBeforeUnmount(() => {
               type="button"
               class="hud-chip alert raid-alert"
               :aria-label="warAlert.label"
-              @click="open({ kind: 'building', id: 'walls' })"
+              @click="open(warAlert.army === null ? { kind: 'building', id: 'walls' } : { kind: 'army', id: warAlert.army })"
             >
               <span aria-hidden="true">⚔️</span>
               <span class="text">{{ warAlert.text }}</span>
@@ -1142,7 +1151,16 @@ onBeforeUnmount(() => {
           @spy="(request) => emit('spy', request)"
         />
 
-        <ForeignArmyCard v-else-if="foreign" :now="now" :army="foreign" :guild="guildInfo?.id ?? null" />
+        <ForeignArmyCard
+          v-else-if="foreign"
+          :key="foreign.key"
+          :state="state"
+          :now="now"
+          :army="foreign"
+          :guild="guildInfo?.id ?? null"
+          :castle="neighbours.find((city) => city.id === foreign!.account)?.castle ?? null"
+          @attack="sendFar"
+        />
 
         <StructureCard
           v-else-if="structure"

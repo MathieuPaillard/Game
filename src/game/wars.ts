@@ -124,6 +124,8 @@ export interface WarOrder {
   target: WarPlayer | null
   post: GuildPost | null
   place: Point
+  /** Une armée à poursuivre (`place` est alors l'endroit où la rattraper) : son numéro, et la marche jusque-là (huntJourney). */
+  prey?: { army: number; journey: Journey }
 }
 
 /** Une garnison qu'un membre va tenir : le poste de sa guilde, et sa place. */
@@ -258,7 +260,7 @@ export function checkWarOrder(state: GameState, armyId: number, place: Point): C
   const army = getArmy(state, armyId)
   if (!army) return { ok: false, reason: 'Cette armée n’est plus dehors' }
   if (army.war) return { ok: false, reason: `Elle marche déjà sur ${warGoalText(army.war)}` }
-  if (armyBattle(state, armyId)) return { ok: false, reason: 'Elle se bat : fais-la d’abord battre en retraite' }
+  if (army.duel || armyBattle(state, armyId)) return { ok: false, reason: 'Elle se bat : fais-la d’abord battre en retraite' }
   return checkWarRoute(state, armyPosition(army, state.updatedAt), place)
 }
 
@@ -269,6 +271,59 @@ export function journeyTo(state: GameState, from: Point, place: Point, speed: nu
   return { route, departAt: now, arriveAt: warArrival(now, routeLength(route), speed) }
 }
 
+/**
+ * Le chemin le plus court pour rattraper une armée dont on connaît la marche (`prey`), d'ici et à cette vitesse : on
+ * l'attend là où elle sera quand on y arrivera. Si elle s'arrête avant, on va jusqu'à elle. null : elle aura disparu
+ * avant (rentrée à sa cité), ou aucun chemin n'y mène.
+ */
+export function huntJourney(
+  state: GameState,
+  from: Point,
+  prey: Journey & { halt: 'idle' | 'fighting' | 'gathering' | 'gone' },
+  speed: number,
+  now: number,
+): Journey | null {
+  const reach = (at: number): Journey | null => {
+    const route = routeBetween(state, from, warPosition(prey, at))
+    return route && { route, departAt: now, arriveAt: warArrival(now, routeLength(route), speed) }
+  }
+  const inTime = (at: number) => {
+    const journey = reach(at)
+    return journey !== null && journey.arriveAt <= at
+  }
+  // (Jusqu'où il faut chercher : la fin de sa marche. On avance à grands pas, puis on resserre.)
+  const end = prey.arriveAt
+  if (end > now && inTime(end)) {
+    const STEPS = 12
+    let late = now
+    let early = end
+    for (let i = 1; i <= STEPS; i++) {
+      const at = now + ((end - now) * i) / STEPS
+      if (inTime(at)) {
+        early = at
+        break
+      }
+      late = at
+    }
+    while (early - late > SECOND) {
+      const middle = (early + late) / 2
+      if (inTime(middle)) early = middle
+      else late = middle
+    }
+    return reach(early)
+  }
+  return prey.halt === 'gone' ? null : reach(Math.max(now, end))
+}
+
+/** Le serveur change le chemin d'une poursuite, dans la partie enregistrée de l'armée qui la mène. */
+export function withHuntRoute(state: GameState, warId: number, journey: Journey): GameState {
+  const place = { ...journey.route.at(-1)! }
+  return {
+    ...state,
+    armies: state.armies.map((army) => (army.war?.id === warId ? { ...army, war: { ...army.war, ...journey, place } } : army)),
+  }
+}
+
 /** La marche d'une armée qui part de `from` à l'instant `now` sur la cité ou le poste de `order`. */
 export function newWar(state: GameState, order: WarOrder, from: Point, hero: HeroId | null, now: number): WarMarch {
   return {
@@ -276,7 +331,9 @@ export function newWar(state: GameState, order: WarOrder, from: Point, hero: Her
     target: order.target && { ...order.target },
     post: order.post && copyPost(order.post),
     place: { ...order.place },
-    ...journeyTo(state, from, order.place, marchSpeed(state, hero), now),
+    ...(order.prey
+      ? { ...order.prey.journey, prey: { army: order.prey.army, speed: marchSpeed(state, hero) } }
+      : journeyTo(state, from, order.place, marchSpeed(state, hero), now)),
     result: null,
   }
 }
@@ -312,6 +369,7 @@ export function leaving(
     mana: { points: manaNow(state.garrisonMana, castersIn(troops), now), at: now },
     war: null,
     post: null,
+    duel: null,
     outrun: null,
     ...march,
   }
@@ -341,7 +399,7 @@ export function checkPostOrder(state: GameState, armyId: number, target: PostOrd
   if (!army) return { ok: false, reason: 'Cette armée n’est plus dehors' }
   if (army.war) return { ok: false, reason: `Elle marche sur ${warGoalText(army.war)}` }
   if (army.post && samePost(army.post.post, target.post)) return { ok: false, reason: 'Elle tient déjà garnison ici' }
-  if (armyBattle(state, armyId)) return { ok: false, reason: 'Elle se bat : fais-la d’abord battre en retraite' }
+  if (army.duel || armyBattle(state, armyId)) return { ok: false, reason: 'Elle se bat : fais-la d’abord battre en retraite' }
   return checkWarRoute(state, armyPosition(army, state.updatedAt), target.place)
 }
 
@@ -824,12 +882,12 @@ export function assaultPost(
  * nomme `foe`. Renvoie la partie, et l'armée avec ses survivants (bornés à ses troupes), leur mana et son dragon s'il
  * n'est pas blessé, que l'appelant place ensuite ; ou null quand personne n'en revient (elle a quitté la partie).
  */
-function afterWarBattle(
+export function afterWarBattle(
   state: GameState,
   army: FieldArmy,
   result: ArmyResult,
   at: number,
-  report: Pick<BattleReport, 'foe' | 'loot' | 'war' | 'post' | 'fate'>,
+  report: Pick<BattleReport, 'foe' | 'loot' | 'war' | 'post' | 'fate' | 'field'> & { startedAt?: number; withdrawn?: boolean },
   missed: boolean,
 ): { state: GameState; army: FieldArmy | null } {
   const survivors = emptyArmy()
@@ -857,7 +915,7 @@ function afterWarBattle(
   }
   const written: BattleReport = {
     at,
-    startedAt: at,
+    startedAt: report.startedAt ?? at,
     army: army.id,
     foe: report.foe,
     foes: [report.foe],
@@ -874,7 +932,8 @@ function afterWarBattle(
     hero: heroGain,
     siege: null,
     dragon: dragonGain,
-    ...(result.outcome === 'retreat' ? { routed: true as const } : {}),
+    ...(result.outcome !== 'retreat' ? {} : report.withdrawn ? { withdrawn: true as const } : { routed: true as const }),
+    ...(report.field ? { field: report.field } : {}),
     ...(report.war ? { war: report.war } : {}),
     ...(report.post ? { post: report.post } : {}),
     ...(report.fate ? { fate: report.fate } : {}),
@@ -915,7 +974,7 @@ export function endWar(state: GameState, armyId: number, at: number): GameState 
     army,
     result,
     at,
-    { foe, loot: result.plunder, war: result.defenders, ...fate },
+    { foe, loot: result.plunder, war: result.defenders, ...fate, ...(war.prey ? { field: 'attack' as const } : {}) },
     result.missed === true,
   )
   let next = after.state
@@ -923,7 +982,8 @@ export function endWar(state: GameState, armyId: number, at: number): GameState 
   if (!after.army) return next
   const back: FieldArmy = { ...after.army, load: mergeLoot(army.load, result.plunder), war: null }
   // Contre un poste, l'armée reste sur place (pour combattre ensuite les gardiens d'un lieu saint, par exemple).
-  if (war.post !== null && result.outcome !== 'retreat') {
+  // De même quand l'armée qu'elle poursuivait lui a échappé.
+  if ((war.post !== null || war.prey) && result.outcome !== 'retreat') {
     return wakeSpawns(updateArmy(next, { ...back, position: { ...war.place }, order: null, status: 'idle' }), at)
   }
   return homeFrom(next, back, war.place, at)

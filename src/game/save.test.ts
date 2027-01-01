@@ -681,6 +681,57 @@ describe('restoreState', () => {
     expect(Object.values(later.reports[0].lost).every(Number.isFinite)).toBe(true)
   })
 
+  it('une rencontre revient telle quelle ; abîmée, l’armée reprend sa vie sans elle', () => {
+    const counts = armyOf({ warrior: 4 })
+    const duel = {
+      id: 3,
+      foe: { account: 2, name: 'Morgane', tag: null },
+      foeArmy: 1,
+      attacking: true,
+      started: true,
+      startAt: T0,
+      endAt: T0 + 3000,
+      place: { x: 700, y: 600 },
+      foePlace: { x: 746, y: 600 },
+      result: {
+        outcome: 'victory',
+        survivors: counts,
+        mana: {},
+        heroFought: false,
+        heroFell: false,
+        dragonFell: false,
+        starving: false,
+        rounds: [{ dealt: 1, taken: 1, lost: {}, enemyLost: {} }],
+      },
+      foes: { troops: counts, lost: counts, hero: null, dragon: false },
+      loot: { gold: 5 },
+      ours: [{ warrior: 4 }],
+      theirs: [{}],
+      cut: false,
+      then: null,
+    }
+    const army = {
+      id: 5,
+      troops: counts,
+      position: { x: 700, y: 600 },
+      order: null,
+      plan: [],
+      status: 'fighting',
+      load: {},
+      fought: [],
+      escaped: [],
+      hero: null,
+      dragon: false,
+      keys: [],
+      duel,
+    }
+    const restored = (changed: object) =>
+      restoreState({ ...newGame('orcs', T0), armies: [{ ...army, duel: { ...duel, ...changed } }] })!.armies[0]
+    expect(restored({}).duel).toEqual(duel)
+    expect(restored({ ours: [] })).toMatchObject({ duel: null, status: 'idle' })
+    expect(restored({ endAt: 'demain' })).toMatchObject({ duel: null, status: 'idle' })
+  })
+
   it('les armées d’avant les héros partent sans héros', () => {
     const army = {
       id: 5,
@@ -704,6 +755,7 @@ describe('restoreState', () => {
         plan: [],
         mana: { points: {}, at: T0 },
         war: null,
+        duel: null,
         post: null,
         outrun: null,
       },

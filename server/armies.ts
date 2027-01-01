@@ -21,7 +21,9 @@ export function armiesInSight(store: Store, accountId: number, game: GameState, 
       const sighting = sightArmy(trace, fog, now)
       if (!sighting) return []
       const away = distance(sighting.route[0], game.city)
-      return away <= NEIGHBOURS_RADIUS ? [{ away, army: { key: `${account}-${trace.army}`, account, name, guild, ...sighting } }] : []
+      return away <= NEIGHBOURS_RADIUS
+        ? [{ away, army: { key: `${account}-${trace.army}`, account, army: trace.army, name, guild, ...sighting } }]
+        : []
     })
     .sort((a, b) => a.away - b.away)
     .slice(0, SIGHTINGS_MAX)

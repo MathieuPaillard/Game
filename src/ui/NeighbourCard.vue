@@ -11,6 +11,7 @@ import type { Neighbour } from './api'
 import ArmySender from './ArmySender.vue'
 import MarchingArmies from './MarchingArmies.vue'
 import SpySection from './SpySection.vue'
+import { aimsAtCity } from './duels'
 import { formatDuration } from './format'
 
 const props = defineProps<{
@@ -39,7 +40,7 @@ const sheltered = computed(() => {
 })
 
 /** Une marche de guerre sur cette cité. */
-const aimsHere = (war: WarMarch) => war.target?.account === props.city.id
+const aimsHere = (war: WarMarch) => aimsAtCity(war, props.city.id)
 
 /** Le temps de marche depuis sa cité, montagnes contournées. */
 const march = computed(() => marchDuration(props.state, props.state.city, place.value))

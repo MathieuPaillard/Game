@@ -70,6 +70,7 @@ import {
   type PostOrder,
   type WarOrder,
 } from './wars.ts'
+import { withdraw } from './duels.ts'
 import { checkScout, checkSpy, copyScoutTarget, scoutLeaves, type SpyOrder } from './scouts.ts'
 import { advance, settle } from './time.ts'
 
@@ -335,6 +336,9 @@ export function orderArmy(state: GameState, armyId: number, target: Target, now:
   const advanced = advance(state, now)
   const check = checkOrder(advanced, armyId, target)
   if (!check.ok) throw new Error(check.reason)
+
+  // Aux prises avec l'armée d'un autre joueur : elle bat en retraite à la fin de la manche, puis part vers ce but.
+  if (getArmy(advanced, armyId)?.duel) return withdraw(advanced, armyId, target, now)
 
   // En marche sur une autre cité, elle renonce à son attaque (le serveur l'oublie) et part d'où elle est ; en garnison
   // (ou en chemin), elle quitte son poste.
