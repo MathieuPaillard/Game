@@ -84,6 +84,7 @@ import {
   type Duel,
   type Monsters,
   type Posting,
+  type Convoy,
   type Rescue,
   type Scout,
   type ScoutReport,
@@ -442,6 +443,7 @@ export function restoreState(saved: unknown): GameState | null {
       monsterNews: (state.monsterNews ?? []).filter(isMonsterNews),
       felled: state.felled ?? [],
       rescues: (state.rescues ?? []).filter(isRescue),
+      convoys: (state.convoys ?? []).filter(isConvoy),
       nextNodeAt: state.nextNodeAt === undefined ? state.updatedAt : state.nextNodeAt,
       // Avant les camps qui apparaissent au hasard, ils avaient leur place sur la carte : les nouveaux
       // s'installent dès la reprise, un à un. Un camp d'une sorte qui n'existe plus a disparu.
@@ -635,6 +637,18 @@ function isBand(band: Band): boolean {
     (band.invasion === null || (isObject(band.invasion) && finite(band.invasion.endsAt))) &&
     (band.taken === undefined || (isObject(band.taken) && isPoint(band.taken.position) && isWarPlayer(band.taken.by))) &&
     (band.victim === undefined || (isObject(band.victim) && isWarPlayer(band.victim.player)))
+  )
+}
+
+/** Un convoi d'un membre de la guilde. */
+function isConvoy(value: unknown): value is Convoy {
+  return (
+    isObject(value) &&
+    [value.id, value.sentAt, value.arriveAt].every(finite) &&
+    typeof value.from === 'string' &&
+    typeof value.arrived === 'boolean' &&
+    isObject(value.resources) &&
+    Object.entries(value.resources).every(([id, amount]) => RESOURCE_IDS.some((known) => known === id) && finite(amount))
   )
 }
 

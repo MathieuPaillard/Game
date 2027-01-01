@@ -220,6 +220,7 @@ export function newGame(race: RaceId, now: number, seed = now, city: Point = sol
     monsterNews: [],
     felled: [],
     rescues: [],
+    convoys: [],
     camps: [],
     nextCampAt: null,
     seed: seed | 0,

@@ -2,22 +2,31 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { GUILD_DESCRIPTION_MAX, GUILD_EMBLEMS, GUILD_MAX_MEMBERS, GUILD_NAME_MAX, type GuildRankId } from '../game/config'
 import { can, checkExclusion, getRank, outranks, rankIndex } from '../game/guilds'
+import type { GameState } from '../game/rules'
 import { of } from '../game/words'
 import { guildServer, type GuildMember, type GuildPage } from './api'
 import { rankChoices, rankLabel, seenText, useGuild } from './guild'
-import { formatDuration } from './format'
+import { formatDuration, resourcesText } from './format'
+import ConvoyForm from './ConvoyForm.vue'
 
 type InGuild = Extract<GuildPage, { guild: object }>
 
 // Les membres de la guilde : leurs rangs, leur contribution, et ce que le joueur peut en faire selon son
 // rang (accueillir, promouvoir, exclure) ; puis quitter la guilde, ou (Suzerain) la régler et la dissoudre.
-const props = defineProps<{ page: InGuild; now: number }>()
+const props = defineProps<{ page: InGuild; state: GameState; now: number }>()
 const guild = useGuild()
 
 const me = computed(() => props.page.me)
 const members = computed(() =>
   [...props.page.members].sort((a, b) => rankIndex(a.rank) - rankIndex(b.rank) || b.contribution - a.contribution),
 )
+
+/** Sa propre entrée dans la liste : depuis quand il est membre. */
+const joinedAt = computed(() => props.page.members.find((member) => member.id === me.value.id)?.joinedAt ?? props.now)
+/** Le membre à qui l'on prépare un convoi. */
+const sendingTo = ref<number | null>(null)
+/** Les convois en route vers sa cité, le premier attendu d'abord. */
+const coming = computed(() => props.state.convoys.filter((convoy) => !convoy.arrived).sort((a, b) => a.arriveAt - b.arriveAt))
 
 /** Ce que le joueur peut faire d'un membre : changer son rang (vers ces rangs), l'exclure. */
 function actions(member: GuildMember) {
@@ -118,6 +127,18 @@ async function saveSettings() {
       </ul>
     </section>
 
+    <section v-if="coming.length" aria-labelledby="convoys-title">
+      <h3 id="convoys-title" class="sub-title">En route vers ta cité</h3>
+      <ul class="rows">
+        <li v-for="convoy in coming" :key="convoy.id" class="row">
+          <span class="row-main">
+            <span aria-hidden="true">🐎</span> Convoi {{ of(convoy.from) }} : {{ resourcesText(convoy.resources) }}
+            <span class="muted"> · dans {{ formatDuration(Math.max(0, convoy.arriveAt - now)) }}</span>
+          </span>
+        </li>
+      </ul>
+    </section>
+
     <section aria-labelledby="member-list">
       <h3 id="member-list" class="sub-title">Membres ({{ page.members.length }} / {{ GUILD_MAX_MEMBERS }})</h3>
       <ul class="rows">
@@ -142,13 +163,23 @@ async function saveSettings() {
               Confirmer : {{ member.name }} devient Suzerain
             </button>
           </template>
+          <button
+            v-if="member.id !== me.id"
+            class="btn-quiet"
+            type="button"
+            :aria-expanded="sendingTo === member.id"
+            @click="sendingTo = sendingTo === member.id ? null : member.id"
+          >
+            Envoyer des ressources
+          </button>
           <button v-if="actions(member).exclude" class="btn-quiet" type="button" @click="exclude(member)">
             {{ confirming === `exclure-${member.id}` ? `Confirmer : exclure ${member.name}` : 'Exclure' }}
           </button>
+          <ConvoyForm v-if="sendingTo === member.id" :state="state" :member="member" :joined-at="joinedAt" :now="now" />
         </li>
       </ul>
       <p class="muted powers">
-        {{ getRank(me.rank).name }} : tu peux discuter, demander et donner de l’aide, et donner au trésor<template
+        {{ getRank(me.rank).name }} : tu peux discuter, demander et donner de l’aide, envoyer des ressources et donner au trésor<template
           v-if="can(me.rank, 'accept')"
           >, accueillir les nouveaux membres</template
         ><template v-if="can(me.rank, 'promote')">, changer les rangs en dessous du tien, exclure, lancer les recherches</template

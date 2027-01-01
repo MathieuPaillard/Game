@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  CONVOY_MEMBER_HOURS,
   GUILD_COST,
   GUILD_HALL_HELPS,
   GUILD_MESSAGES_KEPT,
@@ -13,7 +14,7 @@ import { guildTechCost, guildTechDuration, helpCut } from '../src/game/guilds.ts
 import { advance, armyOf, buildingOutput, getBuilding, getRace, startMarch, startUpgrade } from '../src/game/rules.ts'
 import { getStructure, territoryPlace } from '../src/game/territory.ts'
 import { getPlace, placeKind } from '../src/game/holy.ts'
-import { ABC, HOUR, T0, richGame, spotNear, testServer, type TestServer } from './testServer.ts'
+import { ABC, HOME, HOUR, NEXT_DOOR, T0, cityAt, richGame, spotNear, testServer, type TestServer } from './testServer.ts'
 
 /** Des joueurs inscrits, chacun avec une cité aux ressources illimitées (Château niveau 10). */
 function players(server: TestServer, ...names: string[]): Promise<Record<string, string>> {
@@ -346,6 +347,45 @@ describe('le trésor et les recherches de guilde', () => {
     expect(page.guild.research).toBeNull()
     expect(page.guild.techs).toEqual({ granaries: 1 })
     expect(page.messages.some((m: { text: string }) => m.text === 'Recherche terminée : Greniers communs, niveau 1.')).toBe(true)
+  })
+
+  it('un membre envoie un convoi à un autre : il arrive à son heure, même en son absence', async () => {
+    const server = testServer()
+    const tokens = await players(server, 'Arthur', 'Merlin', 'Morgane')
+    server.giveGame('Arthur', cityAt(HOME, {}, { castle: 10, farm: 9 }))
+    server.giveGame('Merlin', cityAt(NEXT_DOOR, {}, { castle: 10, farm: 9 }))
+    await server.foundGuild({ Arthur: tokens.Arthur, Merlin: tokens.Merlin }, ABC)
+    const merlin = await server.accountId('Merlin')
+    const send = (token: string, to: number, resources: object) =>
+      server.call('POST', `/api/guild/members/${to}/convoy`, { token, body: { resources } })
+
+    // Trop tôt : ils viennent d'entrer dans la guilde.
+    expect((await send(tokens.Arthur, merlin, { wood: 1000 })).status).toBe(409)
+    server.wait(CONVOY_MEMBER_HOURS * HOUR)
+    const now = T0 + CONVOY_MEMBER_HOURS * HOUR
+
+    // À soi-même, à un joueur d'une autre guilde, mal formé, ou plus que Merlin ne peut recevoir : refusé, sans rien perdre.
+    expect((await send(tokens.Arthur, await server.accountId('Arthur'), { wood: 10 })).status).toBe(409)
+    expect((await send(tokens.Arthur, await server.accountId('Morgane'), { wood: 10 })).status).toBe(404)
+    expect((await send(tokens.Morgane, merlin, { wood: 10 })).status).toBe(409)
+    expect((await send(tokens.Arthur, merlin, { wood: -10 })).status).toBe(400)
+    const wood = advance(server.savedGame('Arthur'), now).resources.wood
+    const tooMuch = await send(tokens.Arthur, merlin, { wood: 900_000 })
+    expect(tooMuch).toMatchObject({ status: 409, data: { error: expect.stringContaining('ne peut plus recevoir que') } })
+    expect(server.savedGame('Arthur').resources.wood).toBeCloseTo(wood, 3)
+
+    const before = server.savedGame('Merlin')
+    const sent = await send(tokens.Arthur, merlin, { wood: 1000 })
+    expect(sent.status).toBe(201)
+    expect(sent.data.game.resources.wood).toBeCloseTo(wood - 1000, 3)
+    const { arriveAt } = sent.data as { arriveAt: number }
+    expect(arriveAt).toBeGreaterThan(now)
+    // Merlin n'a pas joué depuis : sa partie enregistrée n'a pas avancé, et le convoi l'y attend.
+    const saved = server.savedGame('Merlin')
+    expect(saved.updatedAt).toBe(before.updatedAt)
+    const gained = (at: number) => advance(saved, at).resources.wood - advance(before, at).resources.wood
+    expect(gained(arriveAt - 1)).toBeCloseTo(0, 3)
+    expect(gained(arriveAt)).toBeCloseTo(900, 3)
   })
 
   it('un membre qui recommence sa partie garde sa guilde', async () => {

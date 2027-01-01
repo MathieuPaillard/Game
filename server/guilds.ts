@@ -8,6 +8,7 @@
 
 import type { Context, Hono, MiddlewareHandler } from 'hono'
 import {
+  CONVOY_MEMBER_HOURS,
   GIFT_RESTART_HOURS,
   GUILD_CASTLE_LEVEL,
   GUILD_COST,
@@ -52,15 +53,21 @@ import {
 import {
   addResources,
   advance,
+  checkConvoy,
   checkCost,
   checkExplored,
   checkGift,
+  checkReceive,
   checkTeleport,
+  convoyDuration,
+  convoyLoad,
   emptyResources,
   giveResources,
   helpWork,
   scheduleGuild,
+  sendConvoy,
   teleportCity,
+  withConvoy,
   workInProgress,
   type GameState,
 } from '../src/game/rules.ts'
@@ -533,15 +540,19 @@ export function guildRoutes(
 
   // --- Le trésor et les recherches de guilde ---
 
+  /** Sans ce délai, un membre donnerait ses réserves de départ, recommencerait sa partie, et ainsi de suite. Le refus, ou null. */
+  function restartedLately(accountId: number, now: number): string | null {
+    const restartedAt = store.restartedAt(accountId)
+    if (restartedAt === null || now >= restartedAt + GIFT_RESTART_HOURS * HOUR) return null
+    const hours = Math.ceil((restartedAt + GIFT_RESTART_HOURS * HOUR - now) / HOUR)
+    return `Tu viens de recommencer ta partie : tu pourras donner dans ${hours} h.`
+  }
+
   memberRoute('POST', '/api/guild/treasury', (c, { member, guild, body, now }) => {
     const gift = parseGift(field(body, 'resources'))
     if (!gift) return c.json({ error: 'Ce don n’est pas valable.' }, 400)
-    // Sans ce délai, un membre donnerait ses réserves de départ, recommencerait sa partie, et ainsi de suite.
-    const restartedAt = store.restartedAt(member.accountId)
-    if (restartedAt !== null && now < restartedAt + GIFT_RESTART_HOURS * HOUR) {
-      const hours = Math.ceil((restartedAt + GIFT_RESTART_HOURS * HOUR - now) / HOUR)
-      return c.json({ error: `Tu viens de recommencer ta partie : tu pourras donner au trésor dans ${hours} h.` }, 409)
-    }
+    const tooSoon = restartedLately(member.accountId, now)
+    if (tooSoon) return c.json({ error: tooSoon }, 409)
     const saved = store.loadGame(member.accountId)
     if (!saved) return c.json({ error: NO_GAME }, 409)
     const game = advance(saved, now)
@@ -554,6 +565,43 @@ export function guildRoutes(
     guilds.saveGuild({ ...guild, treasury: addResources(guild.treasury, gift) })
     guilds.addDonated(member.accountId, giftTotal(gift))
     return c.json({ game: next, now })
+  })
+
+  // Un convoi de ressources pour un autre membre : il quitte cette cité, et arrivera dans l'autre à son heure.
+  memberRoute('POST', '/api/guild/members/:id/convoy', (c, { member, guild, body, now }) => {
+    const sent = parseGift(field(body, 'resources'))
+    if (!sent) return c.json({ error: 'Ce convoi n’est pas valable.' }, 400)
+    const other = guilds.memberOf(idParam(c.req.param('id') ?? '') ?? 0)
+    if (!other || other.guildId !== guild.id) return c.json({ error: 'Ce joueur n’est pas de ta guilde.' }, 404)
+    if (other.accountId === member.accountId) return c.json({ error: 'Tu ne peux pas t’envoyer un convoi à toi-même.' }, 409)
+    const openAt = Math.max(member.joinedAt, other.joinedAt) + CONVOY_MEMBER_HOURS * HOUR
+    if (now < openAt) {
+      const who = member.joinedAt >= other.joinedAt ? 'Tu viens' : `${other.name} vient`
+      return c.json({ error: `${who} d’entrer dans la guilde : les convois s’ouvrent dans ${Math.ceil((openAt - now) / HOUR)} h.` }, 409)
+    }
+    const tooSoon = restartedLately(member.accountId, now)
+    if (tooSoon) return c.json({ error: tooSoon }, 409)
+    const saved = store.loadGame(member.accountId)
+    if (!saved) return c.json({ error: NO_GAME }, 409)
+    // (Lue telle qu'enregistrée, sans l'avancer : rejouer une longue absence à chaque demande gèlerait le serveur.)
+    const target = store.loadGame(other.accountId)
+    if (!target) return c.json({ error: `${other.name} n’a pas de cité.` }, 409)
+    const game = advance(saved, now)
+    store.saveGame(member.accountId, game, now)
+    const check = checkConvoy(game, sent)
+    if (!check.ok) return c.json({ error: `${check.reason}.` }, 409)
+    const resources = convoyLoad(sent)
+    const received = checkReceive(target, resources, now)
+    if (!received.ok) return c.json({ error: `${received.reason}.` }, 409)
+    const next = sendConvoy(game, sent, now)
+    store.saveGame(member.accountId, next, now)
+    // Jamais avant l'heure où en est l'autre partie : elle a pu être lue au même instant.
+    const arriveAt = Math.max(now, target.updatedAt) + convoyDuration(game, target.city)
+    const id = Math.max(0, ...target.convoys.map((convoy) => convoy.id)) + 1
+    updateGame(other.accountId, now, (state) =>
+      withConvoy(state, { id, from: member.name, resources, sentAt: now, arriveAt, arrived: false }),
+    )
+    return c.json({ game: next, arriveAt, now }, 201)
   })
 
   memberRoute('POST', '/api/guild/research', (c, { member, guild, body, now }) => {

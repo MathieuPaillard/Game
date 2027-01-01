@@ -79,7 +79,7 @@ onUnmounted(() => window.clearInterval(timer))
           <span v-if="waiting[item.id]" class="count">{{ waiting[item.id] }}</span>
         </button>
       </div>
-      <GuildMembers v-if="tab === 'members'" :page="page" :now="now" />
+      <GuildMembers v-if="tab === 'members'" :page="page" :state="state" :now="now" />
       <GuildChat v-else-if="tab === 'chat'" :messages="page.messages" />
       <GuildHelp v-else-if="tab === 'help'" :page="page" :state="state" :now="now" />
       <GuildTreasury v-else-if="tab === 'treasury'" :page="page" :state="state" :now="now" />

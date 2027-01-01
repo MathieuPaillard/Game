@@ -551,6 +551,18 @@ export interface RaidVictim {
   ally: boolean
 }
 
+/** Des ressources qu'un membre de ta guilde t'envoie (voir convoys.ts). On le garde un jour, pour compter ce que tu reçois. */
+export interface Convoy {
+  /** Son numéro, unique dans cette partie. */
+  id: number
+  from: string
+  /** Ce qui arrivera : ce qui se perd en route n'y est plus. */
+  resources: Partial<Resources>
+  sentAt: number
+  arriveAt: number
+  arrived: boolean
+}
+
 /** Un raid qui marchait sur ta cité, arrêté en chemin par des membres de ta guilde. */
 export interface Rescue {
   at: number
@@ -1169,6 +1181,8 @@ export interface GameState {
   felled: number[]
   /** Les raids qu'ont arrêtés pour toi les membres de ta guilde, le plus récent d'abord (MAX_RESCUES au plus). */
   rescues: Rescue[]
+  /** Les convois des membres de ta guilde : ceux en route, et ceux d'il y a moins d'un jour. */
+  convoys: Convoy[]
   /** Les camps de monstres sur la carte des alentours. */
   camps: Camp[]
   /** Quand le prochain camp s'installera, ou null si la carte en a assez. */

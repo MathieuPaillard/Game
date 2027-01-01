@@ -228,6 +228,12 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   }
   // Les raids que la guilde a arrêtés sans toi.
   for (const rescue of after.rescues.filter((one) => one.at > before.updatedAt).reverse()) events.push(`🤝 ${rescueText(rescue)}.`)
+  // Les convois de la guilde, arrivés ou en route.
+  for (const convoy of after.convoys) {
+    const old = before.convoys.find((one) => one.id === convoy.id && one.sentAt === convoy.sentAt)
+    if (convoy.arrived && !old?.arrived) events.push(`🐎 Un convoi ${of(convoy.from)} est arrivé : ${resourcesText(convoy.resources)}.`)
+    else if (!convoy.arrived) events.push(`🐎 Un convoi ${of(convoy.from)} est en route : ${resourcesText(convoy.resources)}.`)
+  }
   const fresh = after.bands.filter((band) => !before.bands.some((b) => b.id === band.id))
   // (En ligne, les monstres sont à tous, comme les gisements, et reviennent d'eux-mêmes : rien à annoncer.)
   const newBands = after.commonMonsters ? 0 : fresh.filter((band) => !band.raid).length

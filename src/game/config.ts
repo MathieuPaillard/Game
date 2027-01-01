@@ -4051,6 +4051,18 @@ export const GUILD_HALL_BOOST = 0.025
 /** Le trésor : chaque centaine de ressources données rapporte un point de contribution. */
 export const GIFT_PER_CONTRIBUTION = 100
 
+/**
+ * Les convois entre membres d'une guilde : il faut ce Château pour en envoyer, et que les deux joueurs soient membres depuis
+ * ces heures-là (on n'entre pas dans une guilde pour vider une cité dans une autre, et repartir).
+ */
+export const CONVOY_CASTLE_LEVEL = 5
+export const CONVOY_MEMBER_HOURS = 24
+/** Une cité reçoit par jour au plus ces heures de sa propre production, toutes ressources confondues, en CONVOYS_MAX convois. */
+export const CONVOY_HOURS = 12
+export const CONVOYS_MAX = 20
+/** La part des ressources qui se perd en route (0.1 : 10 %). */
+export const CONVOY_LOSS = 0.1
+
 /** Les recherches de guilde. */
 export type GuildTechId = 'granaries' | 'brotherhood' | 'shields' | 'forges' | 'worksites' | 'roads' | 'helpingHands'
 
