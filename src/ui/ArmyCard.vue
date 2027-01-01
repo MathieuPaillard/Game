@@ -49,11 +49,14 @@ import { foeName } from './battleLog'
 import { huntersOf } from './duels'
 import { formatAmount, formatArmy, formatDuration, formatMonsters } from './format'
 import { fightingMana, restingMana, tired } from './mana'
+import { useSpeech } from './speech'
 import { heroWords, moraleWord } from './stats'
 import { STATUS_ICONS, armyStatusText, bandName, chasers, comradesOf, playersText, reinforcements, outrunText } from './world'
 
 // La fiche d'une armée dehors : où elle en est, et ce qu'elle porte. Pour lui donner un ordre, on
 // touche la carte : elle part aussitôt.
+const say = useSpeech()
+
 const props = defineProps<{
   state: GameState
   now: number
@@ -159,7 +162,7 @@ const fight = computed(() => {
   }))
   return {
     round: battle.round,
-    troops: formatArmy(allySurvivors(ally).troops),
+    troops: say(formatArmy(allySurvivors(ally).troops)),
     // Son moral, et le poison qui la ronge.
     morale: Math.round(ally.morale),
     shaken: ally.morale < MORALE_SHAKEN,
@@ -385,7 +388,7 @@ const load = computed(() =>
       </p>
       <p v-if="fight.others" class="hint">Touche un autre adversaire de la mêlée : ton armée se tourne vers lui, sans quitter le combat.</p>
     </div>
-    <p v-else-if="!duel">Troupes : {{ formatArmy(army.troops) }}</p>
+    <p v-else-if="!duel">Troupes : {{ say(formatArmy(army.troops)) }}</p>
     <template v-if="mana.length && !duel">
       <p v-if="fighting" class="muted">Le mana de ses lanceurs de sorts (+ un peu à chaque manche) :</p>
       <p v-else-if="tiredCasters.length" class="muted">

@@ -4,7 +4,7 @@
 import { GEAR_NAMES, TRAVEL_STONE } from '../game/config'
 import { getPlace } from '../game/holy'
 import { armySize, getBuilding, getTech, getUnit, type GameState } from '../game/rules'
-import { buildingNameOf } from '../game/peoples'
+import { buildingNameOf, inWordsOf } from '../game/peoples'
 import { agree, of, playerName, plural } from '../game/words'
 import { foeName, reportTitle } from './battleLog'
 import { formatAmount } from './format'
@@ -41,7 +41,7 @@ function worksOf(state: GameState): { key: string; endsAt: number; done: string 
     list.push({
       key: `train-${unit.id}-${training.endsAt}`,
       endsAt: training.endsAt,
-      done: `⚔️ ${unit.name} : +${formatAmount(training.count)}`,
+      done: `⚔️ ${inWordsOf(state.race, unit.name)} : +${formatAmount(training.count)}`,
     })
   }
   if (state.crafting) {

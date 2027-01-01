@@ -89,6 +89,17 @@ Boucle de jeu : récolter des ressources → construire et améliorer → entra�
 | Orcs    | force brute et nombre | +10 % de nourriture, entraînement plus rapide   | Chevaucheurs de loups (Cavaliers) | Chamans   |
 
 - **[Décidé]** Chaque race a aussi une troupe qui lui est propre.
+- **[Décidé]** Chaque peuple a ses propres **troupes de base**, avec leur nom et leur apparence, dans le style choisi par le propriétaire (le 1er janvier 2027) :
+
+  | Famille   | Humains   | Elfes             | Nains               | Orcs                  |
+  |-----------|-----------|-------------------|---------------------|-----------------------|
+  | Guerriers | Guerriers | Danselames        | Gardes-pierre       | Ravageurs             |
+  | Archers   | Archers   | Sentinelles       | Lanceurs de haches  | Lanceurs de javelots  |
+  | Cavaliers | Cavaliers | Cavaliers de cerf | Cavaliers de bélier | Cavaliers de sanglier |
+  | Mages     | Mages     | Chantelunes       | Souffle-forges      | Crache-braises        |
+
+- **[Proposition]** Seuls le nom et l'image changent : les chiffres restent ceux de la famille. Les rangs II à V ont encore les noms et les images des humains, en attendant les leurs. Les éclaireurs de chaque peuple ont aussi leur figure sur la grande carte.
+- **[À trancher]** Faut-il donner à chaque troupe de base une force et une faiblesse (les Danselames esquivent mieux mais sont moins protégés, les Gardes-pierre sont mieux protégés mais plus lents…) ?
 - **[Proposition]** Chaque troupe propre appartient à l'une des quatre familles (une famille différente pour chaque race) : elle en a les forces et les faiblesses, et profite des talents de héros qui renforcent cette famille. Elle est plus forte que la troupe de base de sa famille, mais plus chère, et s'entraîne à partir de la Caserne niveau 4. Les autres races ne peuvent pas l'entraîner.
 - **[Décidé]** Chaque race a aussi ses **soigneurs**, qui soignent leur armée pendant les batailles : druides pour les elfes, chamans pour les orcs, prêtres pour les humains, runistes pour les nains.
 - **[Décidé]** Les Druides deviennent les soigneurs des elfes et ne font plus que soigner. Les elfes reçoivent une nouvelle troupe de combat propre, de la famille des Mages (le 28 novembre 2026).

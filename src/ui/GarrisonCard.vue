@@ -21,9 +21,10 @@ import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration, formatRate } from './format'
 import { fightingMana, restingMana, tired } from './mana'
-import { useSpeech } from './speech'
+import { useRace, useSpeech } from './speech'
 
 const say = useSpeech()
+const race = useRace()
 
 // La garnison : les troupes au repos dans la cité. On y voit ce qu'elles mangent, et on peut en renvoyer.
 const props = defineProps<{ state: GameState; now: number }>()
@@ -86,7 +87,7 @@ function confirmDismiss() {
 
     <ul v-if="home.length" class="troops" aria-label="Troupes dans la cité">
       <li v-for="id in home" :key="id">
-        <img class="troop-picture" :src="unitPicture(id)" alt="" /> {{ getUnit(id).name }}
+        <img class="troop-picture" :src="unitPicture(id, race())" alt="" /> {{ say(getUnit(id).name) }}
         <strong>{{ state.troops[id] }}</strong>
       </li>
     </ul>
@@ -123,9 +124,14 @@ function confirmDismiss() {
         <p class="muted">Les troupes renvoyées rentrent chez elles : elles ne mangent plus, mais elles quittent ton armée pour de bon.</p>
         <div v-for="id in home" :key="id" class="pick">
           <label :for="`dismiss-${id}`">
-            {{ getUnit(id).icon }} {{ getUnit(id).name }} <span class="muted">(max {{ state.troops[id] }})</span>
+            {{ getUnit(id).icon }} {{ say(getUnit(id).name) }} <span class="muted">(max {{ state.troops[id] }})</span>
           </label>
-          <CountPicker :id="`dismiss-${id}`" v-model="toDismiss[id]" :max="state.troops[id]" :label="`${getUnit(id).name} à renvoyer`" />
+          <CountPicker
+            :id="`dismiss-${id}`"
+            v-model="toDismiss[id]"
+            :max="state.troops[id]"
+            :label="`${say(getUnit(id).name)} à renvoyer`"
+          />
         </div>
         <p v-if="!dismissCheck.ok" class="reason">{{ say(dismissCheck.reason) }}</p>
         <div class="actions">

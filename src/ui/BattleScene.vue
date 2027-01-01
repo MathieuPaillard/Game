@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { MONSTER_PICTURES } from './monsterPictures'
+import { useRace, useSpeech } from './speech'
 import UnitFigure from './UnitFigure.vue'
 import { unitPicture } from './unitPictures'
 import { computed, ref, watch } from 'vue'
@@ -26,6 +27,9 @@ import { fightFx } from './melee'
 // vient de raconter la manche. À chaque manche, les pertes de chaque groupe s'envolent au-dessus de lui.
 const props = defineProps<{ battle: Battle; ally: AllyFighter }>()
 
+const say = useSpeech()
+const race = useRace()
+
 const target = computed(() => fighterOf(props.battle, props.ally.target) as FoeFighter | undefined)
 
 interface Row {
@@ -49,8 +53,8 @@ const ours = computed<(Row & { id: UnitId })[]>(() => {
     return {
       id,
       key: `ally:${id}`,
-      picture: unitPicture(id),
-      name: unit.name,
+      picture: unitPicture(id, race()),
+      name: say(unit.name),
       count: survivors[id],
       of: props.ally.sent[id],
       ratio: full > 0 ? props.ally.health[id] / full : 0,
@@ -170,7 +174,7 @@ const percent = (ratio: number) => `${Math.max(0, Math.min(1, ratio)) * 100}%`
             </div>
           </li>
           <li v-for="row in ours" :key="row.key" class="unit-row" :class="{ down: row.count === 0 }">
-            <UnitFigure :id="row.id" class="row-icon unit-picture" :blow="row.count > 0 && target ? battle.round : 0" />
+            <UnitFigure :id="row.id" :race="race()" class="row-icon unit-picture" :blow="row.count > 0 && target ? battle.round : 0" />
             <div class="row-body">
               <p class="row-head">
                 <span class="row-name">{{ row.name }}</span>

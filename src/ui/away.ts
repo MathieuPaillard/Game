@@ -64,7 +64,7 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   }
   for (const training of before.trainings) {
     const finished = !after.trainings.some((t) => t.unit === training.unit && t.startedAt === training.startedAt)
-    if (finished) events.push(`Entraînement terminé : ${getUnit(training.unit).name} +${training.count}.`)
+    if (finished) events.push(`Entraînement terminé : ${inWordsOf(after.race, getUnit(training.unit).name)} +${training.count}.`)
   }
   const crafting = before.crafting
   if (crafting && after.crafting?.startedAt !== crafting.startedAt) {

@@ -33,8 +33,8 @@ const carries = (family: Family, piece: GearPiece) => specialty.value.piece === 
 const families = computed(() =>
   FAMILIES.map((family) => ({
     family,
-    name: getUnit(family).name,
-    picture: unitPicture(family),
+    name: say(getUnit(family).name),
+    picture: unitPicture(family, props.state.race),
     pieces: GEAR_PIECES.map((piece) => ({
       piece,
       name: gearName(family, piece),
@@ -51,7 +51,7 @@ const families = computed(() =>
 const mastery = computed(() => {
   const { families, piece } = specialty.value
   const parts = families
-    .map((family) => ({ name: getUnit(family).name, level: Math.min(SPECIALTY_LEVELS, props.state.gear[family][piece]) }))
+    .map((family) => ({ name: say(getUnit(family).name), level: Math.min(SPECIALTY_LEVELS, props.state.gear[family][piece]) }))
     .filter(({ level }) => level > 0)
     .map(({ name, level }) => `${name} ${level}/${SPECIALTY_LEVELS}`)
   return parts.length ? `Aujourd’hui : ${parts.join(' · ')}` : null

@@ -63,9 +63,12 @@ function fallen(report: BattleReport): Army {
   return army
 }
 
+/** Des troupes du joueur, avec les noms de son peuple (celles des autres joueurs gardent ceux de tous). */
+const ownArmy = (army: Army) => say(formatArmy(army))
+
 /** Qui défendait la cité : « 🛡️ Guerriers 30 + 🧱 16 gardes des Remparts ». */
 function defendersText(report: BattleReport): string {
-  const troops = formatArmy(report.sent)
+  const troops = ownArmy(report.sent)
   const guards = report.siege?.guards ? `🧱 ${report.siege.guards} ${say('gardes des Remparts')}` : ''
   return [troops, guards].filter(Boolean).join(' + ') || 'personne'
 }
@@ -141,10 +144,10 @@ function opponentLosses(report: BattleReport): string {
               <span class="muted"> · {{ formatAgo(now - report.at) }}</span>
             </p>
             <p>Ton armée est tombée dans un piège caché du grand campement. Il est désarmé jusqu’au repeuplement.</p>
-            <p>Troupes : {{ formatArmy(report.sent) }}</p>
-            <p>Pertes : {{ formatArmy(report.lost) || 'aucune' }}</p>
+            <p>Troupes : {{ ownArmy(report.sent) }}</p>
+            <p>Pertes : {{ ownArmy(report.lost) || 'aucune' }}</p>
             <p v-if="armySize(report.wounded)" class="muted">
-              🩹 Dont blessés, {{ say('partis à l’Hôpital') }} : {{ formatArmy(report.wounded) }}
+              🩹 Dont blessés, {{ say('partis à l’Hôpital') }} : {{ ownArmy(report.wounded) }}
             </p>
             <p v-if="armySize(report.lost) >= armySize(report.sent)" class="lost">Toute l’armée est tombée.</p>
             <p v-if="report.dragon?.wounded" class="lost">🐉 Resté seul, le dragon regagne son aire pour s’y reposer.</p>
@@ -196,15 +199,15 @@ function opponentLosses(report: BattleReport): string {
             <template v-if="report.siege">
               <p>Défenseurs : {{ defendersText(report) }}</p>
               <p v-if="armySize(report.siege.healed)">
-                Tombés : {{ formatArmy(fallen(report)) }}
+                Tombés : {{ ownArmy(fallen(report)) }}
                 <span class="muted">
-                  · relevés après le siège : {{ formatArmy(report.siege.healed) }} · perdus pour de bon :
-                  {{ formatArmy(report.lost) || 'aucun' }}
+                  · relevés après le siège : {{ ownArmy(report.siege.healed) }} · perdus pour de bon :
+                  {{ ownArmy(report.lost) || 'aucun' }}
                 </span>
               </p>
-              <p v-else>Pertes : {{ formatArmy(report.lost) || 'aucune' }}</p>
+              <p v-else>Pertes : {{ ownArmy(report.lost) || 'aucune' }}</p>
               <p v-if="armySize(report.wounded)" class="muted">
-                🩹 Dont blessés, {{ say('partis à l’Hôpital') }} : {{ formatArmy(report.wounded) }}
+                🩹 Dont blessés, {{ say('partis à l’Hôpital') }} : {{ ownArmy(report.wounded) }}
               </p>
               <p v-if="report.siege.guardsLost">
                 Gardes tombés : {{ report.siege.guardsLost }}
@@ -212,10 +215,10 @@ function opponentLosses(report: BattleReport): string {
               </p>
             </template>
             <template v-else>
-              <p>Envoyés : {{ formatArmy(report.sent) }}</p>
-              <p>Pertes : {{ formatArmy(report.lost) || 'aucune' }}</p>
+              <p>Envoyés : {{ ownArmy(report.sent) }}</p>
+              <p>Pertes : {{ ownArmy(report.lost) || 'aucune' }}</p>
               <p v-if="armySize(report.wounded)" class="muted">
-                🩹 Dont blessés, {{ say('partis à l’Hôpital') }} : {{ formatArmy(report.wounded) }}
+                🩹 Dont blessés, {{ say('partis à l’Hôpital') }} : {{ ownArmy(report.wounded) }}
               </p>
             </template>
             <template v-if="report.war">
@@ -269,10 +272,10 @@ function opponentLosses(report: BattleReport): string {
             <details v-if="report.rounds.length" class="journal">
               <summary>Journal du combat</summary>
               <div class="journal-body">
-                <p class="muted">{{ stories[index].advantages }}</p>
+                <p class="muted">{{ say(stories[index].advantages) }}</p>
                 <ol class="rounds">
                   <li v-for="round in stories[index].rounds" :key="round.title">
-                    <strong>{{ round.title }}.</strong> {{ round.text }}
+                    <strong>{{ round.title }}.</strong> {{ say(round.text) }}
                   </li>
                 </ol>
                 <p>

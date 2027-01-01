@@ -78,13 +78,13 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
     <summary v-if="compact">Régler les troupes</summary>
     <div v-for="id in army.available" :key="id" class="pick">
       <label :for="`${formId}-${id}`">
-        {{ getUnit(id).icon }} {{ getUnit(id).name }} <span class="muted">(max {{ state.troops[id] }})</span>
+        {{ getUnit(id).icon }} {{ say(getUnit(id).name) }} <span class="muted">(max {{ state.troops[id] }})</span>
       </label>
       <CountPicker
         :id="`${formId}-${id}`"
         :model-value="army.selection[id]"
         :max="state.troops[id]"
-        :label="`${getUnit(id).name} à envoyer`"
+        :label="`${say(getUnit(id).name)} à envoyer`"
         @update:model-value="army.setCount(id, $event)"
       />
     </div>

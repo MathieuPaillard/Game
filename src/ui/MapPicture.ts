@@ -20,6 +20,10 @@ import chateauElfe from './images/chateau-elfe.webp'
 import chateauNain from './images/chateau-nain.webp'
 import chateauOrc from './images/chateau-orc.webp'
 import chateau from './images/chateau.webp'
+import eclaireurElfe from './images/eclaireurs/elfe.webp'
+import eclaireurHumain from './images/eclaireurs/humain.webp'
+import eclaireurNain from './images/eclaireurs/nain.webp'
+import eclaireurOrc from './images/eclaireurs/orc.webp'
 import feuillu1 from './images/feuillu1.webp'
 import feuillu2 from './images/feuillu2.webp'
 import feuillu3 from './images/feuillu3.webp'
@@ -67,6 +71,13 @@ const CASTLES: Record<RaceId, string> = { humans: chateau, elves: chateauElfe, d
 
 export function castlePicture(race: RaceId): Picture {
   return { href: CASTLES[race], ground: 0.78 }
+}
+
+/** L'éclaireur de chaque peuple, tous posés pareil. */
+const SCOUTS: Record<RaceId, string> = { humans: eclaireurHumain, elves: eclaireurElfe, dwarves: eclaireurNain, orcs: eclaireurOrc }
+
+export function scoutPicture(race: RaceId): Picture {
+  return { href: SCOUTS[race], ground: 0.86 }
 }
 
 /** Une armée du joueur : neuf soldats autour de leur bannière. */

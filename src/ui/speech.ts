@@ -11,8 +11,13 @@ export function speakAs(race: () => RaceId): void {
   provide(RACE, race)
 }
 
+/** Le peuple du joueur (les humains, hors d'une partie) : pour les images de ses troupes. */
+export function useRace(): () => RaceId {
+  return inject(RACE, () => 'humans')
+}
+
 /** Redit un texte du jeu dans les mots du peuple du joueur (ceux des humains, hors d'une partie). */
 export function useSpeech(): (text: string) => string {
-  const race = inject(RACE, () => 'humans')
+  const race = useRace()
   return (text) => inWordsOf(race(), text)
 }

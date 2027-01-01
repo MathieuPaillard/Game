@@ -1,8 +1,9 @@
-// Chaque peuple a ses bâtiments, avec leurs noms : la Caserne des humains est la Fosse de guerre des orcs. Seul le nom
-// change, jamais ce que fait le bâtiment. Les règles et l'histoire s'écrivent avec les noms des humains, qui disent
-// aussi le rôle de chaque bâtiment ; `inWordsOf` les redit dans ceux d'un peuple, avec les bons articles.
+// Chaque peuple a ses bâtiments et ses troupes de base, avec leurs noms : la Caserne des humains est la Fosse de guerre
+// des orcs, et leurs Guerriers des Ravageurs. Seul le nom change, jamais ce que fait le bâtiment ou la troupe. Les règles
+// et l'histoire s'écrivent avec les noms des humains, qui disent aussi le rôle de chacun ; `inWordsOf` les redit dans ceux
+// d'un peuple, avec les bons articles.
 
-import { BUILDINGS, type BuildingId, type RaceId } from './config.ts'
+import { BUILDINGS, UNITS, type BuildingId, type Family, type RaceId, type UnitDef } from './config.ts'
 
 /** Un nom, et de quoi l'accorder (sans rien : un masculin singulier). */
 interface Noun {
@@ -68,11 +69,90 @@ const NAMES: Record<Exclude<RaceId, 'humans'>, Record<BuildingId, Noun>> = {
   },
 }
 
+/**
+ * Les troupes de base de chaque peuple, au rang I : leur nom (toujours au pluriel) et leur description. Leurs rangs
+ * suivants ont encore les noms et les images des humains.
+ */
+const TROOPS: Record<Exclude<RaceId, 'humans'>, Record<Family, Noun & { description: string }>> = {
+  elves: {
+    warrior: { name: 'Danselames', plural: true, description: 'Leurs deux lames courbes dansent au premier rang et brisent les charges.' },
+    archer: {
+      name: 'Sentinelles',
+      feminine: true,
+      plural: true,
+      description: 'Leurs arcs sont plus hauts qu’elles : elles abattent les mages avant qu’ils n’incantent.',
+    },
+    rider: {
+      name: 'Cavaliers de cerf',
+      plural: true,
+      description: 'Portés par les grands cerfs de la forêt, ils balaient les lignes d’archers.',
+    },
+    mage: {
+      name: 'Chantelunes',
+      plural: true,
+      description: 'Leurs chants de lune traversent les armures. À court de mana, ils frappent de leur bâton.',
+    },
+  },
+  dwarves: {
+    warrior: {
+      name: 'Gardes-pierre',
+      plural: true,
+      description: 'Un marteau, un pavois, et la montagne derrière eux : les charges s’y brisent.',
+    },
+    archer: {
+      name: 'Lanceurs de haches',
+      plural: true,
+      description: 'Une hache dans chaque main : elles fendent l’air, et les mages avant qu’ils n’incantent.',
+    },
+    rider: {
+      name: 'Cavaliers de bélier',
+      plural: true,
+      description: 'Les béliers des sommets ne craignent rien : ils enfoncent les lignes d’archers.',
+    },
+    mage: {
+      name: 'Souffle-forges',
+      plural: true,
+      description: 'Leur feu de forge traverse les armures. À court de mana, ils frappent de leur bâton.',
+    },
+  },
+  orcs: {
+    warrior: {
+      name: 'Ravageurs',
+      plural: true,
+      description: 'Une hache tenue à deux mains, et pas de bouclier : ils brisent les charges de front.',
+    },
+    archer: {
+      name: 'Lanceurs de javelots',
+      plural: true,
+      description: 'Ils ont toujours un javelot de plus, et abattent les mages avant qu’ils n’incantent.',
+    },
+    rider: {
+      name: 'Cavaliers de sanglier',
+      plural: true,
+      description: 'Leurs sangliers chargent tête baissée et piétinent les lignes d’archers.',
+    },
+    mage: {
+      name: 'Crache-braises',
+      plural: true,
+      description: 'Leurs flammes traversent les armures. À court de mana, ils frappent de leur torche.',
+    },
+  },
+}
+
 const IDS = new Map(BUILDINGS.map(({ id, name }) => [name, id]))
+const LINES = new Map(UNITS.filter(({ id, family }) => id === family).map(({ name, family }) => [name, family]))
+
+/** Les noms de troupes qui contiennent celui d'une autre, ou d'un bâtiment, sans le désigner : « Archers de l’aube », « Remparts vivants ». */
+const KEPT = [...UNITS, ...Object.values(TROOPS).flatMap((troops) => Object.values(troops))]
+  .map(({ name }) => name)
+  .filter((name) => !LINES.has(name) && [...LINES.keys(), ...IDS.keys()].some((other) => name.includes(other)))
 
 /** Ce qui peut précéder un nom, et changer avec lui. Les plus longs d'abord : « de la » avant « de ». */
 const BEFORE = 'à l’|à la |au |aux |de l’|de la |du |des |d’|de |l’|la |le |les |une? |[mts](?:on|a|es) '
-const NAMED = new RegExp(`(^|[^\\p{L}])(${BEFORE})?(${[...IDS.keys()].join('|')})(?![\\p{L}-])`, 'giu')
+const NAMED = new RegExp(
+  `(^|[^\\p{L}])(${BEFORE})?(${[...KEPT, ...IDS.keys(), ...LINES.keys()].join('|')})(?![\\p{L}-])(?! adverses)`,
+  'giu',
+)
 
 /** Le petit mot d'un texte, accordé avec le nom qui le suit désormais. */
 function agreed(before: string, { name, feminine, plural }: Noun): string {
@@ -88,14 +168,18 @@ function agreed(before: string, { name, feminine, plural }: Noun): string {
   return word[0] + pick('es ', 'on ', 'a ', 'on ')
 }
 
-/** Un texte du jeu, dans les mots d'un peuple : « Construis d’abord la Caserne » devient « … la Fosse de guerre ». */
+/**
+ * Un texte du jeu, dans les mots d'un peuple : « Construis d’abord la Caserne » devient « … la Fosse de guerre ». Redire
+ * un texte déjà redit ne le change plus. Les troupes « adverses » gardent leur nom : elles sont peut-être d'un autre peuple.
+ */
 export function inWordsOf(race: RaceId, text: string): string {
   if (race === 'humans') return text
   return text.replace(NAMED, (whole, edge: string, before: string | undefined, name: string) => {
-    // Seul un nom propre désigne le bâtiment : « les remparts » sont ceux de tout le monde.
-    const id = IDS.get(name)
-    if (!id) return whole
-    const noun = NAMES[race][id]
+    // Seul un nom propre désigne le bâtiment ou la troupe : « les remparts » et « les archers » sont ceux de tout le monde.
+    const building = IDS.get(name)
+    const line = LINES.get(name)
+    const noun = building ? NAMES[race][building] : line ? TROOPS[race][line] : null
+    if (!noun) return whole
     if (!before) return edge + noun.name
     const word = agreed(before, noun)
     return edge + (/^\p{Lu}/u.test(before) ? word[0].toUpperCase() + word.slice(1) : word) + noun.name
@@ -106,3 +190,12 @@ export function inWordsOf(race: RaceId, text: string): string {
 export function buildingNameOf(race: RaceId, id: BuildingId): string {
   return race === 'humans' ? BUILDINGS.find((building) => building.id === id)!.name : NAMES[race][id].name
 }
+
+/** La troupe d'un peuple à la place de celle-ci : une troupe de base, au rang I. */
+const ownTroop = (race: RaceId, unit: UnitDef) => (race !== 'humans' && unit.id === unit.family ? TROOPS[race][unit.family] : null)
+
+/** Cette troupe a-t-elle, chez ce peuple, son nom et son image à lui ? */
+export const hasOwnLook = (race: RaceId, unit: UnitDef): boolean => ownTroop(race, unit) !== null
+
+/** La description d'une troupe chez un peuple. */
+export const unitDescriptionOf = (race: RaceId, unit: UnitDef): string => ownTroop(race, unit)?.description ?? unit.description

@@ -6,3 +6,7 @@ dist
 data/
 # Les réglages de Docker propres à chaque ordinateur (le modèle, .env.example, est suivi)
 .env
+
+# Les rendus Blender, qui se recalculent (graphismes/README.md)
+graphismes/rendus/
+__pycache__/

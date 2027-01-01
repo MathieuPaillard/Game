@@ -56,7 +56,7 @@ const healing = computed(() => {
   if (!h) return null
   const span = Math.max(1, h.endsAt - h.startedAt)
   return {
-    troops: formatArmy(h.troops),
+    troops: say(formatArmy(h.troops)),
     left: Math.max(0, h.endsAt - props.now),
     progress: Math.min(1, Math.max(0, (props.now - h.startedAt) / span)),
   }
@@ -96,10 +96,10 @@ function heal() {
       <h4 class="group-title">Blessés qui attendent</h4>
       <div v-for="id in woundedIds" :key="id" class="pick">
         <label :for="`heal-${id}`">
-          {{ getUnit(id).icon }} {{ getUnit(id).name }}
+          {{ getUnit(id).icon }} {{ say(getUnit(id).name) }}
           <span class="muted">({{ plural(state.wounded[id], 'blessé') }})</span>
         </label>
-        <CountPicker :id="`heal-${id}`" v-model="chosen[id]" :max="state.wounded[id]" :label="`${getUnit(id).name} à soigner`" />
+        <CountPicker :id="`heal-${id}`" v-model="chosen[id]" :max="state.wounded[id]" :label="`${say(getUnit(id).name)} à soigner`" />
       </div>
     </form>
     <p v-else-if="!healing" class="muted">Aucun blessé pour l’instant.</p>
