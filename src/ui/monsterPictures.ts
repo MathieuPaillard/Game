@@ -9,7 +9,9 @@ import gobelin from './images/bandes/gobelin.webp'
 import golem from './images/bandes/golem.webp'
 import harpie from './images/bandes/harpie.webp'
 import liche from './images/bandes/liche.webp'
+import loupMarcheDos from './images/bandes/loup-marche-dos.webp'
 import loupMarche from './images/bandes/loup-marche.webp'
+import loupReposDos from './images/bandes/loup-repos-dos.webp'
 import loupRepos from './images/bandes/loup-repos.webp'
 import loup from './images/bandes/loup.webp'
 import mammouth from './images/bandes/mammouth.webp'
@@ -55,11 +57,16 @@ export interface Film {
   seconds: number
 }
 
-/** Les monstres animés, vus de près : leur marche, et leur souffle sur place. Les autres ont leur image fixe. */
-export const MONSTER_FILMS: Partial<Record<MonsterId, { walk: Film; idle: Film }>> = {
+/**
+ * Les monstres animés, vus de près : leur marche, et leur souffle sur place, de face et de dos (`Back`). En miroir,
+ * cela fait quatre directions. Les autres ont leur image fixe.
+ */
+export const MONSTER_FILMS: Partial<Record<MonsterId, Record<'walk' | 'idle' | 'walkBack' | 'idleBack', Film>>> = {
   wolf: {
     walk: { href: loupMarche, frames: 8, seconds: 0.8 },
     idle: { href: loupRepos, frames: 8, seconds: 2.8 },
+    walkBack: { href: loupMarcheDos, frames: 8, seconds: 0.8 },
+    idleBack: { href: loupReposDos, frames: 8, seconds: 2.8 },
   },
 }
 

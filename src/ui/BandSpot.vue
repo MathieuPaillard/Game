@@ -67,12 +67,20 @@ const FEET = 24
 const figures = computed(() => bandFigures(props.band.group))
 /** De près, une bande dont tous les monstres ont leur film marche vraiment ; les autres avancent d'un pas balancé. */
 const animated = computed(() => props.lod === 'near' && figures.value.every((f) => MONSTER_FILMS[f.id]))
-/** Elle regarde à droite, sauf quand elle s'en va vers la gauche. */
-const leftward = ref(false)
+/** Où elle va, d'après son dernier bout de chemin : elle se tourne à gauche ou à droite, de face ou de dos. */
+const leftward = ref(Math.round(props.band.x) % 2 === 0) // immobile, une bande sur deux regarde à gauche
+const away = ref(false)
+let turnedAt = { x: props.band.x, y: props.band.y }
 watch(
-  () => props.band.x,
-  (x, before) => {
-    if (Math.abs(x - before) > 0.5) leftward.value = x < before
+  () => [props.band.x, props.band.y],
+  ([x, y]) => {
+    const dx = x - turnedAt.x
+    const dy = y - turnedAt.y
+    if (Math.hypot(dx, dy) < 4) return
+    // Presque à l'horizontale ou à la verticale, elle garde l'autre moitié de sa direction, pour ne pas hésiter.
+    if (Math.abs(dx) > 1) leftward.value = dx < 0
+    if (Math.abs(dy) > 1) away.value = dy < 0
+    turnedAt = { x, y }
   },
 )
 /** Un gros monstre dépasse : sa vie et ses insignes montent, et s'écartent, avec lui. */
@@ -104,6 +112,7 @@ const spread = computed(() => Math.max(0, ...figures.value.map((f) => Math.abs(f
               :y="FEET"
               :animated="animated"
               :walking="band.walking"
+              :back="away"
               :hurry="band.hurry"
               :rank="i"
             />

@@ -6,8 +6,12 @@ import { MONSTER_FILMS, type Figure } from './monsterPictures'
 // Un monstre d'une bande : son image, ou de près, son film (la marche, ou le souffle sur place). Le film est une
 // image large, dont on ne voit qu'une case à la fois : une règle de style la fait glisser d'une case, sans que Vue
 // redessine rien. Quand les animations sont réglées sur « Économes » ou « Aucune », il reste sur sa première case.
-const props = defineProps<{ figure: Figure; y: number; animated: boolean; walking: boolean; hurry: boolean; rank: number }>()
-const film = computed(() => (props.animated ? MONSTER_FILMS[props.figure.id]?.[props.walking ? 'walk' : 'idle'] : undefined))
+const props = defineProps<{ figure: Figure; y: number; animated: boolean; walking: boolean; back: boolean; hurry: boolean; rank: number }>()
+const film = computed(() => {
+  if (!props.animated) return undefined
+  const move = props.walking ? 'walk' : 'idle'
+  return MONSTER_FILMS[props.figure.id]?.[props.back ? (`${move}Back` as const) : move]
+})
 </script>
 
 <template>
