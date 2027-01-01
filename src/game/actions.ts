@@ -409,9 +409,9 @@ export interface RallyArmyRequest {
   dragon: boolean
 }
 
-/** Un ralliement à lancer : sa cible (un camp, ou une bande d'un grand campement), son délai en minutes, et l'armée du meneur. */
+/** Un ralliement à lancer : sa cible (un camp, une bande d'un grand campement, ou la cité d'un joueur, par son compte), son délai en minutes, et l'armée du meneur. */
 export interface RallyRequest extends RallyArmyRequest {
-  target: Target
+  target: Target | { type: 'player'; account: number }
   delay: number
 }
 
@@ -420,12 +420,21 @@ export function parseRallyArmy(input: unknown): RallyArmyRequest | null {
   return army && 'troops' in army && army.hero ? { troops: army.troops, hero: army.hero, dragon: army.dragon } : null
 }
 
+function parseRallyTarget(target: unknown): RallyRequest['target'] | null {
+  if (isRecord(target) && target.type === 'player') {
+    const { account } = target
+    return Object.keys(target).length === 2 && isCount(account) && account > 0 ? { type: 'player', account } : null
+  }
+  const aim = parseTarget(target)
+  return aim?.type === 'camp' || aim?.type === 'band' ? aim : null
+}
+
 export function parseRally(input: unknown): RallyRequest | null {
   if (!isRecord(input)) return null
   const { target, delay, ...rest } = input
-  const aim = parseTarget(target)
+  const aim = parseRallyTarget(target)
   const army = parseRallyArmy(rest)
-  if (!army || !aim || (aim.type !== 'camp' && aim.type !== 'band')) return null
+  if (!army || !aim) return null
   return typeof delay === 'number' && RALLY_DELAYS.includes(delay) ? { target: aim, delay, ...army } : null
 }
 

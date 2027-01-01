@@ -257,9 +257,7 @@ function opponentLosses(report: BattleReport): string {
               <span v-else-if="lootLeft(report)" class="muted">· {{ lootLeft(report) }}</span>
             </p>
             <p v-if="report.siege && resourcesText(report.siege.plunder)" class="lost">Pillé : {{ resourcesText(report.siege.plunder) }}</p>
-            <p v-if="report.comrades?.length" class="muted">
-              🤝 Avec {{ playersText(report.comrades) }} : vous les avez combattus ensemble.
-            </p>
+            <p v-if="report.comrades?.length" class="muted">🤝 Avec {{ playersText(report.comrades) }} : vous avez combattu ensemble.</p>
             <div v-if="report.items?.length" class="found">
               <p class="won"><span aria-hidden="true">🎁</span> Trouvé, envoyé au coffre de la cité :</p>
               <ItemLine v-for="item in report.items" :key="item.id" :item="item" />

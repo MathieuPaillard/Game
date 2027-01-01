@@ -242,7 +242,8 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   // L'armée d'un autre joueur en marche sur la cité.
   for (const attack of after.incoming.filter((entry) => entry.result === null)) {
     const goal = onCity(attack) ? 'marche sur ta cité' : 'poursuit une de tes armées'
-    events.push(`⚔️ L’armée ${of(playerName(attack.attacker))} ${goal} !`)
+    const who = attack.rally ? 'Le ralliement' : 'L’armée'
+    events.push(`⚔️ ${who} ${of(playerName(attack.attacker))} ${goal} !`)
   }
   // Un raid encore en route : le joueur a peut-être le temps de l'arrêter.
   if (siegeOf(after)) events.push('En ce moment, un raid assiège ta cité !')
@@ -262,7 +263,9 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
 }
 
 /** Une bataille contre un autre joueur, en une phrase : vue de ton armée qui attaquait, ou de ta cité attaquée. */
-function warText(report: BattleReport, name: string): string {
+function warText(report: BattleReport, attacker: string): string {
+  // Tout un ralliement attaquait la cité.
+  const name = report.siege && (report.war?.armies?.length ?? 0) > 1 ? `Le ralliement ${of(attacker)}` : attacker
   const city = `la cité ${of(name)}`
   if (report.war?.missed) return `⚔️ Ton armée n’a pas trouvé ${city} : elle rentre sans combattre.`
   if (report.siege) {

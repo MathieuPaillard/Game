@@ -200,6 +200,8 @@ export interface WarMarch extends Journey {
    * quand sa proie change le sien, et, une fois au contact, la marche devient une rencontre (`Duel`).
    */
   prey?: Prey
+  /** Elle est partie avec un ralliement de sa guilde : son meneur. Toutes ses armées livrent la même bataille. */
+  rally?: WarPlayer
   /** L'issue de la bataille, une fois que le serveur l'a jouée ; null avant. */
   result: WarResult | null
 }
@@ -266,17 +268,28 @@ export interface Rally extends Journey {
   id: number
   leader: WarPlayer
   /** Ce qu'elles attaqueront toutes, son nom pour le joueur, et sa place. */
-  target: Target
+  target: RallyTarget
   name: string
   place: Point
   /** Le lieu de rassemblement, et l'heure prévue du départ. */
   meet: Point
   leavesAt: number
   /** Le chemin commun, écrit par le serveur à l'heure du départ ; puis l'armée est en route avec les autres (`started`). */
-  next: Journey | null
+  next: RallyStart | null
   started: boolean
   /** Le ralliement est annulé : à cette heure, elle rentre. */
   leaveAt: number | null
+}
+
+/** Ce que vise un ralliement : des monstres qui ne bougent pas (voir rallyGoal), ou la cité d'un autre joueur. */
+export type RallyTarget = Target | ({ type: 'player' } & WarPlayer)
+
+/**
+ * Le départ d'un ralliement : le chemin commun ; et contre une cité, le numéro de l'attaque de cette armée, et son issue si
+ * le serveur l'a déjà jouée. L'armée devient alors une armée en marche de guerre (`WarMarch`).
+ */
+export interface RallyStart extends Journey {
+  war?: { id: number; result: WarResult | null }
 }
 
 /** Une attaque qu'une armée en garnison a subie : son numéro, son heure, l'assaillant, et l'issue pour l'armée. */
@@ -336,6 +349,8 @@ export interface WarResult extends ArmyResult {
   defenders: WarReport
   /** Ce qu'elle a pillé, déjà limité à ce que portent ses survivants. */
   plunder: Partial<Resources>
+  /** Avec un ralliement : les autres joueurs qui s'y sont battus. */
+  comrades?: WarPlayer[]
   /** Contre un poste, quand l'armée l'a emporté : ce qu'il est devenu. */
   fate?: PostFate
 }
@@ -349,6 +364,8 @@ export interface IncomingAttack {
   arriveAt: number
   /** Celle de tes armées qu'elle poursuit ; absent : elle marche sur la cité. */
   army?: number
+  /** Tout un ralliement vient : `attacker` est son meneur. */
+  rally?: true
   /** L'issue de la bataille, une fois que le serveur l'a jouée ; null avant (et toujours pour une poursuite : voir Duel). */
   result: DefenseResult | null
 }
@@ -386,7 +403,7 @@ export interface WarReport {
   guardsLost?: number
   /** L'armée n'a trouvé personne : la cité était partie, ou n'existait plus ; le poste était tombé, ou repris. */
   missed?: true
-  /** L'autre camp était la garnison d'un poste : chacune de ses armées (vide : personne ne le gardait). */
+  /** L'autre camp comptait plusieurs armées, la garnison d'un poste ou un ralliement : chacune de ses armées (vide : personne ne le gardait). */
   armies?: GarrisonArmy[]
 }
 

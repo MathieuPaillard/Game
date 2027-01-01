@@ -1093,16 +1093,14 @@ const enemies = computed(() => [
   ...props.state.incoming.filter(onCity).map((attack) => {
     const left = Math.max(0, attack.arriveAt - props.now)
     const name = playerName(attack.attacker)
+    const who = attack.rally ? `Le ralliement ${of(name)}` : `L’armée ${of(name)}`
     return {
       key: `city-${attack.id}`,
       ...warPosition(attack, props.now),
       points: left > 0 ? marchLeft(attack) : '',
       name,
       sublabel: left > 0 ? `arrive dans ${formatClock(left)}` : 'à tes portes',
-      label:
-        left > 0
-          ? `L’armée ${of(name)} marche sur ta cité : elle arrive dans ${formatDuration(left)}`
-          : `L’armée ${of(name)} est à tes portes`,
+      label: left > 0 ? `${who} marche sur ta cité : elle arrive dans ${formatDuration(left)}` : `${who} est à tes portes`,
     }
   }),
   // Les armées d'autres joueurs en marche sur les postes de ta guilde.

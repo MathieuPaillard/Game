@@ -3,7 +3,7 @@
 
 import type { DatabaseSync } from 'node:sqlite'
 import type { HeroId, Point } from '../src/game/config.ts'
-import type { Target } from '../src/game/rules.ts'
+import type { RallyTarget } from '../src/game/rules.ts'
 
 /** La dix-septième étape de la base. Un numéro de ralliement ne ressert jamais (AUTOINCREMENT) : les parties le gardent. */
 export const RALLY_TABLES = `
@@ -38,7 +38,7 @@ export interface RallyRow {
   id: number
   guildId: number
   leaderId: number
-  target: Target
+  target: RallyTarget
   name: string
   meet: Point
   /** Le chemin du lieu de rassemblement à la cible. */
@@ -63,7 +63,7 @@ function rallyOf(row: Record<string, unknown>): RallyRow {
     id: Number(row.id),
     guildId: Number(row.guild_id),
     leaderId: Number(row.leader_id),
-    target: JSON.parse(String(row.target)) as Target,
+    target: JSON.parse(String(row.target)) as RallyTarget,
     name: String(row.name),
     meet: { x: Number(row.meet_x), y: Number(row.meet_y) },
     route: JSON.parse(String(row.route)) as Point[],

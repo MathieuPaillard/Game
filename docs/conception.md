@@ -437,14 +437,20 @@ Un score, calculé par le jeu, qui dit en un nombre où en est une cité (le 1er
 
 Demandés par le propriétaire le 1er janvier 2027 (il les appelle « raids » ; dans le jeu, ce mot désigne déjà les monstres qui attaquent une cité).
 
-- **[Décidé]** Un membre d'une guilde lance un **ralliement** contre un campement de monstres, ou (à venir) la cité d'un autre joueur. Les autres membres choisissent de le rejoindre ou non. Après un **délai choisi par le meneur** (5, 15, 30 ou 60 minutes), tous partent ensemble.
+- **[Décidé]** Un membre d'une guilde lance un **ralliement** contre un campement de monstres, ou la cité d'un autre joueur. Les autres membres choisissent de le rejoindre ou non. Après un **délai choisi par le meneur** (5, 15, 30 ou 60 minutes), tous partent ensemble.
 - **[Décidé]** **20 000 troupes au plus par ralliement, tous joueurs confondus**, et autant de héros qu'on veut : chacun peut envoyer plusieurs armées, une par héros libre. Elles s'ajoutent à celles qu'il peut avoir dehors.
 - **[Décidé]** Les armées se rassemblent à la cité du meneur, puis marchent à l'allure de la plus lente. Une armée qui arriverait après le départ est refusée. Le meneur peut annuler avant.
 - **[Proposition]** On vise un camp de monstres, ou un chef d'un grand campement (une bande qui rôde ne serait plus là). Les bandes laissent passer les armées ralliées, et un autre joueur ne peut pas les attaquer. Elles attaquent toutes à la même seconde ; le butin se partage d'après les coups de chacun, comme pour tout monstre combattu à plusieurs. La bataille finie, chacune rentre à sa cité.
 - **[Proposition]** Chacun peut rappeler son armée avant l'arrivée. Avant le départ, un meneur qui rappelle la sienne, ou quitte la guilde, annule le ralliement ; de même si la cible est vaincue entre-temps. Un seul ralliement à la fois par meneur.
 - **[Proposition]** Les armées qui attendent à la cité du meneur ne la défendent pas.
-- **[À venir]** Les ralliements contre les cités des autres joueurs (Château 10 pour tous, comme pour une attaque ; la cité visée voit venir l'armée au départ).
+- **[Décidé]** Contre la cité d'un autre joueur : Château 10 pour tous, comme pour une attaque, et la cité visée voit venir le ralliement à son départ (pas pendant le rassemblement). Le butin se partage d'après les coups de chacun.
+- **[Proposition]** C'est une seule bataille : la cité contre toutes les armées, huit au plus autour d'elle à la fois ; les suivantes prennent la place de celles qui tombent ou qui fuient. Si, au départ, la cité est à l'abri (elle vient d'être pillée), a changé de place ou n'est plus attaquable, le ralliement est annulé. En chemin, chacun peut encore rappeler son armée : les autres continuent.
 - **[À trancher]** Des améliorations pour dépasser les 20 000 troupes (une recherche de guilde, la Maison de la guilde…) : le propriétaire verra plus tard.
+
+### Les blessés en campagne
+
+- **[Demandé]** par le propriétaire le 1er janvier 2027, à faire après les ralliements : les blessés restent avec leur armée, et l'Hôpital ne les reçoit qu'au retour à la cité. Avant de partir, une armée peut emporter des provisions et des bandages, et soigner ses blessés en route, dans un petit campement de repos, modélisé et animé pour chaque peuple.
+- **[À trancher]** Aujourd'hui, une part seulement des pertes devient des blessés (`WOUNDED_SHARE`, dans la limite des lits) et les autres meurent : plus personne ne meurt-il ? Et que deviennent les blessés d'une armée entièrement vaincue loin de chez elle ?
 
 ### Le brouillard de guerre et les éclaireurs
 

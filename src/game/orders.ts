@@ -492,7 +492,9 @@ export function startRally(state: GameState, order: RallyOrder, troops: Army, no
   const current = advance(state, now)
   const check = checkRally(current, order, troops, hero, dragon, now)
   if (!check.ok) throw new Error(check.reason)
-  return leaving(current, troops, hero, dragon, now, { rally: newRally(current, order, hero, now) })
+  const next = leaving(current, troops, hero, dragon, now, { rally: newRally(current, order, hero, now) })
+  // Qui part attaquer un autre joueur n'est plus à l'abri lui-même.
+  return order.target.type === 'player' ? { ...next, shieldUntil: 0 } : next
 }
 
 // --- Les éclaireurs ---

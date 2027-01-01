@@ -152,7 +152,9 @@ function fieldEnding(report: BattleReport, name: string, length: string): string
 }
 
 /** La fin d'une bataille contre un autre joueur, vue de ton armée qui l'attaquait ou de ta cité qu'il attaquait. */
-function warEnding(report: BattleReport, name: string, count: number, length: string): string {
+function warEnding(report: BattleReport, player: string, count: number, length: string): string {
+  // Tout un ralliement attaquait la cité.
+  const name = report.siege && (report.war?.armies?.length ?? 0) > 1 ? `${player} et de ses alliés` : player
   if (report.war?.missed) return `La cité ${of(name)} n’était plus là : ton armée rentre sans combattre.`
   if (report.siege) {
     const endings: Record<Outcome, string> = {

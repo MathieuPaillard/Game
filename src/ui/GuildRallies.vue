@@ -3,7 +3,7 @@
 // fois qu'on a de héros libres), et leur meneur peut les annuler.
 import { computed, ref } from 'vue'
 import { RALLY_MAX_TROOPS } from '../game/config'
-import { getHeroDef, type GameState, type Target } from '../game/rules'
+import { getHeroDef, type GameState, type RallyTarget, type Target } from '../game/rules'
 import { of, plural } from '../game/words'
 import { guildServer, type GuildPage } from './api'
 import { formatAmount, formatClock, formatDuration } from './format'
@@ -30,6 +30,11 @@ const rallies = computed(() =>
     })),
 )
 
+/** (Une cité n'a pas ce bouton : `shown`.) */
+function show(target: RallyTarget) {
+  if (target.type !== 'player') emit('show', target)
+}
+
 const joining = ref<number | null>(null)
 const confirming = ref<number | null>(null)
 function cancel(id: number) {
@@ -45,13 +50,13 @@ function cancel(id: number) {
 <template>
   <div class="rallies">
     <p class="muted">
-      Un ralliement réunit les armées de la guilde contre un campement trop fort pour un seul joueur. Elles se rassemblent à la cité du
-      meneur, partent ensemble à l’heure dite, à l’allure de la plus lente, et attaquent à la même seconde. Le butin se partage d’après les
-      coups de chacun. {{ formatAmount(RALLY_MAX_TROOPS) }} troupes au plus, et autant de héros que tu veux : ces armées s’ajoutent à celles
-      que tu peux avoir dehors.
+      Un ralliement réunit les armées de la guilde contre un campement ou une cité trop forts pour un seul joueur. Elles se rassemblent à la
+      cité du meneur, partent ensemble à l’heure dite, à l’allure de la plus lente, et attaquent à la même seconde. Le butin se partage
+      d’après les coups de chacun. {{ formatAmount(RALLY_MAX_TROOPS) }} troupes au plus, et autant de héros que tu veux : ces armées
+      s’ajoutent à celles que tu peux avoir dehors.
     </p>
     <p v-if="rallies.length === 0">
-      Aucun ralliement pour l’instant. Pour en lancer un, touche un camp de monstres aux alentours, puis « Ralliement ».
+      Aucun ralliement pour l’instant. Pour en lancer un, touche un camp de monstres ou la cité d’un autre joueur, puis « Ralliement ».
     </p>
     <article v-for="rally in rallies" :key="rally.id" class="plaque">
       <header class="plaque-head">
@@ -87,7 +92,7 @@ function cancel(id: number) {
           {{ rally.joined ? 'Envoyer une autre armée' : 'Rejoindre' }}
         </button>
         <button v-else class="btn-quiet" type="button" @click="joining = null">Ne pas rejoindre</button>
-        <button v-if="rally.shown" class="btn-quiet" type="button" @click="emit('show', rally.target)">Voir la cible</button>
+        <button v-if="rally.shown" class="btn-quiet" type="button" @click="show(rally.target)">Voir la cible</button>
         <button v-if="rally.mine" class="btn-quiet" type="button" @click="cancel(rally.id)">
           {{ confirming === rally.id ? 'Confirmer : annuler le ralliement' : 'Annuler' }}
         </button>

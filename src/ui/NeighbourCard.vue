@@ -3,13 +3,14 @@
 // combien de temps une armée mettrait à y aller. Dès le Château 10, on peut l'espionner (un éclaireur du Relais), et
 // l'attaquer : une nouvelle armée part de la cité, ou une armée déjà dehors y marche (ArmySender). Le serveur joue la
 // bataille à l'arrivée de l'armée.
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { ArmyRequest, SpyRequest, WarRequest } from '../game/actions'
 import { WAR_CASTLE_LEVEL, WAR_PLUNDER_SHARE, WAR_RESPITE_SECONDS, type Army, type HeroId } from '../game/config'
 import { checkWarMarch, checkWarOrder, cityPower, marchDuration, type Check, type GameState, type WarMarch } from '../game/rules'
 import type { Neighbour } from './api'
 import ArmySender from './ArmySender.vue'
 import MarchingArmies from './MarchingArmies.vue'
+import RallyForm from './RallyForm.vue'
 import SpySection from './SpySection.vue'
 import { aimsAtCity } from './duels'
 import { formatAmount, formatDuration } from './format'
@@ -67,6 +68,22 @@ function send(request: ArmyRequest) {
   emit('attack', { target: props.city.id, ...request })
 }
 
+// --- Avec sa guilde ---
+
+const rallying = ref(false)
+/** On vient de lancer un ralliement d'ici. */
+const called = ref(false)
+function launched() {
+  rallying.value = false
+  called.value = true
+}
+const target = computed(() => ({
+  type: 'player' as const,
+  account: props.city.id,
+  name: props.city.name,
+  tag: props.city.guild?.tag ?? null,
+}))
+
 const plunderPercent = Math.round(WAR_PLUNDER_SHARE * 100)
 const respite = formatDuration(WAR_RESPITE_SECONDS * 1000)
 </script>
@@ -118,7 +135,23 @@ const respite = formatDuration(WAR_RESPITE_SECONDS * 1000)
         :matches="(target) => target.type === 'player' && target.account === city.id"
         @spy="emit('spy', { target: city.id })"
       />
+      <!-- Seul, ou avec sa guilde -->
+      <div v-if="guild !== null" class="chips" role="group" aria-label="Comment l’attaquer">
+        <button type="button" class="chip" :aria-pressed="!rallying" @click="rallying = false">⚔️ Attaquer seul</button>
+        <button type="button" class="chip" :aria-pressed="rallying" @click="rallying = true">📯 Ralliement</button>
+      </div>
+      <p v-if="called && !rallying" class="hint" role="status">
+        📯 Ralliement lancé : ta guilde est prévenue. Suis-le dans ta guilde, onglet Ralliements.
+      </p>
+      <template v-if="guild !== null && rallying">
+        <p class="muted">
+          Appelle ta guilde : ses membres ont jusqu’au départ pour rejoindre ta cité avec leurs armées. Vous livrez une seule bataille, et
+          le butin se partage d’après les coups de chacun. {{ city.name }} ne verra venir le ralliement qu’à son départ.
+        </p>
+        <RallyForm :state="state" :now="now" :target="target" :city="place" @sent="launched" />
+      </template>
       <ArmySender
+        v-else
         :state="state"
         :now="now"
         :place="place"

@@ -117,9 +117,11 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
   const tick = () => {
     const now = clock()
     for (;;) {
-      // Les ralliements partent avant tout le reste : leur départ n'attend l'issue d'aucune bataille.
+      const war = store.wars.nextDue(now)
+      const spy = store.spies.nextDue(now)
+      // Les ralliements partent à leur heure, avant ce qui arrive au même instant.
       const rally = gatherings.nextDue(now)
-      if (rally) {
+      if (rally && rally.leavesAt <= Math.min(war?.arriveAt ?? now, spy?.arriveAt ?? now)) {
         playOrAbandon(
           `Le départ du ralliement ${rally.id}`,
           () => gatherings.depart(rally),
@@ -127,8 +129,6 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
         )
         continue
       }
-      const war = store.wars.nextDue(now)
-      const spy = store.spies.nextDue(now)
       if (war && (!spy || war.arriveAt <= spy.arriveAt)) {
         playOrAbandon(
           `L’attaque ${war.id}`,

@@ -111,7 +111,7 @@ interface RaidRow {
  */
 function watched(game: GameState): FieldArmy[] {
   const rallied = game.armies.flatMap((army) =>
-    army.rally ? [{ ...army, position: army.rally.place, order: army.rally.target, plan: [] }] : [],
+    army.rally && army.rally.target.type !== 'player' ? [{ ...army, position: army.rally.place, order: army.rally.target, plan: [] }] : [],
   )
   return [...fieldArmies(game), ...rallied]
 }

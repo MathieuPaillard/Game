@@ -11,7 +11,7 @@ import { marchSpeed, routeBetween } from './armies.ts'
 import { isExplored } from './fog.ts'
 import type { FieldArmy, GameState, Journey, Target } from './state.ts'
 import { routeLength, walk } from './terrain.ts'
-import { warPosition, warWalked } from './wars.ts'
+import { warPosition, warWalked, warOf } from './wars.ts'
 import { targetPosition } from './world.ts'
 
 /** Ce que fait une armée arrivée au bout de son chemin ; `gone` : on ne l'y voit plus (rentrée, ou dans la brume). */
@@ -51,12 +51,13 @@ export function traceOf(state: GameState, army: FieldArmy): ArmyTrace | null {
   if (rally && !rally.started && !rally.next && rally.arriveAt <= now) {
     return { ...base, route: [rally.meet], departAt: now, arriveAt: now, halt: 'idle', until: rally.leavesAt + TRACE_SECONDS * SECOND }
   }
-  const journey = army.war ?? army.post ?? rally?.next ?? rally
+  const war = warOf(army)
+  const journey = war ?? army.post ?? rally?.next ?? rally
   if (journey) {
     // Son heure d'arrivée est sûre ; après, l'issue de la bataille (ou son poste) dira où elle est.
     if (journey.arriveAt <= now) return null
     // À la poursuite d'une autre armée, elle se battra au bout (ou attendra) ; et on peut l'attaquer, elle se montre donc à tous.
-    const hunting = army.war?.prey !== undefined
+    const hunting = war?.prey !== undefined
     return {
       ...base,
       route: journey.route,
@@ -64,8 +65,8 @@ export function traceOf(state: GameState, army: FieldArmy): ArmyTrace | null {
       arriveAt: journey.arriveAt,
       halt: hunting ? 'fighting' : 'gone',
       until: hunting ? journey.arriveAt + TRACE_SECONDS * SECOND : journey.arriveAt,
-      againstPlayer: hunting ? null : (army.war?.target?.account ?? null),
-      againstGuild: army.war?.post?.guild.id ?? null,
+      againstPlayer: hunting ? null : (war?.target?.account ?? null),
+      againstGuild: war?.post?.guild.id ?? null,
     }
   }
 
