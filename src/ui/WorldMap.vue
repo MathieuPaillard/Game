@@ -47,6 +47,8 @@ import type { HolyView, MapStructure, Neighbour, PostMarch } from './api'
 import ArmySpot, { type ArmyMark } from './ArmySpot.vue'
 import BandGhost, { type GhostMark } from './BandGhost.vue'
 import BandSpot, { type BandMark } from './BandSpot.vue'
+import ArmyGhost, { type ArmyGhostMark } from './ArmyGhost.vue'
+import { armyFatesBetween } from './armyFates'
 import { bandFatesBetween } from './bandFates'
 import CampSpot, { type CampMark } from './CampSpot.vue'
 import CitySpot, { CITY_TARGET } from './CitySpot.vue'
@@ -929,12 +931,17 @@ const chases = computed(() =>
 const patrols = computed(() => bands.value.filter((band) => !band.raid && !band.still))
 const raids = computed(() => bands.value.filter((band) => band.raid))
 
+const armyMoods = ref(new Map<number, 'born' | 'won' | 'fled'>())
+const armyGhosts = ref<ArmyGhostMark[]>([])
 const armies = computed<ArmyMark[]>(() =>
   props.state.armies.map((army) => {
     const fighting = armyBattle(props.state, army.id)
+    const position = armyPosition(army)
+    const foeAt = fighting?.ally.target ? placed.value.get(fighting.ally.target) : undefined
+    const mood = armyMoods.value.get(army.id) ?? null
     return {
       key: army.id,
-      ...armyPosition(army),
+      ...position,
       // En marche sur la cité d'un autre joueur (ou un poste) : les épées croisées ; en garnison, le bouclier.
       icon: army.war ? '⚔️' : army.post ? '🛡️' : STATUS_ICONS[army.status],
       hero: army.hero === null ? null : getHeroDef(army.hero),
@@ -948,9 +955,33 @@ const armies = computed<ArmyMark[]>(() =>
       surrounded: fighting ? encircled(fighting.battle, fighting.ally.ref) : false,
       dragon: army.dragon,
       hasKey: army.keys.length > 0,
+      foeOnLeft: foeAt ? foeAt.x < position.x : null,
+      // Elle fuit, ou accourt dans une bataille où d'autres se battent déjà.
+      hurry: mood === 'fled' || (army.order?.type === 'band' && bandBattle(props.state, army.order.band) !== undefined),
+      mood,
     }
   }),
 )
+
+// Ce qui arrive à tes armées, montré comme pour les bandes : la poussière d'un départ, une victoire, une fuite, une chute.
+const ARMY_MOOD_MS = { born: 1000, won: 3200, fled: 4000 }
+let seenArmies = props.state
+watch(armies, (_, before) => {
+  const was = seenArmies
+  seenArmies = props.state
+  for (const { army, fate } of armyFatesBetween(was, props.state)) {
+    if (fate !== 'fallen' && fate !== 'gone') {
+      armyMoods.value.set(army, fate)
+      later(ARMY_MOOD_MS[fate], () => armyMoods.value.delete(army))
+      continue
+    }
+    const mark = before.find((other) => other.key === army)
+    if (!mark) continue
+    const key = `army-ghost-${army}`
+    armyGhosts.value.push({ key, fate, x: mark.x, y: mark.y, leftward: mark.foeOnLeft ?? false })
+    later(GHOST_MS, () => (armyGhosts.value = armyGhosts.value.filter((ghost) => ghost.key !== key)))
+  }
+})
 
 /** Tes éclaireurs dehors : où ils sont, et à l'aller, le chemin qui leur reste. */
 const scouts = computed(() =>
@@ -1380,6 +1411,8 @@ defineExpose({ seesBattle })
           </g>
         </g>
       </g>
+
+      <ArmyGhost v-for="ghost in armyGhosts" :key="ghost.key" :ghost="ghost" :lod="lod" />
 
       <!-- Tes armées : on les touche pour les choisir, ou on les tire jusqu'à leur destination -->
       <ArmySpot v-for="army in armies" :key="army.key" :army="army" :lod="lod" @grab="startDrag(army.key, $event)" @select="select" />

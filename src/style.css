@@ -1225,6 +1225,19 @@ svg.map .badge.level {
   }
 }
 
+/* Une bande ou une armée sort de la poussière. */
+.born {
+  transform-origin: 0 24px;
+  animation: born 0.6s cubic-bezier(0.3, 1.5, 0.6, 1) 0.15s backwards;
+}
+
+@keyframes born {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.3);
+  }
+}
+
 /* Une bande qui court se penche en avant, et soulève la poussière derrière elle. */
 .lean {
   transform-origin: 0 24px;

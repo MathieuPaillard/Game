@@ -57,7 +57,7 @@ import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import MapPuff from './MapPuff.vue'
 import MonsterFigure from './MonsterFigure.vue'
-import { bandFigures, MONSTER_FILMS, type Move } from './monsterPictures'
+import { bandFigures, type Move } from './monsterPictures'
 import { formatShort } from './format'
 import { useHeading } from './heading'
 import type { Lod } from './maps'
@@ -71,9 +71,8 @@ const emit = defineEmits<{ select: [selection: Selection] }>()
 /** Où ses pieds touchent le socle. */
 const FEET = 24
 const figures = computed(() => bandFigures(props.band.group))
-/** De près, les monstres qui ont leurs films bougent vraiment ; les autres avancent d'un pas balancé. */
+/** De près, les monstres ont leurs films ; d'un peu plus loin, leur image avance d'un pas balancé. */
 const near = computed(() => props.lod === 'near')
-const animated = computed(() => near.value && figures.value.some((f) => MONSTER_FILMS[f.id]))
 /** Ce que font ses monstres. Au combat, ils restent en garde et frappent à chaque manche. */
 const move = computed<Move>(() =>
   props.band.fight ? 'attack' : props.band.mood === 'won' ? 'victory' : props.band.walking ? 'walk' : 'idle',
@@ -82,7 +81,7 @@ const move = computed<Move>(() =>
 const running = computed(() => move.value === 'walk' && props.band.hurry)
 /** Où elle va ; immobile, une bande sur deux regarde à gauche. */
 const { leftward, away } = useHeading(() => props.band, Math.round(props.band.x) % 2 === 0)
-const mirrored = computed(() => animated.value && (props.band.foeOnLeft ?? leftward.value))
+const mirrored = computed(() => near.value && (props.band.foeOnLeft ?? leftward.value))
 /** Un gros monstre dépasse : sa vie et ses insignes montent, et s'écartent, avec lui. */
 const rise = computed(() => Math.min(0, ...figures.value.map((f) => FEET + f.y - f.size * f.picture.ground + 40)))
 const spread = computed(() => Math.max(0, ...figures.value.map((f) => Math.abs(f.x) + f.size * 0.32 - 26)))
@@ -187,19 +186,6 @@ const spread = computed(() => Math.max(0, ...figures.value.map((f) => Math.abs(f
 .band-base {
   fill: var(--map-camp);
   opacity: 0.85;
-}
-
-/* Elle sort de la poussière. */
-.born {
-  transform-origin: 0 24px;
-  animation: born 0.6s cubic-bezier(0.3, 1.5, 0.6, 1) 0.15s backwards;
-}
-
-@keyframes born {
-  from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.3);
-  }
 }
 
 /* Un raid : son socle et son niveau sont rouges. */
