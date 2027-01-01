@@ -40,7 +40,7 @@ import {
   type GameState,
   type Target,
 } from '../game/rules'
-import type { HolyView, MapStructure, Neighbour, PostMarch } from './api'
+import type { ForeignArmy, HolyView, MapStructure, Neighbour, PostMarch } from './api'
 import ArmyCard from './ArmyCard.vue'
 import ArmyChips from './ArmyChips.vue'
 import type { AwayReport } from './away'
@@ -72,6 +72,8 @@ import ResourceBar from './ResourceBar.vue'
 import SidePanel from './SidePanel.vue'
 import SortieWindow from './SortieWindow.vue'
 import SpellList from './SpellList.vue'
+import ForeignArmyCard from './ForeignArmyCard.vue'
+import { doing } from './foreignArmies'
 import NeighbourCard from './NeighbourCard.vue'
 import PlaceCard from './PlaceCard.vue'
 import ScoutsCard from './ScoutsCard.vue'
@@ -110,6 +112,8 @@ const props = defineProps<{
   holy: HolyView[]
   /** Les armées d'autres joueurs en marche sur les postes de sa guilde (en ligne). */
   marches: PostMarch[]
+  /** Les armées des autres joueurs qu'on voit passer (en ligne). */
+  foreignArmies: ForeignArmy[]
 }>()
 const emit = defineEmits<{
   upgrade: [building: BuildingId]
@@ -145,7 +149,7 @@ const emit = defineEmits<{
 }>()
 
 /** Les panneaux de ce qu'on touche aux alentours. */
-const WORLD_PANELS: Panel['kind'][] = ['target', 'army', 'group', 'neighbour', 'structure', 'place']
+const WORLD_PANELS: Panel['kind'][] = ['target', 'army', 'group', 'neighbour', 'foreign', 'structure', 'place']
 
 // --- Ce qu'on regarde : la cité ou ses alentours, et le panneau ouvert ---
 
@@ -163,6 +167,8 @@ const panel = computed<Panel | null>(() => {
     return ids.length === current.ids.length ? current : ids.length ? { kind: 'group', ids } : null
   }
   if (current.kind === 'neighbour') return props.neighbours.some((city) => city.id === current.id) ? current : null
+  // Hors de vue (rentrée, ou dans la brume), sa fiche se ferme.
+  if (current.kind === 'foreign') return foreignArmy(current.id) ? current : null
   if (current.kind === 'structure') return props.structures.some((structure) => structure.id === current.id) ? current : null
   if (current.kind === 'target') {
     const target = current.target
@@ -191,6 +197,11 @@ const neighbour = computed(() => {
   const current = panel.value
   return current?.kind === 'neighbour' ? props.neighbours.find((city) => city.id === current.id) : undefined
 })
+/** L'armée d'un autre joueur, par sa clef, tant qu'on la voit. */
+function foreignArmy(key: string): ForeignArmy | undefined {
+  return props.foreignArmies.find((army) => army.key === key && doing(army, props.now) !== 'gone')
+}
+const foreign = computed(() => (panel.value?.kind === 'foreign' ? foreignArmy(panel.value.id) : undefined))
 const structure = computed(() => {
   const current = panel.value
   return current?.kind === 'structure' ? props.structures.find((s) => s.id === current.id) : undefined
@@ -204,7 +215,7 @@ const place = computed(() => {
 const panelKey = computed(() => {
   const current = panel.value
   if (!current) return ''
-  if (current.kind === 'building' || current.kind === 'army' || current.kind === 'neighbour' || current.kind === 'structure') {
+  if (['building', 'army', 'neighbour', 'foreign', 'structure'].includes(current.kind) && 'id' in current) {
     return `${current.kind}-${current.id}`
   }
   if (current.kind === 'place') return `place-${current.x}-${current.y}`
@@ -219,6 +230,7 @@ const PANEL_LABELS: Record<Panel['kind'], string> = {
   army: 'Armée',
   group: 'Groupe d’armées',
   neighbour: 'Cité voisine',
+  foreign: 'Armée en vue',
   structure: 'Territoire',
   place: 'Cet endroit',
   quest: 'Objectif',
@@ -491,9 +503,9 @@ function selectInWorld(selection: Selection) {
     open(army?.id === selection.id ? null : selection)
   } else if (planning.value && selection.kind !== 'target') {
     // Attaquer un autre joueur ou une autre guilde passe par le serveur : ce n'est pas une étape possible.
-    flash('Un plan de marche ne vise ni une cité, ni un poste de guilde.')
-  } else if (selection.kind === 'neighbour' || selection.kind === 'structure' || selection.kind === 'place') {
-    // La cité d'un autre joueur (sa fiche permet de l'attaquer), un fort ou une tour : on ouvre sa fiche.
+    flash('Un plan de marche ne vise ni une cité, ni une armée, ni un poste de guilde.')
+  } else if (selection.kind !== 'target') {
+    // La cité d'un autre joueur (sa fiche permet de l'attaquer) ou l'une de ses armées, un fort ou une tour : on ouvre sa fiche.
     open(selection)
   } else if (army) {
     command(army.id, selection.target)
@@ -850,6 +862,7 @@ onBeforeUnmount(() => {
             :structures="structures"
             :holy="holy"
             :marches="marches"
+            :foreign-armies="foreignArmies"
             :preview="preview"
             :guild="guildInfo?.id ?? null"
             :sortie="sortie?.target ?? null"
@@ -1128,6 +1141,8 @@ onBeforeUnmount(() => {
           @attack="sendFar"
           @spy="(request) => emit('spy', request)"
         />
+
+        <ForeignArmyCard v-else-if="foreign" :now="now" :army="foreign" :guild="guildInfo?.id ?? null" />
 
         <StructureCard
           v-else-if="structure"

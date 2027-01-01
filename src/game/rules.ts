@@ -15,6 +15,7 @@
 //   - raids.ts : les raids et le grand assaut ;
 //   - wars.ts : les attaques entre joueurs, et les garnisons ;
 //   - scouts.ts : les éclaireurs et la brume de guerre ;
+//   - sightings.ts : ce qu'on voit des armées des autres joueurs ;
 //   - time.ts : le temps qui passe (advance) ;
 //   - orders.ts : les ordres du joueur, qui font d'abord passer le temps.
 // Ce fichier les rassemble : le reste du jeu importe tout d'ici.
@@ -286,6 +287,7 @@ export {
   withSpyResult,
   type SpyOrder,
 } from './scouts.ts'
+export { armyTraces, sightArmy, type ArmySighting, type ArmyTrace, type Halt } from './sightings.ts'
 export { advance } from './time.ts'
 export {
   arrangeBuilding,

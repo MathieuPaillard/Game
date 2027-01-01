@@ -1989,6 +1989,23 @@ export const WORLD: { width: number; height: number } = { width: MAP_SIZE, heigh
 export const NEIGHBOURS_RADIUS = 5000
 export const NEIGHBOURS_MAX = 400
 
+/** Les armées des autres joueurs, sur les terres explorées et jusqu'à NEIGHBOURS_RADIUS : au plus autant, les plus proches. */
+export const SIGHTINGS_MAX = 100
+/** Le navigateur relit ces armées à ce rythme ; entre deux lectures, il les fait avancer sur le bout de chemin reçu… */
+export const SIGHT_REFRESH_SECONDS = 15
+/** … qui ne va pas plus loin que cela : on voit passer une armée, sans connaître son but. */
+export const SIGHT_HORIZON_SECONDS = 40
+/** Une armée qui se bat ou récolte, sans nouvelles de son joueur depuis ce temps, ne se montre plus : on ne sait plus où elle est. */
+export const TRACE_SECONDS = 10 * 60
+/** Ce qu'on devine de la taille d'une armée qui passe, à partir de ce nombre de troupes ; pour en savoir plus, il faut espionner. */
+export const ARMY_SIZES = [
+  { id: 'small', name: 'Petite troupe', from: 0 },
+  { id: 'medium', name: 'Armée', from: 50 },
+  { id: 'large', name: 'Grande armée', from: 200 },
+  { id: 'huge', name: 'Armée immense', from: 600 },
+] as const
+export type ArmySizeId = (typeof ARMY_SIZES)[number]['id']
+
 /**
  * Les barrières de montagnes entre les zones, de l'extérieur vers le centre : l'anneau qu'elles
  * occupent (leurs rayons), leurs passages (un au milieu de chaque part égale de l'anneau) et le rayon du

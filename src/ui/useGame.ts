@@ -5,7 +5,18 @@
 
 import { onMounted, onUnmounted, shallowRef } from 'vue'
 import { performAction, type Action, type GarrisonRequest, type SpyRequest, type WarRequest } from '../game/actions'
-import type { Army, AttributeId, BuildingId, HeroId, RaceId, SlotId, SpellId, TechId, UnitId } from '../game/config'
+import {
+  SIGHT_REFRESH_SECONDS,
+  type Army,
+  type AttributeId,
+  type BuildingId,
+  type HeroId,
+  type RaceId,
+  type SlotId,
+  type SpellId,
+  type TechId,
+  type UnitId,
+} from '../game/config'
 import { advance, newGame, type GameState, type Target } from '../game/rules'
 import {
   guildServer,
@@ -13,6 +24,7 @@ import {
   server,
   ServerError,
   serverNow,
+  type ForeignArmy,
   type GuildPage,
   type HolyView,
   type PostMarch,
@@ -254,10 +266,18 @@ export function useGame() {
   const holy = shallowRef<HolyView[]>([])
   /** Les armées d'autres joueurs en marche sur les postes de sa guilde. */
   const marches = shallowRef<PostMarch[]>([])
+  /** Les armées des autres joueurs qu'on voit passer : relues bien plus souvent que le reste. */
+  const foreignArmies = shallowRef<ForeignArmy[]>([])
   let worldReadAt = 0
+
+  async function refreshArmies() {
+    const answer = await readServer((token) => server.armies(token))
+    if (answer && session) foreignArmies.value = answer.armies
+  }
 
   async function refreshWorld() {
     worldReadAt = Date.now()
+    void refreshArmies()
     const answer = await readServer((token) => server.world(token))
     if (!answer || !session) return
     neighbours.value = answer.cities
@@ -344,6 +364,7 @@ export function useGame() {
     structures.value = []
     holy.value = []
     marches.value = []
+    foreignArmies.value = []
     notice.value = message
     offline.value = false
     screen.value = 'account'
@@ -361,7 +382,9 @@ export function useGame() {
 
   function onVisibilityChange() {
     tick()
-    if (document.visibilityState === 'visible' && session && screen.value === 'game') void sync()
+    if (document.visibilityState !== 'visible' || !session || screen.value !== 'game') return
+    void sync()
+    void refreshArmies()
   }
 
   let timers: number[] = []
@@ -377,6 +400,10 @@ export function useGame() {
         if (Date.now() - guildReadAt >= GUILD_INTERVAL_MS) void refreshGuild()
         if (state.value && Date.now() - worldReadAt >= WORLD_INTERVAL_MS) void refreshWorld()
       }, RETRY_INTERVAL_MS),
+      window.setInterval(() => {
+        if (!session || screen.value !== 'game' || offline.value || document.visibilityState !== 'visible') return
+        if (state.value) void refreshArmies()
+      }, SIGHT_REFRESH_SECONDS * 1000),
     ]
     document.addEventListener('visibilitychange', onVisibilityChange)
     if (session) {
@@ -406,6 +433,7 @@ export function useGame() {
     structures,
     holy,
     marches,
+    foreignArmies,
     login: (name: string, password: string) => enter(() => server.login(name, password)),
     register: (name: string, password: string) => enter(() => server.register(name, password)),
     logout,

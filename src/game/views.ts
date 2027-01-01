@@ -6,6 +6,7 @@
 import type { GuildRankId, GuildTechId, Point, Resources } from './config.ts'
 import type { GuildResearch } from './guilds.ts'
 import type { PlaceId } from './holy.ts'
+import type { ArmySighting } from './sightings.ts'
 import type { HelpWork, WarPlayer } from './state.ts'
 import type { GuildStructure } from './territory.ts'
 
@@ -104,6 +105,23 @@ export interface WorldView {
   structures: MapStructure[]
   holy: HolyView[]
   marches: PostMarch[]
+  now: number
+}
+
+/**
+ * L'armée d'un autre joueur, sur une terre explorée (GET /api/world/armies) : à qui elle est, sa taille en gros, et le
+ * bout de chemin qu'elle va faire. Ni ses troupes, ni son héros, ni son but : c'est l'affaire des espions.
+ */
+export interface ForeignArmy extends ArmySighting {
+  /** Son joueur et son numéro chez lui : « 12-3 ». */
+  key: string
+  account: number
+  name: string
+  guild: GuildBadge | null
+}
+
+export interface ArmiesView {
+  armies: ForeignArmy[]
   now: number
 }
 

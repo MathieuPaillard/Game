@@ -21,6 +21,7 @@ const {
   structures,
   holy,
   marches,
+  foreignArmies,
   login,
   register,
   logout,
@@ -115,6 +116,7 @@ watch(
     :structures="structures"
     :holy="holy"
     :marches="marches"
+    :foreign-armies="foreignArmies"
     @upgrade="upgrade"
     @arrange="arrange"
     @reset-plots="resetPlots"

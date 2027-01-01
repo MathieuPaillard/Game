@@ -3,7 +3,7 @@
 import type { Action, GarrisonRequest, SpyRequest, WarRequest } from '../game/actions'
 import type { GuildRankId, GuildTechId, Point, RaceId, Resources, StructureKind } from '../game/config'
 import type { GameState, HelpWork } from '../game/rules'
-import type { GuildMessage, GuildPage, GuildSummary, Session, WorldView } from '../game/views'
+import type { ArmiesView, GuildMessage, GuildPage, GuildSummary, Session, WorldView } from '../game/views'
 
 // La forme de ce que le serveur renvoie (les cités voisines, la page de la guilde…) est dans views.ts, que le serveur
 // utilise aussi. Les écrans la trouvent ici, avec les demandes qui l'apportent.
@@ -124,6 +124,8 @@ export const server = {
    * en marche sur les postes de sa guilde.
    */
   world: (token: string) => call<WorldView>('GET', 'world', { token }),
+  /** Les armées des autres joueurs qu'on voit passer autour de sa cité. */
+  armies: (token: string) => call<ArmiesView>('GET', 'world/armies', { token }),
   /**
    * Attaquer la cité d'un autre joueur, ou le poste d'une autre guilde : une nouvelle armée sort de la cité, ou une armée
    * déjà dehors y marche.

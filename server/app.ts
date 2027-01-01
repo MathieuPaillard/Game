@@ -12,6 +12,7 @@
 //   GET    /api/world              autour de sa cité, sur les terres qu'elle a explorées : celles des autres joueurs, les forts
 //                                  et les tours des guildes (et leurs garnisons) ; les lieux saints tenus ou disputés ; les
 //                                  armées en marche sur les postes de sa guilde → { cities, structures, holy, marches, now }
+//   GET    /api/world/armies       les armées des autres joueurs qu'on y voit passer → { armies, now }
 //   POST   /api/war                attaquer la cité d'un autre joueur, ou le poste d'une autre guilde
 //                                  { target | post, troops, hero?, dragon? } ou { target | post, army } → { game, now } (voir wars.ts)
 //   POST   /api/garrison           tenir garnison à un poste de sa guilde  { post, troops, hero?, dragon? } ou { post, army }
@@ -33,7 +34,8 @@ import { isExplored } from '../src/game/fog.ts'
 import { getPlace } from '../src/game/holy.ts'
 import { advance, exploredAt, newGame, postKey, relocateCity, type GameState, type Post } from '../src/game/rules.ts'
 import { MAX_STRUCTURE_RADIUS } from '../src/game/territory.ts'
-import type { Session, WorldView } from '../src/game/views.ts'
+import type { ArmiesView, Session, WorldView } from '../src/game/views.ts'
+import { armiesInSight } from './armies.ts'
 import { garrisonRoutes, garrisons } from './garrisons.ts'
 import { holyPlaces } from './holy.ts'
 import {
@@ -418,6 +420,14 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
         }))
       : []
     return c.json({ cities, structures, holy: places, marches, now } satisfies WorldView)
+  })
+
+  /** Les armées des autres joueurs qu'on voit passer (armies.ts) : à part du reste, car le navigateur les relit bien plus souvent. */
+  app.get('/api/world/armies', signedIn, (c) => {
+    const account = c.get('account')
+    const now = clock()
+    const game = loadGame(account)
+    return c.json({ armies: game ? armiesInSight(store, account.id, game, now) : [], now } satisfies ArmiesView)
   })
 
   guildRoutes(app, { store, clock: tick, signedIn, garrisons: posts })
