@@ -1194,6 +1194,18 @@ svg.map .badge.level {
   }
 }
 
+/* Un monstre animé (MonsterFigure) : son film glisse d'une case à la fois. */
+.film {
+  transform-box: fill-box;
+  animation: film 1s steps(8) infinite;
+}
+
+@keyframes film {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
 /* Une armée qui récolte : la pioche va et vient. */
 .swing {
   transform-box: fill-box;
@@ -1264,6 +1276,7 @@ svg.map .badge.level {
     .river-light,
     .glint,
     .walker.walking,
+    .film,
     .swing,
     .hammer,
     .mana-glow,

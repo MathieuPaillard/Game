@@ -2,12 +2,16 @@
 
 ## Les images de la grande carte
 
-La cité, les arbres, les montagnes, les camps de monstres, les gisements et le sol de la grande carte ont leurs images, dans `src/ui/images/`. Ce sont des modèles 3D faits par le code dans Blender, puis photographiés : aucun modèle ni aucune texture téléchargés. Pour qu'une nouvelle image aille avec elles :
+La cité, les arbres, les montagnes, les camps de monstres, les bandes ennemies, les gisements et le sol de la grande carte ont leurs images, dans `src/ui/images/`. Ce sont des modèles 3D faits par le code dans Blender, puis photographiés : aucun modèle ni aucune texture téléchargés. Pour qu'une nouvelle image aille avec elles :
 
 - caméra sans perspective, inclinée de 25° (comme les socles ovales de la carte) ;
 - soleil chaud venant d'en haut à gauche, reflet froid à droite, ombre douce vers la droite ;
 - contour sombre (`#14131c`), de la même épaisseur sur la carte d'une image à l'autre ;
-- fond transparent, format carré, en WebP : 512 pixels de côté pour la cité, 384 pour un camp, 288 pour un gisement, 320 pour une mare ou un champ, 256 pour une montagne, une butte ou un bosquet, 192 pour un arbre ou des pierres levées.
+- fond transparent, format carré, en WebP : 512 pixels de côté pour la cité, 384 pour un camp, 288 pour un gisement, 256 pour un monstre, 320 pour une mare ou un champ, 256 pour une montagne, une butte ou un bosquet, 192 pour un arbre ou des pierres levées.
+
+Une bande se montre en petit groupe, trois monstres au plus, selon ce qui la compose encore (`src/ui/monsterPictures.ts`, images dans `src/ui/images/bandes/`). Les scènes de combat prennent les mêmes images.
+
+Une armée du joueur est un groupe de neuf soldats autour de sa bannière, toujours le même ; un insigne dit ce qu'elle fait. De près, elle marche dans quatre directions, bannière au vent (`ARMY_FILMS`, dans `MapPicture.ts`), et les loups aussi (`MONSTER_FILMS`). Les troupes ont une image chacune (`src/ui/unitPictures.ts`, 160 pixels, sans ombre), pour la Caserne, la garnison et les combats.
 
 Le sol se fait en deux couches :
 
@@ -124,6 +128,8 @@ Et pour les grandes recherches qui ouvrent ces rangs :
 | `recherche-rang.png` | Objet : une médaille dorée ornée d'étoiles, au ruban bleu nuit. |
 
 ### Héros
+
+Les héros sont des figurines en pied, sur un socle de pierre (`src/ui/heroPictures.ts`, 384 pixels, sans ombre).
 
 | Fichier | Description |
 |---|---|

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { MANA_MAX, MANA_PER_ROUND, MANA_REFILL_SECONDS, STAFF_ATTACK, UNITS, type LineId } from '../game/config'
+import { UNIT_PICTURES } from './unitPictures'
 import { checkTraining, getRace, getUnit, lineTraining, maxTrainingBatch, rankNumeral, rankOpen, type GameState } from '../game/rules'
 import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
@@ -69,7 +70,7 @@ const homeMana = computed(() =>
   <li class="troop" :class="{ open }">
     <div class="troop-row">
       <button type="button" class="who" :aria-expanded="open" :aria-controls="`unit-${line}`" @click="open = !open">
-        <span class="who-icon" aria-hidden="true">{{ trained.icon }}</span>
+        <img class="who-icon" :src="UNIT_PICTURES[line]" alt="" />
         <span class="who-text">
           <span class="who-name">{{ trained.name }}</span>
           <span class="who-count">
@@ -181,8 +182,9 @@ const homeMana = computed(() =>
 }
 
 .who-icon {
-  font-size: 1.3rem;
-  line-height: 1;
+  flex: none;
+  width: 3rem;
+  height: 3rem;
 }
 
 .who-text {

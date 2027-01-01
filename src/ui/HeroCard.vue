@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { HERO_PICTURES } from './heroPictures'
 import { computed } from 'vue'
 import { ATTRIBUTES, HERO_MAX_LEVEL, RAGE_MAX, SLOTS, type AttributeId, type HeroDef, type SlotId } from '../game/config'
 import {
@@ -124,7 +125,7 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
 <template>
   <article class="plaque" :class="{ empty: locked, working: army }">
     <header class="plaque-head">
-      <span class="plaque-icon" aria-hidden="true">{{ hero.icon }}</span>
+      <img class="figure" :class="{ locked: !recruited }" :src="HERO_PICTURES[hero.id]" alt="" />
       <div>
         <h3 class="plaque-name">{{ hero.name }}</h3>
         <p class="plaque-level">
@@ -269,6 +270,16 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
 </template>
 
 <style scoped>
+.figure {
+  flex: none;
+  width: 9rem;
+  height: 9rem;
+}
+
+.figure.locked {
+  opacity: 0.75;
+}
+
 .points {
   color: var(--gilt);
   font-weight: 700;

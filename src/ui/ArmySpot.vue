@@ -8,6 +8,7 @@ export interface ArmyMark {
   key: number
   x: number
   y: number
+  /** Ce qu'elle fait. */
   icon: string
   hero: HeroDef | null
   /** Ses troupes. */
@@ -16,6 +17,8 @@ export interface ArmyMark {
   /** On la tire du doigt vers sa destination. */
   dragged: boolean
   status: FieldArmy['status']
+  /** En chemin (et pas arrivée à sa garnison). */
+  walking: boolean
   fight: FightFx | null
   /** Attaquée d'au moins trois côtés : son attaque baisse. */
   surrounded: boolean
@@ -25,16 +28,28 @@ export interface ArmyMark {
 </script>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
+import MapFilm from './MapFilm.vue'
+import MapPicture, { ARMY, ARMY_FILMS } from './MapPicture'
 import { formatShort } from './format'
+import { useHeading } from './heading'
+import type { Lod } from './maps'
 import type { Selection } from './world'
 
 // Une de tes armées sur la grande carte : la toucher la choisit ; on peut aussi la tirer du doigt jusqu'à sa destination
 // (`grab`, quand le doigt se pose). Pendant une mêlée, sa vie et ce qui lui arrive à chaque manche.
-defineProps<{ army: ArmyMark }>()
+const props = defineProps<{ army: ArmyMark; lod: Lod }>()
 const emit = defineEmits<{ select: [selection: Selection]; grab: [event: PointerEvent] }>()
+
+/** Le côté de son image, en unités de la carte, et où les soldats touchent le sol. */
+const SIZE = 150
+const FEET = 30
+const { leftward, away } = useHeading(() => props.army)
+/** De près, elle marche vraiment ; de plus loin, son image avance d'un pas balancé. */
+const film = computed(() => (props.lod !== 'near' ? null : ARMY_FILMS[!props.army.walking ? 'idle' : away.value ? 'walkBack' : 'walk']))
 </script>
 
 <template>
@@ -49,27 +64,36 @@ const emit = defineEmits<{ select: [selection: Selection]; grab: [event: Pointer
     @press="emit('select', { kind: 'army', id: army.key })"
   >
     <g class="far-scale steady">
-      <circle r="34" class="spot-ring army-ring" />
-      <g class="walker" :class="{ walking: army.status === 'marching' }">
+      <ellipse rx="62" ry="27" cy="24" class="army-base" />
+      <ellipse rx="66" ry="30" cy="24" class="spot-ring army-ring" />
+      <!-- Ce qu'on touche : les soldats et leur bannière, pas tout le carré de l'image -->
+      <ellipse rx="46" ry="58" cy="-22" fill="transparent" />
+      <g class="walker" :class="{ walking: army.walking && !film }">
         <g :key="`army-hit-${army.fight?.round ?? 0}`" :class="{ hit: (army.fight?.round ?? 0) > 0 }">
-          <circle r="26" class="army-dot" />
-          <MapEmoji class="emoji" :class="{ swing: army.status === 'gathering' }" :icon="army.icon" :size="28" />
+          <g pointer-events="none" :transform="film && army.walking && leftward ? 'scale(-1 1)' : undefined">
+            <MapFilm v-if="film" :film="film" :size="SIZE" :x="-SIZE / 2" :y="FEET - SIZE * ARMY.ground" />
+            <MapPicture v-else :picture="ARMY" :size="SIZE" :y="FEET" />
+          </g>
         </g>
       </g>
-      <g v-if="army.hero" transform="translate(28 -24)">
+      <g transform="translate(-58 24)">
+        <circle r="16" class="badge" />
+        <MapEmoji class="emoji" :class="{ swing: army.status === 'gathering' }" :icon="army.icon" :size="19" />
+      </g>
+      <g v-if="army.hero" transform="translate(54 -26)">
         <circle r="17" class="badge" />
         <MapEmoji class="emoji" :icon="army.hero.icon" :size="20" />
       </g>
-      <g v-if="army.dragon" transform="translate(-28 -24)">
+      <g v-if="army.dragon" transform="translate(-54 -26)">
         <circle r="17" class="badge dragon-badge" />
         <MapEmoji class="emoji" icon="🐉" :size="20" />
       </g>
-      <g v-if="army.hasKey" transform="translate(30 20)">
+      <g v-if="army.hasKey" transform="translate(58 24)">
         <circle r="15" class="badge key-badge" />
         <MapEmoji class="emoji" icon="🗝️" :size="18" />
       </g>
-      <text class="map-label" y="-44">{{ army.size }}</text>
-      <template v-if="army.fight">
+      <text class="map-label" y="-94">{{ army.size }}</text>
+      <g v-if="army.fight" transform="translate(0 -48)">
         <HealthBar :ratio="army.fight.ratio" :y="-74" />
         <text
           v-if="army.fight.taken > 0"
@@ -113,7 +137,7 @@ const emit = defineEmits<{ select: [selection: Selection]; grab: [event: Pointer
           :x="-36"
           :y="-30"
         />
-      </template>
+      </g>
     </g>
   </MapButton>
 </template>
@@ -127,10 +151,11 @@ const emit = defineEmits<{ select: [selection: Selection]; grab: [event: Pointer
   cursor: grabbing;
 }
 
-.army-dot {
+.army-base {
   fill: var(--gilt);
   stroke: var(--gilt-deep);
   stroke-width: 3;
+  opacity: 0.45;
 }
 
 .army-ring {
