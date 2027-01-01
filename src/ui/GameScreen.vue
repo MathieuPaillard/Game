@@ -58,8 +58,8 @@ import HospitalCard from './HospitalCard.vue'
 import HudWorks from './HudWorks.vue'
 import MenuPanel from './MenuPanel.vue'
 import MomentBanner from './MomentBanner.vue'
-import { playCry, playSound, setScene } from './audio'
-import { battleSound, battleVoices, eventSound } from './sounds'
+import { playCry, playSound, setFight, setScene } from './audio'
+import { battleSound, battleVoices, eventSound, fightMusic } from './sounds'
 import { momentsBetween, type Moment } from './moments'
 import NoticeBar from './NoticeBar.vue'
 import QuestBanner from './QuestBanner.vue'
@@ -691,6 +691,17 @@ const elsewhereBusy = computed(() =>
 // Le fond sonore suit la carte qu'on regarde ; il se tait en quittant le jeu.
 watch(view, setScene, { immediate: true })
 onBeforeUnmount(() => setScene(null))
+
+// La musique suit la situation, vérifiée chaque seconde : la partie avance, et le joueur promène la carte.
+const worldMap = ref<InstanceType<typeof WorldMap> | null>(null)
+let battleSeenAt = -Infinity
+watch(
+  () => props.now,
+  (now) => {
+    if (worldMap.value?.seesBattle()) battleSeenAt = now
+    setFight(fightMusic(props.state, battleSeenAt, now))
+  },
+)
 watch(
   () => props.notice,
   (notice) => {
@@ -751,6 +762,7 @@ onBeforeUnmount(() => {
           <CityMap v-if="view === 'city'" :state="state" :now="now" :selection="citySelection" @select="open" @tap="open(null)" />
           <WorldMap
             v-else
+            ref="worldMap"
             :state="state"
             :now="now"
             :selection="worldSelection"

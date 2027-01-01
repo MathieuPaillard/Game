@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { armyOf, newGame, type GameState } from '../game/rules'
 import { readSettings } from './audio'
-import { battleSound, battleVoices, CRIES, eventSound } from './sounds'
+import { battleSound, battleVoices, CRIES, eventSound, fightMusic, nextCalm } from './sounds'
 import { MORGANE, report, round } from './testReports'
 
 const T0 = Date.UTC(2026, 0, 1)
@@ -102,6 +102,30 @@ describe('les cris', () => {
       expect(cries.length).toBeGreaterThan(1)
       for (const { file } of cries) expect(files).toContain(`./sons/cris/${file}.mp3`)
     }
+  })
+})
+
+describe('la musique', () => {
+  const battle = (army: number | null) => later({ battles: [{ id: 1, round: 1, allies: [{ army }], foes: [] }] })
+
+  it('passe au combat quand une bataille est à l’écran, et s’attarde un peu quand elle en sort', () => {
+    expect(fightMusic(battle(1), T0, T0)).toBe(true)
+    expect(fightMusic(battle(1), T0, T0 + 5000)).toBe(true)
+    expect(fightMusic(battle(1), T0, T0 + 60_000)).toBe(false)
+  })
+
+  it('une bataille qu’on n’a pas vue ne la change pas, un siège toujours', () => {
+    expect(fightMusic(battle(1), -Infinity, T0)).toBe(false)
+    expect(fightMusic(battle(null), -Infinity, T0)).toBe(true)
+  })
+
+  it('la bataille finie, la paix revient aussitôt', () => {
+    expect(fightMusic(later({ battles: [] }), T0, T0)).toBe(false)
+  })
+
+  it('devant la cité, la harpe et la brume alternent ; ailleurs, la brume seule', () => {
+    expect([nextCalm('city', null), nextCalm('city', 'harpe'), nextCalm('city', 'brume')]).toEqual(['harpe', 'brume', 'harpe'])
+    expect([nextCalm('world', null), nextCalm('world', 'brume')]).toEqual(['brume', 'brume'])
   })
 })
 
