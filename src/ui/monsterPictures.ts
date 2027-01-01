@@ -5,6 +5,12 @@ import behemoth from './images/bandes/behemoth.webp'
 import chaman from './images/bandes/chaman.webp'
 import chimere from './images/bandes/chimere.webp'
 import demon from './images/bandes/demon.webp'
+import gobelinAttaque from './images/bandes/gobelin-attaque.webp'
+import gobelinMarcheDos from './images/bandes/gobelin-marche-dos.webp'
+import gobelinMarche from './images/bandes/gobelin-marche.webp'
+import gobelinMort from './images/bandes/gobelin-mort.webp'
+import gobelinRepos from './images/bandes/gobelin-repos.webp'
+import gobelinVictoire from './images/bandes/gobelin-victoire.webp'
 import gobelin from './images/bandes/gobelin.webp'
 import golem from './images/bandes/golem.webp'
 import harpie from './images/bandes/harpie.webp'
@@ -50,17 +56,42 @@ export const MONSTER_PICTURES: Record<MonsterId, { picture: Picture; size: numbe
   demon: { picture: { href: demon, ground: 0.761 }, size: 128 },
 }
 
-/**
- * Les monstres animés, vus de près : leur marche, et leur souffle sur place, de face et de dos (`Back`). En miroir,
- * cela fait quatre directions. Les autres ont leur image fixe.
- */
-export const MONSTER_FILMS: Partial<Record<MonsterId, Record<'walk' | 'idle' | 'walkBack' | 'idleBack', Film>>> = {
+/** Ce que fait un monstre : il marche, attend, frappe, tombe ou fête sa victoire. Le reste (la fuite, le secours…) s'en sert. */
+export type Move = 'walk' | 'idle' | 'attack' | 'death' | 'victory'
+
+/** Les films d'un monstre, tourné vers la droite ; `Back` : de dos. Il en manque : c'est l'image fixe qui bouge. */
+export type FilmSet = Record<'walk' | 'idle', Film> & Partial<Record<Move | 'walkBack' | 'idleBack', Film>>
+
+/** Les gestes des gobelins débordent de leur image : des cases plus larges, à la même échelle. */
+const WIDE = { scale: 4.6 / 3.1, ground: 0.756 }
+
+/** Les monstres animés, vus de près. En miroir, deux marches font quatre directions. Les autres ont leur image fixe. */
+export const MONSTER_FILMS: Partial<Record<MonsterId, FilmSet>> = {
+  goblin: {
+    walk: { href: gobelinMarche, frames: 8, seconds: 0.8 },
+    walkBack: { href: gobelinMarcheDos, frames: 8, seconds: 0.8 },
+    idle: { href: gobelinRepos, frames: 8, seconds: 2.6 },
+    attack: { href: gobelinAttaque, frames: 6, seconds: 0.72, ...WIDE },
+    death: { href: gobelinMort, frames: 8, seconds: 0.9, ...WIDE },
+    victory: { href: gobelinVictoire, frames: 8, seconds: 0.8, ...WIDE },
+  },
   wolf: {
     walk: { href: loupMarche, frames: 8, seconds: 0.8 },
     idle: { href: loupRepos, frames: 8, seconds: 2.8 },
     walkBack: { href: loupMarcheDos, frames: 8, seconds: 0.8 },
     idleBack: { href: loupReposDos, frames: 8, seconds: 2.8 },
   },
+}
+
+const loaded = new Set<string>()
+
+/** Charge d'avance ces films : un coup ou une chute ne se joue qu'une fois, son image doit être là. */
+export function preloadFilms(films: FilmSet): void {
+  for (const { href } of Object.values(films)) {
+    if (loaded.has(href) || typeof Image === 'undefined') continue
+    loaded.add(href)
+    new Image().src = href
+  }
 }
 
 /** Un monstre d'une bande, et sa place dans le groupe (en unités de la carte, autour du milieu de la bande). */

@@ -16,8 +16,14 @@ withDefaults(
     pace?: number
     /** Son décalage, en part d'un tour : deux voisins ne bougent pas ensemble. */
     offset?: number
+    /** Joué une seule fois : il revient à sa première case (un coup), ou reste sur la dernière (une chute). */
+    once?: 'back' | 'stay'
+    /** Ce qu'il attend avant de commencer, en secondes. */
+    delay?: number
+    /** Arrêté sur sa première case. */
+    still?: boolean
   }>(),
-  { pace: 1, offset: 0 },
+  { pace: 1, offset: 0, delay: 0, once: undefined },
 )
 </script>
 
@@ -25,15 +31,16 @@ withDefaults(
   <svg :x="x" :y="y" :width="size" :height="size" viewBox="0 0 100 100">
     <image
       :key="film.href"
-      class="film"
+      :class="still ? undefined : once ? `film-${once}` : 'film'"
       :href="film.href"
       :width="film.frames * 100"
       height="100"
       preserveAspectRatio="none"
       :style="{
         animationDuration: `${film.seconds * pace}s`,
-        animationTimingFunction: `steps(${film.frames})`,
-        animationDelay: `${-offset * film.seconds}s`,
+        animationTimingFunction: `steps(${once === 'stay' ? film.frames - 1 : film.frames})`,
+        animationDelay: `${delay - offset * film.seconds}s`,
+        '--last': `${(100 / film.frames) * (1 - film.frames)}%`,
       }"
     />
   </svg>

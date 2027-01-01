@@ -45,7 +45,9 @@ import { of, playerName } from '../game/words'
 import { getStructure, standing } from '../game/territory'
 import type { HolyView, MapStructure, Neighbour, PostMarch } from './api'
 import ArmySpot, { type ArmyMark } from './ArmySpot.vue'
+import BandGhost, { type GhostMark } from './BandGhost.vue'
 import BandSpot, { type BandMark } from './BandSpot.vue'
+import { bandFatesBetween } from './bandFates'
 import CampSpot, { type CampMark } from './CampSpot.vue'
 import CitySpot, { CITY_TARGET } from './CitySpot.vue'
 import MapEmoji from './MapEmoji'
@@ -778,6 +780,11 @@ const nodes = computed<NodeMark[]>(() =>
     }),
 )
 
+/** Ce qui vient d'arriver aux bandes encore là (elles apparaissent, ou fêtent leur victoire), par leur numéro. */
+const moods = ref(new Map<number, 'born' | 'won'>())
+/** Celles qui ne sont plus là : tombées, en fuite, ou parties. */
+const ghosts = ref<GhostMark[]>([])
+
 const bands = computed<BandMark[]>(() => {
   const siege = siegeOf(props.state)
   return props.state.bands.flatMap((band) => {
@@ -800,6 +807,7 @@ const bands = computed<BandMark[]>(() => {
     if (!seen) return []
     const target: Target = { type: 'band', band: band.id }
     const battle = fighting?.battle
+    const foeAt = fighting?.foe.target ? placed.value.get(fighting.foe.target) : undefined
     const besieging = siege !== undefined && battle?.id === siege.id
     const name = getBandKind(band.kind).name
     // Le niveau que voit le joueur : son palier compris (une bande du palier II commence au niveau 5).
@@ -870,9 +878,43 @@ const bands = computed<BandMark[]>(() => {
         // Elle avance : sur sa ronde, vers la cité, ou à la poursuite d'une armée (en courant).
         walking: (band.since !== null && band.since <= props.now) || hunting || returning,
         hurry: band.raid || hunting,
+        foeOnLeft: foeAt ? foeAt.x < position.x : null,
+        mood: moods.value.get(band.id) ?? null,
       },
     ]
   })
+})
+
+// Ce qui arrive aux bandes qu'on a sous les yeux se montre quelques instants, puis s'oublie.
+const MOOD_MS = { born: 1000, won: 3200 }
+const GHOST_MS = 2600
+let seenState = props.state
+const timers = new Set<ReturnType<typeof setTimeout>>()
+function later(ms: number, act: () => void) {
+  const timer = setTimeout(() => {
+    timers.delete(timer)
+    act()
+  }, ms)
+  timers.add(timer)
+}
+onBeforeUnmount(() => timers.forEach(clearTimeout))
+watch(bands, (_, before) => {
+  const was = seenState
+  seenState = props.state
+  for (const { band, fate } of bandFatesBetween(was, props.state)) {
+    if (fate === 'born' || fate === 'won') {
+      moods.value.set(band, fate)
+      later(MOOD_MS[fate], () => moods.value.delete(band))
+      continue
+    }
+    const mark = before.find((other) => other.key === `band-${band}`)
+    if (!mark) continue
+    const key = `ghost-${band}`
+    // Tombée, elle fait face à son adversaire ; en fuite, elle lui tourne le dos.
+    const leftward = (mark.foeOnLeft ?? false) !== (fate === 'fled')
+    ghosts.value.push({ key, fate, x: mark.x, y: mark.y, group: mark.group, leftward })
+    later(GHOST_MS, () => (ghosts.value = ghosts.value.filter((ghost) => ghost.key !== key)))
+  }
 })
 
 // Les poursuites : une ligne entre chaque bande lancée à la poursuite d'une armée, et cette armée.
@@ -1294,6 +1336,7 @@ const battles = computed(() => battleMarks(props.state.battles, placed.value))
 
       <!-- Les bandes, en patrouille, et les raids -->
       <BandSpot v-for="band in bands" :key="band.key" :band="band" :lod="lod" @select="select" />
+      <BandGhost v-for="ghost in ghosts" :key="ghost.key" :ghost="ghost" :lod="lod" />
 
       <!-- Les armées d'autres joueurs qui marchent sur ta cité : leur nom, et quand elles arrivent -->
       <g
