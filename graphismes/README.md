@@ -25,5 +25,6 @@ Les `.sh` se lancent avec Git Bash. Les rendus (653 Mo) ne sont pas copiés : il
 | `carte.py`, `sol.py` | les arbres, montagnes, camps, gisements et terrains de la grande carte |
 | `bandes.py`, `gobelins.py`, `pantins.py` | les monstres, et leurs gestes |
 | `troupes.py`, `rangs.py`, `rangs2.py`, `heros.py` | les troupes à chaque rang, l'armée, les héros |
+| `troupes_peuples.py` | les fantassins des Elfes, des Nains et des Orcs, et l'éclaireur de chaque peuple (essais, pas encore dans le jeu) |
 | `rendre_*.sh`, `exporter*`, `images_*.py` | lancer les rendus, puis en faire les images du jeu |
 | `essai_*.py`, `page_*.py`, `planche*.py` | les captures, pages et planches d'essai |
