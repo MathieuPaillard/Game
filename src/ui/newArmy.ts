@@ -65,7 +65,7 @@ export function useNewArmy(props: { state: GameState; now: number }, gathering =
   const takeDragon = computed(() => withDragon.value && dragon.value?.ok === true)
   // Ce qu'elle emporte pour soigner ses blessés en route : rien, de quoi en relever la moitié, ou toute l'armée.
   const kit = ref(0)
-  const supplies = computed(() => (kit.value === 0 ? { ...NO_SUPPLIES } : suppliesFor({ ...selection }, kit.value)))
+  const supplies = computed(() => (kit.value === 0 ? { ...NO_SUPPLIES } : suppliesFor(props.state.race, { ...selection }, kit.value)))
   const available = computed(() => UNIT_IDS.filter((id) => props.state.troops[id] > 0))
   /** Les troupes choisies. */
   const sentCount = computed(() => armySize({ ...selection }))

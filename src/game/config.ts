@@ -325,13 +325,67 @@ export const HEAL_TIME_SHARE = 0.3
 /** Ce que coûtent un bandage et une ration. Ce qui reste au retour est rendu. */
 export const BANDAGE_COST: Partial<Record<ResourceId, number>> = { food: 5, wood: 15 }
 export const RATION_COST: Partial<Record<ResourceId, number>> = { food: 10 }
-/** Le temps de monter le campement, puis entre deux tournées de soins. */
-export const REST_SETUP_SECONDS = 60
+/** Le temps entre deux tournées de soins. */
 export const REST_ROUND_SECONDS = 60
-/** À chaque tournée, se relève au plus cette part de l'armée (ses blessés compris)… */
-export const REST_ROUND_SHARE = 0.05
-/** …et chaque ration nourrit un soldat pendant autant de tournées : une ration par soldat suffit à relever toute une armée. */
-export const RATION_ROUNDS = 20
+
+/** Le campement de repos d'un peuple. Une réserve « pour toute l'armée » suffit toujours à la relever entière. */
+export interface RestStyle {
+  name: string
+  icon: string
+  /** En une phrase, pour le joueur : ce qu'il a de mieux, et ce qu'il coûte. */
+  motto: string
+  /** Le temps de le monter, en secondes. */
+  setup: number
+  /** La part de l'armée (ses blessés compris) qui se relève à chaque tournée, au plus. */
+  share: number
+  /** Les rations qu'il faut par soldat pour relever toute une armée. */
+  appetite: number
+  /** La plus grande réserve qu'on emporte : 1 pour toute l'armée. */
+  kit: number
+  /** Tant qu'elle porte plus de bandages que pour toute l'armée, elle transporte moins de butin (0.2 : 20 % de moins). */
+  burden: number
+  /** Ses lanceurs de sorts y retrouvent leur mana plus vite (1 : deux fois plus). */
+  mana: number
+  /** Attaquée dans son campement monté, elle a ces points d'armure de plus pour toute la bataille. */
+  defense: number
+}
+
+const PLAIN_REST = { setup: 60, share: 0.05, appetite: 1, kit: 1, burden: 0, mana: 0, defense: 0 }
+
+export const REST_STYLES: Record<RaceId, RestStyle> = {
+  humans: {
+    ...PLAIN_REST,
+    name: 'Longue campagne',
+    icon: '🎒',
+    motto: 'Ils peuvent emporter de quoi se relever une fois et demie, mais ce surplus leur laisse moins de place pour le butin',
+    kit: 1.5,
+    burden: 0.2,
+  },
+  elves: {
+    ...PLAIN_REST,
+    name: 'Clairière',
+    icon: '🌿',
+    motto: 'Leur mana y revient deux fois plus vite, mais leurs blessés se relèvent plus lentement',
+    share: 0.04,
+    mana: 1,
+  },
+  dwarves: {
+    ...PLAIN_REST,
+    name: 'Camp retranché',
+    icon: '🧱',
+    motto: 'Attaqués dans leur camp, ils sont mieux protégés, mais ils mettent trois fois plus de temps à le monter',
+    setup: 180,
+    defense: 15,
+  },
+  orcs: {
+    ...PLAIN_REST,
+    name: 'Festin',
+    icon: '🍖',
+    motto: 'Leurs blessés se relèvent plus vite, mais ils mangent deux fois plus de provisions',
+    share: 0.075,
+    appetite: 2,
+  },
+}
 /** Un seul chantier à la fois au début : un second s'ouvre à ce niveau du Château. */
 export const SECOND_CONSTRUCTION_CASTLE_LEVEL = 5
 

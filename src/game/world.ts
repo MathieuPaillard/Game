@@ -108,7 +108,7 @@ import { gearHealth, noGear } from './forge.ts'
 import { checkCommand, checkDragon, getHero, getHeroDef, heroArmy } from './heroes.ts'
 import {
   armyHealthFactor,
-  carryCapacity,
+  armyCapacity,
   fitLoad,
   gatherRate,
   isAimed,
@@ -438,7 +438,7 @@ function springTrap(state: GameState, army: FieldArmy, to: Point, at: number): {
     encampments: { ...state.encampments, [found.encampment]: { ...camp, sprung: [...camp.sprung, found.trap] } },
     reports: [report, ...state.reports].slice(0, MAX_REPORTS),
   }
-  if (!wiped) return { state: next, army: { ...army, troops, wounded, load: fitLoad(army.load, carryCapacity(next, troops, army.hero)) } }
+  if (!wiped) return { state: next, army: { ...army, troops, wounded, load: fitLoad(army.load, armyCapacity(next, army, troops)) } }
   next = carryHome(removeArmy(next, army.id), wounded, army.position, at)
   if (dragonRests && next.dragon) next = { ...next, dragon: { ...next.dragon, restUntil: at + DRAGON_REST_SECONDS * SECOND } }
   // Personne pour porter ses clefs : elles retournent à leurs gardiens.
@@ -834,7 +834,7 @@ function disband(state: GameState, army: FieldArmy, at: number): GameState {
 function gather(state: GameState, army: FieldArmy, at: number): GameState {
   const node = army.order?.type === 'node' ? getNode(state, army.order.node) : undefined
   if (!node) return updateArmy(state, nextStep(state, army))
-  const room = carryCapacity(state, army.troops, army.hero) - loadSize(army.load)
+  const room = armyCapacity(state, army) - loadSize(army.load)
   const rate = gatherRate(state, army.troops, node.resource, army.hero) * WORLD_TICK_SECONDS
   const amount = Math.max(0, Math.min(rate, room, node.remaining))
   const remaining = node.remaining - amount

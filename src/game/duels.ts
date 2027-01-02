@@ -10,7 +10,7 @@
 import { BATTLE_ROUND_SECONDS, DUEL_GAP, IDLE_RETURN_SECONDS, UNIT_IDS, type Army, type Resources } from './config.ts'
 import type { Duel, FieldArmy, GameState, Outcome, Target, WarPlayer } from './state.ts'
 import { armyOf, getArmy, SECOND, updateArmy } from './basics.ts'
-import { carryCapacity, fitLoad, loadSize, mergeLoot, nextStep } from './armies.ts'
+import { armyCapacity, fitLoad, loadSize, mergeLoot, nextStep } from './armies.ts'
 import { countVictory, duelRound } from './melee.ts'
 import { routeLength, walk } from './terrain.ts'
 import { wakeSpawns } from './world.ts'
@@ -32,7 +32,7 @@ function standings(sent: Army, rounds: Duel['result']['rounds']): Partial<Army>[
 
 /** Ce qu'un vainqueur de ces troupes prend d'un chargement laissé sur place, avec ce qu'il porte déjà. */
 function spoils(state: GameState, army: FieldArmy, troops: Army, left: Partial<Resources>): Partial<Resources> {
-  return fitLoad(left, carryCapacity(state, troops, army.hero) - loadSize(army.load))
+  return fitLoad(left, armyCapacity(state, army, troops) - loadSize(army.load))
 }
 
 /** Une bataille perdue pour cet adversaire (tombé, en fuite, en retraite) : il laisse ce qu'il portait. */

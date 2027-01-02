@@ -7,6 +7,8 @@ import {
   RESOURCE_IDS,
   UNIT_IDS,
   WORLD,
+  RANK_COST,
+  REST_STYLES,
   type Army,
   type HeroId,
   type Point,
@@ -18,7 +20,7 @@ import { getPlace } from './holy.ts'
 import type { FieldArmy, GameState, GuildPost, ResourceNode, Target, WarMarch, WarPlayer } from './state.ts'
 import { findRoute, routeLength, type Polygon } from './terrain.ts'
 import { of } from './words.ts'
-import { armySize, distance, getUnit, SECOND, trialBoost } from './basics.ts'
+import { armySize, distance, getUnit, SECOND, trialBoost, addArmies } from './basics.ts'
 import { spellBonus, techBonus } from './city.ts'
 import { heroBonus } from './heroes.ts'
 
@@ -145,6 +147,24 @@ export function armyHealthFactor(state: GameState, hero: HeroId | null): number 
 export function carryCapacity(state: GameState, troops: Army, hero: HeroId | null = null): number {
   const base = UNIT_IDS.reduce((sum, id) => sum + troops[id] * getUnit(id).load, 0)
   return base * (1 + heroBonus(state, hero, 'load') + techBonus(state, 'load'))
+}
+
+/** Combien de bandages demande une troupe : un au premier rang, puis davantage, comme grandit son coût. */
+export const bandagesOf = (rank: number): number => Math.round(RANK_COST ** (rank - 1))
+
+/** Les bandages qu'il faut pour relever toutes ces troupes. */
+export function bandagesFor(troops: Army): number {
+  return UNIT_IDS.reduce((sum, id) => sum + troops[id] * bandagesOf(getUnit(id).rank), 0)
+}
+
+/**
+ * Ce que peut porter cette armée avec ces troupes debout (les siennes, ou les survivants d'une bataille) : moins, tant
+ * qu'elle porte plus de bandages qu'il n'en faudrait pour la relever tout entière (RestStyle.burden).
+ */
+export function armyCapacity(state: GameState, army: FieldArmy, troops: Army = army.troops): number {
+  const { burden } = REST_STYLES[state.race]
+  const laden = burden > 0 && army.supplies.bandages > bandagesFor(addArmies(army.troops, army.wounded))
+  return carryCapacity(state, troops, army.hero) * (laden ? 1 - burden : 1)
 }
 
 /** Ce qu'une armée récolte par seconde sur un gisement de cette ressource. */

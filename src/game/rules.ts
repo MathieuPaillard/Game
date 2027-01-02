@@ -222,6 +222,7 @@ export {
   type PowerDetail,
 } from './power.ts'
 export {
+  armyCapacity,
   carryCapacity,
   fitLoad,
   gatherRate,
