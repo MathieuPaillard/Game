@@ -19,7 +19,7 @@ Dans la cité, chaque bâtiment a cinq images de 400 pixels, dans `src/ui/images
 
 Chaque peuple a ses propres dessins : ceux des elfes finissent par `-elfe`, ceux des nains par `-nain`, ceux des orcs par `-orc` (`ferme-orc.webp`, puis `ferme-orc-0.webp` à `ferme-orc-3.webp`), et ceux des humains n'ajoutent rien. Un bâtiment a la même taille, le même sol et le même échafaudage chez les quatre, pour que les ouvriers y tiennent. Un joueur ne télécharge que ceux de son peuple. Sur la grande carte, chaque cité a le Château du sien : `chateau.webp`, `chateau-elfe.webp`, `chateau-nain.webp`, `chateau-orc.webp` (512 pixels). Leurs matières : pierre claire, arbres vivants et argent pour les elfes ; granit, bronze et braises pour les nains ; troncs, peaux, os et rouge pour les orcs.
 
-Le même dossier garde le reste de la cité : la garnison et la statue des héros (300 pixels), l'enceinte d'une seule pièce (`palissade.webp`, `muraille.webp` dès le niveau 1 des Remparts, `muraille-haute.webp` dès le niveau 10) et la rivière. L'enceinte et la rivière suivent les courbes de `CITY_WALL` et `CITY_RIVER` : si l'on change ces courbes, il faut refaire les images.
+Le même dossier garde le reste de la cité : la garnison et la statue des héros, une de chaque par peuple (300 pixels, `garnison-orc.webp`, `heros-orc.webp`, faites par `graphismes/scripts/ville_peuples.py`), l'enceinte d'une seule pièce (`palissade.webp`, `muraille.webp` dès le niveau 1 des Remparts, `muraille-haute.webp` dès le niveau 10) et la rivière. L'enceinte et la rivière suivent les courbes de `CITY_WALL` et `CITY_RIVER` : si l'on change ces courbes, il faut refaire les images.
 
 Le sol se fait en deux couches :
 
