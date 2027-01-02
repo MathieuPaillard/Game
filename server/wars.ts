@@ -31,6 +31,9 @@ import {
   foeWithdrew,
   huntJourney,
   marchSpeed,
+  soloDragon,
+  soloLook,
+  emptyArmy,
   meet,
   traceOf,
   warArrival,
@@ -58,6 +61,7 @@ import {
   type Journey,
   type GameState,
   type GuildName,
+  type DragonLook,
   type GuildPost,
   type PostFate,
   type WarMarch,
@@ -203,9 +207,17 @@ export function wars(store: Store, garrisons: Garrisons, lives: Lives) {
   }
 
   /** Le nouveau chemin d'une poursuite, d'ici ; null : sa proie lui échappe (elle rentrera avant, ou elle est partie sous la brume). */
-  function pursuit(hunter: GameState, from: Point, game: GameState, prey: FieldArmy, speed: number, at: number): Journey | null {
+  function pursuit(
+    hunter: GameState,
+    from: Point,
+    game: GameState,
+    prey: FieldArmy,
+    speed: number,
+    at: number,
+    flying: boolean,
+  ): Journey | null {
     const trace = traceOf(game, prey)
-    const journey = trace && huntJourney(hunter, from, trace, speed, at)
+    const journey = trace && huntJourney(hunter, from, trace, speed, at, flying)
     return journey && checkExplored(hunter, journey.route.at(-1)!, at).ok ? journey : null
   }
 
@@ -239,7 +251,7 @@ export function wars(store: Store, garrisons: Garrisons, lives: Lives) {
     }
     if (!game || !prey || !hunterAccount || !preyAccount) return escaped()
     if (distance(armyPosition(prey, at), march.place) > DUEL_REACH) {
-      const journey = pursuit(hunter, march.place, game, prey, march.prey!.speed, at)
+      const journey = pursuit(hunter, march.place, game, prey, march.prey!.speed, at, soloDragon(army))
       if (!journey) return escaped()
       redirect(war, { ...journey, arriveAt: Math.max(journey.arriveAt, at + 1000) }, at, now)
       return true
@@ -346,8 +358,16 @@ export function wars(store: Store, garrisons: Garrisons, lives: Lives) {
     return { fell: blow.fell, hits: blow.hits, counted: blow.counted }
   }
 
+  /** Le dragon que le joueur a envoyé seul dans cette attaque, tel qu'on le voit ; undefined si c'est une armée. */
+  function dragonOf(war: { id: number; attackerId: number }): DragonLook | undefined {
+    const game = store.loadGame(war.attackerId)
+    const army = game?.armies.find((candidate) => candidate.war?.id === war.id)
+    return game && army ? soloLook(game, army) : undefined
+  }
+
   return {
     player,
+    dragonOf,
 
     /**
      * Joue une attaque arrivée, puis l'oublie. Chaque demande joue ainsi toutes celles arrivées à l'instant `now`, avec les
@@ -373,10 +393,11 @@ export function wars(store: Store, garrisons: Garrisons, lives: Lives) {
         const trace = game && prey && traceOf(game, prey)
         if (trace && distance(warPosition(trace, war.arriveAt), war.route.at(-1)!) <= HUNT_SLACK) continue
         const hunter = gameAt(war.attackerId, now)
-        const march = hunter?.armies.find((army) => army.war?.id === war.id)?.war
-        if (!hunter || !march?.prey) continue
+        const hunting = hunter?.armies.find((army) => army.war?.id === war.id)
+        const march = hunting?.war
+        if (!hunter || !hunting || !march?.prey) continue
         const from = warPosition(march, now)
-        const journey = game && prey && pursuit(hunter, from, game, prey, march.prey.speed, now)
+        const journey = game && prey && pursuit(hunter, from, game, prey, march.prey.speed, now, soloDragon(hunting))
         // (Elle s'est déjà arrêtée : il ne reste qu'à le dire à son joueur.)
         if (!journey && war.route.length === 1) continue
         redirect(war, journey ?? { route: [from], departAt: now, arriveAt: warArrival(now, 0, 1) + 1000 }, now, now, journey !== null)
@@ -481,8 +502,8 @@ interface Aim {
   post: GuildPost | null
   note: () => number
   /** Une armée à poursuivre : par où la rattraper, pour l'armée qui part d'ici à cette vitesse ; null : on ne la rattrapera pas. */
-  chase?: { army: number; journey: (state: GameState, from: Point, speed: number) => Journey | null }
-  announce: (id: number, march: WarMarch) => void
+  chase?: { army: number; journey: (state: GameState, from: Point, speed: number, flying: boolean) => Journey | null }
+  announce: (id: number, march: WarMarch, dragon?: DragonLook) => void
 }
 
 /**
@@ -507,9 +528,9 @@ export function warRoutes(
       post: null,
       note: () => store.wars.add(account.id, city.enemy.id, now),
       // La cité visée voit l'armée venir, dans sa partie telle qu'elle est enregistrée.
-      announce: (id, march) => {
+      announce: (id, march, dragon) => {
         const { route, departAt, arriveAt } = march
-        const incoming = { id, attacker: wars.player(account), route, departAt, arriveAt, result: null }
+        const incoming = { id, attacker: wars.player(account), route, departAt, arriveAt, ...(dragon && { dragon }), result: null }
         store.saveGame(city.enemy.id, withIncoming(city.game, incoming), now)
       },
     }
@@ -534,10 +555,19 @@ export function warRoutes(
       target: wars.player(enemy),
       post: null,
       note: () => store.wars.add(account.id, enemy.id, now, army.id),
-      chase: { army: army.id, journey: (state, from, speed) => wars.pursuit(state, from, game, army, speed, now) },
+      chase: { army: army.id, journey: (state, from, speed, flying) => wars.pursuit(state, from, game, army, speed, now, flying) },
       // Son joueur voit venir l'armée.
-      announce: (id, { route, departAt, arriveAt }) => {
-        const incoming = { id, attacker: wars.player(account), route, departAt, arriveAt, army: army.id, result: null }
+      announce: (id, { route, departAt, arriveAt }, dragon) => {
+        const incoming = {
+          id,
+          attacker: wars.player(account),
+          route,
+          departAt,
+          arriveAt,
+          army: army.id,
+          ...(dragon && { dragon }),
+          result: null,
+        }
         lives.patch(enemy.id, (state) => withIncoming(state, incoming), now, now)
       },
     }
@@ -560,9 +590,9 @@ export function warRoutes(
       post: target,
       note: () => store.wars.addPost(account.id, postKey(post), known.guild.id, now),
       // La guilde du poste voit venir l'armée : sa discussion l'annonce, et la carte de ses membres la montre.
-      announce: (_id, march) => {
+      announce: (_id, march, dragon) => {
         const minutes = Math.max(1, Math.ceil((march.arriveAt - now) / 60_000))
-        const text = `⚔️ ${playerName(wars.player(account))} marche sur ${ours(target)} : arrivée dans ${minutes} min.`
+        const text = `⚔️ ${dragon ? `Le dragon ${of(playerName(wars.player(account)))} vole vers` : `${playerName(wars.player(account))} marche sur`} ${ours(target)} : arrivée dans ${minutes} min.`
         store.guilds.addMessage(known.guild.id, null, text, now)
       },
     }
@@ -608,7 +638,8 @@ export function warRoutes(
       const sent = 'army' in request ? current.armies.find((army) => army.id === request.army)! : null
       const from = sent ? armyPosition(sent, now) : current.city
       const hero = sent ? sent.hero : 'hero' in request ? request.hero : null
-      const journey = aim.chase?.journey(current, from, marchSpeed(current, hero))
+      const flying = soloDragon(sent ?? ('army' in request ? { troops: emptyArmy(), dragon: false } : request))
+      const journey = aim.chase?.journey(current, from, marchSpeed(current, hero, flying), flying)
       if (aim.chase && !journey)
         return c.json({ error: 'Trop loin : cette armée sera hors de portée avant que la tienne la rattrape.' }, 409)
 
@@ -620,10 +651,11 @@ export function warRoutes(
         'army' in request
           ? sendToWar(current, request.army, order, now)
           : startWar(current, order, request.troops, now, request.hero, request.dragon, request.supplies)
-      const march = next.armies.find((army) => army.war?.id === id)!.war!
+      const leaving = next.armies.find((army) => army.war?.id === id)!
+      const march = leaving.war!
       store.wars.setArrival(id, march.arriveAt, aim.post || march.prey ? march.route : null)
       store.saveGame(account.id, next, now)
-      aim.announce(id, march)
+      aim.announce(id, march, soloLook(next, leaving))
       // Une armée qui tenait garnison l'a quittée.
       garrisons.reconcile(account.id, next)
       return c.json({ game: next, now })

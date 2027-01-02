@@ -2452,7 +2452,7 @@ describe('le dragon', () => {
     expect(extra).toBeCloseTo(dragonAttack(2) * BATTLE_DAMAGE_SCALE * bonus * blow, -1)
   })
 
-  it('le dragon ne se bat jamais seul : quand son escorte tombe, il rompt le combat et va se reposer', () => {
+  it('parti avec une escorte, le dragon ne se bat pas sans elle : quand elle tombe, il rompt le combat et va se reposer', () => {
     // Une escorte minuscule face à une armée de trolls : elle tombe vite, bien avant le dragon.
     const { game, id } = withBand(withDragon(richGame({}, { warrior: 1 }), 1), nearCity(300), { troll: 400 }, 5, 'trolls')
     const start = startMarch(game, toBand(id), armyOf({ warrior: 1 }), T0, null, true)
@@ -2498,7 +2498,7 @@ describe('le dragon', () => {
     expect(upkeepPerHour(withDragon(game, 3)) - upkeepPerHour(game)).toBe(3 * DRAGON_UPKEEP_PER_LEVEL)
   })
 
-  it('sans dragon, il ne part pas ; et il lui faut toujours une escorte', () => {
+  it('sans dragon, il ne part pas ; et un jeune dragon a besoin d’une escorte', () => {
     const game = richGame({}, { warrior: 10 })
     expect(checkMarch(game, toCamp(campOf('wolfDen')), armyOf({ warrior: 1 }), null, true)).toEqual({
       ok: false,

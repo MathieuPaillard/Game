@@ -6,12 +6,13 @@
 // prochaine lecture (et à la brume), et le nombre des troupes ne se dit qu'en gros (`ARMY_SIZES`).
 
 import { ARMY_SIZES, FOG_CELL, SIGHT_HORIZON_SECONDS, TRACE_SECONDS, type ArmySizeId, type Point, type RaceId } from './config.ts'
-import { armySize, SECOND } from './basics.ts'
+import { armySize, SECOND, soloDragon } from './basics.ts'
 import { armiesHiddenUntil } from './city.ts'
 import { hostGroups } from './rallies.ts'
-import { marchSpeed, routeBetween } from './armies.ts'
+import { armySpeed, routeBetween } from './armies.ts'
+import { soloLook } from './heroes.ts'
 import { isExplored } from './fog.ts'
-import type { FieldArmy, GameState, HostPart, Journey, Target, WarPlayer } from './state.ts'
+import type { DragonLook, FieldArmy, GameState, HostPart, Journey, Target, WarPlayer } from './state.ts'
 import { routeLength, walk } from './terrain.ts'
 import { warPosition, warWalked, warOf } from './wars.ts'
 import { targetPosition } from './world.ts'
@@ -41,6 +42,8 @@ export interface ArmyTrace extends Journey {
   /** Son peuple, pour la montrer sous ses traits (absent des traces d'avant). */
   race?: RaceId
   troops: number
+  /** C'est un dragon, parti seul : il se reconnaît de loin, à sa nature et à son âge. */
+  dragon?: DragonLook
   halt: Halt
   /** Elle se repose (`halt` 'resting') : son campement. */
   camp?: CampSighting
@@ -59,6 +62,8 @@ export interface ArmySighting extends Journey {
   /** Son peuple. */
   race: RaceId
   size: ArmySizeId
+  /** C'est un dragon, seul, et non une armée. */
+  dragon?: DragonLook
   /** Au bout de ce chemin : elle continue (`marching`, la prochaine lecture dira où), s'arrête, ou disparaît. */
   then: Halt | 'marching'
   /** Son campement de repos, quand elle se repose. */
@@ -91,10 +96,12 @@ export function traceOf(state: GameState, army: FieldArmy): ArmyTrace | null {
   const now = state.updatedAt
   const together = rallyOf(army, now)
   const hiddenUntil = armiesHiddenUntil(state)
+  const dragon = soloLook(state, army)
   const base = {
     army: army.id,
     race: state.race ?? 'humans',
     troops: armySize(army.troops),
+    ...(dragon ? { dragon } : {}),
     againstPlayer: null,
     againstGuild: null,
     ...(together ? { rally: together } : {}),
@@ -126,7 +133,7 @@ export function traceOf(state: GameState, army: FieldArmy): ArmyTrace | null {
   }
 
   const goal = army.status === 'marching' && army.order ? targetPosition(state, army.order) : null
-  const route = goal && routeBetween(state, army.position, goal)
+  const route = goal && routeBetween(state, army.position, goal, soloDragon(army))
   if (!route || !army.order) {
     const halt = army.status === 'marching' ? 'idle' : army.status
     const camp = army.rest ? { camp: { since: army.rest.since, readyAt: army.rest.readyAt } } : {}
@@ -141,7 +148,7 @@ export function traceOf(state: GameState, army: FieldArmy): ArmyTrace | null {
       until: halt === 'idle' || halt === 'resting' ? null : now + TRACE_SECONDS * SECOND,
     }
   }
-  const arriveAt = now + Math.round((routeLength(route) / marchSpeed(state, army.hero)) * SECOND)
+  const arriveAt = now + Math.round((routeLength(route) / armySpeed(state, army)) * SECOND)
   const halt = haltAt(army.order)
   const waits = halt === 'idle' && army.plan.length === 0
   return {
@@ -178,7 +185,7 @@ export function sightArmy(trace: ArmyTrace, fog: string, now: number): ArmySight
   if (!isExplored(fog, from)) return null
   const size = ARMY_SIZES.filter((entry) => trace.troops >= entry.from).at(-1)!.id
   const race = trace.race ?? 'humans'
-  const rally = trace.rally ? { rally: trace.rally } : {}
+  const traits = { ...(trace.rally ? { rally: trace.rally } : {}), ...(trace.dragon ? { dragon: trace.dragon } : {}) }
   if (now >= trace.arriveAt) {
     return {
       race,
@@ -188,7 +195,7 @@ export function sightArmy(trace: ArmyTrace, fog: string, now: number): ArmySight
       arriveAt: now,
       then: trace.halt,
       ...(trace.camp ? { camp: trace.camp } : {}),
-      ...rally,
+      ...traits,
     }
   }
 
@@ -205,7 +212,7 @@ export function sightArmy(trace: ArmyTrace, fog: string, now: number): ArmySight
   }
   const then = end < horizon ? 'gone' : horizon < total ? 'marching' : trace.halt
   const arriveAt = end >= total ? trace.arriveAt : now + Math.round((end - walked) / speed)
-  return { race, size, route: stretch(trace.route, walked, end), departAt: now, arriveAt, then, ...rally }
+  return { race, size, route: stretch(trace.route, walked, end), departAt: now, arriveAt, then, ...traits }
 }
 
 /** Le bout d'un chemin entre ces deux longueurs parcourues. */

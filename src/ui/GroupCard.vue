@@ -2,7 +2,7 @@
 // La fiche d'un groupe : les armées choisies ensemble, ce que fait chacune, et leurs ordres communs. Pour les envoyer
 // quelque part, on touche la carte, comme pour une seule ; toucher une autre armée l'ajoute, une du groupe l'en retire.
 import { computed } from 'vue'
-import { armySize, getArmy, getHeroDef, type GameState, type Target } from '../game/rules'
+import { armySize, getArmy, getHeroDef, soloDragon, type GameState, type Target } from '../game/rules'
 import { plural } from '../game/words'
 import { formatAmount } from './format'
 import { armyName, type Refusal } from './group'
@@ -37,7 +37,7 @@ const armies = computed(() =>
       {
         id,
         name: armyName(army),
-        icon: army.hero === null ? '🚩' : getHeroDef(army.hero).icon,
+        icon: soloDragon(army) ? '🐉' : army.hero === null ? '🚩' : getHeroDef(army.hero).icon,
         size: armySize(army.troops),
         status: armyStatusText(props.state, army),
         statusIcon: armyIcon(army),
@@ -76,7 +76,7 @@ const canReturn = computed(() => armies.value.some((army) => !army.held && !army
         <button class="show" type="button" :aria-label="`${army.name} : ouvrir sa fiche`" @click="emit('show', army.id)">
           <span class="hero" aria-hidden="true">{{ army.icon }}</span>
           <span class="text">
-            <strong>{{ army.name }}</strong> · {{ formatAmount(army.size) }}
+            <strong>{{ army.name }}</strong><template v-if="army.size > 0"> · {{ formatAmount(army.size) }}</template>
             <span class="status">
               <span aria-hidden="true">{{ army.statusIcon }}</span> {{ army.status }}
               <template v-if="army.steps"> (+ {{ plural(army.steps, 'étape') }})</template>
@@ -90,7 +90,7 @@ const canReturn = computed(() => armies.value.some((army) => !army.held && !army
     <ul v-if="others.length" class="chips">
       <li v-for="army in others" :key="army.id">
         <button class="chip" type="button" :aria-label="`Ajouter au groupe : ${army.name}`" @click="emit('toggle', army.id)">
-          <span aria-hidden="true">＋</span> {{ army.name }} · {{ formatAmount(army.size) }}
+          <span aria-hidden="true">＋</span> {{ army.name }}<template v-if="army.size > 0"> · {{ formatAmount(army.size) }}</template>
         </button>
       </li>
     </ul>

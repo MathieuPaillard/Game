@@ -61,7 +61,7 @@ function send(request: ArmyRequest) {
 <template>
   <article class="plaque">
     <header class="plaque-head">
-      <span class="plaque-icon" aria-hidden="true">{{ doingIcon(army, now) }}</span>
+      <span class="plaque-icon" aria-hidden="true">{{ army.dragon ? '🐉' : doingIcon(army, now) }}</span>
       <div>
         <h2 class="plaque-name">{{ army.name }}</h2>
         <p class="plaque-level">{{ sizeName(army) }} · {{ doingText(army, now) }}</p>
@@ -76,8 +76,10 @@ function send(request: ArmyRequest) {
     </p>
     <p v-else class="muted">Sans guilde.</p>
 
-    <p v-if="dueling" class="warning" role="status">⚔️ Elle se bat contre ton armée.</p>
-    <p v-else-if="status === 'fighting'">Elle se bat. Une armée qui vient l’attaquer attend la fin de son combat.</p>
+    <p v-if="dueling" class="warning" role="status">⚔️ {{ army.dragon ? 'Il' : 'Elle' }} se bat contre ton armée.</p>
+    <p v-else-if="status === 'fighting'">
+      {{ army.dragon ? 'Il' : 'Elle' }} se bat. Une armée qui vient l’attaquer attend la fin de son combat.
+    </p>
     <p v-else-if="status === 'gathering'">Elle récolte un gisement : il est pris jusqu’à son départ.</p>
     <p v-else-if="status === 'resting'">🏕️ Elle se repose et soigne ses blessés. Une attaque lèverait son campement.</p>
     <p v-if="sheltered" class="muted">{{ sheltered }}</p>

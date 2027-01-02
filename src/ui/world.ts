@@ -4,6 +4,8 @@ import { BOSS_PARTS, CHASE_SPEED, NODE_KINDS, type MonsterId } from '../game/con
 import { getPlace } from '../game/holy'
 import { of, playerName } from '../game/words'
 import {
+  armySize,
+  soloDragon,
   bossNote,
   bossOf,
   bandBattle,
@@ -247,6 +249,11 @@ export function orderText(state: GameState, target: Target): string {
 /** L'icône de ce que fait une armée : en marche de guerre, les épées croisées ; en garnison, le bouclier ; en ralliement, la trompe. */
 export function armyIcon(army: FieldArmy): string {
   return army.war ? '⚔️' : army.post ? '🛡️' : army.rally ? '📯' : STATUS_ICONS[army.status]
+}
+
+/** Le nombre de troupes d'une armée, sur son étiquette ; « Dragon » pour le dragon parti seul. */
+export function armyCount(army: FieldArmy): string {
+  return soloDragon(army) ? 'Dragon' : `${armySize(army.troops)}`
 }
 
 /** Ce que fait une armée en ce moment. */

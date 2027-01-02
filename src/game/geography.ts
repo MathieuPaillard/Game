@@ -273,7 +273,7 @@ const RING_STEP = 1 / 288
  * dresse le cirque d'un grand campement. Chaque morceau de chaîne s'arrête dans le mur d'un cirque,
  * pour que la barrière reste fermée ailleurs qu'à ses portes.
  */
-function buildBarrier(barrier: number): { passes: Pass[]; mountains: Polygon[] } {
+function buildBarrier(barrier: number): { passes: Pass[]; chain: Polygon[]; walls: Polygon[][] } {
   const count = BARRIERS[barrier].passes
   const middle = middleOf(barrier)
   const built = Array.from({ length: count }, (_, i) => buildPass(barrier, i))
@@ -292,7 +292,7 @@ function buildBarrier(barrier: number): { passes: Pass[]; mountains: Polygon[] }
     }
     segments.push([...outside, ...inside.reverse()])
   }
-  return { passes: built.map((b) => b.pass), mountains: [...segments, ...built.flatMap((b) => b.walls)] }
+  return { passes: built.map((b) => b.pass), chain: segments, walls: built.map((b) => b.walls) }
 }
 
 // --- Les crêtes entre les régions ---
@@ -691,13 +691,16 @@ export interface Geography {
   places: Place[]
   /** Le grand campement de chaque passage, dans le même ordre. */
   encampments: EncampmentDef[]
+  /** Les montagnes de chaque barrière, d'un cirque à l'autre ; et les murs de chaque cirque, dans l'ordre des passages. */
+  chains: Polygon[][]
+  walls: Polygon[][]
 }
 
 function buildGeography(): Geography {
   const barriers = BARRIERS.map((_, i) => buildBarrier(i))
   const passes = barriers.flatMap((b) => b.passes)
   const places = buildPlaces()
-  const mountains = [...barriers.flatMap((b) => b.mountains), ...RIDGE_SET.flat().flatMap((b) => b.mountains)]
+  const mountains = [...barriers.flatMap((b) => [...b.chain, ...b.walls.flat()]), ...RIDGE_SET.flat().flatMap((b) => b.mountains)]
   const starts = buildStarts(passes, places, mountains)
   return {
     size: MAP_SIZE,
@@ -708,6 +711,8 @@ function buildGeography(): Geography {
     starts,
     places,
     encampments: passes.map(buildEncampment),
+    chains: barriers.map((b) => b.chain),
+    walls: barriers.flatMap((b) => b.walls),
   }
 }
 

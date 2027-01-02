@@ -44,6 +44,7 @@ export {
 export {
   armyOf,
   armySize,
+  soloDragon,
   distance,
   emptyArmy,
   emptyResources,
@@ -187,6 +188,7 @@ export {
   checkAttribute,
   checkCommand,
   checkDragon,
+  checkSoloDragon,
   checkEquip,
   checkHatch,
   checkRecruit,
@@ -195,7 +197,9 @@ export {
   checkUnequip,
   commandAt,
   commandLimit,
+  dragonAge,
   dragonArmy,
+  soloLook,
   dragonAttack,
   dragonHealth,
   dragonMaxHealth,
@@ -248,6 +252,8 @@ export {
 } from './power.ts'
 export {
   armyCapacity,
+  armySpeed,
+  soloLoad,
   carryCapacity,
   fitLoad,
   gatherRate,
@@ -266,6 +272,7 @@ export {
 export {
   cityDefenders,
   allySurvivors,
+  soloFighter,
   armyBattle,
   attackersOf,
   bandBattle,

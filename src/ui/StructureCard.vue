@@ -209,6 +209,7 @@ async function demolish() {
         :now="now"
         :place="place"
         verb="Tenir garnison"
+        :lone="false"
         :form-id="`garrison-${structure.id}`"
         :check-new="checkStation"
         :check-army="checkMove"

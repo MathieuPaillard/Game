@@ -450,6 +450,7 @@ export function createApp({ store, address, clock = Date.now, staticDir, hashing
           route: war.route ?? [],
           departAt: war.sentAt,
           arriveAt: war.arriveAt,
+          dragon: attacks.dragonOf(war),
         }))
       : []
     const nodes = game?.commonNodes ? mines.view(account.id, game, now) : []

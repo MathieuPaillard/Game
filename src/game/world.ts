@@ -89,6 +89,7 @@ import {
   TICK,
   updateArmy,
   bossOf,
+  soloDragon,
 } from './basics.ts'
 import { castersIn, fullMana, keepMana, mergeMana } from './mana.ts'
 import { leftovers } from './camping.ts'
@@ -113,7 +114,7 @@ import {
 } from './monsters.ts'
 import { repairOf } from './condition.ts'
 import { gearHealth, noGear } from './forge.ts'
-import { checkCommand, checkDragon, getHero, getHeroDef, heroArmy } from './heroes.ts'
+import { checkCommand, checkDragon, checkSoloDragon, getHero, getHeroDef, heroArmy } from './heroes.ts'
 import {
   armyHealthFactor,
   armyCapacity,
@@ -121,7 +122,8 @@ import {
   gatherRate,
   isAimed,
   loadSize,
-  marchSpeed,
+  armySpeed,
+  SKY_CLOSED,
   maxArmies,
   soloArmies,
   nextStep,
@@ -407,9 +409,11 @@ function trapOn(state: GameState, from: Point, to: Point): { encampment: Encampm
  * L'armée qui va de sa position à `to` passe-t-elle sur un piège encore armé d'un grand campement ? Il
  * se déclenche : ses dégâts se répartissent entre les troupes selon leur nombre (l'Endurance, leurs armures,
  * le héros et les sorts les protègent), et il reste désarmé jusqu'au repeuplement. Ce que portaient les troupes
- * tombées reste sur place. Renvoie la partie, et l'armée, ou null si personne n'a survécu.
+ * tombées reste sur place. Renvoie la partie, et l'armée, ou null si personne n'a survécu. Le dragon parti seul vole
+ * au-dessus des pièges : aucun ne se déclenche.
  */
 function springTrap(state: GameState, army: FieldArmy, to: Point, at: number): { state: GameState; army: FieldArmy | null } {
+  if (soloDragon(army)) return { state, army }
   const found = trapOn(state, army.position, to)
   const camp = found && state.encampments[found.encampment]
   if (!found || !camp) return { state, army }
@@ -425,7 +429,7 @@ function springTrap(state: GameState, army: FieldArmy, to: Point, at: number): {
   }
   const wiped = armySize(troops) === 0
   const wounded = addArmies(army.wounded, lost)
-  // Resté seul, le dragon regagne son aire pour s'y reposer : il ne se bat jamais sans escorte.
+  // Resté seul, le dragon regagne son aire pour s'y reposer : parti avec elles, il ne se bat pas sans elles.
   const dragonRests = wiped && army.dragon && state.dragon !== null
   const report: BattleReport = {
     at,
@@ -483,31 +487,31 @@ export function targetPosition(state: GameState, target: Target, at = state.upda
   }
 }
 
-/** Une cible valable ? (`armyId` : l'armée qui reçoit l'ordre, ou null pour une armée qui sort de la cité.) */
-function checkTarget(state: GameState, target: Target, armyId: number | null): Check {
-  const kind = checkTargetKind(state, target, armyId)
+/** Une cible valable ? (`armyId` : l'armée qui reçoit l'ordre, ou null pour une armée qui sort de la cité ; `solo` : c'est le dragon, parti seul.) */
+function checkTarget(state: GameState, target: Target, armyId: number | null, solo: boolean): Check {
+  const kind = checkTargetKind(state, target, armyId, solo)
   if (!kind.ok || target.type === 'city') return kind
   // Encore faut-il qu'un chemin y mène, depuis la cité ou depuis là où se trouve l'armée.
   const origin = armyId === null ? state.city : getArmy(state, armyId)?.position
   const position = targetPosition(state, target)
-  if (origin && position && !routeBetween(state, origin, position)) {
-    return { ok: false, reason: 'Aucun chemin n’y mène : la porte d’un grand campement est fermée' }
+  if (origin && position && !routeBetween(state, origin, position, solo)) {
+    return { ok: false, reason: solo ? SKY_CLOSED : 'Aucun chemin n’y mène : la porte d’un grand campement est fermée' }
   }
   return { ok: true }
 }
 
-/** Ce point est-il sur la carte, hors des montagnes (et des portes) ? Sinon, pourquoi `who` (« Aucune armée ») n'y va pas. */
-export function checkGround(place: Point, who: string): Check {
+/** Ce point est-il sur la carte, hors des montagnes (et des portes) ? Sinon, pourquoi `who` (« Aucune armée ») n'y va pas (`steep` : en d'autres mots). */
+export function checkGround(place: Point, who: string, steep = `${who} ne peut franchir ces montagnes`): Check {
   const inside = place.x >= 0 && place.x <= WORLD.width && place.y >= 0 && place.y <= WORLD.height
   if (!inside) return { ok: false, reason: 'Cet endroit est hors de la carte' }
-  if (insideAny(place, WALLS)) return { ok: false, reason: `${who} ne peut franchir ces montagnes` }
+  if (insideAny(place, WALLS)) return { ok: false, reason: steep }
   return { ok: true }
 }
 
-function checkTargetKind(state: GameState, target: Target, armyId: number | null): Check {
+function checkTargetKind(state: GameState, target: Target, armyId: number | null, solo: boolean): Check {
   switch (target.type) {
     case 'point':
-      return checkGround(target, 'Aucune armée')
+      return checkGround(target, 'Aucune armée', solo ? 'Le dragon ne peut se poser sur ces montagnes' : undefined)
     case 'camp':
       return getCamp(state, target.camp) ? { ok: true } : { ok: false, reason: 'Ce camp n’est plus là' }
     case 'place':
@@ -521,6 +525,7 @@ function checkTargetKind(state: GameState, target: Target, armyId: number | null
       return { ok: true }
     }
     case 'node': {
+      if (solo) return { ok: false, reason: 'Seul, le dragon ne récolte pas' }
       const node = getNode(state, target.node)
       if (!node) return { ok: false, reason: 'Ce gisement est épuisé' }
       if (node.takenBy) return { ok: false, reason: `L’armée ${of(playerName(node.takenBy))} récolte déjà ici` }
@@ -545,9 +550,9 @@ export function checkSelection(state: GameState, troops: Army): Check {
   return { ok: true }
 }
 
-/** Une nouvelle armée peut-elle sortir de la cité vers cette cible, quelles que soient ses troupes ? */
-export function checkMarchSlot(state: GameState, target: Target): Check {
-  const valid = checkTarget(state, target, null)
+/** Une nouvelle armée peut-elle sortir de la cité vers cette cible, quelles que soient ses troupes ? (`solo` : le dragon, seul.) */
+export function checkMarchSlot(state: GameState, target: Target, solo = false): Check {
+  const valid = checkTarget(state, target, null, solo)
   if (!valid.ok) return valid
   if (siegeOf(state)) return { ok: false, reason: BESIEGED }
   const max = maxArmies(state)
@@ -566,8 +571,11 @@ export function checkHero(state: GameState, hero: HeroId | null): Check {
 }
 
 export function checkMarch(state: GameState, target: Target, troops: Army, hero: HeroId | null = null, dragon = false): Check {
-  const slot = checkMarchSlot(state, target)
+  // Le dragon, seul : ni troupes, ni héros, ni commandement à vérifier.
+  const solo = hero === null && soloDragon({ troops, dragon })
+  const slot = checkMarchSlot(state, target, solo)
   if (!slot.ok) return slot
+  if (solo) return checkSoloDragon(state)
   const selection = checkSelection(state, troops)
   if (!selection.ok) return selection
   const leader = checkHero(state, hero)
@@ -617,7 +625,7 @@ export function checkOrder(state: GameState, armyId: number, target: Target): Ch
       return free ? { ok: true } : { ok: false, reason: `Plus de place autour de cette cible : ${MAX_ATTACKERS} troupes la frappent déjà` }
     }
   }
-  return checkTarget(state, target, armyId)
+  return checkTarget(state, target, armyId, soloDragon(army))
 }
 
 /**
@@ -642,7 +650,7 @@ export function checkPlan(state: GameState, armyId: number, steps: Target[]): Ch
     if (again) return { ok: false, reason: 'Cette étape est déjà dans le plan' }
     before.push(step)
     if (army.plan.some((known) => sameTarget(known, step))) continue
-    const kind = checkTargetKind(state, step, armyId)
+    const kind = checkTargetKind(state, step, armyId, soloDragon(army))
     if (!kind.ok) return kind
   }
   return { ok: true }
@@ -652,12 +660,12 @@ export function checkPlan(state: GameState, armyId: number, steps: Target[]): Ch
  * Les bandes qui patrouillent près du chemin de `from` à `to` : l'armée risque d'y être attaquée.
  * Un raid compte quand il se trouve en ce moment près de ce chemin.
  */
-export function bandsNearPath(state: GameState, from: Point, to: Point, except?: Target): Band[] {
+export function bandsNearPath(state: GameState, from: Point, to: Point, except?: Target, flying = false): Band[] {
   const center = (band: Band) => (band.raid || band.chase ? bandPosition(band, state.updatedAt) : band.home)
   // Une bande en patrouille voit passer l'armée, et la prend en chasse ; un chef attaque qui l'approche.
   const reach = (band: Band) =>
     band.still ? aggroRadius(band.level) : PATROL_RADIUS + (canChase(band) ? sightRadius(band.level) : aggroRadius(band.level))
-  const route = routeBetween(state, from, to) ?? [from, to]
+  const route = routeBetween(state, from, to, flying) ?? [from, to]
   const near = (band: Band) => route.some((point, i) => i > 0 && distanceToSegment(center(band), route[i - 1], point) <= reach(band))
   return state.bands
     .filter((band) => !band.victim && !bossOf(band.kind) && !(except?.type === 'band' && except.band === band.id))
@@ -786,10 +794,10 @@ function stepArmy(state: GameState, id: number, at: number): GameState {
       return engage(state, armyRef(army.id), bandRef(band.id), at)
     }
   }
-  // L'armée suit son chemin, en contournant les montagnes. Si plus rien n'y mène, elle passe à la suite.
-  const route = routeBetween(state, army.position, destination)
+  // L'armée suit son chemin, en contournant les montagnes (le dragon seul les survole). Si plus rien n'y mène, elle passe à la suite.
+  const route = routeBetween(state, army.position, destination, soloDragon(army))
   if (!route) return updateArmy(state, nextStep(state, army))
-  const step = marchSpeed(state, army.hero) * WORLD_TICK_SECONDS
+  const step = armySpeed(state, army) * WORLD_TICK_SECONDS
   const arrives = routeLength(route) <= step
   const to = arrives ? { ...destination } : walk(route, step)
   // Un piège caché sur ce bout de chemin ?

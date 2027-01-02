@@ -4085,8 +4085,26 @@ export const DRAGON_STATS: Partial<CombatStats> = {
 export const DRAGON_BASE_XP = 300
 export const DRAGON_XP_GROWTH = 1.6
 export const DRAGON_MAX_LEVEL = 10
+/** Il change d'âge, et de modèle, tous les deux niveaux : cinq âges. */
+export const DRAGON_AGE_LEVELS = 2
 /** Blessé au combat, il se repose ce temps dans son aire (en secondes). */
 export const DRAGON_REST_SECONDS = 20 * 60
+
+/** À partir de ce niveau, le dragon peut partir seul, sans troupes ni héros ; avant, il accompagne une armée. */
+export const DRAGON_SOLO_LEVEL = 8
+/** Seul, il vole autant de fois plus vite qu'une armée ne marche (et droit, par-dessus les montagnes)… */
+export const DRAGON_SOLO_SPEED = 1.8
+/** …il rapporte peu de butin : ce que portent ses griffes, pour chacun de ses niveaux… */
+export const DRAGON_SOLO_LOAD = 150
+/** …et s'il tombe, il se repose bien plus longtemps (en secondes). */
+export const DRAGON_SOLO_REST_SECONDS = 60 * 60
+/** Seul au milieu d'une mêlée, il attire les coups comme autant de soldats. (Parmi ses troupes, il n'en vaut qu'un.) */
+export const DRAGON_SOLO_PRESENCE = 100
+/** Un boss a la peau trop dure pour lui seul : ses coups et ses flammes n'y portent que cette part de leur force. */
+export const DRAGON_SOLO_BOSS = 0.5
+/** …et un boss aux abois lui tient tête : tant que personne d'autre ne le combat, il ne descend pas sous cette part de sa vie. */
+export const DRAGON_SOLO_BOSS_FLOOR = 0.25
+
 /** Il mange autant de nourriture par heure, pour chacun de ses niveaux. */
 export const DRAGON_UPKEEP_PER_LEVEL = 25
 /** Son icône, pour l'œuf et pour le dragon. */

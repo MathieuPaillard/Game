@@ -808,12 +808,19 @@ function isWarOutcome(value: unknown): boolean {
   )
 }
 
+/** Un dragon vu de loin : une nature qui existe, et un âge. */
+function isDragonLook(value: unknown): boolean {
+  return isObject(value) && DRAGON_NATURES.some((nature) => nature.id === value.nature) && finite(value.age)
+}
+
 /** Une rencontre avec l'armée d'un autre joueur. */
 function isDuel(value: unknown): boolean {
   if (!isObject(value) || !isObject(value.result)) return false
   const { result } = value
   return (
     [value.id, value.foeArmy, value.startAt, value.endAt].every(finite) &&
+    (value.foeDragon === undefined || isDragonLook(value.foeDragon)) &&
+    [value.ourLife, value.theirLife].every((life) => life === undefined || (Array.isArray(life) && life.every(finite))) &&
     isWarPlayer(value.foe) &&
     (value.foeRace === undefined || RACES.some((race) => race.id === value.foeRace)) &&
     isPoint(value.place) &&
@@ -1028,6 +1035,7 @@ function isIncoming(value: unknown): value is IncomingAttack {
     [value.id, value.departAt, value.arriveAt].every(finite) &&
     isWarPlayer(value.attacker) &&
     isRoute(value.route) &&
+    (value.dragon === undefined || isDragonLook(value.dragon)) &&
     (value.result === null || isWarOutcome(value.result))
   )
 }

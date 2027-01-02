@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
-import { WAR_CASTLE_LEVEL, WAR_RESPITE_SECONDS, type Army, type BuildingId, type Point } from '../src/game/config.ts'
-import { advance, armyOf, armySize, emptyArmy, loadSize, type GameState } from '../src/game/rules.ts'
+import {
+  DRAGON_SOLO_LEVEL,
+  DRAGON_SOLO_LOAD,
+  WAR_CASTLE_LEVEL,
+  WAR_RESPITE_SECONDS,
+  type Army,
+  type BuildingId,
+  type Point,
+} from '../src/game/config.ts'
+import { advance, armyOf, armySize, dragonXpForLevel, emptyArmy, loadSize, type GameState } from '../src/game/rules.ts'
 import { ABC, FAR, HOME, NEXT_DOOR, T0, cityAt, testServer } from './testServer.ts'
 
 // Des armées de toute taille : la limite de commandement a ses propres tests (command.test.ts).
@@ -180,5 +188,51 @@ describe('les attaques entre joueurs', () => {
     const arthur = advance(back.data.game as GameState, back.data.now)
     expect(arthur.reports[0]).toMatchObject({ outcome: 'draw', war: { missed: true } })
     expect(arthur.armies[0]).toMatchObject({ war: null, order: { type: 'city' }, troops: armyOf({ warrior: 50 }) })
+  })
+})
+
+describe('le dragon envoyé seul', () => {
+  /** Une cité dont le dragon a ce niveau. */
+  const lair = (level: number): GameState => ({
+    ...city(HOME, {}, { dragonRoost: 10 }),
+    dragon: { stage: 'grown', hatchAt: null, xp: dragonXpForLevel(level), restUntil: null, nature: 'storm' },
+  })
+
+  it('il attaque la cité d’un voisin comme une armée, à partir du niveau 8', async () => {
+    const server = testServer()
+    const tokens = await server.players({ Arthur: lair(DRAGON_SOLO_LEVEL - 1), Morgane: city(NEXT_DOOR, { warrior: 20 }) })
+    const body = { target: server.accountId('Morgane'), troops: {}, dragon: true }
+    const attack = () => server.call('POST', '/api/war', { token: tokens.Arthur, body })
+    const young = await attack()
+    expect(young.status).toBe(409)
+    expect(young.data.error).toBe(`Le dragon part seul à partir du niveau ${DRAGON_SOLO_LEVEL}.`)
+
+    server.giveGame('Arthur', lair(DRAGON_SOLO_LEVEL))
+    const sent = await attack()
+    expect(sent.status).toBe(200)
+    const war = (sent.data.game as GameState).armies[0].war!
+    expect(war.route).toEqual([HOME, NEXT_DOOR])
+    // Morgane voit venir un dragon : sa nature et son âge, pas son niveau.
+    expect(server.savedGame('Morgane').incoming[0].dragon).toEqual({ nature: 'storm', age: 4 })
+    server.wait(war.arriveAt - T0 + 2000)
+    const back = await server.call('GET', '/api/game', { token: tokens.Arthur })
+    const arthur = advance(back.data.game as GameState, back.data.now)
+    expect(arthur.reports[0]).toMatchObject({ outcome: 'victory', sent: emptyArmy(), dragon: { wounded: false } })
+    expect(arthur.armies[0]).toMatchObject({ dragon: true, troops: emptyArmy(), order: { type: 'city' } })
+    expect(loadSize(arthur.armies[0].load)).toBeLessThanOrEqual(DRAGON_SOLO_LEVEL * DRAGON_SOLO_LOAD)
+    const home = await server.call('GET', '/api/game', { token: tokens.Morgane })
+    const morgane = advance(home.data.game as GameState, home.data.now)
+    expect(morgane.reports[0]).toMatchObject({ outcome: 'defeat', war: { troops: emptyArmy(), dragon: true } })
+  })
+
+  it('il ne lance pas de ralliement', async () => {
+    const server = testServer()
+    const tokens = await server.players({ Arthur: lair(DRAGON_SOLO_LEVEL) })
+    await server.foundGuild({ Arthur: tokens.Arthur }, ABC)
+    const army = { troops: {}, dragon: true }
+    const target = { type: 'camp', camp: 'camp-1' }
+    const rally = await server.call('POST', '/api/rally', { token: tokens.Arthur, body: { target, delay: 5, ...army } })
+    expect(rally.status).toBe(400)
+    expect(server.savedGame('Arthur').armies).toEqual([])
   })
 })

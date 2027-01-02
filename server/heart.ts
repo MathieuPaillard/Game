@@ -13,6 +13,7 @@
 
 import { RAID_CASTLE_LEVEL, RAID_SHOWN_DAYS } from '../src/game/config.ts'
 import {
+  type DragonLook,
   advance,
   campNumber,
   distance,
@@ -533,6 +534,9 @@ export function createHeart({
 /** Ce qui fait qu'un gisement a changé aux yeux d'un joueur. */
 const sameNode = ({ id, remaining, takenBy }: ResourceNode) => [id, Math.round(remaining), takenBy?.account, takenBy?.tag]
 
+/** Le même dragon, vu de loin (ou aucun) ? */
+const sameDragon = (a?: DragonLook, b?: DragonLook) => a?.nature === b?.nature && a?.age === b?.age
+
 /** Ces deux traces d'une armée disent-elles la même chose à partir de `now` ? Alors inutile de la récrire. */
 function sameTrace(before: ArmyTrace, after: ArmyTrace, now: number): boolean {
   const marching = before.arriveAt > now
@@ -540,6 +544,7 @@ function sameTrace(before: ArmyTrace, after: ArmyTrace, now: number): boolean {
     before.army === after.army &&
     before.race === after.race &&
     before.troops === after.troops &&
+    sameDragon(before.dragon, after.dragon) &&
     before.halt === after.halt &&
     before.camp?.since === after.camp?.since &&
     before.againstPlayer === after.againstPlayer &&
@@ -562,7 +567,7 @@ export function armiesMoved(sent: ForeignArmy[], seen: ForeignArmy[], now: numbe
   const known = new Map(sent.map((army) => [army.key, army]))
   return seen.some((army) => {
     const before = known.get(army.key)
-    if (!before || before.size !== army.size || before.guild?.id !== army.guild?.id) return true
+    if (!before || before.size !== army.size || !sameDragon(before.dragon, army.dragon) || before.guild?.id !== army.guild?.id) return true
     const doing = (one: ForeignArmy) => (one.arriveAt > now ? 'marching' : one.then)
     return (
       doing(before) !== doing(army) || before.camp?.since !== army.camp?.since || distance(warPosition(before, now), army.route[0]) > ASTRAY

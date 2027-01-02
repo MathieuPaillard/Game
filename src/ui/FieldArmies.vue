@@ -2,8 +2,8 @@
 // Les armées déjà dehors, à envoyer d'un geste là où va la fiche : une étiquette chacune (ce qu'elle fait, son héros, ses
 // troupes). Le parent dit lesquelles il propose, et lesquelles ne peuvent pas y aller (`allowed`).
 import { computed } from 'vue'
-import { armySize, getHeroDef, type FieldArmy, type GameState } from '../game/rules'
-import { armyIcon, armyStatusText } from './world'
+import { getHeroDef, type FieldArmy, type GameState } from '../game/rules'
+import { armyCount, armyIcon, armyStatusText } from './world'
 
 const props = defineProps<{
   state: GameState
@@ -19,7 +19,7 @@ const chips = computed(() =>
     id: army.id,
     icon: armyIcon(army),
     hero: army.hero === null ? null : getHeroDef(army.hero).icon,
-    size: armySize(army.troops),
+    size: armyCount(army),
     status: armyStatusText(props.state, army),
     ok: props.allowed?.(army.id) ?? true,
   })),

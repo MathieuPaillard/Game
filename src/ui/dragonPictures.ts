@@ -1,4 +1,5 @@
-import type { DragonNature } from '../game/config'
+import { DRAGON_AGE_LEVELS, type DragonNature } from '../game/config'
+import { dragonAge, type DragonLook } from '../game/rules'
 import type { Film, Picture } from './MapPicture'
 
 // Le dragon, modélisé pour ses quatre natures et ses cinq âges (graphismes/scripts/dragons.py) : une image fixe, et un film par
@@ -6,9 +7,9 @@ import type { Film, Picture } from './MapPicture'
 const FILES = import.meta.glob<string>('./images/dragons/*.webp', { eager: true, import: 'default' })
 const NAMES: Record<DragonNature, string> = { ember: 'braise', frost: 'givre', storm: 'orage', scale: 'ecaille' }
 
-/** Les âges du dragon : il en change tous les deux niveaux. */
+/** Les âges du dragon (dragonAge). */
 const AGES = ['Dragonnet', 'Jeune dragon', 'Dragon adulte', 'Grand dragon', 'Dragon ancien']
-export const dragonAge = (level: number): number => Math.min(AGES.length, Math.max(1, Math.ceil(level / 2)))
+export { dragonAge }
 export const dragonAgeName = (level: number): string => AGES[dragonAge(level) - 1]
 
 /** Où il pose ses pattes, dans son image. */
@@ -37,3 +38,9 @@ export function dragonFilm(nature: DragonNature, level: number, move: DragonMove
 
 /** Le côté de son image, en unités de la grande carte : de quoi tenir à côté d'un soldat, puis dominer toute une armée. */
 export const dragonSize = (level: number): number => Math.round(92 * 1.145 ** (level - 1))
+
+/** Le dragon d'un autre joueur, dont on ne voit que la nature et l'âge : dessiné comme le plus jeune de cet âge. */
+export const seenDragon = ({ nature, age }: DragonLook): { nature: DragonNature; level: number } => ({
+  nature,
+  level: (age - 1) * DRAGON_AGE_LEVELS + 1,
+})

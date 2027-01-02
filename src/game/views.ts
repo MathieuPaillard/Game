@@ -7,7 +7,7 @@ import type { GuildRankId, GuildTechId, HeroId, Point, RaceId, Resources } from 
 import type { GuildResearch } from './guilds.ts'
 import type { PlaceId } from './holy.ts'
 import type { ArmySighting } from './sightings.ts'
-import type { MonsterChanges, HelpWork, RallyTarget, ResourceNode, WarPlayer } from './state.ts'
+import type { DragonLook, MonsterChanges, HelpWork, RallyTarget, ResourceNode, WarPlayer } from './state.ts'
 import type { GuildStructure } from './territory.ts'
 
 /** Un compte ouvert (en le créant, ou en se connectant) : le jeton à renvoyer avec chaque demande, et son joueur. */
@@ -97,6 +97,8 @@ export interface PostMarch {
   route: Point[]
   departAt: number
   arriveAt: number
+  /** C'est son dragon, parti seul. */
+  dragon?: DragonLook
 }
 
 /**

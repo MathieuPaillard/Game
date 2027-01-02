@@ -14,7 +14,8 @@ export function doing(army: ForeignArmy, now: number): Halt | 'marching' {
 
 export const foreignPosition = (army: ForeignArmy, now: number): Point => warPosition(army, now)
 
-export const sizeName = (army: ForeignArmy): string => ARMY_SIZES.find((size) => size.id === army.size)!.name
+/** Sa taille en gros : « Grande armée » ; ou « Un dragon », quand il vole seul. */
+export const sizeName = (army: ForeignArmy): string => (army.dragon ? 'Un dragon' : ARMY_SIZES.find((size) => size.id === army.size)!.name)
 
 const DIRECTIONS = ['l’est', 'le sud-est', 'le sud', 'le sud-ouest', 'l’ouest', 'le nord-ouest', 'le nord', 'le nord-est']
 
@@ -32,7 +33,7 @@ export function doingText(army: ForeignArmy, now: number): string {
   switch (doing(army, now)) {
     case 'marching': {
       const heading = headingOf(army, now)
-      return heading ? `En marche vers ${heading}` : 'En marche'
+      return heading ? `${army.dragon ? 'Vole' : 'En marche'} vers ${heading}` : army.dragon ? 'En vol' : 'En marche'
     }
     case 'fighting':
       return 'Au combat'

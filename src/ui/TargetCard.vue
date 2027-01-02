@@ -74,7 +74,7 @@ import {
 } from '../game/rules'
 import { getInvasionTheme } from '../game/events'
 import { getPlace, guardianCamp, placeKind } from '../game/holy'
-import { agree, of, ofResource, playerName, plural } from '../game/words'
+import { of, ofResource, playerName, plural } from '../game/words'
 import type { HolyView } from './api'
 import ArmySender from './ArmySender.vue'
 import PostedArmies from './PostedArmies.vue'
@@ -261,7 +261,9 @@ const gathering = computed(() => info.value?.kind === 'node')
 const newArmy = useNewArmy(props, gathering.value)
 
 const position = computed(() => targetPosition(props.state, props.target))
-const march = computed(() => (position.value ? marchDuration(props.state, props.state.city, position.value, newArmy.hero) : 0))
+const march = computed(() =>
+  position.value ? marchDuration(props.state, props.state.city, position.value, newArmy.sent.hero, newArmy.solo) : 0,
+)
 /** Le nom de la sorte de cette bande. */
 const bandKindName = computed(() => (info.value?.kind === 'band' ? getBandKind(info.value.bandKind).name : ''))
 /** Les autres joueurs qui le combattent avec tes armées. */
@@ -289,7 +291,7 @@ const foeMana = computed(() => {
 
 // Les bandes (et les raids) près du chemin depuis la cité.
 const dangers = computed(() =>
-  position.value ? bandsNearPath(props.state, props.state.city, position.value, props.target).map(bandName) : [],
+  position.value ? bandsNearPath(props.state, props.state.city, position.value, props.target, newArmy.solo).map(bandName) : [],
 )
 
 // Les bandes qui accourraient si on l'attaquait maintenant, et combien au plus, selon le nombre d'armées.
@@ -299,7 +301,7 @@ const helpAlone = computed(() => maxHelpers(props.state, 1))
 const blocked = computed(() => {
   const slot = checkMarchSlot(props.state, props.target)
   if (!slot.ok) return slot.reason
-  if (newArmy.available.length === 0) return 'Aucune troupe dans la cité : entraîne-en à la Caserne.'
+  if (!newArmy.ready) return 'Aucune troupe dans la cité : entraîne-en à la Caserne.'
   return null
 })
 // Pour une récolte : ce que l'armée choisie pourra porter, et en combien de temps elle le ramassera.
@@ -318,13 +320,13 @@ const sidePercent = Math.round(SIDE_ATTACK_BONUS * 100)
 const width = computed(() => frontRank(props.state))
 const rearPercent = Math.round(REAR_ATTACK_BONUS * 100)
 const check = computed(() => {
-  const troops = { ...newArmy.selection }
-  const march = checkMarch(props.state, props.target, troops, newArmy.hero, newArmy.takeDragon)
-  return checkPacked(march, props.state, troops, newArmy.supplies)
+  const { troops, hero, dragon, supplies } = newArmy.sent
+  return checkPacked(checkMarch(props.state, props.target, troops, hero, dragon), props.state, troops, supplies)
 })
 
 function send() {
-  if (check.value.ok) emit('march', { ...newArmy.selection }, newArmy.hero, newArmy.takeDragon, newArmy.supplies)
+  const { troops, hero, dragon, supplies } = newArmy.sent
+  if (check.value.ok) emit('march', troops, hero, dragon, supplies)
 }
 
 // --- L'attaquer avec sa guilde : un camp, ou un chef d'un grand campement ---
@@ -417,7 +419,7 @@ const verb = computed(() => {
       </span>
       <div>
         <h2 class="plaque-name">{{ info.name }}</h2>
-        <p class="plaque-level">Niveau {{ info.level }} · {{ formatDuration(march) }} de marche</p>
+        <p class="plaque-level">Niveau {{ info.level }} · {{ formatDuration(march) }} de {{ newArmy.solo ? 'vol' : 'marche' }}</p>
       </div>
     </header>
 
@@ -709,7 +711,7 @@ const verb = computed(() => {
       <FieldArmies v-if="!rallying" :state="state" :armies="fieldArmies" title-id="field-title" @send="emit('order', $event)" />
 
       <form v-if="!blocked && !rallying" :id="`send-${info.key}`" class="send" @submit.prevent="send">
-        <h3 class="sub-title">Nouvelle armée, depuis la cité</h3>
+        <h3 class="sub-title">{{ newArmy.solo ? 'Ton dragon, seul' : 'Nouvelle armée' }}, depuis la cité</h3>
         <NewArmyPicks :state="state" :army="newArmy" :form-id="`send-${info.key}`" :march="march">
           <p v-if="harvest && harvest.amount > 0 && info.kind === 'node'" class="muted">
             Ton armée rapportera {{ formatAmount(harvest.amount) }} {{ RESOURCES[info.resource].icon }}, après environ
@@ -722,7 +724,7 @@ const verb = computed(() => {
       <!-- Le départ de la nouvelle armée, collé en bas du panneau : on le voit sans défiler -->
       <div v-if="!blocked && !rallying" class="action-bar">
         <p class="reason">
-          {{ check.ok ? `${formatAmount(newArmy.sentCount)} ${agree(newArmy.sentCount, 'troupe')}` : say(check.reason) }}
+          {{ check.ok ? newArmy.summary : say(check.reason) }}
         </p>
         <button class="btn" type="submit" :form="`send-${info.key}`" :disabled="!check.ok">
           {{ verb }}
@@ -748,6 +750,7 @@ const verb = computed(() => {
           :now="now"
           :place="postPlace"
           verb="Tenir garnison"
+          :lone="false"
           :form-id="`garrison-${info.key}`"
           :check-new="checkStation"
           :check-army="checkMove"

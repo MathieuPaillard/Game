@@ -6,6 +6,7 @@ import { unitPicture } from './unitPictures'
 import { computed, ref, watch } from 'vue'
 import { MORALE_MAX, RAGE_MAX, UNIT_IDS, type MonsterId, type UnitId } from '../game/config'
 import {
+  soloFighter,
   bossOf,
   allySurvivors,
   fighterOf,
@@ -166,7 +167,7 @@ const percent = (ratio: number) => `${Math.max(0, Math.min(1, ratio)) * 100}%`
     <div class="sides">
       <!-- Ton camp -->
       <div class="side-col ours">
-        <p class="side-name">{{ ally.army === null ? 'Ta cité' : 'Ton armée' }}</p>
+        <p class="side-name">{{ ally.army === null ? 'Ta cité' : soloFighter(ally) ? 'Ton dragon' : 'Ton armée' }}</p>
         <ul class="rows">
           <li v-if="hero" class="unit-row hero-row">
             <span class="row-icon" aria-hidden="true">{{ hero.icon }}</span>

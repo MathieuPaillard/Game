@@ -97,6 +97,11 @@ export function armySize(army: Army): number {
   return UNIT_IDS.reduce((sum, id) => sum + army[id], 0)
 }
 
+/** Le dragon parti seul : une armée sans aucune troupe (ni héros), où il n'y a que lui. */
+export function soloDragon(army: { troops: Army; dragon: boolean }): boolean {
+  return army.dragon && UNIT_IDS.every((id) => army.troops[id] === 0)
+}
+
 // Les fiches de chaque liste, rangées par identifiant : préparées à la première demande, puis trouvées sans parcourir la liste.
 const INDEXES = new WeakMap<object, Map<string, unknown>>()
 

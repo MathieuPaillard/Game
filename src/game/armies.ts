@@ -2,6 +2,8 @@
 // qu'elles portent, leur vie, et où en sont celles que les bandes laissent passer (marches de guerre, garnisons).
 
 import {
+  DRAGON_SOLO_LOAD,
+  DRAGON_SOLO_SPEED,
   MARCH_SPEED,
   NODE_KINDS,
   RESOURCE_IDS,
@@ -15,13 +17,13 @@ import {
   type ResourceId,
   type Resources,
 } from './config.ts'
-import { ENCAMPMENTS, MOUNTAINS } from './geography.ts'
+import { ENCAMPMENTS, GEOGRAPHY, MOUNTAINS } from './geography.ts'
 import { getPlace } from './holy.ts'
 import type { FieldArmy, GameState, GuildPost, ResourceNode, Target, WarMarch, WarPlayer } from './state.ts'
 import { findRoute, routeLength, type Polygon } from './terrain.ts'
 import { of } from './words.ts'
-import { armySize, distance, getUnit, SECOND, trialBoost, addArmies } from './basics.ts'
-import { spellBonus, techBonus } from './city.ts'
+import { armySize, distance, getUnit, SECOND, trialBoost, addArmies, soloDragon } from './basics.ts'
+import { dragonLevel, spellBonus, techBonus } from './city.ts'
 import { heroBonus } from './heroes.ts'
 
 // --- Les armées dehors : on les envoie, puis on leur donne des ordres ---
@@ -77,16 +79,21 @@ export function outrunAt(state: GameState, army: FieldArmy, node: ResourceNode, 
   return { ...nextStep(state, army), outrun: { at, by, resource: node.resource } }
 }
 
-/** Vitesse de marche d'une armée, en unités de carte par seconde : la Marche forcée, son héros et les sorts l'augmentent. */
-export function marchSpeed(state: GameState, hero: HeroId | null = null): number {
+/** Vitesse de marche d'une armée, en unités de carte par seconde : la Marche forcée, son héros et les sorts l'augmentent. `flying` : le dragon, seul. */
+export function marchSpeed(state: GameState, hero: HeroId | null = null, flying = false): number {
   const bonus = techBonus(state, 'marchSpeed') + heroBonus(state, hero, 'marchSpeed') + spellBonus(state, 'marchSpeed')
-  return MARCH_SPEED / (1 - bonus)
+  return (MARCH_SPEED * (flying ? DRAGON_SOLO_SPEED : 1)) / (1 - bonus)
 }
 
-/** Durée (en millisecondes) d'une marche de `from` à `to`, montagnes contournées, avec ce héros à sa tête. */
-export function marchDuration(state: GameState, from: Point, to: Point, hero: HeroId | null = null): number {
-  const route = routeBetween(state, from, to)
-  return Math.round(((route ? routeLength(route) : distance(from, to)) / marchSpeed(state, hero)) * SECOND)
+/** La vitesse de cette armée : celle de son héros, ou celle du dragon qui vole seul. */
+export function armySpeed(state: GameState, army: FieldArmy): number {
+  return marchSpeed(state, army.hero, soloDragon(army))
+}
+
+/** Durée (en millisecondes) d'une marche de `from` à `to`, montagnes contournées, avec ce héros à sa tête ; `flying` : pour le dragon seul, tout droit. */
+export function marchDuration(state: GameState, from: Point, to: Point, hero: HeroId | null = null, flying = false): number {
+  const route = routeBetween(state, from, to, flying)
+  return Math.round(((route ? routeLength(route) : distance(from, to)) / marchSpeed(state, hero, flying)) * SECOND)
 }
 
 /** Une armée entièrement vaincue à cette place : on ramène tous ses blessés à la cité, le temps d'une marche. */
@@ -130,10 +137,42 @@ export function obstaclesFrom(state: GameState, from: Point): Polygon[] {
 /**
  * Le chemin de `from` à `to`, qui contourne les montagnes : [from, …détours, to], ou null si rien n'y
  * mène. Les détours passent par les coins des montagnes, calculés une fois pour toutes ; les portes
- * fermées barrent seulement les passages qu'elles ferment.
+ * fermées barrent seulement les passages qu'elles ferment. `flying` : le dragon, seul, vole droit
+ * par-dessus les montagnes, mais pas là où une porte fermée lui barre le ciel (flightBetween).
  */
-export function routeBetween(state: GameState, from: Point, to: Point): Point[] | null {
+export function routeBetween(state: GameState, from: Point, to: Point, flying = false): Point[] | null {
+  if (flying) return flightBetween(state, from, to)
   return findRoute(from, to, MOUNTAINS, WORLD, closedFrom(state, from).gates)
+}
+
+// --- Le vol du dragon seul ---
+//
+// Il survole les montagnes et les rivières. Mais la porte fermée d'un grand campement ferme aussi le ciel au-dessus des murs
+// de son enceinte : il y entre et en sort par l'entrée, comme une armée. Et tant qu'aucune porte d'une barrière n'est
+// ouverte, il ne passe pas au-dessus de ses montagnes : la zone qu'elle garde lui est fermée. De l'autre côté, les portes
+// s'ouvrent : il peut toujours revenir.
+
+export const SKY_CLOSED = 'Une vieille magie ferme le ciel de ce campement : ouvre d’abord sa porte'
+
+// Ce que le dragon contourne : un tableau par ensemble de murs et de barrières fermés, gardé (findRoute y range ses coins).
+const SKIES = new Map<string, Polygon[]>()
+const MAX_SKIES = 64
+
+/** Le chemin du dragon seul : tout droit, ou en contournant ce que les portes fermées lui ferment ; null si rien n'y mène. */
+function flightBetween(state: GameState, from: Point, to: Point): Point[] | null {
+  const shut = ENCAMPMENTS.flatMap((def, i) => (state.encampments[def.id]?.gateOpen ? [] : [i]))
+  const closed = ENCAMPMENTS.filter((def, i) => shut.includes(i) && !def.beyond(from))
+  const guarded = GEOGRAPHY.chains.flatMap((_, barrier) =>
+    ENCAMPMENTS.every((def) => def.barrier !== barrier || closed.includes(def)) ? [barrier] : [],
+  )
+  const key = `${shut.join(' ')}/${guarded.join(' ')}`
+  let sky = SKIES.get(key)
+  if (!sky) {
+    sky = [...shut.flatMap((i) => GEOGRAPHY.walls[i]), ...guarded.flatMap((barrier) => GEOGRAPHY.chains[barrier])]
+    if (SKIES.size >= MAX_SKIES) SKIES.clear()
+    SKIES.set(key, sky)
+  }
+  return findRoute(from, to, sky, WORLD, closedFrom(state, from).gates)
 }
 
 // --- Ce qu'une armée porte, et sa vie ---
@@ -149,6 +188,11 @@ export function carryCapacity(state: GameState, troops: Army, hero: HeroId | nul
   return base * (1 + heroBonus(state, hero, 'load') + techBonus(state, 'load'))
 }
 
+/** Ce que porte le dragon quand il part seul, selon son niveau. */
+export function soloLoad(state: GameState): number {
+  return DRAGON_SOLO_LOAD * dragonLevel(state)
+}
+
 /** Combien de bandages demande une troupe : un au premier rang, puis davantage, comme grandit son coût. */
 export const bandagesOf = (rank: number): number => Math.round(RANK_COST ** (rank - 1))
 
@@ -159,9 +203,11 @@ export function bandagesFor(troops: Army): number {
 
 /**
  * Ce que peut porter cette armée avec ces troupes debout (les siennes, ou les survivants d'une bataille) : moins, tant
- * qu'elle porte plus de bandages qu'il n'en faudrait pour la relever tout entière (RestStyle.burden).
+ * qu'elle porte plus de bandages qu'il n'en faudrait pour la relever tout entière (RestStyle.burden). Le dragon parti seul
+ * ne porte que ce que tiennent ses griffes.
  */
 export function armyCapacity(state: GameState, army: FieldArmy, troops: Army = army.troops): number {
+  if (soloDragon(army)) return soloLoad(state)
   const { burden } = REST_STYLES[state.race]
   const laden = burden > 0 && army.supplies.bandages > bandagesFor(addArmies(army.troops, army.wounded))
   return carryCapacity(state, troops, army.hero) * (laden ? 1 - burden : 1)

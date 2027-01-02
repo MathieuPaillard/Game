@@ -1,10 +1,12 @@
 <script lang="ts">
-import type { RaceId } from '../game/config'
+import type { DragonNature, RaceId } from '../game/config'
 
 /** Une de tes armées qui vient de quitter la carte, le temps de montrer comment (voir armyFates.ts). */
 export interface ArmyGhostMark {
   key: string
   race: RaceId
+  /** C'était le dragon, parti seul. */
+  dragon: { nature: DragonNature; level: number } | null
   fate: 'fallen' | 'gone'
   x: number
   y: number
@@ -15,6 +17,8 @@ export interface ArmyGhostMark {
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import DragonFigure from './DragonFigure.vue'
+import { dragonSize } from './dragonPictures'
 import MapFilm from './MapFilm.vue'
 import MapPicture, { ARMY_GROUND, armyFilm, armyPicture } from './MapPicture'
 import MapPuff from './MapPuff.vue'
@@ -31,7 +35,16 @@ const size = computed(() => SIZE * (film.value?.scale ?? 1))
 <template>
   <g :transform="`translate(${ghost.x} ${ghost.y})`" class="army-ghost" aria-hidden="true">
     <g :class="ghost.fate">
-      <g :transform="ghost.leftward && film ? 'scale(-1 1)' : undefined">
+      <g v-if="ghost.dragon" transform="translate(0 24)">
+        <DragonFigure
+          v-bind="ghost.dragon"
+          :move="ghost.fate === 'fallen' ? 'fallen' : 'idle'"
+          :size="dragonSize(ghost.dragon.level)"
+          :mirrored="ghost.leftward"
+          :near="lod === 'near'"
+        />
+      </g>
+      <g v-else :transform="ghost.leftward && film ? 'scale(-1 1)' : undefined">
         <MapFilm
           v-if="film"
           :film="film"

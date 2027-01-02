@@ -10,6 +10,7 @@ import {
   cityPlots,
   constructionOf,
   dragonArmy,
+  soloDragon,
   dragonLevel,
   dragonResting,
   cityDefenders,
@@ -403,7 +404,9 @@ function lairText(id: string): string {
   if (id !== 'dragonRoost' || !dragon) return ''
   if (dragon.stage === 'egg') return ', un œuf de dragon attend d’être couvé'
   if (dragon.stage === 'hatching') return ', l’œuf de dragon est en train d’éclore'
-  if (!lair.value) return ', le dragon est parti avec une armée'
+  const army = dragonArmy(props.state)
+  if (army) return soloDragon(army) ? ', le dragon est parti seul' : ', le dragon est parti avec une armée'
+  if (!lair.value) return ''
   return `, le dragon de niveau ${dragonLevel(props.state)}${lair.value.resting ? ' s’y repose, blessé' : ' est là'}`
 }
 </script>

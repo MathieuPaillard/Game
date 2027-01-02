@@ -56,7 +56,20 @@ import type {
   Supplies,
 } from './state.ts'
 import { routeLength, walk } from './terrain.ts'
-import { addArmies, apportion, armySize, distance, emptyArmy, getArmy, getUnit, removeArmy, SECOND, TICK, updateArmy } from './basics.ts'
+import {
+  addArmies,
+  apportion,
+  armySize,
+  distance,
+  emptyArmy,
+  getArmy,
+  getUnit,
+  removeArmy,
+  SECOND,
+  soloDragon,
+  TICK,
+  updateArmy,
+} from './basics.ts'
 import { castersIn, keepMana, manaNow } from './mana.ts'
 import { NO_SUPPLIES, suppliesCost } from './camping.ts'
 import { addResources, admitWounded, castleAt, drumVictory, moraleFloor, protectedAmount } from './city.ts'
@@ -65,6 +78,7 @@ import { cityBandGrowth } from './monsters.ts'
 import {
   checkCommand,
   checkDragon,
+  checkSoloDragon,
   dragonGains,
   dragonNature,
   getHero,
@@ -79,6 +93,7 @@ import {
   fitLoad,
   loadSize,
   marchSpeed,
+  SKY_CLOSED,
   maxArmies,
   soloArmies,
   mergeLoot,
@@ -122,6 +137,7 @@ import {
   sideOf,
   siegeOf,
   skillBlow,
+  steadfast,
   strikingAt,
   updateBattle,
 } from './melee.ts'
@@ -241,15 +257,15 @@ export function checkWarTarget(state: GameState, at: number): Check {
 
 const RALLIED = 'Elle participe à un ralliement : rappelle-la d’abord'
 
-/** Le chemin d'une marche de guerre (ou vers une garnison) jusqu'à cette place, ou la raison qui l'empêche. */
-function warRoute(state: GameState, from: Point, place: Point): Point[] | string {
+/** Le chemin d'une marche de guerre (ou vers une garnison) jusqu'à cette place, ou la raison qui l'empêche (`flying` : le dragon, seul). */
+function warRoute(state: GameState, from: Point, place: Point, flying: boolean): Point[] | string {
   if (distance(place, state.city) < 1) return 'C’est ta propre cité'
-  return routeBetween(state, from, place) ?? 'Aucun chemin n’y mène'
+  return routeBetween(state, from, place, flying) ?? (flying ? SKY_CLOSED : 'Aucun chemin n’y mène')
 }
 
 /** Un chemin de marche de guerre (warRoute) mène-t-il de `from` à cette place ? */
-export function checkWarRoute(state: GameState, from: Point, place: Point): Check {
-  const route = warRoute(state, from, place)
+export function checkWarRoute(state: GameState, from: Point, place: Point, flying = false): Check {
+  const route = warRoute(state, from, place, flying)
   return typeof route === 'string' ? { ok: false, reason: route } : { ok: true }
 }
 
@@ -270,6 +286,10 @@ export function checkLeaving(state: GameState, place: Point, troops: Army, hero:
   const max = maxArmies(state)
   if (!rallied && soloArmies(state).length >= max) {
     return { ok: false, reason: max === 1 ? 'Ton armée est déjà dehors' : `Tes ${max} armées sont déjà dehors` }
+  }
+  if (hero === null && soloDragon({ troops, dragon })) {
+    const fit = checkSoloDragon(state)
+    return fit.ok ? checkWarRoute(state, state.city, place, true) : fit
   }
   const selection = checkSelection(state, troops)
   if (!selection.ok) return selection
@@ -294,12 +314,12 @@ export function checkWarOrder(state: GameState, armyId: number, place: Point): C
   if (army.war) return { ok: false, reason: `Elle marche déjà sur ${warGoalText(army.war)}` }
   if (army.rally) return { ok: false, reason: RALLIED }
   if (army.duel || armyBattle(state, armyId)) return { ok: false, reason: 'Elle se bat : fais-la d’abord battre en retraite' }
-  return checkWarRoute(state, armyPosition(army, state.updatedAt), place)
+  return checkWarRoute(state, armyPosition(army, state.updatedAt), place, soloDragon(army))
 }
 
-/** Le trajet de qui part de `from` à l'instant `now` vers cette place, à cette vitesse : une armée (que son héros peut presser), un éclaireur. */
-export function journeyTo(state: GameState, from: Point, place: Point, speed: number, now: number): Journey {
-  const route = warRoute(state, from, place)
+/** Le trajet de qui part de `from` à l'instant `now` vers cette place, à cette vitesse : une armée (que son héros peut presser), un éclaireur, ou le dragon seul (`flying`). */
+export function journeyTo(state: GameState, from: Point, place: Point, speed: number, now: number, flying = false): Journey {
+  const route = warRoute(state, from, place, flying)
   if (typeof route === 'string') throw new Error(route)
   return { route, departAt: now, arriveAt: warArrival(now, routeLength(route), speed) }
 }
@@ -307,7 +327,7 @@ export function journeyTo(state: GameState, from: Point, place: Point, speed: nu
 /**
  * Le chemin le plus court pour rattraper une armée dont on connaît la marche (`prey`), d'ici et à cette vitesse : on
  * l'attend là où elle sera quand on y arrivera. Si elle s'arrête avant, on va jusqu'à elle. null : elle aura disparu
- * avant (rentrée à sa cité), ou aucun chemin n'y mène.
+ * avant (rentrée à sa cité), ou aucun chemin n'y mène. `flying` : c'est le dragon, seul, qui la poursuit.
  */
 export function huntJourney(
   state: GameState,
@@ -315,9 +335,10 @@ export function huntJourney(
   prey: Journey & { halt: 'idle' | 'fighting' | 'gathering' | 'resting' | 'gone' },
   speed: number,
   now: number,
+  flying = false,
 ): Journey | null {
   const reach = (at: number): Journey | null => {
-    const route = routeBetween(state, from, warPosition(prey, at))
+    const route = routeBetween(state, from, warPosition(prey, at), flying)
     return route && { route, departAt: now, arriveAt: warArrival(now, routeLength(route), speed) }
   }
   const inTime = (at: number) => {
@@ -357,16 +378,17 @@ export function withHuntRoute(state: GameState, warId: number, journey: Journey)
   }
 }
 
-/** La marche d'une armée qui part de `from` à l'instant `now` sur la cité ou le poste de `order`. */
-export function newWar(state: GameState, order: WarOrder, from: Point, hero: HeroId | null, now: number): WarMarch {
+/** La marche d'une armée qui part de `from` à l'instant `now` sur la cité ou le poste de `order` (`flying` : le dragon, seul). */
+export function newWar(state: GameState, order: WarOrder, from: Point, hero: HeroId | null, now: number, flying = false): WarMarch {
+  const speed = marchSpeed(state, hero, flying)
   return {
     id: order.id,
     target: order.target && { ...order.target },
     post: order.post && copyPost(order.post),
     place: { ...order.place },
     ...(order.prey
-      ? { ...order.prey.journey, prey: { army: order.prey.army, speed: marchSpeed(state, hero) } }
-      : journeyTo(state, from, order.place, marchSpeed(state, hero), now)),
+      ? { ...order.prey.journey, prey: { army: order.prey.army, speed } }
+      : journeyTo(state, from, order.place, speed, now, flying)),
     result: null,
   }
 }
@@ -437,8 +459,11 @@ export function leaving(
 export function checkPostMarch(state: GameState, place: Point, troops: Army, hero: HeroId | null = null, dragon = false): Check {
   const ready = checkGarrisonReady(state)
   if (!ready.ok) return ready
+  if (soloDragon({ troops, dragon })) return NO_LONE_GARRISON
   return checkLeaving(state, place, troops, hero, dragon)
 }
+
+const NO_LONE_GARRISON: Check = { ok: false, reason: 'Seul, le dragon ne tient pas garnison' }
 
 /** Peut-on tenir garnison ? Une armée en garnison peut être attaquée : il faut donc le Château des attaques. */
 function checkGarrisonReady(state: GameState): Check {
@@ -454,6 +479,7 @@ export function checkPostOrder(state: GameState, armyId: number, target: PostOrd
   if (!ready.ok) return ready
   const army = getArmy(state, armyId)
   if (!army) return { ok: false, reason: 'Cette armée n’est plus dehors' }
+  if (soloDragon(army)) return NO_LONE_GARRISON
   if (army.war) return { ok: false, reason: `Elle marche sur ${warGoalText(army.war)}` }
   if (army.rally) return { ok: false, reason: RALLIED }
   if (army.post && samePost(army.post.post, target.post)) return { ok: false, reason: 'Elle tient déjà garnison ici' }
@@ -657,7 +683,7 @@ function playWarRound(
     }
     for (const k of touched) {
       if (skill.stun) stunned.add(k)
-      if (skill.fear && sides[k].fighter.army !== null) morale[k] = Math.max(moraleFloor(sides[k].state), morale[k] - skill.fear * power)
+      if (skill.fear && !steadfast(sides[k].fighter)) morale[k] = Math.max(moraleFloor(sides[k].state), morale[k] - skill.fear * power)
     }
     if (skill.rally) morale[s] = Math.min(MORALE_MAX, morale[s] + skill.rally * power)
     if (skill.mark)
@@ -861,7 +887,7 @@ export function assault(
   const [own, city] = sides.map((side) => side.fighter)
   const survivors = allySurvivors(own).troops
   const defenders = allySurvivors(city)
-  const room = armyCapacity(attacker, army, survivors) - loadSize(army.load)
+  const room = allyFallen(own) ? 0 : armyCapacity(attacker, army, survivors) - loadSize(army.load)
   const plunder = outcome === 'victory' ? warPlunder(defender, room) : {}
   const guards = city.siege?.guards ?? 0
   const cityLost = fallenOf(city, defenders.troops)
@@ -874,6 +900,7 @@ export function assault(
         lost: cityLost,
         hero: null,
         dragon: city.dragon !== null,
+        ...fellOf(city),
         guards,
         guardsLost: guards - defenders.guards,
         ...golem,
@@ -892,7 +919,7 @@ export function assault(
       dragonFell: city.dragon !== null && city.dragon.health <= 1e-9,
       starving: city.starving,
       rounds: city.rounds,
-      attackers: { troops: { ...own.sent }, lost: fallenOf(own, survivors), hero: army.hero, dragon: own.dragon !== null },
+      attackers: { troops: { ...own.sent }, lost: fallenOf(own, survivors), hero: army.hero, dragon: own.dragon !== null, ...fellOf(own) },
       plunder,
     },
   }
@@ -1027,6 +1054,9 @@ export function assaultTogether(
   }
 }
 
+/** Pour les rapports de l'autre camp : le dragon de ce combattant est tombé. */
+const fellOf = ({ dragon }: AllyFighter): { dragonFell?: true } => (dragon && dragon.health <= 1e-9 ? { dragonFell: true } : {})
+
 /** Ce que la bataille laisse à une armée, l'assaillant ou une armée de la garnison (sans ce qu'elle dit de l'autre camp). */
 function armyResult(own: AllyFighter, outcome: Outcome, survivors: Army): ArmyResult {
   return {
@@ -1092,7 +1122,13 @@ export function assaultPost(
     dragon: side.fighter.dragon !== null,
   })
   const listed = defenders.map(report)
-  const attackers: WarReport = { troops: { ...own.sent }, lost: fallenOf(own, survivors), hero: army.hero, dragon: own.dragon !== null }
+  const attackers: WarReport = {
+    troops: { ...own.sent },
+    lost: fallenOf(own, survivors),
+    hero: army.hero,
+    dragon: own.dragon !== null,
+    ...fellOf(own),
+  }
   return {
     attack: {
       ...armyResult(own, outcome, survivors),
@@ -1101,6 +1137,7 @@ export function assaultPost(
         lost: listed.reduce((sum, entry) => addArmies(sum, entry.lost), emptyArmy()),
         hero: listed[0]?.hero ?? null,
         dragon: listed.some((entry) => entry.dragon),
+        ...(defenders.length === 1 ? fellOf(defenders[0].fighter) : {}),
         armies: listed,
       },
       plunder: {},
@@ -1134,9 +1171,10 @@ export function afterWarBattle(
   }
   let next = state
   const xp = roundsXp(result.rounds)
+  const solo = soloDragon(army)
   let dragonGain: DragonGain | null = null
   if (army.dragon && next.dragon && !missed) {
-    const gained = dragonGains(next, xp, result.dragonFell || result.outcome === 'defeat', at)
+    const gained = dragonGains(next, xp, result.dragonFell || result.outcome === 'defeat', at, solo)
     next = gained.state
     dragonGain = gained.gain
   }
@@ -1176,8 +1214,9 @@ export function afterWarBattle(
   }
   next = { ...next, reports: [written, ...next.reports].slice(0, MAX_REPORTS) }
   const wounded = addArmies(army.wounded, lost)
-  // Plus personne debout : on ramène ses blessés à la cité, et ses clefs retournent à leurs gardiens.
-  if (armySize(survivors) === 0) {
+  // Plus personne debout (ou le dragon parti seul est blessé) : on ramène ses blessés à la cité, et ses clefs retournent à
+  // leurs gardiens.
+  if (solo ? dragonGain?.wounded : armySize(survivors) === 0) {
     const gone = carryHome(removeArmy(next, army.id), wounded, armyPosition(army, at), at)
     return { state: returnKeys(gone, army.keys, at), army: null }
   }

@@ -1,6 +1,16 @@
 import { describe, expect, it, vi } from 'vitest'
 import { BATTLE_ROUND_SECONDS, IDLE_RETURN_SECONDS, WAR_CASTLE_LEVEL, type Army, type Point } from '../src/game/config.ts'
-import { advance, armyOf, armyPosition, armySize, distance, emptyArmy, type GameState, type Target } from '../src/game/rules.ts'
+import {
+  advance,
+  armyOf,
+  armyPosition,
+  armySize,
+  distance,
+  dragonXpForLevel,
+  emptyArmy,
+  type GameState,
+  type Target,
+} from '../src/game/rules.ts'
 import { armyTraces } from '../src/game/sightings.ts'
 import { ABC, HOME, HOUR, NEXT_DOOR, cityAt, spotNear, testServer, type TestServer } from './testServer.ts'
 
@@ -262,5 +272,26 @@ describe('les armées d’un joueur absent', () => {
     expect((await game('Morgane')).armies[0]).toMatchObject({ status: 'idle' })
     server.wait((IDLE_RETURN_SECONDS + 5) * 1000)
     expect((await game('Morgane')).armies[0]).toMatchObject({ status: 'marching', order: { type: 'city' } })
+  })
+
+  it('un dragon seul rattrape une armée, tout droit ; tous deux vivent la même bataille', async () => {
+    const { server, attack, game, fighting } = await start({}, { warrior: 30 }, { load: { gold: 500 } })
+    const lair = city(HOME, {})
+    server.giveGame('Arthur', {
+      ...lair,
+      levels: { ...lair.levels, dragonRoost: 10 },
+      dragon: { stage: 'grown', hatchAt: null, xp: dragonXpForLevel(8), restUntil: null, nature: 'storm' },
+    })
+    server.heart.beat()
+    const sent = await attack({ troops: {}, dragon: true })
+    expect(sent.data.error).toBeUndefined()
+    expect(sent.data.game.armies[0].war.route).toEqual([HOME, FIELD])
+    live(server, 600, fighting)
+    const { endAt } = server.savedGame('Arthur').armies[0].duel!
+    live(server, 500, () => server.now() > endAt + 1000)
+    const arthur = await game('Arthur')
+    expect(arthur.reports[0]).toMatchObject({ outcome: 'victory', sent: emptyArmy(), loot: { gold: 500 }, dragon: { wounded: false } })
+    expect(arthur.armies[0]).toMatchObject({ dragon: true, duel: null, load: { gold: 500 } })
+    expect((await game('Morgane')).reports[0]).toMatchObject({ field: 'defense', war: { troops: emptyArmy(), dragon: true } })
   })
 })

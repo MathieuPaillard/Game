@@ -38,6 +38,7 @@ import {
   targetPosition,
   warGoalText,
   armySize,
+  soloDragon,
   checkRest,
   restForecast,
   type FieldArmy,
@@ -74,6 +75,10 @@ const emit = defineEmits<{ order: [target: Target]; planning: [on: boolean]; pla
 
 const CITY: Target = { type: 'city' }
 
+/** Le dragon est parti seul : ni troupes, ni héros. */
+const solo = computed(() => soloDragon(props.army))
+const Elle = computed(() => (solo.value ? 'Il' : 'Elle'))
+const own = computed(() => (solo.value ? 'ton dragon' : 'ton armée'))
 const status = computed(() => armyStatusText(props.state, props.army))
 // Le héros qui la mène, s'il y en a un.
 const hero = computed(() => {
@@ -121,6 +126,7 @@ const duel = computed(() => {
   return {
     foe: playerName(current.foe),
     attacking: current.attacking,
+    dragon: current.foeDragon !== undefined,
     leaving: current.then !== null,
     stuck: retreat.ok ? null : retreat.reason,
   }
@@ -129,6 +135,7 @@ const pursuers = computed(() =>
   huntersOf(props.state, props.army.id).map((attack) => ({
     id: attack.id,
     name: playerName(attack.attacker),
+    dragon: attack.dragon !== undefined,
     left: attack.arriveAt > props.now ? attack.arriveAt - props.now : null,
   })),
 )
@@ -170,7 +177,7 @@ const eta = computed(() => {
   const order = props.army.order
   if (props.army.status !== 'marching' || !order) return null
   const to = targetPosition(props.state, order, props.now)
-  return to ? marchDuration(props.state, props.army.position, to, props.army.hero) : null
+  return to ? marchDuration(props.state, props.army.position, to, props.army.hero, solo.value) : null
 })
 
 const FLANK_TEXTS = { front: 'de face', side: 'de côté', rear: 'de dos' }
@@ -251,9 +258,9 @@ const load = computed(() =>
 <template>
   <article class="plaque" aria-labelledby="army-title">
     <header class="plaque-head">
-      <span class="plaque-icon" aria-hidden="true">{{ armyIcon(army) }}</span>
+      <span class="plaque-icon" aria-hidden="true">{{ solo ? '🐉' : armyIcon(army) }}</span>
       <div>
-        <h2 id="army-title" class="plaque-name">Ton armée</h2>
+        <h2 id="army-title" class="plaque-name">{{ solo ? 'Ton dragon' : 'Ton armée' }}</h2>
         <p class="plaque-level">{{ status }}</p>
       </div>
     </header>
@@ -265,66 +272,78 @@ const load = computed(() =>
       <span aria-hidden="true">🤕</span> Blessé{{ hero.words.e }}, {{ hero.def.name }} commande sans se battre en personne :
       {{ hero.words.il }} se remet encore {{ formatDuration(hero.rest) }}.
     </p>
-    <p v-if="army.dragon"><span aria-hidden="true">🐉</span> Le dragon l’accompagne (niveau {{ dragonLevel(state) }}).</p>
+    <p v-if="solo">
+      Parti seul (niveau {{ dragonLevel(state) }}), il vole tout droit, par-dessus les montagnes. Ta cité n’est plus défendue par lui. S’il
+      tombe, il regagne son aire pour un long repos.
+    </p>
+    <p v-else-if="army.dragon"><span aria-hidden="true">🐉</span> Le dragon l’accompagne (niveau {{ dragonLevel(state) }}).</p>
     <p v-for="key in keys" :key="key.id" class="hint">
-      <span aria-hidden="true">🗝️</span> Ton armée porte la clef de « {{ key.name }} » : mène-la au seuil de sa porte (<span
-        aria-hidden="true"
-        >🔒</span
-      >
+      <span aria-hidden="true">🗝️</span> {{ solo ? 'Ton dragon' : 'Ton armée' }} porte la clef de « {{ key.name }} » : mène-{{
+        solo ? 'le' : 'la'
+      }}
+      au seuil de sa porte (<span aria-hidden="true">🔒</span>
       sur la carte) pour l’ouvrir. Si elle tombe ou rentre à la cité, la clef retourne à son gardien.
     </p>
     <p v-if="army.outrun" class="warning" role="status"><span aria-hidden="true">⛏️</span> {{ outrunText(army.outrun) }}</p>
     <p v-if="hunters.length" class="warning" role="status">
-      Poursuivie par : {{ hunters.join(', ') }}.
+      Poursuivi{{ solo ? '' : 'e' }} par : {{ hunters.join(', ') }}.
       {{
-        hunters.length > 1
-          ? 'Plus rapides que ton armée, ces bandes ne renonceront qu’en s’éloignant trop de leur repaire.'
-          : 'Plus rapide que ton armée, cette bande ne renoncera qu’en s’éloignant trop de son repaire.'
+        solo
+          ? 'Il vole plus vite que ces monstres.'
+          : hunters.length > 1
+            ? 'Plus rapides que ton armée, ces bandes ne renonceront qu’en s’éloignant trop de leur repaire.'
+            : 'Plus rapide que ton armée, cette bande ne renoncera qu’en s’éloignant trop de son repaire.'
       }}
     </p>
     <p v-for="one in pursuers" :key="one.id" class="warning" role="status">
-      ⚔️ L’armée {{ of(one.name) }} la poursuit<template v-if="one.left !== null">
-        : elle la rattrape dans environ <strong>{{ formatDuration(one.left) }}</strong></template
-      ><template v-else> et l’a rejointe</template>. Rentrée à la cité, ton armée est à l’abri.
+      ⚔️ {{ one.dragon ? 'Le dragon' : 'L’armée' }} {{ of(one.name) }} {{ solo ? 'le' : 'la' }} poursuit<template v-if="one.left !== null">
+        : rencontre dans environ <strong>{{ formatDuration(one.left) }}</strong></template
+      ><template v-else> et l’a {{ solo ? 'rejoint' : 'rejointe' }}</template
+      >. {{ solo ? 'Rentré' : 'Rentrée' }} à la cité, {{ own }} est à l’abri.
     </p>
     <template v-if="duel">
       <p class="warning" role="status">
-        ⚔️ {{ duel.attacking ? 'Elle a rattrapé' : 'Elle est attaquée par' }} l’armée {{ of(duel.foe) }} : une manche toutes les quelques
-        secondes.
+        ⚔️ {{ duel.attacking ? `${Elle} a rattrapé` : solo ? 'Il est attaqué par' : 'Elle est attaquée par' }}
+        {{ duel.dragon ? 'le dragon' : 'l’armée' }} {{ of(duel.foe) }} : une manche toutes les quelques secondes.
       </p>
       <DuelScene :army="army" :now="now" />
-      <p v-if="duel.leaving" class="hint">🏳️ Elle bat en retraite : elle part à la fin de cette manche.</p>
+      <p v-if="duel.leaving" class="hint">🏳️ {{ Elle }} bat en retraite : départ à la fin de cette manche.</p>
       <p v-else-if="duel.stuck" class="muted">{{ duel.stuck }}.</p>
       <p v-else class="muted">
-        Le vainqueur prend ce que l’autre transporte. Tu peux battre en retraite : ton armée part à la fin de la manche, avec ses troupes
-        encore debout, mais laisse son chargement.
+        Le vainqueur prend ce que l’autre transporte. Tu peux battre en retraite : {{ own }} part à la fin de la manche{{
+          solo ? '' : ', avec ses troupes encore debout'
+        }}, mais laisse son chargement.
       </p>
     </template>
     <p v-if="eta !== null">Arrivée dans {{ formatDuration(eta) }}.</p>
     <template v-if="war">
       <p v-if="war.hunt" class="warning" role="status">
-        ⚔️ Elle poursuit <strong>{{ war.goal }}</strong><template v-if="war.left !== null">
-          : elle la rattrape dans environ <strong>{{ formatDuration(war.left) }}</strong>. Les bandes la laissent passer.</template
+        ⚔️ {{ Elle }} poursuit <strong>{{ war.goal }}</strong><template v-if="war.left !== null">
+          : rencontre dans environ <strong>{{ formatDuration(war.left) }}</strong>. Les bandes {{ solo ? 'le' : 'la' }} laissent
+          passer.</template
         ><template v-else> et l’a rejointe : la bataille commence dès qu’elle est libre.</template>
       </p>
       <p v-else-if="war.left !== null" class="warning" role="status">
-        ⚔️ Elle marche<template v-if="war.rally"> avec le ralliement {{ war.rally }}</template> sur <strong>{{ war.goal }}</strong> :
-        arrivée dans <strong>{{ formatDuration(war.left) }}</strong>. Les bandes la laissent passer.
+        ⚔️ {{ solo ? 'Il vole' : 'Elle marche' }}<template v-if="war.rally"> avec le ralliement {{ war.rally }}</template> sur
+        <strong>{{ war.goal }}</strong> : arrivée dans <strong>{{ formatDuration(war.left) }}</strong>. Les bandes
+        {{ solo ? 'le' : 'la' }} laissent passer.
       </p>
       <p v-else class="warning" role="status">
-        ⚔️ Elle est arrivée : <strong>{{ war.goal }}</strong>. La bataille se joue sur le serveur, son rapport arrive.
+        ⚔️ {{ solo ? 'Il est arrivé' : 'Elle est arrivée' }} : <strong>{{ war.goal }}</strong>. La bataille se joue sur le serveur, son
+        rapport arrive.
       </p>
       <p v-if="war.hunt" class="muted">
-        Son chemin suit celui de sa proie. Si elle la perd de vue, ou si l’autre armée rentre à sa cité, elle s’arrête là où elle est. D’ici
-        là, tu peux la rappeler.
+        Son chemin suit celui de sa proie. S’il la perd de vue, ou si l’autre armée rentre à sa cité, {{ own }} s’arrête là. D’ici là, tu
+        peux {{ solo ? 'le' : 'la' }} rappeler.
       </p>
       <p v-else-if="war.post" class="muted">
-        À son arrivée, la bataille se joue d’un coup, contre toute la garnison du poste. Victorieuse, elle reste devant. D’ici là, tu peux
-        la rappeler : elle renonce à son attaque.
+        À son arrivée, la bataille se joue d’un coup, contre toute la garnison du poste. En cas de victoire, {{ own }} reste devant. D’ici
+        là, tu peux {{ solo ? 'le' : 'la' }} rappeler : l’attaque n’aura pas lieu.
       </p>
       <p v-else class="muted">
-        À son arrivée, la bataille se joue d’un coup, contre les troupes de la cité, les gardes de ses Remparts et son dragon. Victorieuse,
-        elle pille la cité, puis rentre avec son butin. D’ici là, tu peux la rappeler : elle renonce à son attaque.
+        À son arrivée, la bataille se joue d’un coup, contre les troupes de la cité, les gardes de ses Remparts et son dragon. En cas de
+        victoire, {{ own }} pille la cité, puis rentre avec son butin. D’ici là, tu peux {{ solo ? 'le' : 'la' }} rappeler : l’attaque
+        n’aura pas lieu.
       </p>
     </template>
     <template v-if="posting">
@@ -380,8 +399,8 @@ const load = computed(() =>
       <p>
         <strong>Manche {{ fight.round + 1 }}</strong> : une manche toutes les quelques secondes, jusqu’à ce qu’un camp tombe.
       </p>
-      <p>Tes troupes : {{ fight.troops || 'aucune' }}</p>
-      <p :class="{ warning: fight.shaken }">
+      <p v-if="!solo">Tes troupes : {{ fight.troops || 'aucune' }}</p>
+      <p v-if="!solo" :class="{ warning: fight.shaken }">
         Moral : <strong>{{ fight.morale }}</strong> / {{ MORALE_MAX }} ({{ moraleWord(fight.morale) }})<template v-if="fight.shaken">
           : elle perd {{ shakenPercent }} % de son attaque, et fuira s’il tombe à zéro</template
         >.
@@ -406,25 +425,26 @@ const load = computed(() =>
         {{ plural(fight.poison.rounds, 'manche') }}.
       </p>
       <p v-if="fight.target">
-        Elle frappe {{ fight.target.name }}, {{ FLANK_TEXTS[fight.flank]
+        {{ Elle }} frappe {{ fight.target.name }}, {{ FLANK_TEXTS[fight.flank]
         }}<template v-if="fight.flank === 'side'"> (+{{ sidePercent }} % d’attaque)</template
         ><template v-else-if="fight.flank === 'rear'"> (+{{ rearPercent }} % d’attaque)</template> :
         {{ fight.target.monsters || 'plus personne' }} (moral : {{ fight.target.morale }})
       </p>
-      <p v-else class="muted">Elle attend une place : huit troupes entourent déjà chaque adversaire.</p>
+      <p v-else class="muted">{{ Elle }} attend une place : huit troupes entourent déjà chaque adversaire.</p>
       <p v-if="fight.comrades" class="hint" role="status">
         ⚔️ {{ fight.comrades }} : vous combattez cet adversaire ensemble. Ses coups se partagent entre vous, et son butin aussi.
       </p>
       <p v-if="fight.attackers.length">
-        La frappent :
+        {{ solo ? 'Le' : 'La' }} frappent :
         <template v-for="(attacker, i) in fight.attackers" :key="attacker.key"
           >{{ i > 0 ? ', ' : '' }}{{ attacker.name }} ({{ attacker.from }})</template
-        >.<template v-if="fight.riposte">
+        >.<template v-if="fight.riposte && solo"> Il riposte contre chacun.</template
+        ><template v-else-if="fight.riposte">
           Elle riposte contre chacun : chaque pan au contact frappe l’ennemi qui lui fait face, et ses archers et ses mages partagent leurs
           coups entre tous, selon leur nombre.</template
         >
       </p>
-      <p>{{ temperName(state.race) }} : {{ fight.temper }}.</p>
+      <p v-if="!solo">{{ temperName(state.race) }} : {{ fight.temper }}.</p>
       <p v-if="fight.entrenched">{{ restStyle.icon }} {{ restStyle.name }} : +{{ fight.entrenched }} d’armure pour cette bataille.</p>
       <p v-if="fight.front.melee > 0">
         <span aria-hidden="true">🛡️</span> Premier rang :
@@ -444,11 +464,12 @@ const load = computed(() =>
         derrière lui.
       </p>
       <p v-if="fight.encircled" class="warning" role="status">
-        Encerclée : frappée d’au moins trois côtés, elle perd {{ malusPercent }} % de son attaque.
+        {{ solo ? 'Encerclé : frappé d’au moins trois côtés, il' : 'Encerclée : frappée d’au moins trois côtés, elle' }} perd
+        {{ malusPercent }} % de son attaque.
       </p>
-      <p v-if="fight.others" class="hint">Touche un autre adversaire de la mêlée : ton armée se tourne vers lui, sans quitter le combat.</p>
+      <p v-if="fight.others" class="hint">Touche un autre adversaire de la mêlée : {{ own }} se tourne vers lui, sans quitter le combat.</p>
     </div>
-    <p v-else-if="!duel">Troupes : {{ say(formatArmy(army.troops)) }}</p>
+    <p v-else-if="!duel && !solo">Troupes : {{ say(formatArmy(army.troops)) }}</p>
     <p v-if="armySize(army.wounded) > 0" class="muted">
       🩹 Blessés : {{ say(formatArmy(army.wounded)) }}. {{ resting ? '' : 'Ils la suivent sans se battre, et seront soignés à la cité.' }}
     </p>
@@ -485,8 +506,11 @@ const load = computed(() =>
     </p>
 
     <p v-if="army.status === 'fighting' && !duel" class="muted">
-      Pendant la bataille, ton armée ne reçoit qu’un ordre : battre en retraite. Elle quitte alors le combat, sans butin. Les monstres se
-      regroupent quelques secondes, puis la poursuivent : fuis droit loin d’eux, sans longer leur ronde.
+      Pendant la bataille, {{ own }} ne reçoit qu’un ordre : battre en retraite. {{ Elle }} quitte alors le combat, sans butin. Les monstres
+      se regroupent quelques secondes, puis {{ solo ? 'le' : 'la' }} poursuivent : fuis droit loin d’eux, sans longer leur ronde.
+    </p>
+    <p v-else-if="solo && !war && !duel && !planning" class="hint">
+      Touche la carte : ton dragon y vole aussitôt. Touche un camp ou une bande pour l’attaquer. Seul, il ne récolte pas.
     </p>
     <p v-else-if="!war && !posting && !duel && !planning" class="hint">
       Touche la carte : ton armée y va aussitôt. Touche un camp, une bande ou un gisement pour l’attaquer ou y récolter. Tu peux aussi la

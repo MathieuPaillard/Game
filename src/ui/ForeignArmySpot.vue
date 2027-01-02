@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { RestCampMark } from './MapPicture'
-import type { RaceId } from '../game/config'
+import type { DragonNature, RaceId } from '../game/config'
 import type { FightFx } from './melee'
 /** L'armée d'un autre joueur, telle que la grande carte la montre (voir `foreigners`, dans WorldMap). */
 export interface ForeignArmyMark {
@@ -9,6 +9,8 @@ export interface ForeignArmyMark {
   y: number
   /** Le peuple de ses soldats. */
   race: RaceId
+  /** Un dragon parti seul, au lieu de soldats. */
+  dragon: { nature: DragonNature; level: number } | null
   /** Son joueur, avec le sigle de sa guilde. */
   name: string
   /** Ce qu'elle fait. */
@@ -29,6 +31,8 @@ export interface ForeignArmyMark {
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import DragonFigure from './DragonFigure.vue'
+import { dragonSize, type DragonMove } from './dragonPictures'
 import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
@@ -55,6 +59,13 @@ const film = computed(() => (props.lod === 'near' ? armyFilm(props.army.race, mo
 /** Le côté de son campement de repos, à l'échelle de ses soldats. */
 const CAMP_SIZE = 192
 const camp = computed(() => props.army.camp && restCampFilm(props.army.camp))
+/** Un peu plus petit que le tien, comme les soldats ; en vol quand il se déplace. */
+const dragonSide = computed(() => (props.army.dragon ? Math.round(dragonSize(props.army.dragon.level) * (SIZE / 150)) : 0))
+const lift = computed(() => (props.army.dragon ? Math.round(dragonSide.value * 0.5) - 42 : 0))
+const dragonMove = computed<DragonMove>(() => {
+  if (fight.value) return fight.value.round ? (fight.value.dragon ?? 'idle') : 'idle'
+  return !props.army.walking ? 'idle' : away.value ? 'walkBack' : 'walk'
+})
 const mirrored = computed(() => (props.army.duel ? props.army.duel.foeOnLeft : leftward.value))
 </script>
 
@@ -71,13 +82,26 @@ const mirrored = computed(() => (props.army.duel ? props.army.duel.foeOnLeft : l
       <!-- De très loin, un fanion suffit -->
       <template v-if="lod === 'far'">
         <circle r="26" class="foreign-dot" />
-        <MapEmoji class="emoji" :icon="army.icon" :size="26" />
+        <MapEmoji class="emoji" :icon="army.dragon ? '🐉' : army.icon" :size="26" />
       </template>
       <template v-else>
         <ellipse rx="52" ry="23" cy="20" class="foreign-base" />
         <ellipse rx="56" ry="26" cy="20" class="spot-ring" />
         <ellipse rx="40" ry="48" cy="-18" fill="transparent" />
-        <g v-if="camp" pointer-events="none">
+        <template v-if="army.dragon">
+          <ellipse rx="60" :ry="50 + lift / 2" :cy="-20 - lift / 2" fill="transparent" />
+          <g :transform="`translate(0 ${army.walking && !fight ? -14 : 20})`">
+            <DragonFigure
+              v-bind="army.dragon"
+              :move="dragonMove"
+              :size="dragonSide"
+              :mirrored="mirrored"
+              :near="lod === 'near'"
+              :round="fight?.round"
+            />
+          </g>
+        </template>
+        <g v-else-if="camp" pointer-events="none">
           <MapFilm
             :film="camp.film"
             :size="CAMP_SIZE"
@@ -106,8 +130,8 @@ const mirrored = computed(() => (props.army.duel ? props.army.duel.foeOnLeft : l
           <circle r="15" class="badge foreign-badge" />
           <MapEmoji class="emoji" :icon="army.icon" :size="18" />
         </g>
-        <text class="map-label foreign-name" :y="camp ? -114 : -78">{{ army.name }}</text>
-        <g v-if="fight" transform="translate(0 -48)">
+        <text class="map-label foreign-name" :y="camp ? -114 : -78 - lift">{{ army.name }}</text>
+        <g v-if="fight" :transform="`translate(0 ${-48 - lift})`">
           <HealthBar :ratio="fight.ratio" foe :y="-56" />
           <text
             v-if="fight.taken > 0"

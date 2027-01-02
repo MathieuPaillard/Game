@@ -91,6 +91,7 @@ const attacks = computed(() =>
       id: attack.id,
       name: playerName(attack.attacker),
       rally: attack.rally === true,
+      dragon: attack.dragon !== undefined,
       left: attack.arriveAt > props.now ? attack.arriveAt - props.now : null,
     })),
 )
@@ -148,8 +149,10 @@ const aegis = computed(() => Math.round(spellBonus(props.state, 'siegeHealth') *
       <li v-for="attack in attacks" :key="attack.id" class="raid" role="status">
         <span aria-hidden="true">⚔️</span>
         <span class="raid-text">
-          {{ attack.rally ? 'Le ralliement' : 'L’armée' }} de <strong>{{ attack.name }}</strong>
-          <span v-if="attack.left !== null"> marche sur ta cité : elle arrive dans {{ formatDuration(attack.left) }}</span>
+          {{ attack.rally ? 'Le ralliement' : attack.dragon ? 'Le dragon' : 'L’armée' }} de <strong>{{ attack.name }}</strong>
+          <span v-if="attack.left !== null">
+            {{ attack.dragon ? 'vole vers' : 'marche sur' }} ta cité : arrivée dans {{ formatDuration(attack.left) }}</span
+          >
           <span v-else> est à tes portes : la bataille se joue</span>
         </span>
       </li>

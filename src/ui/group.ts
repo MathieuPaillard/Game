@@ -11,6 +11,7 @@ import {
   getArmy,
   getHeroDef,
   postText,
+  soloDragon,
   targetPosition,
   warGoalText,
   type FieldArmy,
@@ -36,8 +37,9 @@ export interface GroupPlans {
   refused: Refusal[]
 }
 
-/** Le nom d'une armée : « Armée de Garrok », « Armée sans héros ». */
+/** Le nom d'une armée : « Armée de Garrok », « Armée sans héros », ou « Dragon » pour le dragon parti seul. */
 export function armyName(army: FieldArmy): string {
+  if (soloDragon(army)) return 'Dragon'
   return army.hero === null ? 'Armée sans héros' : `Armée ${of(getHeroDef(army.hero).name)}`
 }
 

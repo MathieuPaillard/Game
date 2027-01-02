@@ -14,9 +14,8 @@ import {
   type Target,
   type Supplies,
 } from '../game/rules'
-import { agree } from '../game/words'
 import NewArmyPicks from './NewArmyPicks.vue'
-import { formatAmount, formatDuration } from './format'
+import { formatDuration } from './format'
 import { useNewArmy } from './newArmy'
 import { bandName, orderText } from './world'
 import { useSpeech } from './speech'
@@ -36,16 +35,18 @@ const newArmy = useNewArmy(props, props.target.type === 'node')
 if (props.target.type === 'point') newArmy.withDragon = false
 
 const place = computed(() => targetPosition(props.state, props.target, props.now))
-const march = computed(() => (place.value ? marchDuration(props.state, props.state.city, place.value, newArmy.hero) : 0))
-const dangers = computed(() => (place.value ? bandsNearPath(props.state, props.state.city, place.value, props.target).map(bandName) : []))
+const march = computed(() => (place.value ? marchDuration(props.state, props.state.city, place.value, newArmy.sent.hero, newArmy.solo) : 0))
+const dangers = computed(() =>
+  place.value ? bandsNearPath(props.state, props.state.city, place.value, props.target, newArmy.solo).map(bandName) : [],
+)
 const check = computed(() => {
-  const troops = { ...newArmy.selection }
-  const march = checkMarch(props.state, props.target, troops, newArmy.hero, newArmy.takeDragon)
-  return checkPacked(march, props.state, troops, newArmy.supplies)
+  const { troops, hero, dragon, supplies } = newArmy.sent
+  return checkPacked(checkMarch(props.state, props.target, troops, hero, dragon), props.state, troops, supplies)
 })
 
 function send() {
-  if (check.value.ok) emit('march', { ...newArmy.selection }, newArmy.hero, newArmy.takeDragon, newArmy.supplies)
+  const { troops, hero, dragon, supplies } = newArmy.sent
+  if (check.value.ok) emit('march', troops, hero, dragon, supplies)
 }
 
 // Au clavier, et pour un lecteur d'écran, on arrive dans la fenêtre dès qu'elle s'ouvre.
@@ -57,8 +58,8 @@ onMounted(() => root.value?.focus({ preventScroll: true }))
   <section ref="root" class="sortie" role="dialog" aria-labelledby="sortie-title" tabindex="-1">
     <header class="sortie-head">
       <div class="sortie-goal">
-        <h2 id="sortie-title" class="sortie-title">Sortir une armée</h2>
-        <p class="muted">{{ orderText(state, target) }} · {{ formatDuration(march) }} de marche</p>
+        <h2 id="sortie-title" class="sortie-title">{{ newArmy.solo ? 'Envoyer le dragon' : 'Sortir une armée' }}</h2>
+        <p class="muted">{{ orderText(state, target) }} · {{ formatDuration(march) }} de {{ newArmy.solo ? 'vol' : 'marche' }}</p>
       </div>
       <button class="sortie-close" type="button" aria-label="Renoncer à sortir une armée" @click="emit('close')">✕</button>
     </header>
@@ -70,7 +71,7 @@ onMounted(() => root.value?.focus({ preventScroll: true }))
     </form>
 
     <footer class="sortie-foot">
-      <p class="reason">{{ check.ok ? `${formatAmount(newArmy.sentCount)} ${agree(newArmy.sentCount, 'troupe')}` : say(check.reason) }}</p>
+      <p class="reason">{{ check.ok ? newArmy.summary : say(check.reason) }}</p>
       <button class="btn" type="submit" form="sortie-form" :disabled="!check.ok">Partir</button>
     </footer>
   </section>
