@@ -453,6 +453,18 @@ export interface CitySpy {
   plunder: Partial<Resources>
   /** Pillée, elle est à l'abri des attaques jusqu'à cette heure (0 : elle ne l'est pas). */
   shieldUntil: number
+  /** La puissance de ce qui s'y trouvait (absente des rapports d'avant). Ce qui est dehors n'y compte pas. */
+  power?: SpiedPower
+}
+
+/** La puissance qu'un éclaireur a vue dans une cité, composante par composante (power.ts). */
+export interface SpiedPower {
+  /** Ses bâtiments et ses recherches : la part que tous voient sur la carte. */
+  city: number
+  troops: number
+  gear: number
+  heroes: number
+  dragon: number
 }
 
 /** Ce qu'un éclaireur a vu d'un poste : sa garnison, et pour un fort, les victoires qui le feraient tomber. */
@@ -468,6 +480,8 @@ export interface SpiedArmy {
   troops: Army
   hero: HeroId | null
   dragon: boolean
+  /** La puissance de ses troupes, de son héros et de son dragon (absente des rapports d'avant). */
+  power?: number
 }
 
 /**

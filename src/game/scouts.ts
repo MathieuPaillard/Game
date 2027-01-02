@@ -15,6 +15,7 @@ import { isExplored, reveal, revealRoute } from './fog.ts'
 import { ENCAMPMENTS, GEOGRAPHY } from './geography.ts'
 import type { PlaceId } from './holy.ts'
 import type { Check, CitySpy, GameState, PostSpy, Scout, ScoutReport, ScoutTarget, SpiedArmy, SpyNotice, SpyResult } from './state.ts'
+import { armyPower, spiedPower } from './power.ts'
 import { routeLength, walk } from './terrain.ts'
 import { armySize, distance, getArmy, SECOND } from './basics.ts'
 import { castleAt, dragonLevel, wallGuards } from './city.ts'
@@ -212,6 +213,7 @@ export function spyCity(state: GameState, at: number): CitySpy {
     armiesOut: state.armies.length,
     plunder: warPlunder(state, Infinity),
     shieldUntil: state.shieldUntil > at ? state.shieldUntil : 0,
+    power: spiedPower(state, at),
   }
 }
 
@@ -220,7 +222,9 @@ export function spyPost(garrison: GarrisonFighter[], hits: number | null): PostS
   const armies: SpiedArmy[] = []
   for (const entry of garrison) {
     const army = getArmy(entry.state, entry.army)
-    if (army) armies.push({ player: { ...entry.player }, troops: { ...army.troops }, hero: army.hero, dragon: army.dragon })
+    if (!army) continue
+    const { hero, dragon } = army
+    armies.push({ player: { ...entry.player }, troops: { ...army.troops }, hero, dragon, power: armyPower(entry.state, army) })
   }
   return { type: 'post', armies, hits }
 }

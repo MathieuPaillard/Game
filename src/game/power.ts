@@ -21,10 +21,10 @@ import {
   type TechDef,
   type UnitDef,
 } from './config.ts'
-import type { GameState, Hero } from './state.ts'
+import type { FieldArmy, GameState, Hero, SpiedPower } from './state.ts'
 import { allTroops, dragonLevel, levelScale, researchAcademyLevel } from './city.ts'
 import { gearForgeLevel } from './forge.ts'
-import { heroAttributes, heroGrowth } from './heroes.ts'
+import { dragonAtHome, getHero, heroArmy, heroAttributes, heroGrowth } from './heroes.ts'
 
 // --- Ce que vaut chaque chose ---
 
@@ -96,6 +96,27 @@ export function powerDetail(state: GameState): PowerDetail {
 /** Toute la puissance du joueur : lui seul la voit. */
 export function totalPower(state: GameState): number {
   return Object.values(powerDetail(state)).reduce((sum, points) => sum + points, 0)
+}
+
+/**
+ * La puissance qu'un éclaireur voit dans une cité à l'instant `at` : les troupes, les héros et le dragon qui y sont. Une armée
+ * dehors, son héros, un dragon blessé n'y comptent pas, et rien ne dit qu'ils manquent : le rapport compte les armées dehors.
+ */
+export function spiedPower(state: GameState, at: number): SpiedPower {
+  const home = state.heroes.filter((hero) => !heroArmy(state, hero.id))
+  return {
+    city: cityPower(state),
+    troops: troopsPower(state.troops),
+    gear: powerDetail(state).gear,
+    heroes: home.reduce((sum, hero) => sum + heroPower(hero), 0),
+    dragon: dragonAtHome(state, at) ? dragonPower(dragonLevel(state)) : 0,
+  }
+}
+
+/** La puissance d'une armée : ses troupes debout, son héros, et le dragon s'il l'accompagne. */
+export function armyPower(state: GameState, army: Pick<FieldArmy, 'troops' | 'hero' | 'dragon'>): number {
+  const hero = army.hero === null ? undefined : getHero(state, army.hero)
+  return troopsPower(army.troops) + (hero ? heroPower(hero) : 0) + (army.dragon ? dragonPower(dragonLevel(state)) : 0)
 }
 
 /**

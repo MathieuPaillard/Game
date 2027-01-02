@@ -849,6 +849,9 @@ function isSpyResult(value: unknown): value is SpyResult {
       [value.castle, value.wounded, value.guards, value.walls, value.armiesOut, value.shieldUntil].every(finite) &&
       isCounts(value.troops) &&
       isCounts(value.plunder) &&
+      (value.power === undefined ||
+        (isObject(value.power) &&
+          [value.power.city, value.power.troops, value.power.gear, value.power.heroes, value.power.dragon].every(finite))) &&
       (dragon === null ||
         (isObject(dragon) &&
           finite(dragon.level) &&
@@ -865,6 +868,7 @@ function isSpyResult(value: unknown): value is SpyResult {
         isWarPlayer(army.player) &&
         isCounts(army.troops) &&
         typeof army.dragon === 'boolean' &&
+        (army.power === undefined || finite(army.power)) &&
         (army.hero === null || HEROES.some((hero) => hero.id === army.hero)),
     )
   )

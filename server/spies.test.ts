@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { CITY_SIGHT, SPY_CASTLE_LEVEL, type Army, type BuildingId, type Point } from '../src/game/config.ts'
 import { emptyFog, reveal } from '../src/game/fog.ts'
 import { GEOGRAPHY } from '../src/game/geography.ts'
-import { advance, armyOf, distance, wallGuards, type GameState } from '../src/game/rules.ts'
+import { advance, armyOf, troopsPower, distance, wallGuards, type GameState } from '../src/game/rules.ts'
 import type { WorldView } from '../src/game/views.ts'
 import { ABC, HOME, HOUR, LYS, NEXT_DOOR, T0, cityAt, spotNear, testServer, type TestServer } from './testServer.ts'
 
@@ -143,6 +143,7 @@ describe('les éclaireurs qui espionnent', () => {
           troops: armyOf({ warrior: 300 }),
           hero: null,
           dragon: false,
+          power: troopsPower(armyOf({ warrior: 300 })),
         },
       ],
       hits: 0,
