@@ -133,7 +133,6 @@ import {
   RESOURCE_IDS,
   SECOND_CONSTRUCTION_CASTLE_LEVEL,
   HEAL_COST_SHARE,
-  HEAL_TIME_SHARE,
   SIEGE_WAIT_SECONDS,
   SPELLS,
   STAFF_ATTACK,
@@ -259,6 +258,8 @@ import {
   fullMana,
   hospitalBeds,
   startHealing,
+  bedTime,
+  careEndsAt,
   netPerHour,
   gainXp,
   giveResources,
@@ -938,11 +939,9 @@ describe('l’hôpital', () => {
     expect(relocateCity(lost, lost.city).wounded).toEqual(all)
   })
 
-  it('soigner coûte une part de l’entraînement, prend une part de son temps, puis rend les troupes à la garnison', () => {
+  it('soigner coûte une part de l’entraînement, dure autant que le plus long à soigner, puis rend les troupes à la garnison', () => {
     expect(HEAL_COST_SHARE).toBeGreaterThan(0)
     expect(HEAL_COST_SHARE).toBeLessThan(1)
-    expect(HEAL_TIME_SHARE).toBeGreaterThan(0)
-    expect(HEAL_TIME_SHARE).toBeLessThan(1)
     const game = { ...withHospital(richGame({ barracks: 1 }, { warrior: 2 }), 1), wounded: armyOf({ warrior: 10, archer: 4 }) }
     const troops = armyOf({ warrior: 6, archer: 4 })
     expect(checkHealing(game, troops)).toEqual({ ok: true })
@@ -954,24 +953,28 @@ describe('l’hôpital', () => {
       expect(game.resources[id] - started.resources[id]).toBe(training > 0 ? Math.ceil(training * HEAL_COST_SHARE - 1e-9) : 0)
     }
     expect(started.wounded).toEqual(armyOf({ warrior: 4 }))
-    const duration = (trainingDuration(game, warrior, 6) + trainingDuration(game, archer, 4)) * HEAL_TIME_SHARE
-    const endsAt = started.healing!.endsAt
-    expect(endsAt - T0).toBe(Math.round(duration))
+    const endsAt = careEndsAt(started)!
+    expect(endsAt - T0).toBe(Math.max(bedTime(game, 'warrior'), bedTime(game, 'archer')))
     expect(advance(started, endsAt - 1).troops).toEqual(armyOf({ warrior: 2 }))
     const healed = advance(started, endsAt)
     expect(healed.healing).toBeNull()
     expect(healed.troops).toEqual(armyOf({ warrior: 8, archer: 4 }))
   })
 
-  it('on ne soigne que les blessés qu’on a, un groupe à la fois, et il faut l’hôpital', () => {
+  it('on ne soigne que les blessés qu’on a, dans des lits libres, et il faut l’hôpital', () => {
     const game = { ...richGame(), wounded: armyOf({ warrior: 3 }) }
     expect(checkHealing(game, armyOf({ warrior: 1 }))).toEqual({ ok: false, reason: 'Construis d’abord l’Hôpital' })
     const built = withHospital(game, 1)
     expect(checkHealing(built, armyOf({}))).toEqual({ ok: false, reason: 'Choisis les blessés à soigner' })
     expect(checkHealing(built, armyOf({ warrior: 4 }))).toEqual({ ok: false, reason: 'Tu n’as pas autant de blessés' })
     expect(checkHealing(built, armyOf({ warrior: -1 }))).toEqual({ ok: false, reason: 'Nombre de blessés invalide' })
-    const busy = startHealing(built, armyOf({ warrior: 1 }), T0)
-    expect(checkHealing(busy, armyOf({ warrior: 1 }))).toEqual({ ok: false, reason: 'Des blessés sont déjà en soins' })
+    // D'autres peuvent entrer tant qu'il reste des lits libres.
+    const beds = hospitalBeds(built)
+    const crowd = { ...built, wounded: armyOf({ warrior: 2 * beds }) }
+    const busy = startHealing(crowd, armyOf({ warrior: beds - 1 }), T0)
+    expect(checkHealing(busy, armyOf({ warrior: 2 }))).toEqual({ ok: false, reason: 'Il ne reste que 1 lit libre' })
+    const full = startHealing(busy, armyOf({ warrior: 1 }), T0 + 1000)
+    expect(checkHealing(full, armyOf({ warrior: 1 }))).toEqual({ ok: false, reason: 'Tous les lits sont occupés' })
   })
 
   it('les blessés ne mangent pas : seules les troupes debout coûtent leur entretien', () => {
@@ -987,7 +990,7 @@ describe('l’hôpital', () => {
     expectSameGame(jump, step)
     expect(armySize(jump.wounded)).toBeGreaterThan(0)
     const healing = startHealing(jump, jump.wounded, end)
-    const later = healing.healing!.endsAt + 2000
+    const later = careEndsAt(healing)! + 2000
     let stepped = healing
     for (let t = end + 1000; t <= later; t += 1000) stepped = advance(stepped, t)
     stepped = advance(stepped, later)
@@ -3774,7 +3777,7 @@ describe('le mana des lanceurs de sorts', () => {
     expect(manaAt(trained.garrisonMana, 'mage', at)).toBeCloseTo((manaAt(tired.garrisonMana, 'mage', at) + MANA_MAX) / 2)
     const hurt = { ...withHospital(tired, 5), wounded: armyOf({ mage: 10 }) }
     const healing = startHealing(hurt, armyOf({ mage: 10 }), T0)
-    const end = healing.healing!.endsAt
+    const end = healing.healing!.groups[0].endsAt
     const healed = advance(healing, end)
     expect(manaAt(healed.garrisonMana, 'mage', end)).toBeCloseTo((manaAt(tired.garrisonMana, 'mage', end) + MANA_MAX) / 2)
   })

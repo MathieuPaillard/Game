@@ -6,6 +6,7 @@ import {
   allTroops,
   allySurvivors,
   armySize,
+  bedsTaken,
   checkDismiss,
   emptyArmy,
   getUnit,
@@ -38,7 +39,7 @@ const foodRate = computed(() => netPerHour(props.state).food)
 const famineIn = computed(() => timeUntilFamine(props.state))
 const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
 // Les blessés de l'hôpital : ceux qui attendent, et ceux en soins.
-const wounded = computed(() => armySize(props.state.wounded) + (props.state.healing ? armySize(props.state.healing.troops) : 0))
+const wounded = computed(() => armySize(props.state.wounded) + bedsTaken(props.state))
 // Les lanceurs de sorts qui n'ont pas tout leur mana : ils se reposent, ou défendent la cité pendant un siège.
 const defenders = computed(() => cityDefenders(siegeOf(props.state)) ?? null)
 const resting = computed(() => {

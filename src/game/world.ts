@@ -190,6 +190,8 @@ export function newGame(race: RaceId, now: number, seed = now, city: Point = sol
     stretchers: [],
     wounded: emptyArmy(),
     healing: null,
+    autoHealing: { on: false, reserve: 0 },
+    healingHelps: [],
     trainings: [],
     heroes: [],
     items: [],

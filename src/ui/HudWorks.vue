@@ -3,7 +3,6 @@ import { computed, ref } from 'vue'
 import { drumsText } from './spells'
 import { DRAGON_EGG_ICON, type BuildingId } from '../game/config'
 import {
-  armySize,
   checkFinish,
   constructionOf,
   currentQuest,
@@ -11,7 +10,9 @@ import {
   getSpell,
   getTech,
   getUnit,
+  inCare,
   maxConstructions,
+  workInProgress,
   type GameState,
 } from '../game/rules'
 import { plural } from '../game/words'
@@ -74,13 +75,13 @@ const activities = computed(() => {
     })
   }
   // Les blessés en soins à l'hôpital.
-  if (state.healing) {
-    const count = armySize(state.healing.troops)
+  const care = workInProgress(state, { kind: 'healing' }, props.now)
+  if (care) {
     list.push({
       key: 'healing',
       icon: '🏥🩹',
-      label: `Soins : ${plural(count, 'blessé')}`,
-      endsAt: state.healing.endsAt,
+      label: `Soins : ${plural(inCare(state), 'blessé')}`,
+      endsAt: care.endsAt,
       building: 'hospital',
     })
   }
@@ -140,7 +141,7 @@ const works = computed(() => {
     parts.push({ icon: '⚔️', count: `${state.trainings.length}`, words: plural(state.trainings.length, 'entraînement') })
   if (state.research) parts.push({ icon: '📜', count: '', words: 'une recherche' })
   if (state.crafting) parts.push({ icon: '⚒️', count: '', words: say('une pièce à la Forge') })
-  if (state.healing) parts.push({ icon: '🩹', count: '', words: 'des soins' })
+  if (workInProgress(state, { kind: 'healing' }, props.now)) parts.push({ icon: '🩹', count: '', words: 'des soins' })
   if (state.dragon?.stage === 'hatching') parts.push({ icon: DRAGON_EGG_ICON, count: '', words: 'une éclosion' })
   if (state.spells.length) parts.push({ icon: '🪄', count: `${state.spells.length}`, words: plural(state.spells.length, 'sort') })
   if (state.scouts.length) parts.push({ icon: '🔭', count: `${state.scouts.length}`, words: plural(state.scouts.length, 'éclaireur') })

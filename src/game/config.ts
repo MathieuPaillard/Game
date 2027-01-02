@@ -311,14 +311,20 @@ export const PRODUCTION_POWER = 2
 // PROTECTED_BASE).
 
 // L'hôpital : personne ne meurt au combat (dehors, pendant un siège ou dans un piège). Les troupes tombées sont
-// blessées : elles suivent leur armée jusqu'à la cité, et l'hôpital les soigne contre des ressources et du temps, comme
-// un entraînement, mais moins cher et plus vite. Ses lits disent combien il en soigne à la fois.
+// blessées : elles suivent leur armée jusqu'à la cité, et l'hôpital les soigne contre des ressources et du temps, pour moins
+// cher qu'un entraînement. Chaque lit soigne un blessé à la fois : plus il y en a, plus tout le monde guérit vite.
 /** Les lits de l'hôpital au niveau 1 ; ils grandissent comme la production (levelScale, PRODUCTION_POWER). */
 export const HOSPITAL_BEDS_BASE = 50
 /** Soigner une troupe coûte cette part de son entraînement… */
 export const HEAL_COST_SHARE = 0.3
-/** …et dure cette part de son temps d'entraînement. */
-export const HEAL_TIME_SHARE = 0.3
+/** …et occupe un lit ce nombre de fois le temps d'entraînement de sa troupe de base (un Guerrier : 12 s)… */
+export const HEAL_TIME_PER_TRAINING = 4
+/** …multiplié par ceci à chaque rang : l'hôpital gagne des lits bien plus vite que les troupes ne gagnent des rangs. */
+export const HEAL_RANK_TIME = 3
+/** Des blessés d'une même troupe entrés à moins de cette part de leur temps de lit d'intervalle guérissent ensemble, avec les premiers. */
+export const HEAL_JOIN_SHARE = 0.1
+/** Ce que les soins automatiques peuvent laisser de côté : ces parts de ce que l'Entrepôt met à l'abri, pour chaque ressource. */
+export const HEAL_RESERVES = [0, 0.25, 0.5, 1]
 
 // Les soins en campagne (camping.ts). Avant de partir, une armée emporte des bandages et des provisions ; arrêtée, elle monte
 // un petit campement où ses blessés se relèvent peu à peu. C'est plus cher qu'à l'hôpital, mais l'armée reprend la route.

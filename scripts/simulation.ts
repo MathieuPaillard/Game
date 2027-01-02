@@ -387,7 +387,7 @@ function play(state: GameState, now: number): GameState {
     .sort((a, b) => g.gear[a.family][a.piece] - g.gear[b.family][b.piece])
   if (!waiting && checkCraft(g, pieces[0].family, pieces[0].piece).ok) g = startCrafting(g, pieces[0].family, pieces[0].piece, now)
 
-  // Les blessés de l'hôpital : on en soigne autant qu'il y a de lits, dès qu'on le peut.
+  // Les blessés de l'hôpital : autant qu'il y a de lits libres, dès qu'on le peut.
   const hurt = nextToHeal(g)
   if (checkHealing(g, hurt).ok) g = startHealing(g, hurt, now)
 

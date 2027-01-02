@@ -118,17 +118,26 @@ describe('les travaux finis pendant l’absence', () => {
     const before = left({
       research: { tech: 'agriculture', targetLevel: 1, startedAt: T0, endsAt: WHILE },
       trainings: [{ unit: 'archer', count: 12, startedAt: T0, endsAt: WHILE }],
-      healing: { troops: armyOf({ warrior: 3 }), startedAt: T0, endsAt: WHILE },
       crafting: { family: 'archer', piece: 'weapon', targetLevel: 2, startedAt: T0, endsAt: WHILE },
     })
-    expect(events(before, { research: null, trainings: [], healing: null, crafting: null })).toEqual([
+    const healed = (count: number) => ({ stats: { ...before.stats, healed: before.stats.healed + count } })
+    expect(events(before, { research: null, trainings: [], crafting: null, ...healed(3) })).toEqual([
       `Recherche terminée : ${getTech('agriculture').name}, niveau 1.`,
       `Entraînement terminé : ${getUnit('archer').name} +12.`,
       `La Forge a fini : ${GEAR_NAMES.archer.weapon.name}, niveau 2.`,
       'Soins terminés : 3 blessés ont rejoint la garnison.',
     ])
-    const one = left({ healing: { troops: armyOf({ warrior: 1 }), startedAt: T0, endsAt: WHILE } })
-    expect(events(one, { healing: null })).toEqual(['Soins terminés : 1 blessé a rejoint la garnison.'])
+    expect(events(left({}), healed(1))).toEqual(['Soins terminés : 1 blessé a rejoint la garnison.'])
+  })
+
+  it('les soins automatiques : en pause faute de ressources, ou qui continuent', () => {
+    const before = left({ autoHealing: { on: true, reserve: 0 } })
+    const hospital = { levels: { ...before.levels, hospital: 1 }, wounded: armyOf({ warrior: 2 }) }
+    const poor = { ...before.resources, food: 0, wood: 0 }
+    expect(events(before, { ...hospital, resources: poor })).toEqual([
+      '🩹 Soins automatiques en pause : il manque 9 de nourriture et 3 de bois. 2 blessés attendent à l’Hôpital.',
+    ])
+    expect(events(before, hospital)).toEqual(['2 blessés attendent à l’Hôpital qu’un lit se libère : les soins automatiques continuent.'])
   })
 })
 

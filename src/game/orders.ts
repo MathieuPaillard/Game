@@ -27,7 +27,6 @@ import {
   checkCast,
   checkClaim,
   checkGift,
-  checkHealing,
   checkResearch,
   checkTraining,
   checkUpgrade,
@@ -36,8 +35,6 @@ import {
   getSpell,
   hastenTrainings,
   hastenWorks,
-  healingCost,
-  healingDuration,
   researchCost,
   researchDuration,
   trainingCost,
@@ -45,6 +42,7 @@ import {
   upgradeCost,
   upgradeDuration,
 } from './city.ts'
+import { checkHealing, fillBeds, putToBed, speedCare } from './hospital.ts'
 import {
   checkAttribute,
   checkEquip,
@@ -192,19 +190,17 @@ export function startTraining(state: GameState, unitId: UnitId, count: number, n
 
 // --- L'hôpital ---
 
-/** Soigne des blessés : leur guérison coûte une part de leur entraînement, et ils rejoignent la garnison à la fin. */
+/** Des blessés choisis par le joueur entrent dans des lits libres : leur guérison coûte une part de leur entraînement, et ils rejoignent la garnison à la fin. */
 export function startHealing(state: GameState, troops: Army, now: number): GameState {
   const current = advance(state, now)
   const check = checkHealing(current, troops)
   if (!check.ok) throw new Error(check.reason)
-  const wounded = { ...current.wounded }
-  for (const id of UNIT_IDS) wounded[id] -= troops[id]
-  return {
-    ...current,
-    resources: addResources(current.resources, healingCost(troops), -1),
-    wounded,
-    healing: { troops: { ...troops }, startedAt: now, endsAt: now + healingDuration(current, troops) },
-  }
+  return putToBed(current, troops, now)
+}
+
+/** Règle les soins automatiques : allumés, ils remplissent aussitôt les lits libres, sans toucher à la réserve. */
+export function setAutoHealing(state: GameState, on: boolean, reserve: number, now: number): GameState {
+  return fillBeds({ ...advance(state, now), autoHealing: { on, reserve } }, now)
 }
 
 // --- Les sorts de la Tour des mages ---
@@ -466,12 +462,12 @@ export function finishNow(state: GameState, now: number): GameState {
   const dragon = current.dragon
   return settle(
     {
-      ...current,
+      // (Avec les soins automatiques, ceux qui attendent guérissent aussi, tant que les réserves suffisent.)
+      ...speedCare(current, now, Infinity),
       constructions: current.constructions.map((works) => ({ ...works, endsAt: now })),
       trainings: current.trainings.map((training) => ({ ...training, endsAt: now })),
       research: current.research && { ...current.research, endsAt: now },
       crafting: current.crafting && { ...current.crafting, endsAt: now },
-      healing: current.healing && { ...current.healing, endsAt: now },
       dragon: dragon?.stage === 'hatching' ? { ...dragon, hatchAt: now } : dragon,
     },
     now,
