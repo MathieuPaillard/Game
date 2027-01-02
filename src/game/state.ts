@@ -435,6 +435,8 @@ export interface DefenseResult {
   attackers: WarReport
   /** Ce que l'assaillant a emporté. */
   plunder: Partial<Resources>
+  /** La part de leur vie qu'ont perdue les défenseurs, de 0 à 1 : repoussée, l'attaque abîme d'autant plus les murs (absente avant les dégâts : 0). */
+  hurt?: number
 }
 
 /** L'autre camp d'une bataille entre joueurs, pour les rapports : ses troupes au début, ses pertes, son héros, son dragon. */
@@ -496,6 +498,8 @@ export interface CitySpy {
   golem?: true
   /** Son dragon, s'il est dans son aire et en forme pour la défendre ; null sinon. */
   dragon: { level: number; nature: DragonNature | null } | null
+  /** L'état de ses murs et de sa garnison, de 0 à 100 (absent des rapports d'avant). */
+  condition?: { walls: number; garrison: number }
   /** Ses armées dehors. */
   armiesOut: number
   /** Ce qu'une armée victorieuse emporterait, si elle pouvait tout porter (WAR_PLUNDER_SHARE de ce que l'Entrepôt ne protège pas). */
@@ -1158,6 +1162,28 @@ export interface Stretchers {
   arriveAt: number
 }
 
+/** Ce qui a un état : chaque bâtiment (les Remparts compris), et la garnison. */
+export type ConditionId = BuildingId | 'garrison'
+
+/**
+ * L'état d'un bâtiment ou de la garnison (condition.ts) : `value` (de 0 à 100) à l'heure `at`. Il remonte ensuite tout seul, ou,
+ * pendant une réparation payée, jusqu'à `target` à la fin de celle-ci.
+ */
+export interface Condition {
+  value: number
+  at: number
+  repair: { target: number; startedAt: number; endsAt: number } | null
+  /** Jusqu'à l'heure `until`, aucun assaut ne le fait descendre sous `floor` (DAMAGE_DAY_MAX). */
+  day: { floor: number; until: number }
+}
+
+/** Ce qu'un assaut a abîmé : son état avant, et après. */
+export interface Damage {
+  id: ConditionId
+  from: number
+  to: number
+}
+
 /** Ce qu'un siège a coûté à la cité, pour le rapport. */
 export interface SiegeReport {
   /** Les gardes des Remparts au début du siège, et ceux qui sont tombés (ils sont remplacés ensuite). */
@@ -1172,6 +1198,8 @@ export interface SiegeReport {
   healed: Army
   /** Ce que les monstres ont emporté, si la cité est tombée. */
   plunder: Partial<Resources>
+  /** Ce que l'assaut a abîmé dans la cité (absent des rapports d'avant). */
+  damage?: Damage[]
 }
 
 export interface BattleReport {
@@ -1258,6 +1286,8 @@ export interface GameState {
   city: Point
   resources: Resources
   levels: Record<BuildingId, number>
+  /** L'état des bâtiments et de la garnison que des assauts ont abîmés (condition.ts) ; les absents sont intacts. */
+  conditions: Partial<Record<ConditionId, Condition>>
   /** La place des bâtiments que le joueur a déplacés dans la cité ; les autres sont à leur place de départ (layout.ts). */
   plots: Partial<Record<BuildingId, Point>>
   /** Les chantiers en cours : un seul au début, deux plus tard (maxConstructions). */

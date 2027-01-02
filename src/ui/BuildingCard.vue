@@ -6,6 +6,8 @@ import {
   buildingOutput,
   buildingPower,
   checkUpgrade,
+  conditionOf,
+  outputShare,
   constructionOf,
   getRace,
   maxConstructions,
@@ -49,8 +51,10 @@ const cost = computed(() => upgradeCost(props.building, target.value))
 const duration = computed(() => upgradeDuration(props.state, props.building, target.value))
 /** Ce que ce niveau ajoute à la puissance. */
 const power = computed(() => buildingPower(target.value) - buildingPower(level.value))
-const outputNow = computed(() => buildingOutput(props.state, props.building, level.value))
-const outputNext = computed(() => buildingOutput(props.state, props.building, target.value))
+/** Abîmé, il produit moins : ce qu'on montre est ce qu'il donne dans son état. */
+const share = computed(() => outputShare(conditionOf(props.state, props.building.id)))
+const outputNow = computed(() => buildingOutput(props.state, props.building, level.value) * share.value)
+const outputNext = computed(() => buildingOutput(props.state, props.building, target.value) * share.value)
 // L'Entrepôt : ce qu'il met à l'abri des pillards, de chaque ressource, maintenant et au niveau suivant.
 const safeNow = computed(() => protectedAmount(props.state))
 

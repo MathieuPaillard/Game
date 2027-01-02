@@ -15,9 +15,11 @@ import {
   siegeOf,
   timeUntilFamine,
   upkeepPerHour,
+  type ConditionId,
   type GameState,
 } from '../game/rules'
 import { plural } from '../game/words'
+import ConditionCard from './ConditionCard.vue'
 import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration, formatRate } from './format'
@@ -29,7 +31,7 @@ const race = useRace()
 
 // La garnison : les troupes au repos dans la cité. On y voit ce qu'elles mangent, et on peut en renvoyer.
 const props = defineProps<{ state: GameState; now: number }>()
-const emit = defineEmits<{ dismiss: [troops: Army]; openBarracks: []; openHospital: [] }>()
+const emit = defineEmits<{ dismiss: [troops: Army]; repair: [target: ConditionId | 'all']; openBarracks: []; openHospital: [] }>()
 
 const home = computed(() => UNIT_IDS.filter((id) => props.state.troops[id] > 0))
 // Les troupes dehors : toutes les troupes, moins celles de la cité.
@@ -85,6 +87,8 @@ function confirmDismiss() {
       Les troupes au repos dans la cité. Elles la défendent contre les raids, avec {{ say('les gardes des Remparts') }}. Pour les envoyer en
       campagne, touche une cible aux alentours.
     </p>
+
+    <ConditionCard id="garrison" :state="state" :now="now" @repair="(target) => emit('repair', target)" />
 
     <ul v-if="home.length" class="troops" aria-label="Troupes dans la cité">
       <li v-for="id in home" :key="id">

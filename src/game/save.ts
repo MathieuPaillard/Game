@@ -5,6 +5,7 @@ import {
   ARMY_SIGHT,
   BAND_KINDS,
   BOSSES,
+  BUILDINGS,
   CAMP_KINDS,
   CAMP_LOOT,
   CITY_SIGHT,
@@ -50,6 +51,7 @@ import { isStructureKind } from './territory.ts'
 import { emptyFog, isFog, reveal } from './fog.ts'
 import {
   CAMP_BASE_GROWTH,
+  INTACT,
   addResources,
   armySize,
   armyOf,
@@ -69,6 +71,7 @@ import {
   type BattleDragon,
   type BattleReport,
   type BattleRound,
+  type Condition,
   type Construction,
   type Dragon,
   type EncampmentState,
@@ -96,6 +99,7 @@ import {
   type ScoutReport,
   type ScoutTarget,
   type Siege,
+  type SiegeReport,
   type SpyNotice,
   type SpyResult,
   type Stats,
@@ -334,6 +338,8 @@ export function restoreState(saved: unknown): GameState | null {
       city: state.city ?? { ...OLD_CITY },
       resources,
       levels,
+      // Avant les dégâts des assauts, tout était intact.
+      conditions: restoreConditions(state.conditions),
       // Avant qu'on puisse déplacer les bâtiments, chacun était à sa place de départ.
       plots: restorePlots(state.plots),
       constructions: state.constructions ?? (state.construction ? [state.construction] : []),
@@ -657,6 +663,43 @@ function restoreGear(saved: unknown): Gear {
   return gear
 }
 
+/** L'état de ce que des assauts ont abîmé ; ce qui est inconnu ou abîmé dans la sauvegarde redevient intact. */
+function restoreConditions(saved: unknown): GameState['conditions'] {
+  const conditions: GameState['conditions'] = {}
+  if (!isObject(saved)) return conditions
+  for (const id of [...BUILDINGS.map((building) => building.id), 'garrison' as const]) {
+    const condition = saved[id]
+    if (isCondition(condition)) conditions[id] = condition
+  }
+  return conditions
+}
+
+function isCondition(value: unknown): value is Condition {
+  if (!isObject(value) || !isObject(value.day)) return false
+  const { repair, day } = value
+  const percent = (part: unknown) => finite(part) && (part as number) >= 0 && (part as number) <= INTACT
+  return (
+    percent(value.value) &&
+    [value.at, day.floor, day.until].every(finite) &&
+    (repair === null ||
+      (isObject(repair) &&
+        percent(repair.target) &&
+        [repair.startedAt, repair.endsAt].every(finite) &&
+        (repair.target as number) >= (value.value as number) &&
+        (repair.endsAt as number) > (value.at as number)))
+  )
+}
+
+/** Ce qu'un siège a abîmé, dans un rapport : rien d'inconnu, pour que l'écran puisse le nommer. */
+function restoreSiege(siege: SiegeReport | null | undefined): SiegeReport | null {
+  if (!siege?.damage) return siege ?? null
+  const known = (id: unknown) => id === 'garrison' || BUILDINGS.some((building) => building.id === id)
+  const damage = Array.isArray(siege.damage)
+    ? siege.damage.filter((one) => isObject(one) && known(one.id) && finite(one.from) && finite(one.to))
+    : []
+  return { ...siege, damage }
+}
+
 /** Une pièce en fabrication qui a du sens : connue, et dont les heures et le niveau sont des nombres. */
 function isCrafting(value: unknown): boolean {
   return (
@@ -897,6 +940,7 @@ function isSpyResult(value: unknown): value is SpyResult {
       [value.castle, value.wounded, value.guards, value.walls, value.armiesOut, value.shieldUntil].every(finite) &&
       isCounts(value.troops) &&
       isCounts(value.plunder) &&
+      (value.condition === undefined || (isObject(value.condition) && [value.condition.walls, value.condition.garrison].every(finite))) &&
       (value.power === undefined ||
         (isObject(value.power) &&
           [value.power.city, value.power.troops, value.power.gear, value.power.heroes, value.power.dragon].every(finite))) &&
@@ -1341,7 +1385,7 @@ function upgradeReport(report: SavedReport): BattleReport {
     starving: report.starving ?? false,
     rounds: report.rounds ?? [],
     hero: report.hero ?? null,
-    siege: report.siege ?? null,
+    siege: restoreSiege(report.siege),
     dragon: report.dragon ?? null,
   } as BattleReport
 }

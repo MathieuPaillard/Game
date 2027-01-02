@@ -59,6 +59,8 @@ import {
   talentRank,
   updateHero,
 } from './heroes.ts'
+import type { ConditionId } from './state.ts'
+import { beginRepair, checkRepair, finishRepairs } from './damage.ts'
 import { checkCraft, gearCost, gearDuration } from './forge.ts'
 import { checkArrange } from './layout.ts'
 import { nextStep } from './armies.ts'
@@ -120,6 +122,14 @@ export function startUpgrade(state: GameState, buildingId: BuildingId, now: numb
       { building: buildingId, targetLevel, startedAt: now, endsAt: now + upgradeDuration(current, building, targetLevel) },
     ],
   }
+}
+
+/** Répare un bâtiment, la garnison, ou tout ce qui est abîmé : retire le prix, et la réparation commence. */
+export function startRepair(state: GameState, target: ConditionId | 'all', now: number): GameState {
+  const current = advance(state, now)
+  const check = checkRepair(current, target)
+  if (!check.ok) throw new Error(check.reason)
+  return beginRepair(current, target)
 }
 
 // --- Le plan de la cité ---
@@ -452,7 +462,7 @@ export function setTrial(state: GameState, on: boolean, now: number): GameState 
 
 /**
  * Le mode d'essai, pour tester sans attendre : les chantiers, la recherche, la Forge, les entraînements, les
- * soins et l'éclosion en cours se terminent tout de suite, comme si leur heure était venue. Les sorts,
+ * soins, les réparations et l'éclosion en cours se terminent tout de suite, comme si leur heure était venue. Les sorts,
  * les marches et les batailles, eux, suivent leur cours.
  */
 export function finishNow(state: GameState, now: number): GameState {
@@ -468,6 +478,7 @@ export function finishNow(state: GameState, now: number): GameState {
       trainings: current.trainings.map((training) => ({ ...training, endsAt: now })),
       research: current.research && { ...current.research, endsAt: now },
       crafting: current.crafting && { ...current.crafting, endsAt: now },
+      conditions: finishRepairs(current),
       dragon: dragon?.stage === 'hatching' ? { ...dragon, hatchAt: now } : dragon,
     },
     now,

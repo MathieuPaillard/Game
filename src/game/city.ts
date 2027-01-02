@@ -62,6 +62,7 @@ import {
   type UnitId,
 } from './config.ts'
 import { challengesAt, contractsOf, openContractDays, type ChallengeInstance } from './events.ts'
+import { conditionOf, defenseShare, outputBends, outputShare, shelterShare } from './condition.ts'
 import { getPlace, placeEffects } from './holy.ts'
 import type { ActiveSpell, ChallengeProgress, Check, Construction, EventReward, GameState, GuildLink, Training } from './state.ts'
 import { ofResource } from './words.ts'
@@ -94,7 +95,7 @@ export function addResources(resources: Resources, delta: Partial<Resources>, si
   return result
 }
 
-/** Production par heure d'un bâtiment à un niveau donné, bonus de race et de recherches compris. */
+/** Production par heure d'un bâtiment intact à un niveau donné, bonus de race et de recherches compris. */
 export function buildingOutput(state: GameState, building: BuildingDef, level: number): number {
   if (!building.produces || !building.baseProductionPerHour || level <= 0) return 0
   const raceBonus = getRace(state.race).productionBonus[building.produces] ?? 0
@@ -103,12 +104,13 @@ export function buildingOutput(state: GameState, building: BuildingDef, level: n
   return building.baseProductionPerHour * levelScale(level, PRODUCTION_POWER) * (1 + raceBonus + researchBonus + magic)
 }
 
-/** Production totale de la cité, par heure et par ressource. */
-export function productionPerHour(state: GameState): Resources {
+/** Production totale de la cité, par heure et par ressource, à l'instant `at` : un bâtiment abîmé produit moins. */
+export function productionPerHour(state: GameState, at = state.updatedAt): Resources {
   const total = emptyResources()
   for (const building of BUILDINGS) {
     if (building.produces) {
-      total[building.produces] += buildingOutput(state, building, state.levels[building.id])
+      total[building.produces] +=
+        buildingOutput(state, building, state.levels[building.id]) * outputShare(conditionOf(state, building.id, at))
     }
   }
   return total
@@ -135,17 +137,33 @@ export function upkeepPerHour(state: GameState): number {
 }
 
 /** Ce que la cité gagne vraiment chaque heure : la production, moins l'entretien des troupes. */
-export function netPerHour(state: GameState): Resources {
-  const rates = productionPerHour(state)
+export function netPerHour(state: GameState, at = state.updatedAt): Resources {
+  const rates = productionPerHour(state, at)
   rates.food -= upkeepPerHour(state)
   return rates
 }
 
 /** Dans combien de temps (en millisecondes) la nourriture sera épuisée, ou null si elle ne baisse pas. */
 export function timeUntilFamine(state: GameState): number | null {
-  const net = netPerHour(state).food
+  let from = state.updatedAt
+  let net = netPerHour(state).food
+  let food = state.resources.food
+  // Des fermes abîmées se réparent : elles produisent de plus en plus, et suffiront peut-être à temps.
+  for (const until of outputBends(state, from, Infinity) ?? []) {
+    if (net >= 0) return null
+    const later = netPerHour(state, until).food
+    const hours = (until - from) / HOUR
+    // La nourriture après t heures : food + net × t + slope × t² (la première fois qu'elle est vide).
+    const slope = (later - net) / (2 * hours)
+    const root = net * net - 4 * slope * food
+    const empty = root >= 0 ? (2 * food) / (-net + Math.sqrt(root)) : Infinity
+    if (empty <= hours) return from - state.updatedAt + empty * HOUR
+    food += ((net + later) / 2) * hours
+    from = until
+    net = later
+  }
   if (net >= 0) return null
-  return (state.resources.food / -net) * HOUR
+  return from - state.updatedAt + (food / -net) * HOUR
 }
 
 /**
@@ -753,14 +771,19 @@ export function dragonLevel(state: GameState): number {
 
 // --- Les Remparts et l'Entrepôt ---
 
-/** Les gardes qui veillent sur les Remparts : ils se battent à chaque siège, toujours au complet. */
+/** Ce que vaut la défense des murs, ou des troupes de la garnison, dans leur état du moment (1.25 : 125 %). */
+export function defenseOf(state: GameState, id: 'walls' | 'garrison', at = state.updatedAt): number {
+  return defenseShare(conditionOf(state, id, at))
+}
+
+/** Les gardes qui veillent sur les Remparts, autant que le permet l'état des murs : ils se battent à chaque siège, au complet. */
 export function wallGuards(state: GameState): number {
-  return Math.floor(WALL_GUARDS_PER_LEVEL * state.levels.walls * (1 + techBonus(state, 'guards')))
+  return Math.floor(WALL_GUARDS_PER_LEVEL * state.levels.walls * (1 + techBonus(state, 'guards')) * defenseOf(state, 'walls'))
 }
 
 /**
  * Le bonus de vie des troupes qui défendent la cité, à ce niveau des Remparts : il grandit de moins
- * en moins vite, vers WALL_HEALTH_MAX (la moitié au niveau WALL_HEALTH_HALF_LEVEL).
+ * en moins vite, vers WALL_HEALTH_MAX (la moitié au niveau WALL_HEALTH_HALF_LEVEL). L'état des murs le multiplie ensuite (defenseOf).
  */
 export function wallHealthBonus(level: number): number {
   return level > 0 ? (WALL_HEALTH_MAX * level) / (level + WALL_HEALTH_HALF_LEVEL) : 0
@@ -768,8 +791,9 @@ export function wallHealthBonus(level: number): number {
 
 /**
  * Ce que l'Entrepôt met à l'abri des pillards, pour chaque ressource (à son niveau, ou à un autre :
- * pour montrer ce que protégera le suivant), avec l'Intendance et les Coffres-forts.
+ * pour montrer ce que protégera le suivant), avec l'Intendance et les Coffres-forts. Abîmé, il protège un peu moins.
  */
 export function protectedAmount(state: GameState, warehouseLevel = state.levels.warehouse): number {
-  return Math.floor(PROTECTED_BASE * levelScale(warehouseLevel + 1, COST_POWER) * (1 + techBonus(state, 'protected')))
+  const whole = PROTECTED_BASE * levelScale(warehouseLevel + 1, COST_POWER) * (1 + techBonus(state, 'protected'))
+  return Math.floor(whole * shelterShare(conditionOf(state, 'warehouse')))
 }

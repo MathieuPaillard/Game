@@ -4185,6 +4185,11 @@ export const RAID_SPEED = 6
 /** Un raid compte une fois et demie plus de monstres qu'une bande du même niveau, et rapporte autant de plus. */
 export const RAID_SIZE = 1.5
 /**
+ * Une cité en bon état se défend à 125 % : ses raids comptent plus de monstres, pour rester aussi durs. Les débutants gardent
+ * leur avantage : rien jusqu'au Château `from`, puis un peu plus à chaque niveau, jusqu'à `most` en plus au Château `to`.
+ */
+export const RAID_TOUGHER = { from: 5, to: 10, most: 0.15 }
+/**
  * Les raids sont du palier du Château. Au premier palier, leur niveau monte d'un par niveau du Château
  * (à partir de RAID_CASTLE_LEVEL) ; aux suivants, d'un tous les RAID_LEVEL_EVERY niveaux du Château.
  */
@@ -4234,6 +4239,50 @@ export const PROTECTED_BASE = 300
 export const RAID_LOAD_PER_MONSTER = 40
 /** … multipliée par autant à chaque palier du monstre : un raid de la fin de partie emporte gros. */
 export const RAID_LOAD_GROWTH = 4
+
+// --- Les dégâts des assauts ---
+// Un assaut sur la cité (un siège de monstres, ou l'armée d'un autre joueur) abîme ses murs ; pillée, sa garnison et
+// quelques bâtiments aussi. Chacun a un état, de 0 à 100 (condition.ts) ; tout se répare seul, lentement, ou en payant.
+
+/** Au-dessus de cet état, tout va bien : les murs et la garnison défendent mieux, et un bâtiment produit tout. */
+export const SOUND_CONDITION = 80
+/** Ce que vaut la défense des murs et de la garnison au-dessus de SOUND_CONDITION (1.25 : 125 %). */
+export const SOUND_DEFENSE = 1.25
+/** En dessous de cet état, leur défense baisse, de 100 % jusqu'à RUINED_DEFENSE à l'état 0. */
+export const WEAK_CONDITION = 50
+export const RUINED_DEFENSE = 0.5
+/** Ce que produit encore un bâtiment à l'état 0 (tout, au-dessus de SOUND_CONDITION). */
+export const RUINED_OUTPUT = 0.5
+/** Ce que l'Entrepôt met encore à l'abri à l'état 0. */
+export const RUINED_SHELTER = 0.75
+
+/** Un assaut repoussé : ce que perdent les murs, du combat le plus facile au plus dur (selon la vie perdue par les défenseurs). */
+export const REPELLED_WALL_DAMAGE = { easy: 5, hard: 15 }
+/**
+ * Une cité pillée : ce que perdent les murs, la garnison, et chacun des bâtiments tirés au sort. En DAMAGE_DAY_HOURS heures,
+ * plusieurs pillages n'abîment pas plus de PLUNDERED_BUILDINGS bâtiments en tout.
+ */
+export const PLUNDER_DAMAGE = { walls: 40, garrison: 30, building: 25 }
+export const PLUNDERED_BUILDINGS = 3
+/** Une petite cité est moins abîmée : tout compte à partir de ce niveau du Château, et la moitié à la moitié de ce niveau. */
+export const FULL_DAMAGE_CASTLE_LEVEL = 10
+
+/** Le Château ne descend jamais sous cet état. */
+export const CASTLE_MIN_CONDITION = 50
+/** Des murs qui ont tenu (un assaut repoussé) ne descendent jamais sous cet état… */
+export const REPELLED_MIN_CONDITION = 50
+/** … et un pillage ne laisse jamais rien sous celui-ci. */
+export const PLUNDER_MIN_CONDITION = 25
+/** En tant d'heures, rien ne descend de plus de tant de points sous son état au premier assaut. */
+export const DAMAGE_DAY_HOURS = 24
+export const DAMAGE_DAY_MAX = 50
+
+/** Sans rien faire, tout se répare tout seul : tant de points par heure. */
+export const NATURAL_REPAIR_PER_HOUR = 0.5
+/** Réparer 100 points coûte cette part du niveau du bâtiment (toutes ressources comptées), moitié bois, moitié pierre… */
+export const REPAIR_COST_SHARE = 0.5
+/** … et dure tant de secondes par point et par niveau. */
+export const REPAIR_SECONDS_PER_POINT = 3
 
 // --- Les attaques entre joueurs ---
 // En ligne, une armée peut marcher sur la cité d'un autre joueur. Les bandes la laissent passer : on sait dès son

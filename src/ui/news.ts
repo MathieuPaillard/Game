@@ -6,6 +6,7 @@ import { getPlace } from '../game/holy'
 import { armySize, getBandKind, getBuilding, getTech, getUnit, type GameState } from '../game/rules'
 import { buildingNameOf, inWordsOf } from '../game/peoples'
 import { agree, of, playerName, plural } from '../game/words'
+import { conditionName, damagedOf } from './damage'
 import { foeName, reportTitle } from './battleLog'
 import { formatAmount, formatDuration, monsterCount, resourcesText } from './format'
 import { bandName, comingToHelp, outrunText, rescueText } from './world'
@@ -51,6 +52,10 @@ function worksOf(state: GameState): { key: string; endsAt: number; done: string 
       endsAt,
       done: `⚒️ ${GEAR_NAMES[family][piece].name} : niveau ${targetLevel} forgé`,
     })
+  }
+  for (const { id, repair } of damagedOf(state, state.updatedAt)) {
+    const endsAt = repair && state.conditions[id]?.repair?.endsAt
+    if (endsAt) list.push({ key: `repair-${id}-${endsAt}`, endsAt, done: `🧱 ${conditionName(state.race, id)} : réparation terminée` })
   }
   return list
 }

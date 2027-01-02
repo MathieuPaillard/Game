@@ -27,6 +27,7 @@ import { buildingNameOf, inWordsOf } from '../game/peoples'
 import { agree, of, playerName, plural } from '../game/words'
 import { rewardTitle } from './events'
 import { formatAmount, resourcesText } from './format'
+import { conditionName, damagedOf, damageText } from './damage'
 import { onCity } from './duels'
 import { placeBonusText } from './holy'
 import { dragonOfNature, outrunText, playersText, rescueText } from './world'
@@ -107,6 +108,22 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
       continue
     }
     events.push(`${OUTCOME_NAMES[report.outcome]} contre : ${foesName(report)}${ambush}.`)
+  }
+  // Ce que les assauts ont abîmé, et où en est la cité.
+  const worn = after.reports.filter((report) => report.at > before.updatedAt && report.siege?.damage?.length)
+  if (worn.length > 0) {
+    const left = damagedOf(after, after.updatedAt).map((one) => `${conditionName(after.race, one.id)} à ${one.percent} %`)
+    const done = worn.length === 1 ? ` (${damageText(after.race, worn[0].siege?.damage)})` : ''
+    events.push(
+      `🧱 ${worn.length > 1 ? `${worn.length} assauts ont` : 'Un assaut a'} abîmé ta cité${done}${left.length ? `. Il reste à réparer : ${left.join(', ')}` : ''}.`,
+    )
+  }
+  // Les réparations payées, finies pendant l'absence.
+  for (const one of damagedOf(before, before.updatedAt)) {
+    const until = before.conditions[one.id]?.repair?.endsAt
+    if (one.repair && until !== undefined && until <= after.updatedAt) {
+      events.push(`🧱 Réparation terminée : ${conditionName(after.race, one.id)}.`)
+    }
   }
   // Une garnison rappelée : son poste est tombé, a été démoli ou repris, ou tu as quitté ta guilde.
   for (const army of before.armies) {

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, useSlots } from 'vue'
 import type { BuildingDef } from '../game/config'
-import { checkUpgrade, maxLevelOf, type GameState } from '../game/rules'
+import { checkUpgrade, maxLevelOf, type ConditionId, type GameState } from '../game/rules'
 import BuildingCard from './BuildingCard.vue'
+import ConditionCard from './ConditionCard.vue'
 import { useSpeech } from './speech'
 
 const say = useSpeech()
@@ -20,7 +21,7 @@ const props = defineProps<{
   taskAtZero?: boolean
   upgradeFirst?: boolean
 }>()
-const emit = defineEmits<{ upgrade: [] }>()
+const emit = defineEmits<{ upgrade: []; repair: [target: ConditionId | 'all'] }>()
 const slots = useSlots()
 
 const level = computed(() => props.state.levels[props.building.id])
@@ -33,6 +34,15 @@ const canUpgrade = computed(() => checkUpgrade(props.state, props.building.id).o
 
 <template>
   <div class="building-panel">
+    <!-- Son état, et sa réparation ; au Château et aux Remparts, celle de toute la cité -->
+    <ConditionCard
+      v-if="level > 0"
+      :id="building.id"
+      :state="state"
+      :now="now"
+      :all="building.id === 'castle' || building.id === 'walls'"
+      @repair="(target) => emit('repair', target)"
+    />
     <div v-if="hasTask" class="tabs" role="tablist" :aria-label="say(building.name)">
       <button
         id="tab-task"
@@ -89,6 +99,11 @@ const canUpgrade = computed(() => checkUpgrade(props.state, props.building.id).o
 .building-panel > :deep(.plaque),
 .tab-panel > :deep(section) {
   flex: 1 0 auto;
+}
+
+/* Les onglets remontent contre ce qui les précède : l'état du bâtiment garde sa distance. */
+.building-panel > .condition {
+  margin-bottom: 0.9rem;
 }
 
 /* La fiche du bâtiment, ou celle de sa fonction, est le panneau lui-même : pas de cadre autour (sa barre d'action

@@ -292,3 +292,31 @@ it('l’ordre venu de l’extérieur : un oui ou un non, et une réserve qui exi
   const done = performAction(ward(1, { warrior: 3 }, { on: false }), order, T0)
   expect(done).toMatchObject({ ok: true, state: { autoHealing: { on: true, reserve: 0.5 }, wounded: { warrior: 0 } } })
 })
+
+describe('les soins automatiques d’une cité abîmée', () => {
+  /** La Ferme, la Scierie et l’Entrepôt abîmés, à court de tout : les soins attendent la production, qui remonte peu à peu. */
+  const poor = (): GameState => {
+    const game = ward(3, { warrior: 200, archer: 120 }, { reserves: 0, reserve: 0.25 })
+    const worn = { value: 30, at: T0, repair: null, day: { floor: 0, until: T0 } }
+    const repaired = { ...worn, repair: { target: 100, startedAt: T0, endsAt: T0 + 2 * HOUR + 7 * MINUTE } }
+    return {
+      ...game,
+      levels: { ...game.levels, farm: 6, sawmill: 6, quarry: 5, goldMine: 4, manaWell: 4, warehouse: 3 },
+      conditions: { farm: repaired, sawmill: worn, warehouse: worn },
+    }
+  }
+
+  it('donnent le même résultat d’un coup ou par petits pas, pendant que la production se rétablit', () => {
+    const end = T0 + 9 * HOUR + 13 * SECOND
+    const whole = advance(poor(), end)
+    expect(armySize(whole.wounded)).toBeLessThan(320)
+    for (const step of [7 * MINUTE + 11 * SECOND, 41 * MINUTE]) expectSameGame(walk(poor(), end, step), whole)
+  })
+
+  it('une longue absence reste rapide à calculer', () => {
+    const broke = { ...poor(), troops: armyOf({ warrior: 5000 }) }
+    const begun = performance.now()
+    advance(broke, T0 + 20 * DAY)
+    expect(performance.now() - begun).toBeLessThan(5000)
+  })
+})
