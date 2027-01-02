@@ -215,6 +215,9 @@ describe.each(SIDES)('les compétences des héros entre joueurs, chez %s', (side
     // Ce n'est pas un coup de l'ennemi, et l'ennemi n'y perd rien.
     expect(at(cast.own, CAST).taken).toBeLessThanOrEqual(at(not.own, CAST).taken * 1.01)
     expect(fallen(at(cast.foe, CAST))).toBeLessThanOrEqual(fallen(at(not.foe, CAST)))
+    // Son journal compte tous ceux qui manquent (il dit combien il en reste), mais il n'apprend que de ceux qu'il a abattus.
+    expect(at(cast.foe, CAST).enemyTroops).toEqual(at(cast.own, CAST).lost)
+    expect(at(cast.foe, CAST).xp! / at(not.foe, CAST).xp!).toBeCloseTo(1, 1)
   })
 
   it.each([

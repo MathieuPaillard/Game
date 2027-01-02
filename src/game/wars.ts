@@ -627,6 +627,8 @@ function playWarRound(
   const inspired = sides.map((side) => side.fighter.inspired)
   const marked = sides.map((side) => side.fighter.marked)
   const gifts = new Map<number, SkillGift>()
+  // Ceux que la compétence de leur propre héros a coûtés à chaque camp (`cost`), groupe par groupe.
+  const bled = sides.map(() => [] as number[])
   for (const s of fighting) groups[s].stacks = braced(groups[s].stacks, inspired[s], round)
   const stunned = new Set<number>()
   const skills = new Map<number, { foes: number; damage: number }>()
@@ -662,7 +664,10 @@ function playWarRound(
       inspired[s] = boost
       groups[s].stacks = braced(groups[s].stacks, boost, round)
     }
+    const unhurt = counts(groups[s].stacks, current[s])
     payInBlood(skill, current[s])
+    const spared = counts(groups[s].stacks, current[s])
+    bled[s] = unhurt.map((count, i) => count - spared[i])
     gifts.set(s, giftOf(skill, power))
     skills.set(s, { foes: touched.length, damage: hit })
   }
@@ -738,14 +743,17 @@ function playWarRound(
   const struck = groups.map((group, s) => counts(group.stacks, current[s]))
   const kills = sides.map(() => ({}) as Partial<Army>)
   const xp = sides.map(() => 0)
-  const credit = (killer: number, id: UnitId, count: number) => {
+  // Le journal compte tous ceux qui manquent, mais ceux que leur propre héros a sacrifiés n'apprennent rien à l'ennemi
+  // (`struckShare` : la part des tombés que les coups ont abattus).
+  const credit = (killer: number, id: UnitId, count: number, struckShare: number) => {
     kills[killer][id] = (kills[killer][id] ?? 0) + count
-    xp[killer] += count * troopXp(sides[killer].state, id)
+    xp[killer] += count * struckShare * troopXp(sides[killer].state, id)
   }
+  const struckShare = (s: number, i: number, felled: number) => 1 - (bled[s][i] ?? 0) / felled
   for (const k of active) {
     UNIT_IDS.forEach((id, i) => {
       const felled = before[k][i] - struck[k][i]
-      if (felled > 0) credit(0, id, felled)
+      if (felled > 0) credit(0, id, felled, struckShare(k, i, felled))
     })
   }
   const weights = active.map((k) => damage[k][0])
@@ -754,7 +762,7 @@ function playWarRound(
     if (felled <= 0) return
     const shares = apportion(felled, weights.some((weight) => weight > 0) ? weights : weights.map((_, j) => (j === 0 ? 1 : 0)))
     shares.forEach((count, j) => {
-      if (count > 0) credit(active[j], id, count)
+      if (count > 0) credit(active[j], id, count, struckShare(0, i, felled))
     })
   })
 
