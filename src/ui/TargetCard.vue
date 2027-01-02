@@ -81,7 +81,7 @@ import SpySection from './SpySection.vue'
 import FieldArmies from './FieldArmies.vue'
 import NewArmyPicks from './NewArmyPicks.vue'
 import ManaList from './ManaList.vue'
-import { formatAgo, attributesText, monsterCount, formatAmount, formatDuration } from './format'
+import { formatAgo, attributesText, formatAmount, formatDuration } from './format'
 import { holyOf, ownProgress, placeBonusText } from './holy'
 import { useNewArmy } from './newArmy'
 import { monsterMana, tired } from './mana'
@@ -641,7 +641,7 @@ const verb = computed(() => {
         <ul v-if="!mystery" class="foes" aria-label="Monstres">
           <li v-for="f in foes" :key="f.monster.id">
             <span aria-hidden="true">{{ f.monster.icon }}</span> {{ f.monster.name }}
-            <strong>{{ monsterCount(f.monster.id, f.count) }}</strong>
+            <strong v-if="!bossOf(f.monster.id)">{{ f.count }}</strong>
             <span v-if="bossOf(f.monster.id)" class="muted"> · se bat comme les {{ getUnit(f.monster.family).name }}</span>
             <span v-else class="muted"> · se battent comme des {{ getUnit(f.monster.family).name }}</span>
             <span v-if="f.monster.spellCost !== undefined" class="caster"> · lancent des sorts</span>
