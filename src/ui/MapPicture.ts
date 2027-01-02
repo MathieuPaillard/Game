@@ -81,6 +81,15 @@ export function scoutPicture(race: RaceId): Picture {
   return { href: SCOUTS[race], ground: 0.86 }
 }
 
+const SCOUT_FILMS = import.meta.glob<string>('./images/eclaireurs/*-course*.webp', { eager: true, import: 'default' })
+const SCOUT_NAMES: Record<RaceId, string> = { humans: 'humain', elves: 'elfe', dwarves: 'nain', orcs: 'orc' }
+
+/** Un éclaireur qui court vers la droite, de face ou de dos (`back`) : en miroir, quatre directions. */
+export function scoutFilm(race: RaceId, back: boolean): Film {
+  const href = SCOUT_FILMS[`./images/eclaireurs/${SCOUT_NAMES[race]}-course${back ? '-dos' : ''}.webp`] ?? ''
+  return { href, frames: 8, seconds: 0.6, scale: 1.125, ground: 0.82 }
+}
+
 /** Les armées des quatre peuples : celle des humains, et `armees/armee-elfe`, `-nain` et `-orc`. */
 const ARMY_FILES = import.meta.glob<string>(['./images/armee*.webp', './images/armees/*.webp'], { eager: true, import: 'default' })
 const ARMY_NAMES: Record<RaceId, string> = {
