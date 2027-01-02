@@ -108,7 +108,7 @@ Boucle de jeu : récolter des ressources → construire et améliorer → entra�
   | Archers | Sentinelles des cimes, Flèches d'argent, Yeux de la forêt, Archers d'étoiles | Haches jumelles, Lames tournoyantes, Fendeurs d'acier, Tempêtes de haches | Perce-cuirs, Javelots noirs, Empaleurs, Pluies de fer |
   | Cavaliers | Coureurs des bois, Cerfs d'argent, Lances sylvestres, Seigneurs des cerfs | Béliers cuirassés, Cornes de fer, Enfonceurs, Avalanches | Défenses de fer, Groins sanglants, Charges brutales, Maîtres des hardes |
   | Mages | Chanteurs d'étoiles, Tisse-brumes, Voix de la lune, Oracles célestes | Attise-braises, Cracheurs de lave, Cœurs de magma, Volcans vivants | Souffle-cendres, Langues de feu, Mange-flammes, Gueules du volcan |
-- **[Proposition]** Seuls le nom et l'image changent : les chiffres restent ceux de la famille. Les rangs II à V ont encore les noms et les images des humains, en attendant les leurs. Les éclaireurs de chaque peuple ont aussi leur figure sur la grande carte.
+
 - **[Décidé]** (2 janvier 2027) Chaque peuple a son **tempérament au combat**, dès la première partie, contre les monstres comme contre les joueurs, en campagne comme aux portes de sa cité. Chaque force s'y paie.
 - **[Proposition]** Les quatre tempéraments :
 
