@@ -80,6 +80,10 @@ const hero = computed(() => {
 const dragon = computed(() =>
   props.ally.dragon ? { ratio: props.ally.dragon.start > 0 ? props.ally.dragon.health / props.ally.dragon.start : 0 } : null,
 )
+const golem = computed(() => {
+  const giant = props.ally.siege?.golem
+  return giant ? { ratio: giant.start > 0 ? giant.health / giant.start : 0 } : null
+})
 // En face : les monstres de sa cible.
 const theirs = computed<Row[]>(() => {
   const foe = target.value
@@ -190,6 +194,13 @@ const percent = (ratio: number) => `${Math.max(0, Math.min(1, ratio)) * 100}%`
             <span v-if="losses.get(row.key)" :key="`lost-${battle.round}`" class="row-lost">
               −{{ formatShort(losses.get(row.key)!) }}
             </span>
+          </li>
+          <li v-if="golem" class="unit-row" :class="{ down: golem.ratio <= 0 }">
+            <span class="row-icon" aria-hidden="true">🗿</span>
+            <div class="row-body">
+              <p class="row-head"><span class="row-name">Le Golem de garde</span></p>
+              <span class="bar"><span class="fill" :style="{ width: percent(golem.ratio) }"></span></span>
+            </div>
           </li>
           <li v-if="dragon" class="unit-row">
             <span class="row-icon" aria-hidden="true">🐉</span>

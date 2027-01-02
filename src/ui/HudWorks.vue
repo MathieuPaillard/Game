@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { drumsText } from './spells'
 import { DRAGON_EGG_ICON, type BuildingId } from '../game/config'
 import {
   armySize,
@@ -99,7 +100,7 @@ const activities = computed(() => {
     list.push({
       key: `spell-${spell.id}`,
       icon: `🪄${spell.icon}`,
-      label: `Sort en cours : ${spell.name}`,
+      label: `Sort en cours : ${spell.name}${drumsText(active)}`,
       endsAt: active.endsAt,
       building: 'mageTower',
     })

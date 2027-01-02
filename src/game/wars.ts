@@ -59,7 +59,7 @@ import { routeLength, walk } from './terrain.ts'
 import { addArmies, apportion, armySize, distance, emptyArmy, getArmy, getUnit, removeArmy, SECOND, TICK, updateArmy } from './basics.ts'
 import { castersIn, keepMana, manaNow } from './mana.ts'
 import { NO_SUPPLIES, suppliesCost } from './camping.ts'
-import { addResources, admitWounded, castleAt, protectedAmount } from './city.ts'
+import { addResources, admitWounded, castleAt, drumVictory, moraleFloor, protectedAmount } from './city.ts'
 import { cityBandGrowth } from './monsters.ts'
 import {
   checkCommand,
@@ -89,6 +89,7 @@ import {
   boostOf,
   braced,
   giftOf,
+  golemFate,
   markOf,
   payInBlood,
   type SkillGift,
@@ -654,7 +655,7 @@ function playWarRound(
     }
     for (const k of touched) {
       if (skill.stun) stunned.add(k)
-      if (skill.fear && sides[k].fighter.army !== null) morale[k] = Math.max(0, morale[k] - skill.fear * power)
+      if (skill.fear && sides[k].fighter.army !== null) morale[k] = Math.max(moraleFloor(sides[k].state), morale[k] - skill.fear * power)
     }
     if (skill.rally) morale[s] = Math.min(MORALE_MAX, morale[s] + skill.rally * power)
     if (skill.mark)
@@ -862,6 +863,7 @@ export function assault(
   const plunder = outcome === 'victory' ? warPlunder(defender, room) : {}
   const guards = city.siege?.guards ?? 0
   const cityLost = fallenOf(city, defenders.troops)
+  const golem = golemOf(city)
   return {
     attack: {
       ...armyResult(own, outcome, survivors),
@@ -872,6 +874,7 @@ export function assault(
         dragon: city.dragon !== null,
         guards,
         guardsLost: guards - defenders.guards,
+        ...golem,
       },
       plunder,
     },
@@ -881,6 +884,7 @@ export function assault(
       mana: keepMana(city.mana, castersIn(defenders.troops)),
       guards,
       guardsLost: guards - defenders.guards,
+      ...golem,
       dragonFought: city.dragon !== null,
       dragonFell: city.dragon !== null && city.dragon.health <= 1e-9,
       starving: city.starving,
@@ -889,6 +893,12 @@ export function assault(
       plunder,
     },
   }
+}
+
+/** Le golem de garde d'une cité, tel que le disent l'issue et les rapports d'une bataille (rien : elle n'en avait pas). */
+function golemOf(city: AllyFighter): Pick<WarReport, 'golem'> {
+  const golem = golemFate(city)
+  return golem ? { golem } : {}
 }
 
 /** Le butin d'une cité, partagé entre ceux qui l'ont prise : d'après leurs coups (`weight`), dans la limite de leur place. */
@@ -978,6 +988,7 @@ export function assaultTogether(
     dragon: city.dragon !== null,
     guards,
     guardsLost: guards - defenders.guards,
+    ...golemOf(city),
   }
   const others = (account: number) => [
     ...new Map(rally.filter((entry) => entry.player.account !== account).map(({ player }) => [player.account, { ...player }])).values(),
@@ -995,6 +1006,7 @@ export function assaultTogether(
       mana: keepMana(city.mana, castersIn(defenders.troops)),
       guards,
       guardsLost: guards - defenders.guards,
+      ...golemOf(city),
       dragonFought: city.dragon !== null,
       dragonFell: city.dragon !== null && city.dragon.health <= 1e-9,
       starving: city.starving,
@@ -1210,7 +1222,7 @@ export function endWar(state: GameState, armyId: number, at: number): GameState 
     result.missed === true,
   )
   let next = after.state
-  if (result.outcome === 'victory' && !result.missed) next = countVictory(next, war.post ? null : 'citiesPlundered')
+  if (result.outcome === 'victory' && !result.missed) next = drumVictory(countVictory(next, war.post ? null : 'citiesPlundered'))
   if (!after.army) return next
   const back: FieldArmy = { ...after.army, load: mergeLoot(army.load, result.plunder), war: null }
   // Contre un poste, l'armée reste sur place (pour combattre ensuite les gardiens d'un lieu saint, par exemple).
@@ -1267,7 +1279,13 @@ export function defendWar(state: GameState, attackId: number, at: number): GameS
     dragonGain = gained.gain
   }
   const foe: Foe = { type: 'player', ...attack.attacker }
-  const siege: SiegeReport = { guards: result.guards, guardsLost: result.guardsLost, healed: emptyArmy(), plunder: { ...result.plunder } }
+  const siege: SiegeReport = {
+    guards: result.guards,
+    guardsLost: result.guardsLost,
+    ...(result.golem ? { golem: result.golem } : {}),
+    healed: emptyArmy(),
+    plunder: { ...result.plunder },
+  }
   const report: BattleReport = {
     at,
     startedAt: at,
@@ -1309,7 +1327,7 @@ export function defendPost(state: GameState, armyId: number, attackId: number, a
   const foe: Foe = { type: 'player', ...defense.attacker }
   const after = afterWarBattle(state, army, result, at, { foe, loot: {}, war: result.attackers, post: copyPost(posting) }, false)
   let next = after.state
-  if (result.outcome === 'victory') next = countVictory(next, 'attacksRepelled')
+  if (result.outcome === 'victory') next = drumVictory(countVictory(next, 'attacksRepelled'))
   if (!after.army) return next
   const kept: FieldArmy = { ...after.army, post: { ...posting, defenses: posting.defenses.filter((entry) => entry.id !== attackId) } }
   if (result.outcome !== 'retreat') return updateArmy(next, kept)

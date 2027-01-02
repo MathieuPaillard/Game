@@ -206,7 +206,7 @@ export const BUILDINGS: BuildingDef[] = [
     name: 'Tour des mages',
     icon: '🪄',
     description:
-      'Tes mages y lancent des sorts : contre du mana, un bienfait de plusieurs dizaines de minutes, ou une défense pour toute une nuit d’absence. Chaque niveau en débloque un nouveau.',
+      'Tes mages y lancent des sorts : contre du mana, un bienfait de plusieurs dizaines de minutes, ou une défense pour toute une nuit d’absence. Chaque niveau en débloque au moins un nouveau.',
     unlockedAtCastleLevel: 4,
     baseCost: { wood: 300, stone: 400, gold: 200, mana: 150 },
     baseDurationSeconds: 15,
@@ -417,8 +417,25 @@ export const CIRCLE_LEVEL_STEP = 2
 // La Tour des mages lance des sorts : contre du mana, un bienfait pour toute la cité, ou pour
 // toutes les armées, pendant plusieurs dizaines de minutes ; ou une défense qui veille sur la cité
 // toute une nuit. Un même sort ne se lance pas deux fois à la fois.
+// Les premiers sont à tous ; les suivants n'appartiennent qu'à un peuple (SpellDef.race) : chacun en a un pour sa cité
+// (Tour niveau 3) et un pour ses armées (niveau 6), et aura un grand sort, lancé sur la carte (niveau 10).
 
-export type SpellId = 'harvest' | 'growth' | 'fury' | 'tailwind' | 'stoneskin' | 'aegis' | 'mist'
+export type SpellId =
+  | 'harvest'
+  | 'growth'
+  | 'fury'
+  | 'tailwind'
+  | 'stoneskin'
+  | 'aegis'
+  | 'mist'
+  | 'corvee'
+  | 'oath'
+  | 'sylvanSong'
+  | 'mistwalk'
+  | 'golem'
+  | 'deepVein'
+  | 'warFeast'
+  | 'warDrums'
 
 /** Ce que fait un sort tant qu'il agit : 0.25 veut dire +25 %. */
 export type SpellEffect =
@@ -432,9 +449,30 @@ export type SpellEffect =
   | { kind: 'siegeHealth'; amount: number }
   /** Aucun raid ne part vers la cité tant que le sort agit (ceux qui marchent déjà arrivent quand même). */
   | { kind: 'noRaids' }
+  /** Aussitôt lancé : chaque chantier en cours avance de cette part de sa durée, entre `min` et `max` (en secondes). */
+  | { kind: 'works'; share: number; min: number; max: number }
+  /** Le moral des armées ne descend pas sous ce seuil (de 0, la déroute, à MORALE_MAX). */
+  | { kind: 'morale'; floor: number }
+  /**
+   * Un gisement d'une de ces ressources (tirée au sort) pousse près de la cité, pour elle seule, et se fane à la fin du
+   * sort. Il contient ce que la cité en produit pendant tant d'heures.
+   */
+  | { kind: 'node'; resources: ResourceId[]; hours: number }
+  /** Les autres joueurs ne voient plus tes armées dehors (voir ArmyTrace.hiddenUntil). */
+  | { kind: 'veil' }
+  /** Un golem de pierre (GOLEM) défend la cité, dans les sièges qui commencent pendant le sort. */
+  | { kind: 'golem' }
+  /** Les armées récoltent plus vite (`amount`), et rapportent cette part de plus, du même gisement (`yield`). */
+  | { kind: 'gather'; amount: number; yield: number }
+  /** Les troupes s'entraînent `speed` fois plus vite. */
+  | { kind: 'training'; speed: number }
+  /** Chaque victoire d'une armée, pendant le sort, ajoute `perVictory` à l'attaque de toutes, jusqu'à `max`. */
+  | { kind: 'drums'; perVictory: number; max: number }
 
 export interface SpellDef {
   id: SpellId
+  /** Le seul peuple qui le connaît (absent : tous). */
+  race?: RaceId
   name: string
   icon: string
   /** Son effet, tel qu'il est affiché au joueur. */
@@ -443,6 +481,7 @@ export interface SpellDef {
   /** Niveau de la Tour des mages nécessaire pour le lancer. */
   towerLevel: number
   cost: Partial<Resources>
+  /** 0 : il agit d'un coup, et rien ne dure. */
   durationSeconds: number
   /** Un sort de défense, fait pour durer pendant que le joueur est absent (une nuit). */
   absence?: true
@@ -531,7 +570,107 @@ export const SPELLS: SpellDef[] = [
     // Une nuit par jour, pas tout le temps : sinon les raids disparaîtraient du jeu.
     rechargeSeconds: 16 * HOUR,
   },
+  // Les sorts des Humains.
+  {
+    id: 'corvee',
+    race: 'humans',
+    name: 'Corvée royale',
+    icon: '🏗️',
+    description: 'Tous tes chantiers avancent d’un coup de 10 % de leur durée (15 min au moins, 45 min au plus)',
+    effect: { kind: 'works', share: 0.1, min: 15 * MINUTE, max: 45 * MINUTE },
+    towerLevel: 3,
+    cost: { mana: 300 },
+    durationSeconds: 0,
+    rechargeSeconds: 6 * HOUR,
+  },
+  {
+    id: 'oath',
+    race: 'humans',
+    name: 'Serment du roi',
+    icon: '👑',
+    description: 'Le moral de tes armées ne descend plus sous 50 : elles ne faiblissent pas, et ne fuient jamais',
+    effect: { kind: 'morale', floor: 50 },
+    towerLevel: 6,
+    cost: { mana: 500 },
+    durationSeconds: 30 * MINUTE,
+  },
+  // Ceux des Elfes.
+  {
+    id: 'sylvanSong',
+    race: 'elves',
+    name: 'Chant de la sylve',
+    icon: '🌱',
+    description:
+      'Un gisement de bois ou de mana pousse près de ta cité, pour toi seul : une heure de ta production. Il se fane à la fin du sort, qui met 4 h à revenir',
+    effect: { kind: 'node', resources: ['wood', 'mana'], hours: 1 },
+    towerLevel: 3,
+    cost: { mana: 400 },
+    durationSeconds: 4 * HOUR,
+    rechargeSeconds: 4 * HOUR,
+  },
+  {
+    id: 'mistwalk',
+    race: 'elves',
+    name: 'Pas de brume',
+    icon: '👣',
+    description:
+      'Les autres joueurs ne voient plus tes armées dehors, et ne peuvent pas se lancer à leur poursuite. Qui tu attaques est toujours prévenu',
+    effect: { kind: 'veil' },
+    towerLevel: 6,
+    cost: { mana: 600 },
+    durationSeconds: HOUR,
+  },
+  // Ceux des Nains.
+  {
+    id: 'golem',
+    race: 'dwarves',
+    name: 'Golem de garde',
+    icon: '🗿',
+    description: 'Un géant de pierre se bat aux portes de ta cité, contre les raids et les autres joueurs, entier à chaque siège',
+    effect: { kind: 'golem' },
+    towerLevel: 3,
+    cost: { mana: 900 },
+    durationSeconds: 8 * HOUR,
+    absence: true,
+  },
+  {
+    id: 'deepVein',
+    race: 'dwarves',
+    name: 'Veine mère',
+    icon: '⛏️',
+    description: 'Tes armées récoltent 30 % plus vite, et rapportent 10 % de plus de chaque gisement',
+    effect: { kind: 'gather', amount: 0.3, yield: 0.1 },
+    towerLevel: 6,
+    cost: { mana: 600 },
+    durationSeconds: 30 * MINUTE,
+  },
+  // Et ceux des Orcs.
+  {
+    id: 'warFeast',
+    race: 'orcs',
+    name: 'Festin de guerre',
+    icon: '🍖',
+    description: 'Tes troupes s’entraînent trois fois plus vite',
+    effect: { kind: 'training', speed: 3 },
+    towerLevel: 3,
+    cost: { mana: 150, food: 1500 },
+    durationSeconds: 30 * MINUTE,
+  },
+  {
+    id: 'warDrums',
+    race: 'orcs',
+    name: 'Tambours de guerre',
+    icon: '🥁',
+    description: 'Chaque victoire d’une de tes armées donne +5 % d’attaque à toutes, jusqu’à +25 %, tant que les tambours battent',
+    effect: { kind: 'drums', perVictory: 0.05, max: 0.25 },
+    towerLevel: 6,
+    cost: { mana: 600 },
+    durationSeconds: 30 * MINUTE,
+  },
 ]
+
+/** Un gisement qu'un sort fait pousser reste à cette distance, au moins, de ceux qui existent et des places des gisements communs. */
+export const SPROUT_CLEAR = 60
 
 // --- Recherches ---
 
@@ -4053,6 +4192,17 @@ export const WALL_GUARD: { attack: number; health: number; family: Family; stats
   health: 45,
   family: 'archer',
   stats: { defense: 30 },
+}
+/**
+ * Le golem de pierre des Nains (le Golem de garde), pour une cité au Château 1 : il grandit avec elle comme les monstres des
+ * raids (golemPower). Il tient les portes et attire les coups comme `presence` soldats ; l'acier l'entame peu, la magie mieux.
+ */
+export const GOLEM: { attack: number; health: number; family: Family; presence: number; stats: Partial<CombatStats> } = {
+  attack: 40,
+  health: 700,
+  family: 'warrior',
+  presence: 30,
+  stats: { defense: 60, resistance: 10, speed: 1, dodge: 0 },
 }
 /**
  * Le bonus de vie des troupes qui défendent la cité : WALL_HEALTH_MAX × niveau / (niveau +

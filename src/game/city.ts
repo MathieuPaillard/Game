@@ -65,7 +65,7 @@ import {
 } from './config.ts'
 import { challengesAt, contractsOf, openContractDays, type ChallengeInstance } from './events.ts'
 import { getPlace, placeEffects } from './holy.ts'
-import type { ChallengeProgress, Check, Construction, EventReward, GameState, GuildLink, HelpWork, Training } from './state.ts'
+import type { ActiveSpell, ChallengeProgress, Check, Construction, EventReward, GameState, GuildLink, HelpWork, Training } from './state.ts'
 import { ofResource } from './words.ts'
 import {
   addArmies,
@@ -386,6 +386,24 @@ export function trainingDuration(state: GameState, unit: UnitDef, count: number)
   return Math.round(unit.trainingSeconds * count * barracksSpeedUp * speedUp * SECOND)
 }
 
+/**
+ * Le temps que prendra un entraînement de cette durée à partir de `at` : pendant le Festin de guerre, il avance plus vite,
+ * puis finit à son allure. (La fin du sort est connue d'avance : l'heure de la fin l'est donc aussi.)
+ */
+export function feastedDuration(state: GameState, duration: number, at: number): number {
+  const feast = activeSpell(state, 'training')
+  if (!feast || feast.active.endsAt <= at) return duration
+  const { speed } = feast.effect
+  const span = feast.active.endsAt - at
+  return Math.round(duration <= span * speed ? duration / speed : duration - span * (speed - 1))
+}
+
+/** Les entraînements en cours accélèrent, pour le temps du Festin de guerre qui commence. */
+export function hastenTrainings(state: GameState, at: number): GameState {
+  const sooner = (endsAt: number) => at + feastedDuration(state, Math.max(0, endsAt - at), at)
+  return { ...state, trainings: state.trainings.map((training) => ({ ...training, endsAt: sooner(training.endsAt) })) }
+}
+
 /** L'entraînement en cours pour cette troupe de base, quel que soit son rang. */
 export function lineTraining(state: GameState, line: LineId): Training | undefined {
   return state.trainings.find((training) => getUnit(training.unit).line === line)
@@ -475,11 +493,54 @@ export function spellBonus(state: GameState, kind: SpellEffect['kind'], resource
   let total = 0
   for (const active of state.spells) {
     const effect = getSpell(active.spell).effect
+    // Les Tambours de guerre : l'attaque que leurs victoires ont donnée aux armées.
+    if (effect.kind === 'drums' && kind === 'attack') total += Math.min(effect.max, effect.perVictory * (active.victories ?? 0))
     if (effect.kind !== kind) continue
     if (effect.kind === 'production' && (!resource || !effect.resources.includes(resource))) continue
     total += 'amount' in effect ? effect.amount : 1
   }
   return total
+}
+
+/** Le sort en cours qui a cet effet, et son effet ; ou undefined. */
+export function activeSpell<K extends SpellEffect['kind']>(
+  state: GameState,
+  kind: K,
+): { active: ActiveSpell; effect: Extract<SpellEffect, { kind: K }> } | undefined {
+  for (const active of state.spells) {
+    const { effect } = getSpell(active.spell)
+    if (effect.kind === kind) return { active, effect: effect as Extract<SpellEffect, { kind: K }> }
+  }
+  return undefined
+}
+
+/** Le moral sous lequel un sort empêche les armées de descendre (le Serment du roi) ; 0, la déroute, sans lui. */
+export const moraleFloor = (state: GameState): number => activeSpell(state, 'morale')?.effect.floor ?? 0
+
+/** Combien de fois ce qu'elles prennent à un gisement les armées rapportent (la Veine mère) ; 1 sans lui. */
+export const gatherYield = (state: GameState): number => 1 + (activeSpell(state, 'gather')?.effect.yield ?? 0)
+
+/** Jusqu'à quand un sort cache ses armées aux autres joueurs (le Pas de brume), ou null. */
+export const armiesHiddenUntil = (state: GameState): number | null => activeSpell(state, 'veil')?.active.endsAt ?? null
+
+/** Une de ses armées vient de l'emporter : les Tambours de guerre battent plus fort. */
+export function drumVictory(state: GameState): GameState {
+  const drums = activeSpell(state, 'drums')
+  if (!drums) return state
+  const louder = { ...drums.active, victories: (drums.active.victories ?? 0) + 1 }
+  return { ...state, spells: state.spells.map((active) => (active === drums.active ? louder : active)) }
+}
+
+/** Chaque chantier en cours avance d'un coup (la Corvée royale) ; il ne finit jamais avant `at`. */
+export function hastenWorks(state: GameState, effect: Extract<SpellEffect, { kind: 'works' }>, at: number): GameState {
+  const cut = (duration: number) => Math.min(effect.max * SECOND, Math.max(effect.min * SECOND, effect.share * duration))
+  return {
+    ...state,
+    constructions: state.constructions.map((works) => ({
+      ...works,
+      endsAt: Math.max(at, Math.round(works.endsAt - cut(works.endsAt - works.startedAt))),
+    })),
+  }
 }
 
 /** Jusqu'à quand un sort cache la cité aux raids (la Brume d'oubli), ou null s'il n'y en a pas. */
@@ -491,11 +552,16 @@ export function raidsHeldUntil(state: GameState): number | null {
 export function checkCast(state: GameState, spellId: SpellId): Check {
   const spell = getSpell(spellId)
   const tower = state.levels.mageTower
+  if (spell.race && spell.race !== state.race) return { ok: false, reason: `Ce sort n’appartient qu’aux ${getRace(spell.race).name}` }
   if (tower === 0) return { ok: false, reason: 'Construis d’abord la Tour des mages' }
   if (tower < spell.towerLevel) return { ok: false, reason: `Nécessite la Tour des mages niveau ${spell.towerLevel}` }
   if (state.spells.some((active) => active.spell === spellId)) return { ok: false, reason: 'Ce sort agit déjà' }
   const ready = state.spellsReadyAt[spellId]
   if (ready !== undefined && state.updatedAt < ready) return { ok: false, reason: 'Ce sort se recharge' }
+  if (spell.effect.kind === 'works' && state.constructions.length === 0) return { ok: false, reason: 'Aucun chantier n’est en cours' }
+  // (Une partie en ligne a, ou aura, les gisements de tous.)
+  if (spell.effect.kind === 'veil' && !state.commonNodes && state.commonNodesAt === null)
+    return { ok: false, reason: 'Sans autres joueurs, il n’y a personne à qui cacher tes armées' }
   return checkPay(state, spell.cost)
 }
 

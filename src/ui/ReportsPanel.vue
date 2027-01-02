@@ -76,7 +76,8 @@ const ownArmy = (army: Army) => say(formatArmy(army))
 function defendersText(report: BattleReport): string {
   const troops = ownArmy(report.sent)
   const guards = report.siege?.guards ? `🧱 ${report.siege.guards} ${say('gardes des Remparts')}` : ''
-  return [troops, guards].filter(Boolean).join(' + ') || 'personne'
+  const golem = report.siege?.golem ? '🗿 le Golem de garde' : ''
+  return [troops, guards, golem].filter(Boolean).join(' + ') || 'personne'
 }
 
 /** L'autre camp d'une bataille contre un autre joueur : ses troupes, ses gardes, son héros, son dragon. */
@@ -96,7 +97,8 @@ function opponentText(report: BattleReport): string {
   const guards = war.guards ? `🧱 ${war.guards} ${say('gardes des Remparts')}` : ''
   const hero = war.hero ? `${getHeroDef(war.hero).icon} ${getHeroDef(war.hero).name}` : ''
   const dragon = war.dragon ? '🐉 son dragon' : ''
-  return [formatArmy(war.troops), guards, hero, dragon].filter(Boolean).join(' + ') || 'personne'
+  const golem = war.golem ? '🗿 son Golem de garde' : ''
+  return [formatArmy(war.troops), guards, golem, hero, dragon].filter(Boolean).join(' + ') || 'personne'
 }
 
 /** Ce qu'est devenu le poste que ton armée a emporté : la tour abattue, le fort entamé ou abattu. */
@@ -119,7 +121,8 @@ function opponentLosses(report: BattleReport): string {
   const war = report.war
   if (!war) return ''
   const guards = war.guardsLost ? `🧱 ${war.guardsLost} ${say('gardes des Remparts')}` : ''
-  return [formatArmy(war.lost), guards].filter(Boolean).join(' + ') || 'aucune'
+  const golem = war.golem === 'broken' ? '🗿 son Golem de garde' : ''
+  return [formatArmy(war.lost), guards, golem].filter(Boolean).join(' + ') || 'aucune'
 }
 </script>
 
@@ -219,6 +222,10 @@ function opponentLosses(report: BattleReport): string {
               <p v-if="report.siege.guardsLost">
                 Gardes tombés : {{ report.siege.guardsLost }}
                 <span class="muted">· d’autres les remplacent pour le prochain siège</span>
+              </p>
+              <p v-if="report.siege.golem === 'broken'">
+                Le Golem de garde s’est brisé
+                <span class="muted">· il se relève pour le prochain siège, tant que le sort agit</span>
               </p>
             </template>
             <template v-else>

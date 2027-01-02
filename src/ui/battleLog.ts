@@ -433,6 +433,7 @@ export function describeBattle(report: BattleReport): BattleStory {
           : `La cité ${of(opponent.name)} inflige`
         : `${round.attackers ? `Les ${round.attackers} troupes de monstres qui la frappent` : 'Les monstres'} infligent`
     const encircled = round.encircled ? ` Encerclée, ton armée frappe moins fort (−${Math.round(ENCIRCLED_ATTACK_MALUS * 100)} %).` : ''
+    const golemFell = round.golemFell ? ' Le Golem de garde se brise.' : ''
     const dragonFell = round.dragonFell ? ' Blessé, le dragon quitte le combat.' : ''
     // Le hasard des coups, le poison, le moral, et ceux qui fuient.
     const luck = [
@@ -464,7 +465,7 @@ export function describeBattle(report: BattleReport): BattleStory {
       text:
         `${skill}${side} ${formatAmount(round.dealt)} dégâts${flank}${riposte}${dealt}.${frontText}${spellsText(round)}${breath} ` +
         `${strikers} ${formatAmount(round.taken)} dégâts${taken}.${chance}${poisoned}${healing}${encircled}` +
-        `${dragonFell}${heroFell}${morale}${fled}${routed}`,
+        `${golemFell}${dragonFell}${heroFell}${morale}${fled}${routed}`,
     }
   })
 

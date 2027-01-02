@@ -18,7 +18,7 @@ import type { Check, CitySpy, GameState, PostSpy, Scout, ScoutReport, ScoutTarge
 import { armyPower, spiedPower } from './power.ts'
 import { routeLength, walk } from './terrain.ts'
 import { armySize, distance, getArmy, SECOND } from './basics.ts'
-import { castleAt, dragonLevel, wallGuards } from './city.ts'
+import { activeSpell, castleAt, dragonLevel, wallGuards } from './city.ts'
 import { dragonAtHome } from './heroes.ts'
 import { routeBetween } from './armies.ts'
 import { checkGround } from './world.ts'
@@ -211,6 +211,7 @@ export function spyCity(state: GameState, at: number): CitySpy {
     wounded: armySize(state.wounded),
     guards: wallGuards(state),
     walls: state.levels.walls,
+    ...(activeSpell(state, 'golem') ? { golem: true as const } : {}),
     dragon: dragonAtHome(state, at) ? { level: dragonLevel(state), nature: state.dragon?.nature ?? null } : null,
     armiesOut: state.armies.length,
     plunder: warPlunder(state, Infinity),

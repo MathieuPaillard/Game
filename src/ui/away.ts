@@ -164,7 +164,7 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   for (const active of before.spells) {
     const spell = getSpell(active.spell)
     const ended = !after.spells.some((s) => s.spell === active.spell)
-    if (spell.absence) events.push(`${spell.name} a veillé sur la cité pendant ton absence${ended ? ', puis s’est dissipée' : ''}.`)
+    if (spell.absence) events.push(`${spell.name} a veillé sur la cité pendant ton absence${ended ? ', puis a pris fin' : ''}.`)
     else if (ended) events.push(`Le sort ${spell.name} a pris fin.`)
   }
   // Les récompenses des événements (paliers, contrats, grand assaut), déjà dans les réserves.

@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from 'vue'
 import { COUNTER_BONUS, RANK_STEP, UNITS, type LineId, type UnitId } from '../game/config'
-import { checkCost, lineTraining, maxTrainingBatch, rankOpen, trainingDuration, unitPower, type GameState } from '../game/rules'
+import {
+  checkCost,
+  feastedDuration,
+  lineTraining,
+  maxTrainingBatch,
+  rankOpen,
+  trainingDuration,
+  unitPower,
+  type GameState,
+} from '../game/rules'
 import CostList from './CostList.vue'
 import CountPicker from './CountPicker.vue'
 import UnitCard from './UnitCard.vue'
@@ -81,7 +90,13 @@ const shortcuts = computed(() => [10, 25, 50].filter((n) => n < most.value))
 const total = computed(() => orders.value.reduce((sum, order) => sum + order.count, 0))
 const cost = computed(() => totalCost(orders.value))
 /** Les troupes s'entraînent en même temps : tout est prêt quand le plus long entraînement finit. */
-const duration = computed(() => Math.max(0, ...orders.value.map(({ unit, count }) => trainingDuration(props.state, unit, count))))
+const duration = computed(() =>
+  // (Pendant le Festin de guerre, l'entraînement va plus vite.)
+  Math.max(
+    0,
+    ...orders.value.map(({ unit, count }) => feastedDuration(props.state, trainingDuration(props.state, unit, count), props.now)),
+  ),
+)
 /** Ce que toutes ces troupes, entraînées, ajouteront à la puissance. */
 const power = computed(() => orders.value.reduce((sum, { unit, count }) => sum + unitPower(unit) * count, 0))
 const reason = computed(() => {

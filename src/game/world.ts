@@ -12,6 +12,7 @@ import {
   CAMP_SPOT_CLEAR,
   CHASE_LEASH,
   CHASE_SPEED,
+  CITY_ACTIVITY_RADIUS,
   CITY_SIGHT,
   CITY_SPOT_CLEAR,
   DRAGON_REST_SECONDS,
@@ -27,6 +28,7 @@ import {
   NODE_SPAWN_SECONDS,
   PATROL_RADIUS,
   PLAN_MAX_STEPS,
+  SPROUT_CLEAR,
   START_BANDS,
   START_CAMPS,
   START_LEVELS,
@@ -44,6 +46,8 @@ import {
   type HeroId,
   type Point,
   type RaceId,
+  type SpellEffect,
+  type SpellId,
 } from './config.ts'
 import { assaultAfter, invasionAt } from './events.ts'
 import { emptyFog, reveal } from './fog.ts'
@@ -51,6 +55,7 @@ import {
   bandSpotsNear,
   campKindAt,
   campSpotsNear,
+  commonSpotsNear,
   ENCAMPMENTS,
   levelAround,
   nodeSpotsNear,
@@ -86,7 +91,7 @@ import {
 } from './basics.ts'
 import { castersIn, fullMana, keepMana, mergeMana } from './mana.ts'
 import { leftovers } from './camping.ts'
-import { addResources, dragonLevel, recordActivity, admitWounded } from './city.ts'
+import { activeSpell, addResources, admitWounded, dragonLevel, gatherYield, getSpell, productionPerHour, recordActivity } from './city.ts'
 import {
   aggroRadius,
   bandGrowth,
@@ -301,7 +306,8 @@ export function relocateCity(state: GameState, city: Point): GameState {
     incoming: state.incoming.filter((attack) => attack.result !== null),
     battles: [],
     bands: [],
-    nodes: [],
+    // (Celui qu'un sort a fait pousser reste où il est, jusqu'à la fin du sort.)
+    nodes: state.nodes.filter((node) => node.sprung !== undefined),
     camps: [],
     nextBandAt: null,
     nextNodeAt: null,
@@ -839,15 +845,19 @@ function disband(state: GameState, army: FieldArmy, at: number): GameState {
 function gather(state: GameState, army: FieldArmy, at: number): GameState {
   const node = army.order?.type === 'node' ? getNode(state, army.order.node) : undefined
   if (!node) return updateArmy(state, nextStep(state, army))
-  const room = armyCapacity(state, army) - loadSize(army.load)
+  // Avec la Veine mère, elle rapporte plus que ce qu'elle prend au gisement, et s'en charge d'autant plus.
+  const more = gatherYield(state)
+  const room = armyCapacity(state, army) * more - loadSize(army.load)
   const rate = gatherRate(state, army.troops, node.resource, army.hero) * WORLD_TICK_SECONDS
-  const amount = Math.max(0, Math.min(rate, room, node.remaining))
-  const remaining = node.remaining - amount
+  const taken = Math.max(0, Math.min(rate, room / more, node.remaining))
+  const amount = taken * more
+  const remaining = node.remaining - taken
   const load = { ...army.load, [node.resource]: (army.load[node.resource] ?? 0) + amount }
   const exhausted = remaining <= 1e-9
   // Un gisement entier rapporte 10 points aux défis et aux contrats, quel que soit son niveau.
-  const points = (amount / nodeAmount(node.resource, node.level)) * 10
-  const harvested = state.commonNodes ? { ...state.harvested, [node.id]: (state.harvested[node.id] ?? 0) + amount } : state.harvested
+  const points = (taken / (node.sprung ?? nodeAmount(node.resource, node.level))) * 10
+  const common = state.commonNodes && node.sprung === undefined
+  const harvested = common ? { ...state.harvested, [node.id]: (state.harvested[node.id] ?? 0) + taken } : state.harvested
   const stats = { ...state.stats, gathered: state.stats.gathered + amount }
   const counted = recordActivity({ ...state, stats, harvested }, 'gather', points, at)
   const next = exhausted ? removeNode(counted, node.id, at) : updateNode(counted, { ...node, remaining })
@@ -1267,6 +1277,61 @@ export function spawnNode(state: GameState, at: number): GameState {
   return { ...next, nextNodeAt: room || fieldArmies(next).length > 0 ? at + NODE_SPAWN_SECONDS * SECOND : null }
 }
 
+/**
+ * La place du gisement qu'un sort fait pousser : celle, parmi les places des gisements de la carte (nodeSpotsNear), qui est
+ * libre et la plus proche de la cité ; à l'écart des camps, et des gisements, même épuisés, communs à tous.
+ */
+function sproutSpot(state: GameState): Point | null {
+  const free = (spot: Point) =>
+    distance(spot, state.city) >= CITY_SPOT_CLEAR &&
+    reachable(state, state.city, spot) &&
+    !nearCampOf(state, spot) &&
+    state.nodes.every((node) => distance(node.position, spot) >= SPROUT_CLEAR) &&
+    commonSpotsNear(spot, SPROUT_CLEAR).length === 0
+  for (const radius of [CITY_ACTIVITY_RADIUS / 2, CITY_ACTIVITY_RADIUS, CITY_ACTIVITY_RADIUS * 2]) {
+    const spots = nodeSpotsNear(state.city, radius).filter(free)
+    if (spots.length > 0) return spots.reduce((a, b) => (distance(b, state.city) < distance(a, state.city) ? b : a))
+  }
+  return null
+}
+
+/**
+ * Le Chant de la sylve : un gisement pousse près de la cité, d'une des ressources du sort. Il n'est qu'à elle (`sprung`) :
+ * le serveur, qui tient les gisements communs, ne le connaît pas, et les autres joueurs ne le voient pas.
+ */
+export function sproutNode(state: GameState, effect: Extract<SpellEffect, { kind: 'node' }>): GameState {
+  const position = sproutSpot(state)
+  if (!position) throw new Error('Aucune terre libre près de ta cité')
+  const { values, seed } = draws(state.seed, 1)
+  const resource = effect.resources[Math.floor(values[0] * effect.resources.length)]
+  const amount = Math.max(nodeAmount(resource, 1), Math.round(productionPerHour(state)[resource] * effect.hours))
+  const node: ResourceNode = {
+    id: state.nextId,
+    resource,
+    level: nodeLevelAt(position),
+    position: { ...position },
+    remaining: amount,
+    takenBy: null,
+    sprung: amount,
+  }
+  return { ...state, nodes: [...state.nodes, node], seed, nextId: state.nextId + 1 }
+}
+
+/**
+ * Un sort prend fin. Le gisement qu'il avait fait pousser se fane : une armée qui le récoltait passe à la suite de son
+ * plan, ou rentre avec ce qu'elle porte.
+ */
+export function endSpell(state: GameState, id: SpellId): GameState {
+  const next = { ...state, spells: state.spells.filter((active) => active.spell !== id) }
+  if (getSpell(id).effect.kind !== 'node') return next
+  const withered = state.nodes.filter((node) => node.sprung !== undefined).map((node) => node.id)
+  const armies = state.armies.map((army): FieldArmy => {
+    if (army.status !== 'gathering' || army.order?.type !== 'node' || !withered.includes(army.order.node)) return army
+    return army.plan.length > 0 ? nextStep(state, army) : { ...army, order: { type: 'city' }, status: 'marching' }
+  })
+  return { ...next, armies, nodes: state.nodes.filter((node) => node.sprung === undefined) }
+}
+
 function updateNode(state: GameState, node: ResourceNode): GameState {
   return { ...state, nodes: state.nodes.map((n) => (n.id === node.id ? node : n)) }
 }
@@ -1276,6 +1341,12 @@ function updateNode(state: GameState, node: ResourceNode): GameState {
  * zones d'activité étaient pleines).
  */
 function removeNode(state: GameState, id: number, at: number): GameState {
+  // Un gisement poussé par un sort ne laisse de place à aucun autre (nodesIn) ; épuisé, son sort n'a plus rien à faire.
+  if (getNode(state, id)?.sprung !== undefined) {
+    const song = activeSpell(state, 'node')
+    const nodes = state.nodes.filter((node) => node.id !== id)
+    return { ...state, nodes, spells: state.spells.filter((active) => active !== song?.active) }
+  }
   const full = activityAreas(state).every((area) => nodesIn(state, area) >= area.nodes)
   return {
     ...state,

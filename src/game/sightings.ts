@@ -7,6 +7,7 @@
 
 import { ARMY_SIZES, FOG_CELL, SIGHT_HORIZON_SECONDS, TRACE_SECONDS, type ArmySizeId, type Point, type RaceId } from './config.ts'
 import { armySize, SECOND } from './basics.ts'
+import { armiesHiddenUntil } from './city.ts'
 import { hostGroups } from './rallies.ts'
 import { marchSpeed, routeBetween } from './armies.ts'
 import { isExplored } from './fog.ts'
@@ -49,6 +50,8 @@ export interface ArmyTrace extends Journey {
   /** Elle marche sur la cité de ce joueur, ou sur un poste de cette guilde : eux la voient déjà venir, en rouge. */
   againstPlayer: number | null
   againstGuild: number | null
+  /** Un sort la cache aux autres joueurs jusqu'à cette heure (le Pas de brume des Elfes). */
+  hiddenUntil?: number
 }
 
 /** L'armée d'un autre joueur, telle qu'on la voit : le chemin qu'elle fera d'ici la prochaine lecture, et après. */
@@ -87,6 +90,7 @@ export function armyTraces(state: GameState): ArmyTrace[] {
 export function traceOf(state: GameState, army: FieldArmy): ArmyTrace | null {
   const now = state.updatedAt
   const together = rallyOf(army, now)
+  const hiddenUntil = armiesHiddenUntil(state)
   const base = {
     army: army.id,
     race: state.race ?? 'humans',
@@ -94,6 +98,7 @@ export function traceOf(state: GameState, army: FieldArmy): ArmyTrace | null {
     againstPlayer: null,
     againstGuild: null,
     ...(together ? { rally: together } : {}),
+    ...(hiddenUntil === null ? {} : { hiddenUntil }),
   }
   // Au rassemblement d'un ralliement, elle attend le départ, sous les yeux de tous ; parti (le serveur l'a écrit), c'est
   // déjà le chemin commun. Sa trace dit aussi au serveur qu'il doit faire vivre cette partie, son joueur fût-il absent.
@@ -168,6 +173,7 @@ function haltAt(order: Target): Halt {
 /** Ce que voit de cette armée, à l'instant `now`, un joueur qui a exploré `fog` (null : rien). */
 export function sightArmy(trace: ArmyTrace, fog: string, now: number): ArmySighting | null {
   if (trace.until !== null && now >= trace.until) return null
+  if (trace.hiddenUntil !== undefined && now < trace.hiddenUntil) return null
   const from = warPosition(trace, now)
   if (!isExplored(fog, from)) return null
   const size = ARMY_SIZES.filter((entry) => trace.troops >= entry.from).at(-1)!.id

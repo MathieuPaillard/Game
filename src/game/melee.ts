@@ -14,6 +14,7 @@ import {
   ENCIRCLED_ATTACK_MALUS,
   ENCIRCLED_SIDES,
   FRONT_RANK,
+  GOLEM,
   HERO_FALL_MORALE,
   HERO_PRESENCE,
   HUNT_POINTS,
@@ -30,6 +31,7 @@ import {
   MORALE_SHAKEN_MALUS,
   POISON_ROUNDS,
   RAGE_MAX,
+  RANK_STRENGTH,
   REGROUP_SECONDS,
   RAID_LOAD_GROWTH,
   RAID_LOAD_PER_MONSTER,
@@ -74,11 +76,13 @@ import type {
   Foe,
   FoeFighter,
   GameState,
+  GolemFate,
   HeroGain,
   Item,
   ManaPool,
   Monsters,
   Outcome,
+  Siege,
   SiegeReport,
   Target,
 } from './state.ts'
@@ -113,9 +117,12 @@ import {
   spellPower,
 } from './mana.ts'
 import {
+  activeSpell,
   addResources,
+  drumVictory,
   grantReward,
   isStarving,
+  moraleFloor,
   productionReward,
   protectedAmount,
   recordActivity,
@@ -134,6 +141,7 @@ import {
   campDefenders,
   campFoe,
   canChase,
+  castleTier,
   foeLoot,
   monsterGrowth,
   placeDefenders,
@@ -411,7 +419,7 @@ export function fighterHealth(fighter: AllyFighter | FoeFighter): { start: numbe
   if (!isAlly(fighter)) return { start: fighter.start, now: sumOf(fighter.health) }
   let now = UNIT_IDS.reduce((sum, id) => sum + fighter.health[id], 0)
   if (fighter.hero) now += fighter.hero.health
-  if (fighter.siege) now += fighter.siege.guardHealth
+  if (fighter.siege) now += fighter.siege.guardHealth + (fighter.siege.golem?.health ?? 0)
   if (fighter.dragon) now += fighter.dragon.health
   return { start: fighter.start, now }
 }
@@ -504,7 +512,26 @@ function bossSpoils(
 /** Un combattant de ton camp est tombé : toutes ses troupes (dehors, le dragon ne se bat jamais seul), ou tous les défenseurs de la cité. */
 export function allyFallen(ally: AllyFighter): boolean {
   const { troops, guards, dragon } = allySurvivors(ally)
-  return armySize(troops) === 0 && (ally.siege === null || (guards === 0 && !dragon))
+  return armySize(troops) === 0 && (ally.siege === null || (guards === 0 && !dragon && golemFate(ally) !== 'stood'))
+}
+
+/** Ce qu'est devenu le golem de garde de ce combattant ; undefined s'il n'en a pas. */
+export function golemFate(ally: AllyFighter): GolemFate | undefined {
+  const golem = ally.siege?.golem
+  return golem && (golem.health > 1e-9 ? 'stood' : 'broken')
+}
+
+/** Combien de fois plus fort qu'au Château 1 est le golem de garde de cette cité : autant que les raids qu'elle attire. */
+function golemPower(state: GameState): number {
+  return monsterGrowth(state.levels.castle) * RANK_STRENGTH ** (castleTier(state) - 1)
+}
+
+/** Le golem de garde qui défend cette cité, entier, si un sort l'a mis aux portes. */
+export function cityGolem(state: GameState): NonNullable<Siege['golem']> | null {
+  if (!activeSpell(state, 'golem')) return null
+  const power = golemPower(state)
+  const health = Math.round(GOLEM.health * power)
+  return { attack: GOLEM.attack * power, start: health, health }
 }
 
 // Les combattants qui entrent dans une mêlée.
@@ -579,10 +606,11 @@ export function cityFighter(state: GameState, at: number): AllyFighter {
       wallHealthBonus(state.levels.walls)) *
     trialBoost(state)
   const guards = wallGuards(state)
+  const golem = cityGolem(state)
   return newAlly(state, CITY_REF, state.troops, healthFactor, at, {
     army: null,
     ambush: false,
-    siege: { guards, guardHealth: guards * WALL_GUARD.health },
+    siege: { guards, guardHealth: guards * WALL_GUARD.health, ...(golem ? { golem } : {}) },
     dragon: dragonAtHome(state, at) ? battleDragon(state, healthFactor, true) : null,
     mana: manaNow(state.garrisonMana, castersIn(state.troops), at),
     hero: null,
@@ -774,7 +802,7 @@ function addMonsters(groups: Monsters[]): Monsters {
  * Les groupes d'un combattant de ton camp, avec leurs forces du moment (les recherches, les armes de la Forge, les talents du
  * héros, les sorts et la faim comptent à chaque manche, et les mages à court de mana frappent de leur
  * bâton), et la vie qui leur reste. Après les troupes vient le héros, s'il se bat en personne ; pendant
- * un siège, les gardes des Remparts forment un groupe de plus ; puis vient le dragon (le dernier).
+ * un siège, les gardes des Remparts forment un groupe de plus, et le golem de garde un autre ; puis vient le dragon (le dernier).
  */
 export function allyStacks(state: GameState, ally: AllyFighter): { stacks: Stack[]; health: number[] } {
   const hero = ally.army === null ? null : (getArmy(state, ally.army)?.hero ?? null)
@@ -819,6 +847,13 @@ export function allyStacks(state: GameState, ally: AllyFighter): { stacks: Stack
   if (ally.siege) {
     stacks.push({ family: WALL_GUARD.family, attack: WALL_GUARD.attack, health: WALL_GUARD.health, count: 0, stats: statsOf(WALL_GUARD) })
     health.push(ally.siege.guardHealth)
+    const { golem } = ally.siege
+    if (golem) {
+      // Il tient les portes : le corps à corps l'atteint.
+      const { family, presence } = GOLEM
+      stacks.push({ family, attack: golem.attack, health: golem.start, count: 0, stats: statsOf(GOLEM), presence, exposed: true })
+      health.push(golem.health)
+    }
   }
   if (ally.dragon) {
     stacks.push({
@@ -1168,6 +1203,11 @@ export function companionsAfter(
     played.guardsLost = before[index] - left[index]
     siege = { ...siege, guardHealth: after[index] }
     index++
+    if (siege.golem) {
+      if (before[index] > 0 && left[index] === 0) played.golemFell = true
+      siege = { ...siege, golem: { ...siege.golem, health: after[index] } }
+      index++
+    }
   }
   let dragon = fighter.dragon
   if (dragon) {
@@ -1209,6 +1249,8 @@ export function armyMorale(
   const steadiness = leader ? heroSteadiness(leader) : 0
   next.morale = moraleAfter(morale, lostShare, surrounded, false, steadiness)
   if (played.heroFell) next.morale = Math.max(0, next.morale - HERO_FALL_MORALE)
+  // Le Serment du roi : ses armées ne perdent pas courage.
+  next.morale = Math.max(moraleFloor(state), next.morale)
   played.morale = Math.round(next.morale)
   if (next.morale <= 0 && !allyFallen(next)) {
     played.routed = true
@@ -1646,6 +1688,7 @@ export function settleRound(state: GameState, battleId: number, at: number): Gam
   for (const foe of fallen) next = foeFalls(next, battleId, foe.ref, at)
   if (fallen.length === battle.foes.length) {
     next = countVictory(next)
+    if (battle.allies.some((ally) => ally.army !== null)) next = drumVictory(next)
     for (const ally of battle.allies) next = leave(next, battleId, ally.ref, at, 'victory')
     return removeBattle(next, battleId)
   }
@@ -2027,7 +2070,8 @@ function leaveCity(state: GameState, battle: Battle, ally: AllyFighter, at: numb
   const plunder = outcome === 'defeat' ? plunderOf(state, addMonsters(battle.foes.map(foeSurvivors))) : {}
   const withDragon = dragonAfterBattle(state, ally, roundsXp(ally.rounds), at, outcome)
   const guards = ally.siege?.guards ?? 0
-  const siege: SiegeReport = { guards, guardsLost: guards - guardsLeft, healed: emptyArmy(), plunder }
+  const golem = golemFate(ally)
+  const siege: SiegeReport = { guards, guardsLost: guards - guardsLeft, ...(golem ? { golem } : {}), healed: emptyArmy(), plunder }
   const items = outcome === 'defeat' ? [] : ally.found
   const report = allyReport(battle, ally, at, outcome, lost, enemyLost, ally.loot, null, withDragon.gain, siege, items)
   let next: GameState = {

@@ -159,9 +159,9 @@ export function returnKeys(state: GameState, keys: EncampmentId[], at: number): 
 
 // --- Les gisements d'une zone ---
 
-/** Les gisements de cette zone d'activité. */
+/** Les gisements de cette zone d'activité (sans celui qu'un sort a fait pousser, qui vient en plus). */
 export function nodesIn(state: GameState, area: ActivityArea): number {
-  return state.nodes.filter((node) => distance(node.position, area.center) <= area.radius).length
+  return state.nodes.filter((node) => node.sprung === undefined && distance(node.position, area.center) <= area.radius).length
 }
 
 // --- Les camps d'une zone, et ceux qui s'en vont ---

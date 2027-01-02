@@ -15,6 +15,7 @@ import {
   type Point,
   type Resources,
   type SlotId,
+  type SpellEffect,
   type SpellId,
   type TechId,
   type UnitId,
@@ -30,8 +31,11 @@ import {
   checkResearch,
   checkTraining,
   checkUpgrade,
+  feastedDuration,
   getQuest,
   getSpell,
+  hastenTrainings,
+  hastenWorks,
   healingCost,
   healingDuration,
   researchCost,
@@ -61,7 +65,17 @@ import { checkCraft, gearCost, gearDuration } from './forge.ts'
 import { checkArrange } from './layout.ts'
 import { nextStep } from './armies.ts'
 import { afterLeave, armyBattle, leave, switchTarget, targetRef } from './melee.ts'
-import { checkDismiss, checkFinish, checkMarch, checkOrder, checkPlan, checkTeleport, relocateCity, wakeSpawns } from './world.ts'
+import {
+  checkDismiss,
+  checkFinish,
+  checkMarch,
+  checkOrder,
+  checkPlan,
+  checkTeleport,
+  relocateCity,
+  sproutNode,
+  wakeSpawns,
+} from './world.ts'
 import {
   armyPosition,
   checkPostMarch,
@@ -169,7 +183,10 @@ export function startTraining(state: GameState, unitId: UnitId, count: number, n
   return {
     ...current,
     resources: addResources(current.resources, trainingCost(unit, count), -1),
-    trainings: [...current.trainings, { unit: unitId, count, startedAt: now, endsAt: now + trainingDuration(current, unit, count) }],
+    trainings: [
+      ...current.trainings,
+      { unit: unitId, count, startedAt: now, endsAt: now + feastedDuration(current, trainingDuration(current, unit, count), now) },
+    ],
   }
 }
 
@@ -199,15 +216,31 @@ export function castSpell(state: GameState, spellId: SpellId, now: number): Game
   if (!check.ok) throw new Error(check.reason)
   const spell = getSpell(spellId)
   const endsAt = now + spell.durationSeconds * SECOND
-  return {
+  const cast: GameState = {
     ...current,
     resources: addResources(current.resources, spell.cost, -1),
-    spells: [...current.spells, { spell: spellId, endsAt }],
+    spells: spell.durationSeconds > 0 ? [...current.spells, { spell: spellId, endsAt }] : current.spells,
     stats: { ...current.stats, spellsCast: current.stats.spellsCast + 1 },
     // Un sort qui se recharge ne pourra être relancé qu'un moment après sa fin.
     spellsReadyAt: spell.rechargeSeconds
       ? { ...current.spellsReadyAt, [spellId]: endsAt + spell.rechargeSeconds * SECOND }
       : current.spellsReadyAt,
+  }
+  return castEffect(cast, spell.effect, now)
+}
+
+/** Ce qu'un sort change dès qu'on le lance. (Le reste se lit dans `state.spells`, tant qu'il agit.) */
+function castEffect(state: GameState, effect: SpellEffect, now: number): GameState {
+  switch (effect.kind) {
+    case 'works':
+      // Les chantiers que la corvée achève se terminent aussitôt.
+      return settle(hastenWorks(state, effect, now), now)
+    case 'training':
+      return hastenTrainings(state, now)
+    case 'node':
+      return sproutNode(state, effect)
+    default:
+      return state
   }
 }
 

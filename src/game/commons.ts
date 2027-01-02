@@ -6,7 +6,7 @@
 
 import { COMMON_NODE_RICHNESS } from './config.ts'
 import { commonSpotAt } from './geography.ts'
-import type { FieldArmy, GameState, NodeNews, ResourceNode } from './state.ts'
+import type { FieldArmy, GameState, NodeNews, ResourceNode, Target } from './state.ts'
 import { getNode, updateArmy } from './basics.ts'
 import { chance } from './chance.ts'
 import { nodeAmount, nodeLevelAt, nodeResource } from './monsters.ts'
@@ -48,29 +48,37 @@ export function commonNode(id: number): ResourceNode | null {
  * récolter) rentre à la cité avec ce qu'elle porte ; les récoltes prévues sortent des plans de marche.
  */
 export function joinCommonNodes(state: GameState): GameState {
+  // (Celui qu'un sort a fait pousser n'est qu'à cette partie : il reste.)
+  const sprung = state.nodes.filter((node) => node.sprung !== undefined)
+  const leaves = (step: Target) => step.type === 'node' && !sprung.some((node) => node.id === step.node)
   const armies = state.armies.map((army): FieldArmy => {
-    const plan = army.plan.filter((step) => step.type !== 'node')
-    if (army.order?.type !== 'node') return { ...army, plan }
+    const plan = army.plan.filter((step) => !leaves(step))
+    if (!army.order || !leaves(army.order)) return { ...army, plan }
     const next: FieldArmy =
       plan.length > 0 ? nextStep(state, { ...army, plan }) : { ...army, plan, order: { type: 'city' }, status: 'marching' }
     // Attaquée en chemin, elle finit d'abord sa bataille.
     return army.status === 'fighting' ? { ...next, status: 'fighting' } : next
   })
-  return { ...state, armies, nodes: [], nextNodeAt: null, commonNodes: true, nodeNews: [], harvested: {} }
+  return { ...state, armies, nodes: sprung, nextNodeAt: null, commonNodes: true, nodeNews: [], harvested: {} }
 }
 
 const isOrderedTo = (army: FieldArmy, node: number) => army.order?.type === 'node' && army.order.node === node
 
-/** Les gisements que ses armées récoltent ou vont récolter, maintenant ou plus tard dans leur plan. */
+/** Ce gisement est-il commun à tous ? (Le serveur ne connaît pas ceux qu'un sort fait pousser pour un seul joueur.) */
+const isShared = (state: GameState, id: number) => getNode(state, id)?.sprung === undefined
+
+/** Les gisements communs que ses armées récoltent ou vont récolter, maintenant ou plus tard dans leur plan. */
 export function aimedNodes(state: GameState): number[] {
   const steps = state.armies.flatMap((army) => [...(army.order ? [army.order] : []), ...army.plan])
-  return [...new Set(steps.flatMap((step) => (step.type === 'node' ? [step.node] : [])))]
+  return [...new Set(steps.flatMap((step) => (step.type === 'node' && isShared(state, step.node) ? [step.node] : [])))]
 }
 
-/** Les gisements que ses armées récoltent en ce moment, et l'armée de chacun. */
+/** Les gisements communs que ses armées récoltent en ce moment, et l'armée de chacun. */
 export function gatheredNodes(state: GameState): { node: number; army: number }[] {
   return state.armies.flatMap((army) =>
-    army.status === 'gathering' && army.order?.type === 'node' ? [{ node: army.order.node, army: army.id }] : [],
+    army.status === 'gathering' && army.order?.type === 'node' && isShared(state, army.order.node)
+      ? [{ node: army.order.node, army: army.id }]
+      : [],
   )
 }
 
@@ -93,7 +101,8 @@ export function withCommonNodes(state: GameState, nodes: ResourceNode[]): GameSt
     const gathering = own && joined.armies.some((army) => army.status === 'gathering' && isOrderedTo(army, node.id))
     return gathering && own.remaining < node.remaining ? { ...node, remaining: own.remaining } : node
   })
-  return yieldNodes({ ...joined, nodes: fresh }, state.updatedAt)
+  const sprung = joined.nodes.filter((node) => node.sprung !== undefined)
+  return yieldNodes({ ...joined, nodes: [...sprung, ...fresh] }, state.updatedAt)
 }
 
 /** La partie, prévenue de ce qui arrivera à un gisement (écrit par le serveur ; voir nodeNewsArrives). */

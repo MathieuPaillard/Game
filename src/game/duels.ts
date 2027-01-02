@@ -11,6 +11,7 @@ import { BATTLE_ROUND_SECONDS, DUEL_GAP, IDLE_RETURN_SECONDS, UNIT_IDS, type Arm
 import type { Duel, FieldArmy, GameState, Outcome, Target, WarPlayer } from './state.ts'
 import { armyOf, getArmy, SECOND, updateArmy } from './basics.ts'
 import { armyCapacity, fitLoad, loadSize, mergeLoot, nextStep } from './armies.ts'
+import { drumVictory } from './city.ts'
 import { countVictory, duelRound } from './melee.ts'
 import { routeLength, walk } from './terrain.ts'
 import { wakeSpawns } from './world.ts'
@@ -174,7 +175,7 @@ export function endDuel(state: GameState, armyId: number, at: number): GameState
     withdrawn: duel.then !== null,
   }
   const after = afterWarBattle(state, army, result, at, report, false)
-  const next = result.outcome === 'victory' ? countVictory(after.state) : after.state
+  const next = result.outcome === 'victory' ? drumVictory(countVictory(after.state)) : after.state
   if (!after.army) return next
   const load = beaten(result.outcome) ? {} : mergeLoot(army.load, duel.loot)
   const free: FieldArmy = { ...after.army, load, duel: null }
