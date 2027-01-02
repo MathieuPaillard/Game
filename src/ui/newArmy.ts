@@ -2,7 +2,7 @@
 // dernière sortie, ou autant qu'il peut en mener) et le dragon. TargetCard (un camp, une bande, un gisement, des gardiens) et ArmySender (une cité, un poste)
 // la composent de la même façon, et NewArmyPicks la montre.
 
-import { computed, reactive, ref } from 'vue'
+import { computed, getCurrentScope, onScopeDispose, reactive, ref, shallowReactive, type Ref } from 'vue'
 import { DRAGON_SOLO_LEVEL, UNIT_IDS, type Army, type HeroId, type UnitId } from '../game/config'
 import {
   armySize,
@@ -25,6 +25,11 @@ import { agree } from '../game/words'
 import { formatAmount } from './format'
 import { restingMana, tired } from './mana'
 import { heroWords } from './stats'
+
+// Les formulaires ouverts : celui où l'on a choisi « dragon seul » montre son vol sur la carte (WorldMap).
+const forms = shallowReactive(new Set<Ref<boolean>>())
+/** S'apprête-t-on à envoyer le dragon seul ? */
+export const soloPreview = computed(() => [...forms].some((solo) => solo.value))
 
 /** Un héros fait pour récolter : les talents de son arbre aident à la récolte. */
 function gathers(id: HeroId): boolean {
@@ -82,6 +87,10 @@ export function useNewArmy(props: { state: GameState; now: number }, gathering =
   // (Sans troupes dans la cité, il ne reste que lui à envoyer.)
   const alone = ref(available.value.length === 0)
   const solo = computed(() => alone.value && soloChoice.value?.ok === true)
+  if (getCurrentScope()) {
+    forms.add(solo)
+    onScopeDispose(() => forms.delete(solo))
+  }
   /** Y a-t-il quelqu'un à envoyer : des troupes, ou le dragon seul ? */
   const ready = computed(() => available.value.length > 0 || soloChoice.value?.ok === true)
   /** Les troupes choisies. */

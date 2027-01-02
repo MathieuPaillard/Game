@@ -271,6 +271,11 @@ export interface Duel {
   /** Les troupes debout après chaque manche, des deux côtés. */
   ours: Partial<Army>[]
   theirs: Partial<Army>[]
+  /** L'autre armée n'est que son dragon, parti seul. */
+  foeDragon?: DragonLook
+  /** Pour un dragon parti seul, la part de sa vie (0 à 1) après chaque manche : le tien, celui d'en face. */
+  ourLife?: number[]
+  theirLife?: number[]
   /** L'un des deux a battu en retraite : plus personne ne peut changer la fin. */
   cut: boolean
   /** Ton armée bat en retraite : où elle ira ensuite. */
@@ -405,6 +410,8 @@ export interface IncomingAttack {
   arriveAt: number
   /** Celle de tes armées qu'elle poursuit ; absent : elle marche sur la cité. */
   army?: number
+  /** C'est son dragon, parti seul : celui qu'on voit venir. */
+  dragon?: DragonLook
   /** Tout un ralliement vient : `attacker` est son meneur. */
   rally?: true
   /** Les groupes de ce ralliement, tels que la carte les dessine (voir hostGroups) : la cité visée ne sait pas les nombres. */
@@ -881,6 +888,12 @@ export interface Dragon {
   restUntil: number | null
   /** Sa nature, tirée au sort quand l'œuf éclôt ; null avant. */
   nature: DragonNature | null
+}
+
+/** Un dragon tel qu'on le voit de loin : sa nature, et son âge (dragonAge), pas son niveau. */
+export interface DragonLook {
+  nature: DragonNature
+  age: number
 }
 
 /** Ce qu'a gagné le dragon dans une bataille, et s'il en est sorti blessé. */

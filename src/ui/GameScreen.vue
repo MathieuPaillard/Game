@@ -592,9 +592,9 @@ function startSortie(goal: Selection, at?: Point) {
   // La cité d'un autre joueur ou un poste : leur fiche compose l'armée, et passe par le serveur.
   if (goal.kind !== 'target') return open(goal)
   const slot = checkMarchSlot(props.state, goal.target)
-  // Le dragon peut partir seul : sans troupes dans la cité, et là où aucun chemin ne mène.
+  if (!slot.ok) return flash(`${slot.reason}.`)
+  // (Sans troupes dans la cité, le dragon peut encore partir seul.)
   const flight = checkSoloDragon(props.state).ok && checkMarchSlot(props.state, goal.target, true).ok
-  if (!slot.ok && !flight) return flash(`${slot.reason}.`)
   if (armySize(props.state.troops) === 0 && !flight) return flash('Aucune troupe dans la cité : entraîne-en à la Caserne.')
   const box = stage.value?.getBoundingClientRect()
   open(null)
@@ -708,17 +708,17 @@ const warAlert = computed(() => {
   const first = coming.find(onCity) ?? coming[0]
   if (!first) return null
   const name = playerName(first.attacker)
-  const who = first.rally ? `Le ralliement ${of(name)}` : `L’armée ${of(name)}`
+  const who = `${first.rally ? 'Le ralliement' : first.dragon ? 'Le dragon' : 'L’armée'} ${of(name)}`
   const left = first.arriveAt - props.now
   // Elle poursuit une de tes armées dehors : l'alerte ouvre la fiche de cette armée.
   if (first.army !== undefined) {
     const when = left > 0 ? `dans ${formatClock(left)}` : 'sur ton armée'
-    return { army: first.army, text: `${name} ${when}`, label: `L’armée ${of(name)} poursuit une de tes armées` }
+    return { army: first.army, text: `${name} ${when}`, label: `${who} poursuit une de tes armées` }
   }
   return left > 0
     ? {
         army: null,
-        text: `${first.rally ? '📯 ' : ''}${name} dans ${formatClock(left)}`,
+        text: `${first.rally ? '📯 ' : first.dragon ? '🐉 ' : ''}${name} dans ${formatClock(left)}`,
         label: `${who} arrive à ta cité dans ${formatDuration(left)}`,
       }
     : { army: null, text: `${name} à tes portes`, label: `${who} attaque ta cité` }

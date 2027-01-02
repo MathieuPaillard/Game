@@ -126,6 +126,7 @@ const duel = computed(() => {
   return {
     foe: playerName(current.foe),
     attacking: current.attacking,
+    dragon: current.foeDragon !== undefined,
     leaving: current.then !== null,
     stuck: retreat.ok ? null : retreat.reason,
   }
@@ -134,6 +135,7 @@ const pursuers = computed(() =>
   huntersOf(props.state, props.army.id).map((attack) => ({
     id: attack.id,
     name: playerName(attack.attacker),
+    dragon: attack.dragon !== undefined,
     left: attack.arriveAt > props.now ? attack.arriveAt - props.now : null,
   })),
 )
@@ -294,15 +296,15 @@ const load = computed(() =>
       }}
     </p>
     <p v-for="one in pursuers" :key="one.id" class="warning" role="status">
-      ⚔️ L’armée {{ of(one.name) }} {{ solo ? 'le' : 'la' }} poursuit<template v-if="one.left !== null">
-        : elle {{ solo ? 'le' : 'la' }} rattrape dans environ <strong>{{ formatDuration(one.left) }}</strong></template
+      ⚔️ {{ one.dragon ? 'Le dragon' : 'L’armée' }} {{ of(one.name) }} {{ solo ? 'le' : 'la' }} poursuit<template v-if="one.left !== null">
+        : rencontre dans environ <strong>{{ formatDuration(one.left) }}</strong></template
       ><template v-else> et l’a {{ solo ? 'rejoint' : 'rejointe' }}</template
       >. {{ solo ? 'Rentré' : 'Rentrée' }} à la cité, {{ own }} est à l’abri.
     </p>
     <template v-if="duel">
       <p class="warning" role="status">
-        ⚔️ {{ duel.attacking ? `${Elle} a rattrapé` : solo ? 'Il est attaqué par' : 'Elle est attaquée par' }} l’armée {{ of(duel.foe) }} :
-        une manche toutes les quelques secondes.
+        ⚔️ {{ duel.attacking ? `${Elle} a rattrapé` : solo ? 'Il est attaqué par' : 'Elle est attaquée par' }}
+        {{ duel.dragon ? 'le dragon' : 'l’armée' }} {{ of(duel.foe) }} : une manche toutes les quelques secondes.
       </p>
       <DuelScene :army="army" :now="now" />
       <p v-if="duel.leaving" class="hint">🏳️ {{ Elle }} bat en retraite : départ à la fin de cette manche.</p>

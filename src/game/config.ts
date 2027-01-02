@@ -4085,6 +4085,8 @@ export const DRAGON_STATS: Partial<CombatStats> = {
 export const DRAGON_BASE_XP = 300
 export const DRAGON_XP_GROWTH = 1.6
 export const DRAGON_MAX_LEVEL = 10
+/** Il change d'âge, et de modèle, tous les deux niveaux : cinq âges. */
+export const DRAGON_AGE_LEVELS = 2
 /** Blessé au combat, il se repose ce temps dans son aire (en secondes). */
 export const DRAGON_REST_SECONDS = 20 * 60
 
@@ -4098,6 +4100,10 @@ export const DRAGON_SOLO_LOAD = 150
 export const DRAGON_SOLO_REST_SECONDS = 60 * 60
 /** Seul au milieu d'une mêlée, il attire les coups comme autant de soldats. (Parmi ses troupes, il n'en vaut qu'un.) */
 export const DRAGON_SOLO_PRESENCE = 100
+/** Un boss a la peau trop dure pour lui seul : ses coups et ses flammes n'y portent que cette part de leur force. */
+export const DRAGON_SOLO_BOSS = 0.5
+/** …et un boss aux abois lui tient tête : tant que personne d'autre ne le combat, il ne descend pas sous cette part de sa vie. */
+export const DRAGON_SOLO_BOSS_FLOOR = 0.25
 
 /** Il mange autant de nourriture par heure, pour chacun de ses niveaux. */
 export const DRAGON_UPKEEP_PER_LEVEL = 25

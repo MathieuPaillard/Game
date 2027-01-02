@@ -10,8 +10,9 @@ import { armySize, SECOND, soloDragon } from './basics.ts'
 import { armiesHiddenUntil } from './city.ts'
 import { hostGroups } from './rallies.ts'
 import { armySpeed, routeBetween } from './armies.ts'
+import { soloLook } from './heroes.ts'
 import { isExplored } from './fog.ts'
-import type { FieldArmy, GameState, HostPart, Journey, Target, WarPlayer } from './state.ts'
+import type { DragonLook, FieldArmy, GameState, HostPart, Journey, Target, WarPlayer } from './state.ts'
 import { routeLength, walk } from './terrain.ts'
 import { warPosition, warWalked, warOf } from './wars.ts'
 import { targetPosition } from './world.ts'
@@ -41,8 +42,8 @@ export interface ArmyTrace extends Journey {
   /** Son peuple, pour la montrer sous ses traits (absent des traces d'avant). */
   race?: RaceId
   troops: number
-  /** C'est un dragon, parti seul : il se reconnaît de loin. */
-  dragon?: true
+  /** C'est un dragon, parti seul : il se reconnaît de loin, à sa nature et à son âge. */
+  dragon?: DragonLook
   halt: Halt
   /** Elle se repose (`halt` 'resting') : son campement. */
   camp?: CampSighting
@@ -62,7 +63,7 @@ export interface ArmySighting extends Journey {
   race: RaceId
   size: ArmySizeId
   /** C'est un dragon, seul, et non une armée. */
-  dragon?: true
+  dragon?: DragonLook
   /** Au bout de ce chemin : elle continue (`marching`, la prochaine lecture dira où), s'arrête, ou disparaît. */
   then: Halt | 'marching'
   /** Son campement de repos, quand elle se repose. */
@@ -95,11 +96,12 @@ export function traceOf(state: GameState, army: FieldArmy): ArmyTrace | null {
   const now = state.updatedAt
   const together = rallyOf(army, now)
   const hiddenUntil = armiesHiddenUntil(state)
+  const dragon = soloLook(state, army)
   const base = {
     army: army.id,
     race: state.race ?? 'humans',
     troops: armySize(army.troops),
-    ...(soloDragon(army) ? { dragon: true as const } : {}),
+    ...(dragon ? { dragon } : {}),
     againstPlayer: null,
     againstGuild: null,
     ...(together ? { rally: together } : {}),

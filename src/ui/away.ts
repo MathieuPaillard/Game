@@ -247,7 +247,7 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   // L'armée d'un autre joueur en marche sur la cité.
   for (const attack of after.incoming.filter((entry) => entry.result === null)) {
     const goal = onCity(attack) ? 'marche sur ta cité' : 'poursuit une de tes armées'
-    const who = attack.rally ? 'Le ralliement' : 'L’armée'
+    const who = attack.rally ? 'Le ralliement' : attack.dragon ? 'Le dragon' : 'L’armée'
     events.push(`⚔️ ${who} ${of(playerName(attack.attacker))} ${goal} !`)
   }
   // Un raid encore en route : le joueur a peut-être le temps de l'arrêter.

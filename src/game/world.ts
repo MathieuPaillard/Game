@@ -121,6 +121,7 @@ import {
   isAimed,
   loadSize,
   armySpeed,
+  SKY_CLOSED,
   maxArmies,
   soloArmies,
   nextStep,
@@ -491,7 +492,7 @@ function checkTarget(state: GameState, target: Target, armyId: number | null, so
   const origin = armyId === null ? state.city : getArmy(state, armyId)?.position
   const position = targetPosition(state, target)
   if (origin && position && !routeBetween(state, origin, position, solo)) {
-    return { ok: false, reason: 'Aucun chemin n’y mène : la porte d’un grand campement est fermée' }
+    return { ok: false, reason: solo ? SKY_CLOSED : 'Aucun chemin n’y mène : la porte d’un grand campement est fermée' }
   }
   return { ok: true }
 }

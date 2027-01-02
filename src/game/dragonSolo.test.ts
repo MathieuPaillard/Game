@@ -3,7 +3,12 @@
 
 import { describe, expect, it } from 'vitest'
 import {
+  BARRIERS,
+  BOSS_PARTS,
+  CIRQUE_WALL,
+  DRAGON_MAX_LEVEL,
   DRAGON_REST_SECONDS,
+  DRAGON_SOLO_BOSS_FLOOR,
   DRAGON_SOLO_LEVEL,
   DRAGON_SOLO_LOAD,
   DRAGON_SOLO_REST_SECONDS,
@@ -14,7 +19,7 @@ import {
   type Point,
 } from './config.ts'
 import { parseAction, parseGarrison, parseRallyArmy, parseWar, performAction } from './actions.ts'
-import { ENCAMPMENTS, MOUNTAINS } from './geography.ts'
+import { ENCAMPMENTS, GEOGRAPHY, MOUNTAINS } from './geography.ts'
 import { meet } from './duels.ts'
 import {
   advance,
@@ -59,7 +64,7 @@ import { dragonAtHome } from './heroes.ts'
 import { defendWar, endWar } from './wars.ts'
 import { armyTraces, sightArmy } from './sightings.ts'
 import { restoreState } from './save.ts'
-import { clear, routeLength } from './terrain.ts'
+import { clear, routeLength, walk } from './terrain.ts'
 
 const T0 = Date.UTC(2027, 0, 2)
 const NOBODY = emptyArmy()
@@ -183,26 +188,21 @@ describe('le départ du dragon seul', () => {
     expect(Math.abs(there.updatedAt - T0 - fly)).toBeLessThan(1500)
   })
 
-  it('les portes des grands campements ne l’arrêtent pas, ni leurs pièges ; mais il ne se pose pas dans les montagnes', () => {
+  it('aucun piège ne se déclenche sous lui, et il ne se pose pas dans les montagnes', () => {
     const state = game()
     const camp = ENCAMPMENTS[0]
-    const trap = camp.traps[0]
-    const beyond = { x: 2 * trap.x - camp.gateFront.x, y: 2 * trap.y - camp.gateFront.y }
-    const armed = {
-      ...state,
-      city: { x: camp.gateFront.x, y: camp.gateFront.y },
-      encampments: { [camp.id]: { resetAt: T0 + 1e9, gateOpen: false, sprung: [] } },
-    }
-    const over = quiet(startMarch(armed, { type: 'point', ...trap }, NOBODY, T0, null, true))
-    const end = until(
-      { ...over, armies: [{ ...over.armies[0], order: { type: 'point', ...beyond } }] },
-      (s) => s.armies[0].status === 'idle',
-    )
+    const trap = camp.traps[2]
+    const inside = { ...state, encampments: { [camp.id]: { resetAt: T0 + 1e9, gateOpen: false, sprung: [] } } }
+    const start = quiet(startMarch(inside, { type: 'point', x: state.city.x + 50, y: state.city.y }, NOBODY, T0, null, true))
+    const [army] = start.armies
+    const over = { ...start, armies: [{ ...army, position: camp.center, order: { type: 'point' as const, ...trap } }] }
+    const end = until(over, (s) => s.armies[0].status === 'idle')
+    expect(end.armies[0].position).toEqual(trap)
     expect(end.reports).toEqual([])
     expect(end.encampments[camp.id]!.sprung).toEqual([])
     const peak = MOUNTAINS[0]
-    const inside = { x: peak.reduce((sum, p) => sum + p.x, 0) / peak.length, y: peak.reduce((sum, p) => sum + p.y, 0) / peak.length }
-    expect(checkMarch(state, { type: 'point', ...inside }, NOBODY, null, true)).toEqual({
+    const summit = { x: peak.reduce((sum, p) => sum + p.x, 0) / peak.length, y: peak.reduce((sum, p) => sum + p.y, 0) / peak.length }
+    expect(checkMarch(state, { type: 'point', ...summit }, NOBODY, null, true)).toEqual({
       ok: false,
       reason: 'Le dragon ne peut se poser sur ces montagnes',
     })
@@ -252,6 +252,79 @@ describe('le départ du dragon seul', () => {
   })
 })
 
+describe('le ciel des grands campements', () => {
+  const camp = ENCAMPMENTS[0]
+  const { entrance } = GEOGRAPHY.passes[0]
+  const { center } = GEOGRAPHY
+  /** Un endroit sur la ligne qui va du centre de la carte à l'entrée de ce campement, à cette distance de son milieu (vers l'extérieur). */
+  const along = (away: number): Point => {
+    const far = distance(center, camp.center)
+    const share = (far + away) / far
+    return { x: center.x + (camp.center.x - center.x) * share, y: center.y + (camp.center.y - center.y) * share }
+  }
+  const outside = along(900)
+  const behind = along(-900)
+  const gate = (state: GameState, gateOpen: boolean): GameState => ({
+    ...state,
+    encampments: { ...state.encampments, [camp.id]: { resetAt: T0 + 1e9, gateOpen, sprung: [] } },
+  })
+  const closed = gate({ ...game(), city: outside }, false)
+  const opened = gate(closed, true)
+  /** La plus petite distance entre ce chemin et ce point. */
+  const nearest = (route: Point[], point: Point) =>
+    Math.min(...Array.from({ length: 400 }, (_, i) => distance(walk(route, (routeLength(route) * i) / 399), point)))
+
+  it('porte fermée, il ne peut ni viser ce qui est derrière, ni y voler ; ouverte, il y va tout droit', () => {
+    const goal: Target = { type: 'point', x: Math.round(behind.x), y: Math.round(behind.y) }
+    const refused = { ok: false, reason: 'Une vieille magie ferme le ciel de ce campement : ouvre d’abord sa porte' }
+    expect(checkMarch(closed, goal, NOBODY, null, true)).toEqual(refused)
+    expect(checkWarMarch(closed, behind, NOBODY, null, true)).toEqual(refused)
+    const out = startMarch(closed, { type: 'point', x: Math.round(along(1000).x), y: Math.round(along(1000).y) }, NOBODY, T0, null, true)
+    expect(checkOrder(out, out.armies[0].id, goal)).toEqual(refused)
+    expect(checkMarch(opened, goal, NOBODY, null, true)).toEqual({ ok: true })
+    expect(routeBetween(opened, outside, behind, true)).toEqual([outside, behind])
+    // La porte s'est refermée derrière lui : d'où il est, il peut toujours revenir.
+    expect(routeBetween(closed, behind, outside, true)).not.toBeNull()
+  })
+
+  it('un trajet contourne l’enceinte d’un campement fermé, et la zone qu’il garde', () => {
+    // D'un côté à l'autre du campement, le long de la barrière.
+    const side = (way: number): Point => ({
+      x: camp.center.x + ((center.y - camp.center.y) / distance(center, camp.center)) * way * 800 + (along(150).x - camp.center.x),
+      y: camp.center.y - ((center.x - camp.center.x) / distance(center, camp.center)) * way * 800 + (along(150).y - camp.center.y),
+    })
+    const around = routeBetween(closed, side(1), side(-1), true)!
+    expect(around.length).toBeGreaterThan(2)
+    expect(nearest(around, camp.center)).toBeGreaterThan(camp.radius + CIRQUE_WALL / 2)
+    expect(routeBetween(opened, side(1), side(-1), true)).toHaveLength(2)
+    // D'un bord à l'autre de la carte : il passerait au-dessus des zones fermées.
+    const across = { x: 2 * center.x - outside.x, y: 2 * center.y - outside.y }
+    const detour = routeBetween(closed, outside, across, true)!
+    expect(nearest(detour, center)).toBeGreaterThan((BARRIERS[0].inner + BARRIERS[0].outer) / 2)
+  })
+
+  it('dans l’enceinte, il entre et sort par l’entrée, comme une armée, et le chemin se tient pas à pas', () => {
+    const keeper = camp.bands.find((band) => band.kind === 'keeper')!.home
+    for (const [from, to] of [
+      [outside, keeper],
+      [along(-60), outside],
+    ]) {
+      const flight = routeBetween(closed, from, to, true)!
+      expect(nearest(flight, entrance)).toBeLessThan(80)
+      // Refait à chaque pas, le chemin mène au bout, sans hésiter.
+      let here = from
+      let left = routeLength(flight)
+      for (let step = 0; distance(here, to) > 1; step++) {
+        expect(step).toBeLessThan(200)
+        here = walk(routeBetween(closed, here, to, true)!, 18)
+        const next = routeLength(routeBetween(closed, here, to, true)!)
+        expect(next).toBeLessThan(left + 1)
+        left = next
+      }
+    }
+  })
+})
+
 describe('le dragon seul au combat', () => {
   it('il gagne sans escorte, rapporte un peu de butin, et rentre en forme', () => {
     const won = until(against({ troll: 30 }, 9), (s) => s.reports.length > 0)
@@ -267,6 +340,42 @@ describe('le dragon seul au combat', () => {
     const home = until(orderArmy(won, army.id, { type: 'city' }, won.updatedAt), (s) => s.armies.length === 0)
     expect(home.stretchers).toEqual([])
     expect(checkSoloDragon(home)).toEqual({ ok: true })
+  })
+
+  it('un boss lui tient tête, même déjà blessé : il ne l’abat jamais à lui seul', () => {
+    const state = game(DRAGON_MAX_LEVEL, {}, 'scale')
+    const boss = {
+      ...newBand(900, 'titanBoar', 1, { x: state.city.x + 60, y: state.city.y }, { titanBoar: BOSS_PARTS }, 1, T0),
+      still: true,
+    }
+    const fight = (parts: number) => {
+      const wounded = { ...boss, monsters: { titanBoar: parts } }
+      return until(
+        quiet(startMarch({ ...state, bands: [wounded] }, { type: 'band', band: 900 }, NOBODY, T0, null, true)),
+        (s) => s.reports.length > 0,
+      )
+    }
+    const fresh = fight(BOSS_PARTS)
+    expect(fresh.reports[0]).toMatchObject({ outcome: 'defeat', dragon: { wounded: true } })
+    expect(fresh.bands[0].monsters.titanBoar).toBeLessThan(BOSS_PARTS)
+    const floor = DRAGON_SOLO_BOSS_FLOOR * BOSS_PARTS
+    const cornered = fight(floor + 5)
+    expect(cornered.reports[0].outcome).not.toBe('victory')
+    expect(cornered.bands[0].monsters.titanBoar).toBeGreaterThanOrEqual(floor)
+    expect(cornered.bands[0].monsters.titanBoar).toBeLessThan(floor + 5)
+  })
+
+  it('il arrête en chemin un petit raid, et la cité n’est pas attaquée', () => {
+    const state = game(9)
+    const home = { x: state.city.x + 1200, y: state.city.y }
+    const raid = { ...newBand(900, 'goblins', 1, home, { goblin: 40 }, 1, T0), raid: true, goal: { ...state.city } }
+    const won = until(
+      quiet(startMarch({ ...state, bands: [raid] }, { type: 'band', band: 900 }, NOBODY, T0, null, true)),
+      (s) => s.reports.length > 0,
+    )
+    expect(won.reports[0]).toMatchObject({ outcome: 'victory', siege: null, dragon: { wounded: false } })
+    expect(won.stats.raidsRepelled).toBe(state.stats.raidsRepelled + 1)
+    expect(won.bands).toEqual([])
   })
 
   it('il ne perd jamais courage : mal en point, il ne fuit pas, mais son joueur peut le rappeler', () => {
@@ -378,15 +487,35 @@ describe('le dragon seul contre un autre joueur', () => {
     const held = caught(40)
     expect(held.defense.result).toMatchObject({ outcome: 'victory', dragonFell: false })
     expect(held.attack.foes.dragonFell).toBeUndefined()
+    // Chacun voit la vie du dragon baisser, manche après manche, et le reconnaît sans apprendre son niveau.
+    expect(fell.attack.foeDragon).toEqual({ nature: 'storm', age: 4 })
+    expect(fell.attack.theirLife).toEqual(fell.defense.ourLife)
+    expect(fell.defense.ourLife).toHaveLength(fell.defense.result.rounds.length)
+    expect(fell.defense.ourLife!.at(-1)).toBe(0)
+    expect(held.defense.ourLife!.at(-1)).toBeGreaterThan(0)
+    expect(fell.defense.foeDragon).toBeUndefined()
+    expect(fell.attack.ourLife).toBeUndefined()
+  })
+
+  it('l’alerte d’une attaque garde son dragon dans la sauvegarde ; abîmée, elle est oubliée', () => {
+    const seen = (dragon: unknown) => {
+      const attack = { id: 3, attacker: ARTHUR, route: [{ x: 1, y: 1 }], departAt: T0, arriveAt: T0 + 1e6, dragon, result: null }
+      return restoreState(JSON.parse(JSON.stringify({ ...game(), incoming: [attack] })))!.incoming
+    }
+    expect(seen({ nature: 'frost', age: 5 })[0].dragon).toEqual({ nature: 'frost', age: 5 })
+    expect(seen({ nature: 'licorne', age: 5 })).toEqual([])
   })
 
   it('on voit passer un dragon, et non une armée de zéro troupe', () => {
     const state = game(8, { warrior: 5 })
     const out = startMarch(state, { type: 'point', x: state.city.x + 200, y: state.city.y }, NOBODY, T0, null, true)
     const [trace] = armyTraces(out)
-    expect(trace).toMatchObject({ dragon: true, troops: 0 })
+    const look = { nature: 'storm', age: 4 }
+    expect(trace).toMatchObject({ dragon: look, troops: 0 })
+    // Ni son niveau, ni rien d'autre de lui.
+    expect(Object.keys(trace.dragon!)).toEqual(['nature', 'age'])
     expect(trace.arriveAt - T0).toBe(marchDuration(out, state.city, { x: state.city.x + 200, y: state.city.y }, null, true))
-    expect(sightArmy(trace, out.explored, T0 + 1000)).toMatchObject({ dragon: true, then: 'idle' })
+    expect(sightArmy(trace, out.explored, T0 + 1000)).toMatchObject({ dragon: look, then: 'idle' })
     // Avec une escorte, rien ne dit qu'il est là.
     const goal: Target = { type: 'point', x: state.city.x + 200, y: state.city.y }
     const escorted = startMarch(state, goal, armyOf({ warrior: 5 }), T0, null, true)

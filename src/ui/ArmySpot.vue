@@ -27,6 +27,8 @@ export interface ArmyMark {
   surrounded: boolean
   /** Le dragon qui l'accompagne. */
   dragon: { nature: DragonNature; level: number } | null
+  /** Le dragon est parti seul : aucune troupe autour de lui. */
+  solo: boolean
   hasKey: boolean
   /** Au combat, son adversaire est à sa gauche ; null sans adversaire. */
   foeOnLeft: boolean | null
@@ -83,10 +85,18 @@ const dragonMove = computed<DragonMove>(() => {
   if (fight) return fight.round ? (fight.dragon ?? 'idle') : 'idle'
   return move.value === 'attack' ? 'idle' : move.value
 })
+/** Parti seul, il prend toute la place ; sa vie et les coups reçus s'affichent au-dessus de lui. */
+const alone = computed(() => props.army.solo && props.army.dragon !== null)
+const lift = computed(() => (alone.value ? Math.round(dragonSize(props.army.dragon!.level) * 0.5) - 50 : 0))
 /** En marche, ceux qui volent passent au-dessus des soldats. */
 const dragonHeight = computed(() => (props.army.dragon && props.army.walking && dragonAge(props.army.dragon.level) >= 3 ? 40 : 0))
 /** Plus il est grand, plus il se tient à l'écart : la bannière ne lui cache pas la tête. */
 const dragonAside = computed(() => 20 + 0.27 * dragonSize(props.army.dragon?.level ?? 1))
+const label = computed(() => {
+  const { size, hero, dragon, solo, surrounded } = props.army
+  if (solo) return `Ton dragon, seul${surrounded ? ', encerclé' : ''}`
+  return `Ton armée de ${size} troupes${hero ? `, menée par ${hero.name}` : ''}${dragon ? ', avec le dragon' : ''}${surrounded ? ', encerclée' : ''}`
+})
 const running = computed(() => props.army.walking && props.army.hurry && !props.army.fight)
 </script>
 
@@ -95,7 +105,7 @@ const running = computed(() => props.army.walking && props.army.hurry && !props.
     class="mover spot army"
     :class="{ selected: army.selected, dragged: army.dragged, surrounded: army.surrounded }"
     :style="{ transform: `translate(${army.x}px, ${army.y}px)` }"
-    :aria-label="`Ton armée de ${army.size} troupes${army.hero ? `, menée par ${army.hero.name}` : ''}${army.dragon ? ', avec le dragon' : ''}${army.surrounded ? ', encerclée' : ''}`"
+    :aria-label="label"
     :aria-pressed="army.selected"
     :data-army="army.key"
     @pointerdown="emit('grab', $event)"
@@ -105,9 +115,13 @@ const running = computed(() => props.army.walking && props.army.hurry && !props.
       <ellipse rx="62" ry="27" cy="24" class="army-base" />
       <ellipse rx="66" ry="30" cy="24" class="spot-ring army-ring" />
       <!-- Ce qu'on touche : les soldats et leur bannière, pas tout le carré de l'image -->
-      <ellipse rx="46" ry="58" cy="-22" fill="transparent" />
+      <ellipse v-if="alone" rx="70" :ry="60 + lift / 2" :cy="-26 - lift / 2" fill="transparent" />
+      <ellipse v-else rx="46" ry="58" cy="-22" fill="transparent" />
       <MapPuff v-if="army.mood === 'born'" />
-      <g v-if="army.dragon" :transform="`translate(${mirrored ? dragonAside : -dragonAside} ${-4 - dragonHeight})`">
+      <g
+        v-if="army.dragon"
+        :transform="alone ? `translate(0 ${24 - dragonHeight})` : `translate(${mirrored ? dragonAside : -dragonAside} ${-4 - dragonHeight})`"
+      >
         <DragonFigure
           v-bind="army.dragon"
           :move="dragonMove"
@@ -127,7 +141,7 @@ const running = computed(() => props.army.walking && props.army.hurry && !props.
           :still="lod !== 'near'"
         />
       </g>
-      <g v-else class="walker" :class="{ walking: army.walking && !film, born: army.mood === 'born' }">
+      <g v-else-if="!alone" class="walker" :class="{ walking: army.walking && !film, born: army.mood === 'born' }">
         <g :key="`army-hit-${army.fight?.round ?? 0}`" :class="{ hit: (army.fight?.round ?? 0) > 0 }">
           <g pointer-events="none" :transform="film && mirrored ? 'scale(-1 1)' : undefined">
             <!-- En pleine course, elle se penche et soulève la poussière -->
@@ -165,8 +179,8 @@ const running = computed(() => props.army.walking && props.army.hurry && !props.
         <circle r="15" class="badge key-badge" />
         <MapEmoji class="emoji" icon="🗝️" :size="18" />
       </g>
-      <text class="map-label" :y="camp ? -136 : -94">{{ army.size }}</text>
-      <g v-if="army.fight" transform="translate(0 -48)">
+      <text v-if="!army.solo" class="map-label" :y="camp ? -136 : -94">{{ army.size }}</text>
+      <g v-if="army.fight" :transform="`translate(0 ${-48 - lift})`">
         <HealthBar :ratio="army.fight.ratio" :y="-74" />
         <text
           v-if="army.fight.taken > 0"

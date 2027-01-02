@@ -10,6 +10,7 @@ import {
   ATTRIBUTE_IDS,
   CHEST_MAX,
   COMMAND_PER_LEVEL,
+  DRAGON_AGE_LEVELS,
   DRAGON_ATTACK,
   DRAGON_GROWTH,
   DRAGON_HATCH_COST,
@@ -75,6 +76,7 @@ import type {
   BattleHero,
   Check,
   DragonGain,
+  DragonLook,
   FieldArmy,
   FoeFighter,
   GameState,
@@ -96,6 +98,15 @@ export function dragonAttack(level: number): number {
 
 export function dragonHealth(level: number): number {
   return DRAGON_HEALTH * DRAGON_GROWTH ** (level - 1)
+}
+
+/** L'âge d'un dragon de ce niveau, du dragonnet (1) au dragon ancien (5). */
+export const dragonAge = (level: number): number => Math.max(1, Math.ceil(level / DRAGON_AGE_LEVELS))
+
+/** Ce que les autres joueurs voient de cette armée, quand c'est le dragon parti seul ; undefined pour une armée. */
+export function soloLook(state: GameState, army: FieldArmy): DragonLook | undefined {
+  const nature = state.dragon?.nature
+  return nature && soloDragon(army) ? { nature, age: dragonAge(dragonLevel(state)) } : undefined
 }
 
 /** L'armée que le dragon accompagne, s'il est dehors. */

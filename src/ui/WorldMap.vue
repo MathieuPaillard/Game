@@ -7,6 +7,7 @@ import { ENCAMPMENTS, GEOGRAPHY, MOUNTAINS } from '../game/geography'
 import { getPlace } from '../game/holy'
 import {
   dragonLevel,
+  soloDragon,
   bossOf,
   aggroRadius,
   armyBattle,
@@ -62,6 +63,9 @@ import MapFilm from './MapFilm.vue'
 import MapPicture, { decorPicture, grovePicture, peakPicture, scoutFilm, scoutPicture, treePicture, restCampMark } from './MapPicture'
 import MapViewport from './MapViewport.vue'
 import ForeignArmySpot, { type ForeignArmyMark } from './ForeignArmySpot.vue'
+import { seenDragon, dragonSize } from './dragonPictures'
+import DragonFigure from './DragonFigure.vue'
+import { soloPreview } from './newArmy'
 import { doing, doingIcon, doingText, foreignPosition, sizeName } from './foreignArmies'
 import HostFigure from './HostFigure.vue'
 import HostSpot, { type HostMark } from './HostSpot.vue'
@@ -571,31 +575,31 @@ const aimed = computed(() => {
   return props.state.armies.filter((army) => army.id === id || (group && selectedArmies.value.includes(army)))
 })
 
-const routes = computed<{ key: number; from: Point; to: Point; target: Target | null }[]>(() => {
+const routes = computed<{ key: number; from: Point; to: Point; target: Target | null; flying?: boolean }[]>(() => {
   const at = aim.value
   if (at?.id === null) return [{ key: 0, from: city.value, to: at.to, target: null }]
-  if (at) return aimed.value.map((army) => ({ key: army.id, from: army.position, to: at.to, target: null }))
+  if (at) return aimed.value.map((army) => ({ key: army.id, from: army.position, to: at.to, target: null, flying: soloDragon(army) }))
   if (props.sortie) {
     const to = targetPosition(props.state, props.sortie, props.now)
-    return to ? [{ key: 0, from: city.value, to, target: props.sortie }] : []
+    return to ? [{ key: 0, from: city.value, to, target: props.sortie, flying: soloPreview.value }] : []
   }
   const selection = props.selection
   if (selection?.kind === 'target') {
     const to = targetPosition(props.state, selection.target, props.now)
-    return to ? [{ key: 0, from: city.value, to, target: selection.target }] : []
+    return to ? [{ key: 0, from: city.value, to, target: selection.target, flying: soloPreview.value }] : []
   }
   return selectedArmies.value.flatMap((army) => {
     // Une armée en marche sur une autre cité suit le chemin choisi à son départ (warPaths).
     if (!army.order || army.status !== 'marching' || army.war) return []
     const to = targetPosition(props.state, army.order, props.now)
-    return to ? [{ key: army.id, from: army.position, to, target: army.order }] : []
+    return to ? [{ key: army.id, from: army.position, to, target: army.order, flying: soloDragon(army) }] : []
   })
 })
 
-// Les chemins suivis, montagnes contournées ; tout droit en rouge quand aucun chemin n'y mène.
+// Les chemins suivis, montagnes contournées (le dragon seul les survole) ; tout droit en rouge quand aucun chemin n'y mène.
 const routeLines = computed(() =>
   routes.value.map((path) => {
-    const points = routeBetween(props.state, path.from, path.to)
+    const points = routeBetween(props.state, path.from, path.to, path.flying)
     return { key: path.key, points: (points ?? [path.from, path.to]).map((p) => `${p.x},${p.y}`).join(' '), blocked: points === null }
   }),
 )
@@ -610,7 +614,7 @@ const planSteps = computed(() => {
     return army.plan.flatMap((step, i) => {
       const to = targetPosition(props.state, step, props.now)
       if (!to) return []
-      const path = routeBetween(props.state, from, to)
+      const path = routeBetween(props.state, from, to, soloDragon(army))
       const points = (path ?? [from, to]).map((p) => `${p.x},${p.y}`).join(' ')
       from = to
       const number = i + (army.order ? 2 : 1)
@@ -629,7 +633,9 @@ const goals = computed(() => {
 const dangers = computed(
   () =>
     new Set(
-      routes.value.flatMap((path) => bandsNearPath(props.state, path.from, path.to, path.target ?? undefined).map((band) => band.id)),
+      routes.value.flatMap((path) =>
+        bandsNearPath(props.state, path.from, path.to, path.target ?? undefined, path.flying).map((band) => band.id),
+      ),
     ),
 )
 
@@ -1039,6 +1045,7 @@ const armies = computed<ArmyMark[]>(() =>
         // Attaquée d'au moins trois côtés : son attaque baisse.
         surrounded: fighting ? encircled(fighting.battle, fighting.ally.ref) : false,
         dragon: army.dragon && props.state.dragon?.nature ? { nature: props.state.dragon.nature, level: dragonLevel(props.state) } : null,
+        solo: soloDragon(army),
         hasKey: army.keys.length > 0,
         camp: army.rest && restCampMark(props.state.race, army.rest, props.now),
         foeOnLeft: foeAt ? foeAt.x < position.x : null,
@@ -1064,7 +1071,15 @@ watch(armies, (_, before) => {
     const mark = before.find((other) => other.key === army)
     if (!mark) continue
     const key = `army-ghost-${army}`
-    armyGhosts.value.push({ key, race: props.state.race, fate, x: mark.x, y: mark.y, leftward: mark.foeOnLeft ?? false })
+    armyGhosts.value.push({
+      key,
+      race: props.state.race,
+      dragon: mark.solo ? mark.dragon : null,
+      fate,
+      x: mark.x,
+      y: mark.y,
+      leftward: mark.foeOnLeft ?? false,
+    })
     later(GHOST_MS, () => (armyGhosts.value = armyGhosts.value.filter((ghost) => ghost.key !== key)))
   }
 })
@@ -1125,7 +1140,10 @@ const foreigners = computed<ForeignArmyMark[]>(() => [
       ...foe.place,
       name,
       icon: '⚔️',
-      label: `Armée ${of(name)}, qui se bat contre la tienne : ${plural(foe.size, 'troupe')} debout`,
+      dragon: foe.dragon && seenDragon(foe.dragon),
+      label: foe.dragon
+        ? `Dragon ${of(name)}, qui se bat contre les tiens`
+        : `Armée ${of(name)}, qui se bat contre la tienne : ${plural(foe.size, 'troupe')} debout`,
       walking: false,
       camp: null,
       startsLeft: foe.foeOnLeft,
@@ -1147,7 +1165,8 @@ const foreigners = computed<ForeignArmyMark[]>(() => [
         ...at,
         name,
         icon: doingIcon(army, props.now),
-        label: `Armée ${of(name)} : ${sizeName(army).toLowerCase()}, ${doingText(army, props.now).toLowerCase()}`,
+        dragon: army.dragon ? seenDragon(army.dragon) : null,
+        label: `${army.dragon ? 'Dragon' : 'Armée'} ${of(name)} : ${army.dragon ? '' : `${sizeName(army).toLowerCase()}, `}${doingText(army, props.now).toLowerCase()}`,
         walking: doing(army, props.now) === 'marching',
         camp: army.camp && doing(army, props.now) === 'resting' ? restCampMark(army.race, army.camp, props.now) : null,
         startsLeft: army.route[army.route.length - 1].x < army.route[0].x,
@@ -1165,17 +1184,21 @@ const enemies = computed(() => [
     const name = playerName(attack.attacker)
     // De quel côté elle marche, pour tourner ses soldats.
     const [from, to] = [warPosition(attack, props.now), warPosition(attack, props.now + 1000)]
-    const who = attack.rally ? `Le ralliement ${of(name)}` : `L’armée ${of(name)}`
+    const who = attack.rally ? `Le ralliement ${of(name)}` : `${attack.dragon ? 'Le dragon' : 'L’armée'} ${of(name)}`
     return {
       key: `city-${attack.id}`,
       ...from,
       groups: attack.host ?? [],
+      dragon: attack.dragon ? seenDragon(attack.dragon) : null,
       leftward: to.x < from.x,
       move: left === 0 ? ('idle' as const) : to.y < from.y ? ('walkBack' as const) : ('walk' as const),
       points: left > 0 ? marchLeft(attack) : '',
       name,
       sublabel: left > 0 ? `arrive dans ${formatClock(left)}` : 'à tes portes',
-      label: left > 0 ? `${who} marche sur ta cité : elle arrive dans ${formatDuration(left)}` : `${who} est à tes portes`,
+      label:
+        left > 0
+          ? `${who} ${attack.dragon ? 'vole vers' : 'marche sur'} ta cité : arrivée dans ${formatDuration(left)}`
+          : `${who} est à tes portes`,
     }
   }),
   // Les armées d'autres joueurs en marche sur les postes de ta guilde.
@@ -1189,12 +1212,13 @@ const enemies = computed(() => [
         key: `post-${march.id}`,
         ...warPosition(march, props.now),
         groups: [],
-        leftward: false,
+        dragon: march.dragon ? seenDragon(march.dragon) : null,
+        leftward: warPosition(march, props.now + 1000).x < warPosition(march, props.now).x,
         move: 'walk' as const,
         points: marchLeft(march),
         name,
         sublabel: `arrive dans ${formatClock(left)}`,
-        label: `L’armée ${of(name)} marche sur ${post} : elle arrive dans ${formatDuration(left)}`,
+        label: `${march.dragon ? 'Le dragon' : 'L’armée'} ${of(name)} ${march.dragon ? 'vole vers' : 'marche sur'} ${post} : arrivée dans ${formatDuration(left)}`,
       }
     }),
 ])
@@ -1561,14 +1585,30 @@ defineExpose({ seesBattle })
             <ellipse rx="150" ry="70" cy="20" class="enemy-ring enemy-ground" />
             <HostFigure :groups="enemy.groups" :move="enemy.move" :mirrored="enemy.leftward" :lod="lod" />
           </template>
+          <template v-else-if="enemy.dragon && lod !== 'far'">
+            <ellipse rx="60" ry="27" cy="20" class="enemy-ring enemy-ground" />
+            <g :transform="`translate(0 ${enemy.move === 'idle' ? 20 : -14})`">
+              <DragonFigure
+                v-bind="enemy.dragon"
+                :move="enemy.move"
+                :size="dragonSize(enemy.dragon.level) * 0.83"
+                :mirrored="enemy.leftward"
+                :near="lod === 'near'"
+              />
+            </g>
+          </template>
           <template v-else>
             <circle r="34" class="spot-ring enemy-ring" />
             <g class="walker walking">
               <circle r="26" class="enemy-dot" />
-              <MapEmoji class="emoji" icon="⚔️" :size="28" />
+              <MapEmoji class="emoji" :icon="enemy.dragon ? '🐉' : '⚔️'" :size="28" />
             </g>
           </template>
-          <text class="map-label" :y="enemy.groups.length > 0 && lod !== 'far' ? -122 : -46">{{ enemy.name }}</text>
+          <text
+            class="map-label"
+            :y="lod === 'far' ? -46 : enemy.groups.length > 0 ? -122 : enemy.dragon ? -20 - dragonSize(enemy.dragon.level) * 0.58 : -46"
+            >{{ enemy.name }}</text
+          >
           <text class="map-sublabel" :y="enemy.groups.length > 0 && lod !== 'far' ? 122 : 60">{{ enemy.sublabel }}</text>
         </g>
       </g>

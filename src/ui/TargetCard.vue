@@ -300,9 +300,7 @@ const helpAlone = computed(() => maxHelpers(props.state, 1))
 
 const blocked = computed(() => {
   const slot = checkMarchSlot(props.state, props.target)
-  // (Le dragon seul vole là où aucun chemin ne mène.)
-  const flight = newArmy.soloChoice?.ok === true && checkMarchSlot(props.state, props.target, true).ok
-  if (!slot.ok && !flight) return slot.reason
+  if (!slot.ok) return slot.reason
   if (!newArmy.ready) return 'Aucune troupe dans la cité : entraîne-en à la Caserne.'
   return null
 })

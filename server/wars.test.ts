@@ -193,6 +193,8 @@ describe('le dragon envoyé seul', () => {
     expect(sent.status).toBe(200)
     const war = (sent.data.game as GameState).armies[0].war!
     expect(war.route).toEqual([HOME, NEXT_DOOR])
+    // Morgane voit venir un dragon : sa nature et son âge, pas son niveau.
+    expect(server.savedGame('Morgane').incoming[0].dragon).toEqual({ nature: 'storm', age: 4 })
     server.wait(war.arriveAt - T0 + 2000)
     const back = await server.call('GET', '/api/game', { token: tokens.Arthur })
     const arthur = advance(back.data.game as GameState, back.data.now)

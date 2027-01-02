@@ -10,8 +10,9 @@
 import { BATTLE_ROUND_SECONDS, DUEL_GAP, IDLE_RETURN_SECONDS, UNIT_IDS, type Army, type Resources } from './config.ts'
 import type { Duel, FieldArmy, GameState, Outcome, Target, WarPlayer } from './state.ts'
 import { armyOf, getArmy, SECOND, soloDragon, updateArmy } from './basics.ts'
-import { armyCapacity, fitLoad, loadSize, mergeLoot, nextStep } from './armies.ts'
+import { armyCapacity, armyHealthFactor, fitLoad, loadSize, mergeLoot, nextStep } from './armies.ts'
 import { drumVictory } from './city.ts'
+import { dragonMaxHealth, soloLook } from './heroes.ts'
 import { countVictory, duelRound } from './melee.ts'
 import { routeLength, walk } from './terrain.ts'
 import { wakeSpawns } from './world.ts'
@@ -28,6 +29,17 @@ function standings(sent: Army, rounds: Duel['result']['rounds']): Partial<Army>[
   return rounds.map((round) => {
     for (const id of UNIT_IDS) left[id] += (round.raised?.[id] ?? 0) - (round.lost[id] ?? 0)
     return Object.fromEntries(Object.entries(left).filter(([, count]) => count > 0)) as Partial<Army>
+  })
+}
+
+/** La part de la vie du dragon parti seul après chaque manche, d'après le journal ; undefined pour une armée. */
+function lifeOf(state: GameState, army: FieldArmy, result: Duel['result']): number[] | undefined {
+  if (!soloDragon(army)) return undefined
+  const start = dragonMaxHealth(state) * armyHealthFactor(state, null)
+  let left = 1
+  return result.rounds.map((round) => {
+    left = round.dragonFell ? 0 : Math.max(0.01, left - round.taken / start)
+    return Math.round(left * 1000) / 1000
   })
 }
 
@@ -60,6 +72,13 @@ export function meet(
   const { armies: _armies, ...seen } = defenders
   const ours = standings(chasing.troops, own.rounds)
   const theirs = standings(caught.troops, other.rounds)
+  const hunting = { look: soloLook(hunter.state, chasing), life: lifeOf(hunter.state, chasing, own) }
+  const hunted = { look: soloLook(prey.state, caught), life: lifeOf(prey.state, caught, other) }
+  /** Ce que chacun sait des dragons partis seuls. */
+  const flyers = (mine: typeof hunting, foe: typeof hunting) => ({
+    ...(foe.look && { foeDragon: foe.look, theirLife: foe.life }),
+    ...(mine.life && { ourLife: mine.life }),
+  })
   // Elle s'arrête à quelques pas de sa proie, du côté d'où elle vient.
   const place = walk(war.route, Math.max(0, routeLength(war.route) - DUEL_GAP))
   const foePlace = caught.war ? { ...war.place } : { ...caught.position }
@@ -78,6 +97,7 @@ export function meet(
       loot: own.outcome === 'victory' ? spoils(hunter.state, chasing, own.survivors, own.dragonFell, caught.load) : {},
       ours,
       theirs,
+      ...flyers(hunting, hunted),
     },
     defense: {
       ...common,
@@ -92,6 +112,7 @@ export function meet(
       loot: other.outcome === 'victory' ? spoils(prey.state, caught, other.survivors, other.dragonFell, chasing.load) : {},
       ours: theirs,
       theirs: ours,
+      ...flyers(hunted, hunting),
     },
   }
 }
@@ -137,6 +158,8 @@ export function cutDuel(duel: Duel, round: number, outcome: 'victory' | 'retreat
     loot: {},
     ours: duel.ours.slice(0, round),
     theirs: duel.theirs.slice(0, round),
+    ...(duel.ourLife && { ourLife: duel.ourLife.slice(0, round) }),
+    ...(duel.theirLife && { theirLife: duel.theirLife.slice(0, round) }),
   }
 }
 

@@ -1,7 +1,7 @@
 // Une rencontre à l'écran : ton armée et celle d'un autre joueur se battent en pleine carte. Le serveur a déjà joué la
 // bataille et l'a écrite, manche par manche : on n'en montre ici que ce qui s'est passé jusqu'à cet instant.
 
-import { UNIT_IDS, type Army, type Point } from '../game/config'
+import { DRAGON_BREATH_EVERY, UNIT_IDS, type Army, type Point } from '../game/config'
 import {
   armyOf,
   armySize,
@@ -38,7 +38,8 @@ export interface DuelView {
 
 const health = (troops: Army) => UNIT_IDS.reduce((sum, id) => sum + troops[id] * getUnit(id).health, 0)
 
-function sideOf(sent: Army, standing: Partial<Army>[], round: number): DuelSide {
+/** (`life` : pour un dragon parti seul, la part de sa vie après chaque manche.) */
+function sideOf(sent: Army, standing: Partial<Army>[], round: number, life?: number[]): DuelSide {
   const after = (played: number) => (played === 0 ? sent : armyOf(standing[played - 1]))
   const left = after(round)
   const before = after(Math.max(0, round - 1))
@@ -47,7 +48,7 @@ function sideOf(sent: Army, standing: Partial<Army>[], round: number): DuelSide 
     sent,
     left,
     fallen: Object.fromEntries(UNIT_IDS.filter((id) => before[id] > left[id]).map((id) => [id, before[id] - left[id]])),
-    ratio: start > 0 ? health(left) / start : 0,
+    ratio: life ? (round === 0 ? 1 : (life[round - 1] ?? 0)) : start > 0 ? health(left) / start : 0,
   }
 }
 
@@ -59,8 +60,8 @@ export function duelView(army: FieldArmy, now: number): DuelView | null {
   return {
     round,
     last: duel.result.rounds[round - 1] ?? null,
-    ours: sideOf(army.troops, duel.ours, round),
-    theirs: sideOf(duel.foes.troops, duel.theirs, round),
+    ours: sideOf(army.troops, duel.ours, round, duel.ourLife),
+    theirs: sideOf(duel.foes.troops, duel.theirs, round, duel.theirLife),
   }
 }
 
@@ -69,6 +70,12 @@ const dragonFell = (army: FieldArmy, round: number) =>
   duelOf(army)
     ?.result.rounds.slice(0, round)
     .some((r) => r.dragonFell) ?? false
+
+/** Ce que fait le dragon que l'autre joueur a envoyé seul : on connaît sa vie, et il crache toutes les DRAGON_BREATH_EVERY manches. */
+function foeDragonMove(army: FieldArmy, { round, theirs }: DuelView): FightFx['dragon'] {
+  if (!duelOf(army)?.foeDragon) return null
+  return theirs.ratio <= 0 ? 'fallen' : round > 0 && round % DRAGON_BREATH_EVERY === 0 ? 'breath' : 'bite'
+}
 
 /** Ce qui anime un des deux camps sur la carte. (De l'autre, on ne connaît que les pertes et les coups reçus.) */
 export function duelFx(army: FieldArmy, view: DuelView, side: 'ours' | 'theirs'): FightFx {
@@ -92,7 +99,7 @@ export function duelFx(army: FieldArmy, view: DuelView, side: 'ours' | 'theirs')
     skill: own?.skill && active ? { icon: active.icon, name: active.name } : null,
     heroFell: own?.heroFell === true,
     fled: (own?.fled ?? 0) > 0,
-    dragon: !ours || !army.dragon ? null : dragonFell(army, round) ? 'fallen' : own?.breath ? 'breath' : 'bite',
+    dragon: !ours ? foeDragonMove(army, view) : !army.dragon ? null : dragonFell(army, round) ? 'fallen' : own?.breath ? 'breath' : 'bite',
   }
 }
 
@@ -130,6 +137,7 @@ export function duelFoes(state: GameState, now: number) {
       race: duel.foeRace ?? ('humans' as const),
       place: places.theirs,
       size: armySize(view.theirs.left),
+      dragon: duel.foeDragon ?? null,
       fight: duelFx(army, view, 'theirs'),
       foeOnLeft: places.ours.x < places.theirs.x,
     }

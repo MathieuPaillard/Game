@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
+  DRAGON_SOLO_LEVEL,
   DRAGON_BREATH_EVERY,
   DRAGON_BREATH_TARGETS,
   DRAGON_EGG_ICON,
@@ -10,6 +11,7 @@ import {
   DRAGON_UPKEEP_PER_LEVEL,
 } from '../game/config'
 import {
+  soloDragon,
   checkHatch,
   dragonArmy,
   dragonAttack,
@@ -171,10 +173,19 @@ const rest = computed(() => {
 
       <p v-if="rest !== null" class="reason" role="status">Blessé, il se repose encore {{ formatDuration(rest) }} dans son aire.</p>
       <div v-else-if="army" class="with-army">
-        <p>Il accompagne une de tes armées.</p>
-        <button class="btn-quiet" type="button" @click="emit('showArmy', army.id)">Voir l’armée</button>
+        <p>{{ soloDragon(army) ? 'Il est parti seul.' : 'Il accompagne une de tes armées.' }}</p>
+        <button class="btn-quiet" type="button" @click="emit('showArmy', army.id)">
+          {{ soloDragon(army) ? 'Le voir' : 'Voir l’armée' }}
+        </button>
       </div>
       <p v-else>Dans son aire, il défendra la cité si un raid l’assiège. Pour l’emmener au combat, touche une cible aux alentours.</p>
+      <p class="muted">
+        {{
+          level < DRAGON_SOLO_LEVEL
+            ? `À partir du niveau ${DRAGON_SOLO_LEVEL}, il pourra partir seul, sans armée.`
+            : 'Il peut aussi partir seul, sans armée : il survole les montagnes.'
+        }}
+      </p>
     </template>
   </section>
 </template>

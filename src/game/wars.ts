@@ -92,6 +92,7 @@ import {
   fitLoad,
   loadSize,
   marchSpeed,
+  SKY_CLOSED,
   maxArmies,
   soloArmies,
   mergeLoot,
@@ -257,7 +258,7 @@ const RALLIED = 'Elle participe à un ralliement : rappelle-la d’abord'
 /** Le chemin d'une marche de guerre (ou vers une garnison) jusqu'à cette place, ou la raison qui l'empêche (`flying` : le dragon, seul). */
 function warRoute(state: GameState, from: Point, place: Point, flying: boolean): Point[] | string {
   if (distance(place, state.city) < 1) return 'C’est ta propre cité'
-  return routeBetween(state, from, place, flying) ?? 'Aucun chemin n’y mène'
+  return routeBetween(state, from, place, flying) ?? (flying ? SKY_CLOSED : 'Aucun chemin n’y mène')
 }
 
 /** Un chemin de marche de guerre (warRoute) mène-t-il de `from` à cette place ? */

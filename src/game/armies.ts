@@ -17,7 +17,7 @@ import {
   type ResourceId,
   type Resources,
 } from './config.ts'
-import { ENCAMPMENTS, MOUNTAINS } from './geography.ts'
+import { ENCAMPMENTS, GEOGRAPHY, MOUNTAINS } from './geography.ts'
 import { getPlace } from './holy.ts'
 import type { FieldArmy, GameState, GuildPost, ResourceNode, Target, WarMarch, WarPlayer } from './state.ts'
 import { findRoute, routeLength, type Polygon } from './terrain.ts'
@@ -138,11 +138,41 @@ export function obstaclesFrom(state: GameState, from: Point): Polygon[] {
  * Le chemin de `from` à `to`, qui contourne les montagnes : [from, …détours, to], ou null si rien n'y
  * mène. Les détours passent par les coins des montagnes, calculés une fois pour toutes ; les portes
  * fermées barrent seulement les passages qu'elles ferment. `flying` : le dragon, seul, vole droit
- * par-dessus les montagnes et les portes.
+ * par-dessus les montagnes, mais pas là où une porte fermée lui barre le ciel (flightBetween).
  */
 export function routeBetween(state: GameState, from: Point, to: Point, flying = false): Point[] | null {
-  if (flying) return [from, to]
+  if (flying) return flightBetween(state, from, to)
   return findRoute(from, to, MOUNTAINS, WORLD, closedFrom(state, from).gates)
+}
+
+// --- Le vol du dragon seul ---
+//
+// Il survole les montagnes et les rivières. Mais la porte fermée d'un grand campement ferme aussi le ciel au-dessus des murs
+// de son enceinte : il y entre et en sort par l'entrée, comme une armée. Et tant qu'aucune porte d'une barrière n'est
+// ouverte, il ne passe pas au-dessus de ses montagnes : la zone qu'elle garde lui est fermée. De l'autre côté, les portes
+// s'ouvrent : il peut toujours revenir.
+
+export const SKY_CLOSED = 'Une vieille magie ferme le ciel de ce campement : ouvre d’abord sa porte'
+
+// Ce que le dragon contourne : un tableau par ensemble de murs et de barrières fermés, gardé (findRoute y range ses coins).
+const SKIES = new Map<string, Polygon[]>()
+const MAX_SKIES = 64
+
+/** Le chemin du dragon seul : tout droit, ou en contournant ce que les portes fermées lui ferment ; null si rien n'y mène. */
+function flightBetween(state: GameState, from: Point, to: Point): Point[] | null {
+  const shut = ENCAMPMENTS.flatMap((def, i) => (state.encampments[def.id]?.gateOpen ? [] : [i]))
+  const closed = ENCAMPMENTS.filter((def, i) => shut.includes(i) && !def.beyond(from))
+  const guarded = GEOGRAPHY.chains.flatMap((_, barrier) =>
+    ENCAMPMENTS.every((def) => def.barrier !== barrier || closed.includes(def)) ? [barrier] : [],
+  )
+  const key = `${shut.join(' ')}/${guarded.join(' ')}`
+  let sky = SKIES.get(key)
+  if (!sky) {
+    sky = [...shut.flatMap((i) => GEOGRAPHY.walls[i]), ...guarded.flatMap((barrier) => GEOGRAPHY.chains[barrier])]
+    if (SKIES.size >= MAX_SKIES) SKIES.clear()
+    SKIES.set(key, sky)
+  }
+  return findRoute(from, to, sky, WORLD, closedFrom(state, from).gates)
 }
 
 // --- Ce qu'une armée porte, et sa vie ---

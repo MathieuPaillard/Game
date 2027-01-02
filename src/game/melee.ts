@@ -7,6 +7,8 @@ import {
   ASSAULT_REWARD_HOURS,
   BATTLE_ROUND_SECONDS,
   DRAGON_BREATH_EVERY,
+  DRAGON_SOLO_BOSS,
+  DRAGON_SOLO_BOSS_FLOOR,
   DRAGON_SOLO_PRESENCE,
   DRAGON_BREATH_POWER,
   DRAGON_BREATH_TARGETS,
@@ -1280,6 +1282,19 @@ export function flamesOf(dragon: Stack, nature: DragonNatureDef | null): Stack {
   return { ...dragon, attack: dragon.attack * DRAGON_BREATH_POWER * (nature?.breath ?? 1) }
 }
 
+/** Ce que valent les coups du dragon parti seul contre un boss (DRAGON_SOLO_BOSS) ; 1 pour tous les autres. */
+function soloFactor(fighter: AllyFighter | FoeFighter, opponent: AllyFighter | FoeFighter): number {
+  return isAlly(fighter) && !isAlly(opponent) && bossFoe(opponent) && soloFighter(fighter) ? DRAGON_SOLO_BOSS : 1
+}
+
+/** La vie qu'un adversaire peut encore perdre : sans limite, sauf un boss que seul un dragon sans armée combat (DRAGON_SOLO_BOSS_FLOOR). */
+function soloRoom(battle: Battle, foe: AllyFighter | FoeFighter, health: number[]): number {
+  const boss = isAlly(foe) ? undefined : bossFoe(foe)
+  if (!boss || isAlly(foe) || foe.comrades || !battle.allies.every(soloFighter)) return Infinity
+  const left = health[Object.keys(foe.enemies).indexOf(boss.id)] ?? 0
+  return Math.max(0, left - DRAGON_SOLO_BOSS_FLOOR * BOSS_PARTS * getMonster(boss.id).health)
+}
+
 /** Le monde de ton camp autour de cet adversaire : combien d'armées, et combien de soldats debout (un héros compte comme plusieurs). */
 export function pressureOn(state: GameState, battle: Battle, foe: FoeFighter): { armies: number; presence: number } {
   const around = opponentsOf(battle, foe).flatMap((ally) => {
@@ -1331,7 +1346,7 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
       const room = (target?.start ?? 0) * MELEE_ROUND_LOSS * (target ? ownShare(state, battle, target) : 1) - total(hits.get(to) ?? [])
       const results = shareRoom(
         group.map((blow) => blow.result),
-        room,
+        target ? Math.min(room, soloRoom(battle, target, current.get(to)!)) : room,
       )
       return group.map((blow, i) => ({ ...blow, result: results[i] }))
     })
@@ -1453,7 +1468,7 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
         const aimed = opponent.ref === fighter.target
         const factor = factorOf(fighter, aimed ? flankBonus(relativeSlot(battle, fighter)) : 0)
         const mark = isAlly(opponent) ? 1 : markOf(marked.get(opponent.ref) ?? opponent.marked, round)
-        const striking = strikingAt(from.stacks, speed, factor * mark, bite)
+        const striking = strikingAt(from.stacks, speed, factor * mark * soloFactor(fighter, opponent), bite)
         if (striking.every((stack) => stack.attack <= 0)) return
         const cap = Math.max(0, roundCap(opponent.start) - dealtTo(fighter.ref, opponent.ref))
         const luck = aimed
@@ -1476,7 +1491,7 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
       for (const foe of burned) {
         const luck = [state.seed, battle.id, round, ally.ref, 'souffle', foe.ref]
         const result = strike(
-          [flames],
+          [{ ...flames, attack: flames.attack * soloFactor(ally, foe) }],
           [current.get(ally.ref)![last]],
           groups.get(foe.ref)!.stacks,
           current.get(foe.ref)!,
