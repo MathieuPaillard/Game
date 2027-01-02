@@ -293,7 +293,15 @@ function skillText(hero: HeroDef, used: { foes: number; damage: number }): strin
   const effects = [
     skill.stun ? (plural ? 'étourdis, ils ne frappent pas de la manche' : 'étourdi, il ne frappe pas de la manche') : '',
     skill.fear ? (plural ? 'effrayés, ils perdent courage' : 'effrayé, il perd courage') : '',
-    skill.rally || skill.inspire ? 'son armée reprend courage, et frappe plus fort' : '',
+    skill.mark ? 'marqué, il recevra des coups plus forts' : '',
+    skill.rally && skill.inspire ? 'son armée reprend courage, et frappe plus fort' : '',
+    skill.rally && !skill.inspire ? 'son armée reprend courage' : '',
+    skill.inspire && !skill.rally ? 'son armée frappe plus fort' : '',
+    skill.shield?.armor ? 'son armée est mieux protégée' : '',
+    skill.shield?.dodge ? 'son armée esquive mieux' : '',
+    skill.heal ? 'des tombés se relèvent' : '',
+    skill.mana ? 'ses lanceurs de sorts retrouvent du mana' : '',
+    skill.cost ? 'ses troupes y laissent un peu de leur vie' : '',
   ].filter((text) => text !== '')
   return `${skill.icon} ${hero.name} ${skill.verb}${hit}${effects.length ? ` ; ${effects.join(' ; ')}` : ''}.`
 }

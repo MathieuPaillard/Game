@@ -76,7 +76,7 @@ const arthur = change('Arthur', (game) => ({
   troops: { ...game.troops, warrior: 3000, archer: 1500, rider: 600, mage: 200 },
   // Deux héros aguerris et trois armées : aucune ne peut compter toutes ses troupes (le commandement).
   techs: { ...game.techs, command: 2, leadership: 5 },
-  heroes: [veteran('ysolde', 20), veteran('garrok', 15), ...game.heroes.filter((hero) => hero.id !== 'ysolde' && hero.id !== 'garrok')],
+  heroes: [veteran('ysolde', 20), veteran('aldric', 15), ...game.heroes.filter((hero) => hero.id !== 'ysolde' && hero.id !== 'aldric')],
 }))
 change('Morgane', (game) => ({
   ...game,

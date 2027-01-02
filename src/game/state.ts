@@ -988,6 +988,14 @@ export interface Siege {
  * plusieurs peuvent frapper la même, chacun à sa place autour d'elle (MAX_ATTACKERS au plus). Frappé
  * par plusieurs, un combattant riposte contre chacun (opponentsOf).
  */
+/** L'élan que donne à une armée la compétence de son héros, jusqu'à la manche `until` comprise : son attaque, son armure (contre les coups et les sorts) et son esquive. */
+export interface Boost {
+  attack: number
+  armor?: number
+  dodge?: number
+  until: number
+}
+
 export interface FighterBase {
   /** Son nom dans la mêlée : `army:12` (une armée), `city` (la cité), `band:34` (une bande) ou `camp:wolfDen`. */
   ref: string
@@ -1009,6 +1017,8 @@ export interface FighterBase {
   morale: number
   /** À bout de moral, il fuit à la fin de la manche. */
   routed?: true
+  /** Marqué par la compétence d'un héros : tous ses assaillants lui font plus mal, jusqu'à la manche `until` comprise. */
+  marked?: { share: number; until: number }
 }
 
 /** Ton camp, dans une mêlée : une de tes armées, ou la cité qui se défend (pendant un siège). */
@@ -1045,7 +1055,7 @@ export interface AllyFighter extends FighterBase {
   /** Son héros, qui se bat en personne ; null sans héros (ou s'il se repose de ses blessures). */
   hero: BattleHero | null
   /** Sa compétence active l'a inspirée : ses coups ont ce bonus jusqu'à la manche `until` comprise ; null sinon. */
-  inspired: { attack: number; until: number } | null
+  inspired: Boost | null
   /** Les objets qu'ont laissés les adversaires qu'elle a le plus frappés : ils rejoindront le coffre de la cité. */
   found: Item[]
   /** Le boss que cette armée vient de vaincre : son héros en gardera le trophée. */

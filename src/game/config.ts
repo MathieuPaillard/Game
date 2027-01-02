@@ -1492,7 +1492,23 @@ export const BARRACKS_SPEED_PER_LEVEL = 0.1
 // Un héros se recrute avec de l'or, puis mène une armée. Il gagne de l'expérience pour chaque
 // monstre vaincu, et ses niveaux lui donnent des points à placer dans ses arbres de talents.
 
-export type HeroId = 'ysolde' | 'durgan' | 'faelan' | 'garrok' | 'thalia'
+export type HeroId =
+  | 'ysolde'
+  | 'maelle'
+  | 'aldric'
+  | 'thalia'
+  | 'faelan'
+  | 'sylvaine'
+  | 'aerin'
+  | 'elenwe'
+  | 'durgan'
+  | 'brunhild'
+  | 'thorin'
+  | 'hilda'
+  | 'garrok'
+  | 'morgha'
+  | 'skarn'
+  | 'zugtar'
 
 /** Ce que rapporte chaque rang d'un talent, à l'armée que mène le héros (0.03 : 3 %). */
 export type TalentEffect =
@@ -1555,9 +1571,10 @@ export interface ActiveSkillDef {
   /**
    * Son coup : `power` fois l'attaque du héros, sur la cible de son armée et sur `extra` autres
    * adversaires de la mêlée (les plus proches). `magic` : un sort ; `pierce` : la part de l'armure
-   * qu'il traverse ; `sure` : il ne manque jamais, et rien ne l'esquive.
+   * qu'il traverse ; `sure` : il ne manque jamais, et rien ne l'esquive ; `boss` : il frappe un boss tant de fois plus
+   * fort ; `wrath` : ce qu'il y gagne quand le héros est presque tombé (1 : deux fois plus fort), d'après la vie perdue.
    */
-  strike?: { power: number; extra: number; magic?: boolean; pierce?: number; sure?: boolean }
+  strike?: { power: number; extra: number; magic?: boolean; pierce?: number; sure?: boolean; boss?: number; wrath?: number }
   /** Les adversaires qu'il frappe, étourdis, ne frappent pas de la manche. */
   stun?: boolean
   /** Les adversaires qu'il frappe perdent ce moral (sauf ceux qui ne connaissent pas la peur). */
@@ -1566,10 +1583,25 @@ export interface ActiveSkillDef {
   rally?: number
   /** Son armée frappe plus fort (0.25 : +25 %) pendant ce nombre de manches, celle-ci comprise. */
   inspire?: { attack: number; rounds: number }
+  /** Son armée (et lui) gagne cette armure, contre les coups et les sorts, et cette esquive, pendant ce nombre de manches. */
+  shield?: { armor?: number; dodge?: number; rounds: number }
+  /** À la fin de la manche, ses troupes retrouvent cette part de la vie qu'elles ont perdue : des tombés se relèvent. */
+  heal?: number
+  /** Ses lanceurs de sorts retrouvent cette part de leur mana. */
+  mana?: number
+  /** Ses troupes y laissent cette part de leur vie. */
+  cost?: number
+  /** Sa cible est marquée : tous ceux qui la frappent lui font plus mal (0.2 : +20 %), pendant ce nombre de manches. */
+  mark?: { share: number; rounds: number }
 }
+
+/** Ce que l'Esprit du héros peut faire de ses compétences, au plus : l'esquive, les soins et la marque ne grandissent pas sans fin. */
+export const SKILL_CAPS = { dodge: 0.45, heal: 0.5, mark: 0.5 }
 
 export interface HeroDef {
   id: HeroId
+  /** Son peuple : lui seul le recrute. */
+  race: RaceId
   name: string
   title: string
   icon: string
@@ -1592,9 +1624,11 @@ export interface HeroDef {
   feminine?: boolean
 }
 
+/** Les héros : quatre par peuple, rangés par peuple puis par niveau de Château. */
 export const HEROES: HeroDef[] = [
   {
     id: 'ysolde',
+    race: 'humans',
     name: 'Ysolde de Valcourt',
     title: 'Capitaine de la garde',
     icon: '🤺',
@@ -1642,163 +1676,93 @@ export const HEROES: HeroDef[] = [
     },
   },
   {
-    id: 'durgan',
-    name: 'Durgan Barbe-de-Granite',
-    title: 'Maître des mines',
-    icon: '🧔',
-    description: 'Un vieux nain qui flaire un filon à des lieues. Avec lui, une armée récolte plus vite et rapporte davantage.',
-    castleLevel: 2,
-    cost: { gold: 100 },
-    tree: {
-      id: 'mines',
-      name: 'Secrets des mines',
-      icon: '⛏️',
-      talents: [
-        { id: 'pickaxes', name: 'Pioches bénies', icon: '⛏️', maxRank: 2, after: null, effect: { kind: 'gatherSpeed', perRank: 0.12 } },
-        { id: 'baskets', name: 'Hottes renforcées', icon: '🧺', maxRank: 2, after: 'pickaxes', effect: { kind: 'load', perRank: 0.12 } },
-        { id: 'carts', name: 'Chariots nains', icon: '🛒', maxRank: 1, after: 'baskets', effect: { kind: 'load', perRank: 0.25 } },
-        {
-          id: 'shortcuts',
-          name: 'Raccourcis de mineur',
-          icon: '🥾',
-          maxRank: 2,
-          after: 'pickaxes',
-          effect: { kind: 'marchSpeed', perRank: 0.06 },
-        },
-        {
-          id: 'motherLode',
-          name: 'Filon-mère',
-          icon: '💎',
-          maxRank: 1,
-          after: 'shortcuts',
-          effect: { kind: 'gatherSpeed', perRank: 0.25 },
-        },
-      ],
-    },
-    family: 'warrior',
-    attributes: { strength: 4, agility: 1, spirit: 2, vigor: 5 },
-    command: 50,
-    active: {
-      id: 'rockfall',
-      name: 'Éboulement',
-      icon: '🪨',
-      description:
-        'Il fait crouler la roche sur la cible de son armée : 300 % de son attaque, et la cible, étourdie, ne frappe pas de la manche.',
-      verb: 'fait crouler la roche',
-      strike: { power: 3, extra: 0 },
-      stun: true,
-    },
-  },
-  {
-    id: 'faelan',
-    name: 'Faëlan Flèche-d’Argent',
-    title: 'Maître archer',
-    icon: '🧝',
-    description: 'Un archer elfe qui ne manque jamais sa cible, et qui connaît chaque sentier de la forêt.',
+    id: 'maelle',
+    race: 'humans',
+    name: 'Sœur Maëlle',
+    title: 'Gardienne de l’aube',
+    icon: '👼',
+    description: 'Elle a soigné deux armées ennemies la même nuit. Là où elle passe, les blessés se relèvent.',
     castleLevel: 3,
     cost: { gold: 300, mana: 40 },
     tree: {
-      id: 'bow',
-      name: 'Voie de l’arc',
-      icon: '🏹',
+      id: 'dawn',
+      name: 'Lumière de l’aube',
+      icon: '🌅',
       talents: [
-        {
-          id: 'volley',
-          name: 'Pluie de flèches',
-          icon: '🏹',
-          maxRank: 2,
-          after: null,
-          effect: { kind: 'familyAttack', family: 'archer', perRank: 0.05 },
-        },
-        { id: 'trails', name: 'Sentiers secrets', icon: '🍃', maxRank: 2, after: 'volley', effect: { kind: 'marchSpeed', perRank: 0.06 } },
-        {
-          id: 'forestShadow',
-          name: 'Ombre des bois',
-          icon: '🌲',
-          maxRank: 1,
-          after: 'trails',
-          effect: { kind: 'marchSpeed', perRank: 0.1 },
-        },
-        { id: 'aim', name: 'Tir précis', icon: '🎯', maxRank: 2, after: 'volley', effect: { kind: 'attack', perRank: 0.03 } },
-        {
-          id: 'silverArrow',
-          name: 'Flèche d’argent',
-          icon: '🌙',
-          maxRank: 1,
-          after: 'aim',
-          effect: { kind: 'familyAttack', family: 'archer', perRank: 0.1 },
-        },
+        { id: 'balm', name: 'Baume sacré', icon: '🫙', maxRank: 2, after: null, effect: { kind: 'health', perRank: 0.03 } },
+        { id: 'vigil', name: 'Veillée', icon: '🕯️', maxRank: 2, after: 'balm', effect: { kind: 'steadiness', perRank: 0.06 } },
+        { id: 'sanctuary', name: 'Sanctuaire', icon: '⛪', maxRank: 1, after: 'vigil', effect: { kind: 'health', perRank: 0.05 } },
+        { id: 'prayer', name: 'Prière ardente', icon: '🙏', maxRank: 2, after: 'balm', effect: { kind: 'skillPower', perRank: 0.12 } },
+        { id: 'miracle', name: 'Miracle', icon: '🌟', maxRank: 1, after: 'prayer', effect: { kind: 'rage', perRank: 0.36 } },
       ],
     },
-    family: 'archer',
-    attributes: { strength: 2, agility: 6, spirit: 2, vigor: 2 },
-    command: 55,
+    feminine: true,
+    family: 'mage',
+    attributes: { strength: 1, agility: 2, spirit: 6, vigor: 3 },
+    command: 50,
     active: {
-      id: 'silverVolley',
-      name: 'Volée d’argent',
-      icon: '🏹',
+      id: 'dawnLight',
+      name: 'Lumière de l’aube',
+      icon: '🌅',
       description:
-        'Ses flèches d’argent frappent la cible de son armée et les deux adversaires les plus proches : 250 % de son attaque, sans jamais manquer.',
-      verb: 'décoche une volée d’argent',
-      strike: { power: 2.5, extra: 2, sure: true },
+        'La lumière baigne son armée : ses troupes retrouvent 4 % de la vie qu’elles ont perdue, des tombés se relèvent, et elle regagne 15 de moral.',
+      verb: 'appelle la lumière de l’aube',
+      heal: 0.04,
+      rally: 15,
     },
   },
   {
-    id: 'garrok',
-    name: 'Garrok aux Deux Haches',
-    title: 'Chef de guerre',
-    icon: '🪓',
-    description: 'Un orc colossal qui mène ses cavaliers à la charge en hurlant.',
+    id: 'aldric',
+    race: 'humans',
+    name: 'Aldric le Juste',
+    title: 'Chevalier du soleil',
+    icon: '🏇',
+    description: 'Il n’a jamais rompu un serment, ni refusé une charge. Ses cavaliers le suivent lance baissée.',
     castleLevel: 4,
     cost: { gold: 500 },
     tree: {
-      id: 'horde',
-      name: 'Fureur de la horde',
-      icon: '🐎',
+      id: 'chivalry',
+      name: 'Chevalerie',
+      icon: '🏇',
       talents: [
         {
-          id: 'charge',
-          name: 'Charge sauvage',
-          icon: '🐎',
+          id: 'couched',
+          name: 'Lances couchées',
+          icon: '🔱',
           maxRank: 2,
           after: null,
           effect: { kind: 'familyAttack', family: 'rider', perRank: 0.05 },
         },
-        { id: 'thickHide', name: 'Cuir épais', icon: '🐗', maxRank: 2, after: 'charge', effect: { kind: 'health', perRank: 0.04 } },
+        { id: 'barding', name: 'Caparaçons', icon: '🐴', maxRank: 2, after: 'couched', effect: { kind: 'health', perRank: 0.03 } },
         {
-          id: 'stampede',
-          name: 'Ruée dévastatrice',
-          icon: '🌪️',
+          id: 'ironCharge',
+          name: 'Charge de fer',
+          icon: '💥',
           maxRank: 1,
-          after: 'thickHide',
+          after: 'barding',
           effect: { kind: 'familyAttack', family: 'rider', perRank: 0.12 },
         },
-        { id: 'gallop', name: 'Galop furieux', icon: '💨', maxRank: 2, after: 'charge', effect: { kind: 'marchSpeed', perRank: 0.06 } },
-        {
-          id: 'steppeWind',
-          name: 'Vent des steppes',
-          icon: '🌾',
-          maxRank: 1,
-          after: 'gallop',
-          effect: { kind: 'marchSpeed', perRank: 0.1 },
-        },
+        { id: 'vows', name: 'Serments', icon: '📜', maxRank: 2, after: 'couched', effect: { kind: 'steadiness', perRank: 0.06 } },
+        { id: 'example', name: 'L’exemple', icon: '☀️', maxRank: 1, after: 'vows', effect: { kind: 'attack', perRank: 0.05 } },
       ],
     },
     family: 'rider',
-    attributes: { strength: 6, agility: 2, spirit: 1, vigor: 3 },
-    command: 75,
+    attributes: { strength: 5, agility: 2, spirit: 2, vigor: 3 },
+    command: 70,
     active: {
-      id: 'twinAxes',
-      name: 'Charge des Deux Haches',
-      icon: '🪓',
-      description: 'Il charge la cible de son armée : 400 % de son attaque, que l’armure n’arrête pas, et la cible perd 20 de moral.',
-      verb: 'charge, ses deux haches levées',
-      strike: { power: 4, extra: 0, pierce: 1 },
-      fear: 20,
+      id: 'sunCharge',
+      name: 'Charge du soleil',
+      icon: '☀️',
+      description:
+        'Il charge la cible de son armée et l’adversaire le plus proche : 200 % de son attaque, et tous deux, étourdis, ne frappent pas de la manche.',
+      verb: 'charge, le soleil dans le dos',
+      strike: { power: 2, extra: 1 },
+      stun: true,
     },
   },
   {
     id: 'thalia',
+    race: 'humans',
     name: 'Thalia des Brumes',
     title: 'Archimage',
     icon: '🧙‍♀️',
@@ -1849,6 +1813,631 @@ export const HEROES: HeroDef[] = [
       description: 'La foudre frappe la cible de son armée et jusqu’à trois autres adversaires : 200 % de son attaque, par la magie.',
       verb: 'déchaîne la foudre',
       strike: { power: 2, extra: 3, magic: true },
+    },
+  },
+  {
+    id: 'faelan',
+    race: 'elves',
+    name: 'Faëlan Flèche-d’Argent',
+    title: 'Maître archer',
+    icon: '🧝',
+    description: 'Un archer elfe qui ne manque jamais sa cible, et qui connaît chaque sentier de la forêt.',
+    castleLevel: 2,
+    cost: { gold: 150 },
+    tree: {
+      id: 'bow',
+      name: 'Voie de l’arc',
+      icon: '🏹',
+      talents: [
+        {
+          id: 'volley',
+          name: 'Pluie de flèches',
+          icon: '🏹',
+          maxRank: 2,
+          after: null,
+          effect: { kind: 'familyAttack', family: 'archer', perRank: 0.05 },
+        },
+        { id: 'trails', name: 'Sentiers secrets', icon: '🍃', maxRank: 2, after: 'volley', effect: { kind: 'marchSpeed', perRank: 0.06 } },
+        {
+          id: 'forestShadow',
+          name: 'Ombre des bois',
+          icon: '🌲',
+          maxRank: 1,
+          after: 'trails',
+          effect: { kind: 'marchSpeed', perRank: 0.1 },
+        },
+        { id: 'aim', name: 'Tir précis', icon: '🎯', maxRank: 2, after: 'volley', effect: { kind: 'attack', perRank: 0.03 } },
+        {
+          id: 'silverArrow',
+          name: 'Flèche d’argent',
+          icon: '🌙',
+          maxRank: 1,
+          after: 'aim',
+          effect: { kind: 'familyAttack', family: 'archer', perRank: 0.1 },
+        },
+      ],
+    },
+    family: 'archer',
+    attributes: { strength: 2, agility: 6, spirit: 2, vigor: 2 },
+    command: 55,
+    active: {
+      id: 'silverVolley',
+      name: 'Volée d’argent',
+      icon: '🏹',
+      description:
+        'Ses flèches d’argent frappent la cible de son armée et les deux adversaires les plus proches : 250 % de son attaque, sans jamais manquer.',
+      verb: 'décoche une volée d’argent',
+      strike: { power: 2.5, extra: 2, sure: true },
+    },
+  },
+  {
+    id: 'sylvaine',
+    race: 'elves',
+    name: 'Sylvaine Lame-de-Lune',
+    title: 'Danseuse de guerre',
+    icon: '💃',
+    description: 'On ne la voit pas frapper : on entend seulement les lames. Ses guerriers apprennent à danser avant de se battre.',
+    castleLevel: 3,
+    cost: { gold: 300 },
+    tree: {
+      id: 'bladeDance',
+      name: 'Danse des lames',
+      icon: '🌙',
+      talents: [
+        {
+          id: 'steps',
+          name: 'Premiers pas',
+          icon: '👣',
+          maxRank: 2,
+          after: null,
+          effect: { kind: 'familyAttack', family: 'warrior', perRank: 0.05 },
+        },
+        { id: 'breeze', name: 'Pas de brise', icon: '🍃', maxRank: 2, after: 'steps', effect: { kind: 'marchSpeed', perRank: 0.06 } },
+        { id: 'moonlit', name: 'Nuit de lune', icon: '🌕', maxRank: 1, after: 'breeze', effect: { kind: 'attack', perRank: 0.05 } },
+        { id: 'silk', name: 'Cottes de soie', icon: '🧵', maxRank: 2, after: 'steps', effect: { kind: 'health', perRank: 0.03 } },
+        {
+          id: 'lastDance',
+          name: 'Dernière danse',
+          icon: '🗡️',
+          maxRank: 1,
+          after: 'silk',
+          effect: { kind: 'familyAttack', family: 'warrior', perRank: 0.12 },
+        },
+      ],
+    },
+    feminine: true,
+    family: 'warrior',
+    attributes: { strength: 3, agility: 5, spirit: 2, vigor: 2 },
+    command: 60,
+    active: {
+      id: 'moonDance',
+      name: 'Danse de la lune',
+      icon: '🌙',
+      description:
+        'Elle frappe la cible de son armée, 200 % de son attaque, et entraîne les siens : son armée esquive 15 % de coups en plus pendant trois manches.',
+      verb: 'danse, et ses lames avec elle',
+      strike: { power: 2, extra: 0 },
+      shield: { dodge: 0.15, rounds: 3 },
+    },
+  },
+  {
+    id: 'aerin',
+    race: 'elves',
+    name: 'Aerin Vent-d’Ouest',
+    title: 'Coureur des lisières',
+    icon: '🦅',
+    description: 'Son faucon voit l’ennemi avant tout le monde. Quand on l’attaque, il est déjà ailleurs.',
+    castleLevel: 4,
+    cost: { gold: 500 },
+    tree: {
+      id: 'westWind',
+      name: 'Vent d’ouest',
+      icon: '🦅',
+      talents: [
+        { id: 'fleet', name: 'Cerfs rapides', icon: '🦌', maxRank: 2, after: null, effect: { kind: 'marchSpeed', perRank: 0.08 } },
+        { id: 'pathless', name: 'Sans sentier', icon: '🌫️', maxRank: 2, after: 'fleet', effect: { kind: 'marchSpeed', perRank: 0.06 } },
+        {
+          id: 'windrider',
+          name: 'Chevaucheur du vent',
+          icon: '🌬️',
+          maxRank: 1,
+          after: 'pathless',
+          effect: { kind: 'command', perRank: 0.08 },
+        },
+        {
+          id: 'antlers',
+          name: 'Bois dressés',
+          icon: '🔱',
+          maxRank: 2,
+          after: 'fleet',
+          effect: { kind: 'familyAttack', family: 'rider', perRank: 0.05 },
+        },
+        {
+          id: 'stoop',
+          name: 'Piqué du faucon',
+          icon: '🪶',
+          maxRank: 1,
+          after: 'antlers',
+          effect: { kind: 'familyAttack', family: 'rider', perRank: 0.12 },
+        },
+      ],
+    },
+    family: 'rider',
+    attributes: { strength: 3, agility: 5, spirit: 2, vigor: 2 },
+    command: 65,
+    active: {
+      id: 'hitAndRun',
+      name: 'Frappe et dérobade',
+      icon: '🌬️',
+      description:
+        'Il frappe la cible de son armée sans jamais manquer, 300 % de son attaque, et se dérobe : son armée esquive 25 % de coups en plus pendant cette manche.',
+      verb: 'fond sur l’ennemi, et disparaît',
+      strike: { power: 3, extra: 0, sure: true },
+      shield: { dodge: 0.25, rounds: 1 },
+    },
+  },
+  {
+    id: 'elenwe',
+    race: 'elves',
+    name: 'Elenwë l’Étoilée',
+    title: 'Astromancienne',
+    icon: '🌟',
+    description: 'Elle lit les batailles dans le ciel, et parfois, elle en fait tomber un morceau.',
+    castleLevel: 5,
+    cost: { gold: 800, mana: 150 },
+    tree: {
+      id: 'stars',
+      name: 'Chant des étoiles',
+      icon: '🌠',
+      talents: [
+        {
+          id: 'starlight',
+          name: 'Clarté stellaire',
+          icon: '⭐',
+          maxRank: 2,
+          after: null,
+          effect: { kind: 'familyAttack', family: 'mage', perRank: 0.05 },
+        },
+        {
+          id: 'constellation',
+          name: 'Constellation',
+          icon: '🌌',
+          maxRank: 2,
+          after: 'starlight',
+          effect: { kind: 'skillPower', perRank: 0.12 },
+        },
+        { id: 'eclipse', name: 'Éclipse', icon: '🌑', maxRank: 1, after: 'constellation', effect: { kind: 'rage', perRank: 0.36 } },
+        { id: 'veil', name: 'Voile de nuit', icon: '🌃', maxRank: 2, after: 'starlight', effect: { kind: 'health', perRank: 0.03 } },
+        {
+          id: 'meteor',
+          name: 'Météore',
+          icon: '☄️',
+          maxRank: 1,
+          after: 'veil',
+          effect: { kind: 'familyAttack', family: 'mage', perRank: 0.12 },
+        },
+      ],
+    },
+    feminine: true,
+    family: 'mage',
+    attributes: { strength: 1, agility: 3, spirit: 7, vigor: 1 },
+    command: 45,
+    active: {
+      id: 'starfall',
+      name: 'Pluie d’étoiles',
+      icon: '🌠',
+      description:
+        'Des étoiles tombent sur la cible de son armée et deux autres adversaires : 180 % de son attaque, par la magie. Ses lanceurs de sorts retrouvent 30 % de leur mana.',
+      verb: 'fait pleuvoir les étoiles',
+      strike: { power: 1.8, extra: 2, magic: true },
+      mana: 0.3,
+    },
+  },
+  {
+    id: 'durgan',
+    race: 'dwarves',
+    name: 'Durgan Barbe-de-Granite',
+    title: 'Maître des mines',
+    icon: '🧔',
+    description: 'Un vieux nain qui flaire un filon à des lieues. Avec lui, une armée récolte plus vite et rapporte davantage.',
+    castleLevel: 2,
+    cost: { gold: 100 },
+    tree: {
+      id: 'mines',
+      name: 'Secrets des mines',
+      icon: '⛏️',
+      talents: [
+        { id: 'pickaxes', name: 'Pioches bénies', icon: '⛏️', maxRank: 2, after: null, effect: { kind: 'gatherSpeed', perRank: 0.12 } },
+        { id: 'baskets', name: 'Hottes renforcées', icon: '🧺', maxRank: 2, after: 'pickaxes', effect: { kind: 'load', perRank: 0.12 } },
+        { id: 'carts', name: 'Chariots nains', icon: '🛒', maxRank: 1, after: 'baskets', effect: { kind: 'load', perRank: 0.25 } },
+        {
+          id: 'shortcuts',
+          name: 'Raccourcis de mineur',
+          icon: '🥾',
+          maxRank: 2,
+          after: 'pickaxes',
+          effect: { kind: 'marchSpeed', perRank: 0.06 },
+        },
+        {
+          id: 'motherLode',
+          name: 'Filon-mère',
+          icon: '💎',
+          maxRank: 1,
+          after: 'shortcuts',
+          effect: { kind: 'gatherSpeed', perRank: 0.25 },
+        },
+      ],
+    },
+    family: 'warrior',
+    attributes: { strength: 4, agility: 1, spirit: 2, vigor: 5 },
+    command: 50,
+    active: {
+      id: 'rockfall',
+      name: 'Éboulement',
+      icon: '🪨',
+      description:
+        'Il fait crouler la roche sur la cible de son armée : 300 % de son attaque, et la cible, étourdie, ne frappe pas de la manche.',
+      verb: 'fait crouler la roche',
+      strike: { power: 3, extra: 0 },
+      stun: true,
+    },
+  },
+  {
+    id: 'brunhild',
+    race: 'dwarves',
+    name: 'Brunhild Poing-de-Fer',
+    title: 'Gardienne des portes',
+    icon: '🛡️',
+    description: 'Trois jours et trois nuits, elle a tenu la Grande Porte. L’ennemi est parti ; elle, non.',
+    castleLevel: 2,
+    cost: { gold: 150 },
+    tree: {
+      id: 'greatGate',
+      name: 'La Grande Porte',
+      icon: '🚪',
+      talents: [
+        { id: 'anvil', name: 'Dos à l’enclume', icon: '🔨', maxRank: 2, after: null, effect: { kind: 'health', perRank: 0.04 } },
+        { id: 'wall', name: 'Mur de pavois', icon: '🛡️', maxRank: 2, after: 'anvil', effect: { kind: 'steadiness', perRank: 0.06 } },
+        { id: 'mountain', name: 'Cœur de montagne', icon: '⛰️', maxRank: 1, after: 'wall', effect: { kind: 'health', perRank: 0.06 } },
+        {
+          id: 'hammers',
+          name: 'Marteaux lourds',
+          icon: '⚒️',
+          maxRank: 2,
+          after: 'anvil',
+          effect: { kind: 'familyAttack', family: 'warrior', perRank: 0.05 },
+        },
+        {
+          id: 'ironFist',
+          name: 'Poing de fer',
+          icon: '👊',
+          maxRank: 1,
+          after: 'hammers',
+          effect: { kind: 'familyAttack', family: 'warrior', perRank: 0.1 },
+        },
+      ],
+    },
+    feminine: true,
+    family: 'warrior',
+    attributes: { strength: 3, agility: 1, spirit: 2, vigor: 6 },
+    command: 65,
+    active: {
+      id: 'pavise',
+      name: 'Mur de pavois',
+      icon: '🛡️',
+      description:
+        'Les pavois se referment : son armée gagne 45 d’armure, contre les coups et les sorts, pendant trois manches, et retrouve 10 de moral.',
+      verb: 'referme le mur de pavois',
+      shield: { armor: 45, rounds: 3 },
+      rally: 10,
+    },
+  },
+  {
+    id: 'thorin',
+    race: 'dwarves',
+    name: 'Thorin Maître-Canon',
+    title: 'Artificier royal',
+    icon: '💣',
+    description: 'Il a perdu deux sourcils et trois ateliers. Rien de ce qu’il vise ne reste debout, surtout les grosses bêtes.',
+    castleLevel: 4,
+    cost: { gold: 500 },
+    tree: {
+      id: 'gunpowder',
+      name: 'Poudre et cuivre',
+      icon: '🧨',
+      talents: [
+        {
+          id: 'powder',
+          name: 'Bonne poudre',
+          icon: '🧨',
+          maxRank: 2,
+          after: null,
+          effect: { kind: 'familyAttack', family: 'archer', perRank: 0.05 },
+        },
+        { id: 'rifling', name: 'Canons rayés', icon: '🎯', maxRank: 2, after: 'powder', effect: { kind: 'attack', perRank: 0.03 } },
+        {
+          id: 'bigShot',
+          name: 'Gros calibre',
+          icon: '💥',
+          maxRank: 1,
+          after: 'rifling',
+          effect: { kind: 'familyAttack', family: 'archer', perRank: 0.12 },
+        },
+        { id: 'fuses', name: 'Mèches courtes', icon: '🕯️', maxRank: 2, after: 'powder', effect: { kind: 'skillPower', perRank: 0.12 } },
+        { id: 'chainFire', name: 'Feu roulant', icon: '🔥', maxRank: 1, after: 'fuses', effect: { kind: 'rage', perRank: 0.36 } },
+      ],
+    },
+    family: 'archer',
+    attributes: { strength: 4, agility: 4, spirit: 1, vigor: 3 },
+    command: 55,
+    active: {
+      id: 'cannonade',
+      name: 'Coup de canon',
+      icon: '💣',
+      description:
+        'Un boulet sur la cible de son armée : 350 % de son attaque, que l’armure n’arrête pas. Contre un boss, il frappe deux fois plus fort.',
+      verb: 'met le feu à la mèche',
+      strike: { power: 3.5, extra: 0, pierce: 1, boss: 2 },
+    },
+  },
+  {
+    id: 'hilda',
+    race: 'dwarves',
+    name: 'Hilda la Runiste',
+    title: 'Gardienne des runes',
+    icon: '🪬',
+    description: 'Plus vieille que les galeries du bas. Elle grave encore, et les pierres l’écoutent.',
+    castleLevel: 5,
+    cost: { gold: 800, mana: 150 },
+    tree: {
+      id: 'runes',
+      name: 'Art des runes',
+      icon: '🪬',
+      talents: [
+        {
+          id: 'carving',
+          name: 'Gravure',
+          icon: '🪨',
+          maxRank: 2,
+          after: null,
+          effect: { kind: 'familyAttack', family: 'mage', perRank: 0.05 },
+        },
+        { id: 'warding', name: 'Runes de garde', icon: '🔶', maxRank: 2, after: 'carving', effect: { kind: 'health', perRank: 0.03 } },
+        {
+          id: 'deepRune',
+          name: 'Rune des profondeurs',
+          icon: '🌋',
+          maxRank: 1,
+          after: 'warding',
+          effect: { kind: 'health', perRank: 0.05 },
+        },
+        { id: 'chisel', name: 'Burin d’or', icon: '🖋️', maxRank: 2, after: 'carving', effect: { kind: 'skillPower', perRank: 0.12 } },
+        {
+          id: 'awakening',
+          name: 'Éveil des pierres',
+          icon: '✨',
+          maxRank: 1,
+          after: 'chisel',
+          effect: { kind: 'familyAttack', family: 'mage', perRank: 0.1 },
+        },
+      ],
+    },
+    feminine: true,
+    family: 'mage',
+    attributes: { strength: 1, agility: 1, spirit: 6, vigor: 4 },
+    command: 45,
+    active: {
+      id: 'runeWard',
+      name: 'Rune de garde',
+      icon: '🪬',
+      description:
+        'Une rune s’allume au-dessus des siens : son armée gagne 20 d’armure, contre les coups et les sorts, pendant trois manches, et ses troupes retrouvent 2 % de la vie perdue.',
+      verb: 'éveille une rune de garde',
+      shield: { armor: 20, rounds: 3 },
+      heal: 0.02,
+    },
+  },
+  {
+    id: 'garrok',
+    race: 'orcs',
+    name: 'Garrok aux Deux Haches',
+    title: 'Chef de guerre',
+    icon: '🪓',
+    description: 'Un orc colossal qui mène ses cavaliers à la charge en hurlant.',
+    castleLevel: 2,
+    cost: { gold: 150 },
+    tree: {
+      id: 'horde',
+      name: 'Fureur de la horde',
+      icon: '🐎',
+      talents: [
+        {
+          id: 'charge',
+          name: 'Charge sauvage',
+          icon: '🐎',
+          maxRank: 2,
+          after: null,
+          effect: { kind: 'familyAttack', family: 'rider', perRank: 0.05 },
+        },
+        { id: 'thickHide', name: 'Cuir épais', icon: '🐗', maxRank: 2, after: 'charge', effect: { kind: 'health', perRank: 0.04 } },
+        {
+          id: 'stampede',
+          name: 'Ruée dévastatrice',
+          icon: '🌪️',
+          maxRank: 1,
+          after: 'thickHide',
+          effect: { kind: 'familyAttack', family: 'rider', perRank: 0.12 },
+        },
+        { id: 'gallop', name: 'Galop furieux', icon: '💨', maxRank: 2, after: 'charge', effect: { kind: 'marchSpeed', perRank: 0.06 } },
+        {
+          id: 'steppeWind',
+          name: 'Vent des steppes',
+          icon: '🌾',
+          maxRank: 1,
+          after: 'gallop',
+          effect: { kind: 'marchSpeed', perRank: 0.1 },
+        },
+      ],
+    },
+    family: 'rider',
+    attributes: { strength: 6, agility: 2, spirit: 1, vigor: 3 },
+    command: 75,
+    active: {
+      id: 'twinAxes',
+      name: 'Charge des Deux Haches',
+      icon: '🪓',
+      description: 'Il charge la cible de son armée : 400 % de son attaque, que l’armure n’arrête pas, et la cible perd 20 de moral.',
+      verb: 'charge, ses deux haches levées',
+      strike: { power: 4, extra: 0, pierce: 1 },
+      fear: 20,
+    },
+  },
+  {
+    id: 'morgha',
+    race: 'orcs',
+    name: 'Morgha la Sanglante',
+    title: 'Championne des arènes',
+    icon: '🩸',
+    description: 'Quarante duels, quarante cicatrices. Plus elle saigne, plus elle rit.',
+    castleLevel: 3,
+    cost: { gold: 300 },
+    tree: {
+      id: 'arena',
+      name: 'Sang de l’arène',
+      icon: '🩸',
+      talents: [
+        {
+          id: 'scars',
+          name: 'Cicatrices',
+          icon: '🩹',
+          maxRank: 2,
+          after: null,
+          effect: { kind: 'familyAttack', family: 'warrior', perRank: 0.05 },
+        },
+        { id: 'grit', name: 'Serrer les crocs', icon: '🦷', maxRank: 2, after: 'scars', effect: { kind: 'health', perRank: 0.03 } },
+        {
+          id: 'frenzy',
+          name: 'Frénésie',
+          icon: '💢',
+          maxRank: 1,
+          after: 'grit',
+          effect: { kind: 'familyAttack', family: 'warrior', perRank: 0.12 },
+        },
+        { id: 'roar', name: 'Rugissement', icon: '🗣️', maxRank: 2, after: 'scars', effect: { kind: 'attack', perRank: 0.03 } },
+        { id: 'bloodLust', name: 'Ivresse du sang', icon: '🍷', maxRank: 1, after: 'roar', effect: { kind: 'rage', perRank: 0.36 } },
+      ],
+    },
+    feminine: true,
+    family: 'warrior',
+    attributes: { strength: 6, agility: 2, spirit: 1, vigor: 3 },
+    command: 65,
+    active: {
+      id: 'redCleaver',
+      name: 'Couperet rouge',
+      icon: '🩸',
+      description:
+        'Elle abat son couperet sur la cible de son armée : 250 % de son attaque, jusqu’à deux fois plus quand elle est blessée, et la cible perd 10 de moral.',
+      verb: 'abat son couperet en riant',
+      strike: { power: 2.5, extra: 0, wrath: 1 },
+      fear: 10,
+    },
+  },
+  {
+    id: 'skarn',
+    race: 'orcs',
+    name: 'Skarn Œil-de-Traque',
+    title: 'Maître de chasse',
+    icon: '🐺',
+    description: 'Un loup lui a pris un œil. Il porte le loup sur la tête.',
+    castleLevel: 4,
+    cost: { gold: 500 },
+    tree: {
+      id: 'hunt',
+      name: 'La grande traque',
+      icon: '🐾',
+      talents: [
+        {
+          id: 'tracks',
+          name: 'Pister',
+          icon: '🐾',
+          maxRank: 2,
+          after: null,
+          effect: { kind: 'familyAttack', family: 'archer', perRank: 0.05 },
+        },
+        { id: 'snares', name: 'Collets', icon: '🪤', maxRank: 2, after: 'tracks', effect: { kind: 'load', perRank: 0.12 } },
+        { id: 'packLeader', name: 'Chef de meute', icon: '🐺', maxRank: 1, after: 'snares', effect: { kind: 'command', perRank: 0.08 } },
+        { id: 'barbs', name: 'Pointes barbelées', icon: '🔻', maxRank: 2, after: 'tracks', effect: { kind: 'attack', perRank: 0.03 } },
+        {
+          id: 'killShot',
+          name: 'Mise à mort',
+          icon: '🎯',
+          maxRank: 1,
+          after: 'barbs',
+          effect: { kind: 'familyAttack', family: 'archer', perRank: 0.12 },
+        },
+      ],
+    },
+    family: 'archer',
+    attributes: { strength: 4, agility: 5, spirit: 1, vigor: 2 },
+    command: 60,
+    active: {
+      id: 'huntersMark',
+      name: 'Marque du chasseur',
+      icon: '🎯',
+      description:
+        'Son javelot frappe la cible de son armée, 200 % de son attaque, et la marque : pendant trois manches, tous ceux qui la frappent lui font 20 % de dégâts en plus.',
+      verb: 'marque sa proie',
+      strike: { power: 2, extra: 0 },
+      mark: { share: 0.2, rounds: 3 },
+    },
+  },
+  {
+    id: 'zugtar',
+    race: 'orcs',
+    name: 'Zug’tar le Chaman',
+    title: 'Voix des ancêtres',
+    icon: '💀',
+    description: 'Les esprits lui parlent. Il leur répond, et ce sont ses ennemis qui entendent.',
+    castleLevel: 5,
+    cost: { gold: 800, mana: 150 },
+    tree: {
+      id: 'spirits',
+      name: 'Voix des esprits',
+      icon: '👻',
+      talents: [
+        {
+          id: 'bones',
+          name: 'Jeter les os',
+          icon: '🦴',
+          maxRank: 2,
+          after: null,
+          effect: { kind: 'familyAttack', family: 'mage', perRank: 0.05 },
+        },
+        { id: 'smoke', name: 'Fumées sacrées', icon: '💨', maxRank: 2, after: 'bones', effect: { kind: 'skillPower', perRank: 0.12 } },
+        { id: 'ancestors', name: 'Colère des ancêtres', icon: '👹', maxRank: 1, after: 'smoke', effect: { kind: 'rage', perRank: 0.36 } },
+        { id: 'totem', name: 'Totem de guerre', icon: '🗿', maxRank: 2, after: 'bones', effect: { kind: 'attack', perRank: 0.03 } },
+        {
+          id: 'possession',
+          name: 'Possession',
+          icon: '🟢',
+          maxRank: 1,
+          after: 'totem',
+          effect: { kind: 'familyAttack', family: 'mage', perRank: 0.12 },
+        },
+      ],
+    },
+    family: 'mage',
+    attributes: { strength: 2, agility: 1, spirit: 6, vigor: 3 },
+    command: 50,
+    active: {
+      id: 'bloodTrance',
+      name: 'Transe de sang',
+      icon: '👻',
+      description:
+        'Les esprits entrent dans son armée : elle frappe 35 % plus fort pendant trois manches, mais ses troupes y laissent 3 % de leur vie.',
+      verb: 'fait entrer les esprits dans les siens',
+      inspire: { attack: 0.35, rounds: 3 },
+      cost: 0.03,
     },
   },
 ]

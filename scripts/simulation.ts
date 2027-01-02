@@ -30,6 +30,7 @@ import {
   RANK_BUILDINGS,
   UNITS,
   type Army,
+  type AttributeId,
   type BuildingId,
   type HeroId,
   type MonsterId,
@@ -276,8 +277,15 @@ function guard(state: GameState): number {
 /** La part des guerriers dans sa garde : ils tiennent le premier rang ; les archers tirent derrière eux. */
 const WARRIOR_SHARE = 0.55
 
-/** Les héros qui combattent, dans l'ordre où il les recrute et les envoie (« seul » : Ysolde, et personne d'autre). */
-const FIGHTERS: HeroId[] = process.argv[4] === 'seul' ? ['ysolde'] : ['ysolde', 'garrok', 'faelan']
+/** Les héros qui combattent, dans l'ordre où il les recrute et les envoie (« seul » : le premier, et personne d'autre). */
+const TEAMS: Record<RaceId, { leader: HeroId; others: HeroId[]; gatherer: HeroId }> = {
+  humans: { leader: 'ysolde', others: ['aldric', 'thalia'], gatherer: 'maelle' },
+  elves: { leader: 'faelan', others: ['sylvaine', 'aerin'], gatherer: 'elenwe' },
+  dwarves: { leader: 'brunhild', others: ['thorin', 'hilda'], gatherer: 'durgan' },
+  orcs: { leader: 'garrok', others: ['morgha', 'skarn'], gatherer: 'zugtar' },
+}
+const { leader: LEADER, others: OTHERS, gatherer: GATHERER } = TEAMS[race]
+const FIGHTERS: HeroId[] = process.argv[4] === 'seul' ? [LEADER] : [LEADER, ...OTHERS]
 
 /**
  * L'ordre dans lequel ses héros complètent leurs arbres (talentTrees : 0 Commandement, 1 Combat, 2 le leur) : le leur
@@ -316,8 +324,8 @@ function play(state: GameState, now: number): GameState {
   }
   g = build(g, now)
 
-  // Les héros : Ysolde pour combattre, Durgan pour récolter ; et d'autres combattants quand ses troupes débordent.
-  for (const hero of ['ysolde', 'durgan'] as const) {
+  // Les héros : un meneur pour combattre, un autre héros pour récolter ; et d'autres combattants quand ses troupes débordent.
+  for (const hero of [LEADER, GATHERER]) {
     if (g.levels.barracks > 0 && checkRecruit(g, hero).ok) g = recruitHero(g, hero, now)
   }
   const fighters = FIGHTERS.filter((id) => getHero(g, id))
@@ -337,25 +345,23 @@ function play(state: GameState, now: number): GameState {
       }
     }
   }
-  // Leurs attributs : Ysolde se renforce (Force et Vigueur tour à tour), Durgan devient plus robuste.
-  const attributes = [
-    ['ysolde', 'strength'],
-    ['ysolde', 'vigor'],
-    ['durgan', 'vigor'],
-    ['garrok', 'strength'],
-    ['garrok', 'vigor'],
-    ['faelan', 'agility'],
-    ['faelan', 'vigor'],
-  ] as const
+  // Leurs attributs : les combattants se renforcent (Force et Vigueur tour à tour), le récolteur devient plus robuste.
+  const attributes: [HeroId, AttributeId][] = [
+    ...[LEADER, ...OTHERS].flatMap((id): [HeroId, AttributeId][] => [
+      [id, 'strength'],
+      [id, 'vigor'],
+    ]),
+    [GATHERER, 'vigor'],
+  ]
   for (const [hero, attribute] of attributes) {
     if (getHero(g, hero) && checkAttribute(g, hero, attribute).ok) g = raiseAttribute(g, hero, attribute, now)
   }
-  // Son équipement : à la cité, Ysolde prend l'objet du coffre qui donne le plus de points, s'il vaut mieux que le sien.
+  // Son équipement : à la cité, le meneur prend l'objet du coffre qui donne le plus de points, s'il vaut mieux que le sien.
   const worth = (item: Item) => Object.values(itemAttributes(item)).reduce((sum, points) => sum + points, 0)
   for (const item of [...g.items].sort((a, b) => worth(b) - worth(a))) {
-    const ysolde = getHero(g, 'ysolde')
-    const worn = ysolde?.equipment[getItemKind(item.kind).slot]
-    if (ysolde && (!worn || worth(worn) < worth(item)) && checkEquip(g, item.id, 'ysolde').ok) g = equipItem(g, item.id, 'ysolde', now)
+    const leader = getHero(g, LEADER)
+    const worn = leader?.equipment[getItemKind(item.kind).slot]
+    if (leader && (!worn || worth(worn) < worth(item)) && checkEquip(g, item.id, LEADER).ok) g = equipItem(g, item.id, LEADER, now)
   }
 
   // Une recherche à la fois : celle que demande l'objectif, sinon la première possible.
@@ -444,7 +450,7 @@ function play(state: GameState, now: number): GameState {
       .filter((node) => safeWay(g, { type: 'node', node: node.id }, g.troops))
       .sort((a, b) => distance(g.city, a.position) - distance(g.city, b.position))
     // Toutes les troupes que ses héros peuvent mener : des guerriers devant, et ce qu'il a entraîné d'autre.
-    const hero = gathering ? (getHero(g, 'durgan') ? 'durgan' : null) : getHero(g, 'ysolde') ? 'ysolde' : null
+    const hero = gathering ? (getHero(g, GATHERER) ? GATHERER : null) : getHero(g, LEADER) ? LEADER : null
     // Une seule armée pour récolter ; pour combattre, autant de héros que d'armées possibles, tant qu'il reste des troupes.
     const lead = fitTroops(g.troops, commandLimit(g, hero))
     const others = gathering ? [] : FIGHTERS.filter((id) => id !== hero && getHero(g, id)).slice(0, maxArmies(g) - 1)

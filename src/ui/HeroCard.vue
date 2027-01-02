@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { HERO_PICTURES } from './heroPictures'
+import { heroPicture } from './heroPictures'
 import { computed } from 'vue'
 import { ATTRIBUTES, HERO_MAX_LEVEL, RAGE_MAX, SLOTS, type AttributeId, type HeroDef, type SlotId } from '../game/config'
 import {
@@ -124,6 +124,8 @@ const slots = computed(() =>
   })),
 )
 
+/** Recruté avant que chaque peuple n'ait ses héros : il reste. */
+const mercenary = computed(() => recruited.value !== undefined && props.hero.race !== (props.state.race ?? 'humans'))
 const recruitCheck = computed(() => checkRecruit(props.state, props.hero.id))
 
 const percent = (share: number) => `${Math.round(share * 100)} %`
@@ -132,7 +134,7 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
 <template>
   <article class="plaque" :class="{ empty: locked, working: army }">
     <header class="plaque-head">
-      <img class="figure" :class="{ locked: !recruited }" :src="HERO_PICTURES[hero.id]" alt="" />
+      <img class="figure" :class="{ locked: !recruited }" :src="heroPicture(hero.id)" alt="" />
       <div>
         <h3 class="plaque-name">{{ hero.name }}</h3>
         <p class="plaque-level">
@@ -142,6 +144,7 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
     </header>
 
     <p class="muted">{{ hero.description }}</p>
+    <p v-if="mercenary" class="hint">🤝 Mercenaire : {{ words.il }} vient d’un autre peuple, et reste à ton service.</p>
 
     <div v-if="recruited" class="works">
       <div

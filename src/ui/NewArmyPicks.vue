@@ -10,7 +10,7 @@ import CostList from './CostList.vue'
 import CountPicker from './CountPicker.vue'
 import ManaList from './ManaList.vue'
 import { formatAmount, formatDuration } from './format'
-import { HERO_PICTURES } from './heroPictures'
+import { heroPicture } from './heroPictures'
 import type { NewArmy } from './newArmy'
 import { useSpeech } from './speech'
 import { mixText, temperName } from './temper'
@@ -46,7 +46,7 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
       </li>
       <li v-for="h in army.freeHeroes" :key="h.id">
         <button type="button" class="chip" :aria-pressed="army.hero === h.id" @click="army.chooseHero(h.id)">
-          <img v-if="compact" class="hero-figure" :src="HERO_PICTURES[h.id]" alt="" width="56" height="56" />
+          <img v-if="compact" class="hero-figure" :src="heroPicture(h.id)" alt="" width="56" height="56" />
           <span v-else aria-hidden="true">{{ h.def.icon }}</span>
           {{ compact ? h.def.name.split(' ')[0] : h.def.name }}
           <span class="chip-tag">niv. {{ h.level }} · 📣 {{ formatAmount(h.command) }}</span>

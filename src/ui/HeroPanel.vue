@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { CHEST_MAX, HEROES, RARITIES, type AttributeId, type HeroId, type SlotId } from '../game/config'
-import { salvageValue, type GameState } from '../game/rules'
+import { CHEST_MAX, RARITIES, type AttributeId, type HeroId, type RaceId, type SlotId } from '../game/config'
+import { heroesOf, salvageValue, type GameState } from '../game/rules'
 import HeroCard from './HeroCard.vue'
 import ItemLine from './ItemLine.vue'
 import { formatAmount } from './format'
@@ -15,6 +15,9 @@ const emit = defineEmits<{
   unequip: [hero: HeroId, slot: SlotId]
   salvage: [item: number]
 }>()
+
+const PEOPLES: Record<RaceId, string> = { humans: 'des Humains', elves: 'des Elfes', dwarves: 'des Nains', orcs: 'des Orcs' }
+const ofPeople = computed(() => PEOPLES[props.state.race ?? 'humans'])
 
 // Le coffre : les plus rares d'abord, puis les plus hauts niveaux.
 const rank = (rarity: string) => RARITIES.findIndex((def) => def.id === rarity)
@@ -37,7 +40,7 @@ function salvage(item: number, precious: boolean) {
 
 <template>
   <section class="heroes" aria-labelledby="heroes-title">
-    <h2 id="heroes-title" class="section-title">Héros</h2>
+    <h2 id="heroes-title" class="section-title">Héros {{ ofPeople }}</h2>
     <p class="muted">
       Un héros mène une armée : tu le choisis au moment d’envoyer tes troupes, en touchant une cible aux alentours. Il se bat en personne,
       au milieu de ses troupes, et lance sa compétence active quand sa rage est pleine. Il gagne de l’expérience pour chaque monstre vaincu,
@@ -46,7 +49,7 @@ function salvage(item: number, precious: boolean) {
     </p>
     <div class="grid">
       <HeroCard
-        v-for="hero in HEROES"
+        v-for="hero in heroesOf(state)"
         :key="hero.id"
         :hero="hero"
         :state="state"
