@@ -66,6 +66,7 @@ export function meet(
     attack: {
       ...common,
       foe: { ...prey.player },
+      foeRace: prey.state.race ?? 'humans',
       foeArmy: prey.army,
       attacking: true,
       place,
@@ -79,6 +80,7 @@ export function meet(
     defense: {
       ...common,
       foe: { ...hunter.player },
+      foeRace: hunter.state.race ?? 'humans',
       foeArmy: hunter.army,
       attacking: false,
       place: foePlace,

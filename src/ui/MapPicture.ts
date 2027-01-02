@@ -1,13 +1,6 @@
 import { h, type FunctionalComponent } from 'vue'
 import type { CampKindId, RaceId, ResourceId } from '../game/config'
 import type { DecorItem } from './maps'
-import armeeAttaque from './images/armee-attaque.webp'
-import armeeMarcheDos from './images/armee-marche-dos.webp'
-import armeeMarche from './images/armee-marche.webp'
-import armeeMort from './images/armee-mort.webp'
-import armeeRepos from './images/armee-repos.webp'
-import armeeVictoire from './images/armee-victoire.webp'
-import armee from './images/armee.webp'
 import bosquet1 from './images/bosquet1.webp'
 import bosquet2 from './images/bosquet2.webp'
 import butte1 from './images/butte1.webp'
@@ -88,8 +81,21 @@ export function scoutPicture(race: RaceId): Picture {
   return { href: SCOUTS[race], ground: 0.86 }
 }
 
-/** Une armée du joueur : neuf soldats autour de leur bannière. */
-export const ARMY: Picture = { href: armee, ground: 0.78 }
+/** Les armées des quatre peuples : celle des humains, et `armees/armee-elfe`, `-nain` et `-orc`. */
+const ARMY_FILES = import.meta.glob<string>(['./images/armee*.webp', './images/armees/*.webp'], { eager: true, import: 'default' })
+const ARMY_NAMES: Record<RaceId, string> = {
+  humans: 'armee',
+  elves: 'armees/armee-elfe',
+  dwarves: 'armees/armee-nain',
+  orcs: 'armees/armee-orc',
+}
+const armyFile = (race: RaceId, film = '') => ARMY_FILES[`./images/${ARMY_NAMES[race]}${film}.webp`] ?? ''
+
+/** Où les soldats d'une armée touchent le sol dans leur image, chez tous les peuples. */
+export const ARMY_GROUND = 0.78
+
+/** Une armée : neuf soldats de son peuple, autour de leur bannière. */
+export const armyPicture = (race: RaceId): Picture => ({ href: armyFile(race), ground: ARMY_GROUND })
 
 /** Au combat, l'armée déborde de son image : des cases plus larges, à la même échelle. */
 const ARMY_WIDE = { scale: 1.3, ground: 0.737 }
@@ -98,13 +104,18 @@ const ARMY_WIDE = { scale: 1.3, ground: 0.737 }
  * L'armée, vue de près : en marche, de face et de dos (en miroir, quatre directions), sur place, bannière au vent, et au
  * combat, l'ennemi à droite : l'assaut, la défaite, la victoire.
  */
-export const ARMY_FILMS: Record<'walk' | 'walkBack' | 'idle' | 'attack' | 'death' | 'victory', Film> = {
-  walk: { href: armeeMarche, frames: 8, seconds: 0.9 },
-  walkBack: { href: armeeMarcheDos, frames: 8, seconds: 0.9 },
-  idle: { href: armeeRepos, frames: 8, seconds: 2 },
-  attack: { href: armeeAttaque, frames: 8, seconds: 0.85, ...ARMY_WIDE },
-  death: { href: armeeMort, frames: 8, seconds: 1.1, ...ARMY_WIDE },
-  victory: { href: armeeVictoire, frames: 8, seconds: 0.9, ...ARMY_WIDE },
+const ARMY_MOVES = {
+  walk: { file: '-marche', frames: 8, seconds: 0.9 },
+  walkBack: { file: '-marche-dos', frames: 8, seconds: 0.9 },
+  idle: { file: '-repos', frames: 8, seconds: 2 },
+  attack: { file: '-attaque', frames: 8, seconds: 0.85, ...ARMY_WIDE },
+  death: { file: '-mort', frames: 8, seconds: 1.1, ...ARMY_WIDE },
+  victory: { file: '-victoire', frames: 8, seconds: 0.9, ...ARMY_WIDE },
+}
+
+export function armyFilm(race: RaceId, move: keyof typeof ARMY_MOVES): Film {
+  const { file, ...film } = ARMY_MOVES[move]
+  return { href: armyFile(race, file), ...film }
 }
 
 /**

@@ -17,9 +17,8 @@ import { targetPosition } from './world.ts'
 /** Ce que fait une armée arrivée au bout de son chemin ; `gone` : on ne l'y voit plus (rentrée, ou dans la brume). */
 export type Halt = 'idle' | 'fighting' | 'gathering' | 'resting' | 'gone'
 
-/** Son campement de repos, tel qu'on le voit de loin : de quel peuple, et quand il est monté. Ni ses blessés, ni ses réserves. */
+/** Son campement de repos, tel qu'on le voit de loin : quand il est monté. Ni ses blessés, ni ses réserves. */
 export interface CampSighting {
-  race: RaceId
   since: number
   readyAt: number
 }
@@ -27,6 +26,8 @@ export interface CampSighting {
 /** La trace d'une armée, pour le serveur : tout son chemin, ce qu'elle fera au bout, et jusqu'à quand s'y fier. */
 export interface ArmyTrace extends Journey {
   army: number
+  /** Son peuple, pour la montrer sous ses traits (absent des traces d'avant). */
+  race?: RaceId
   troops: number
   halt: Halt
   /** Elle se repose (`halt` 'resting') : son campement. */
@@ -40,6 +41,8 @@ export interface ArmyTrace extends Journey {
 
 /** L'armée d'un autre joueur, telle qu'on la voit : le chemin qu'elle fera d'ici la prochaine lecture, et après. */
 export interface ArmySighting extends Journey {
+  /** Son peuple. */
+  race: RaceId
   size: ArmySizeId
   /** Au bout de ce chemin : elle continue (`marching`, la prochaine lecture dira où), s'arrête, ou disparaît. */
   then: Halt | 'marching'
@@ -55,7 +58,7 @@ export function armyTraces(state: GameState): ArmyTrace[] {
 /** La trace d'une armée dehors, ou null. */
 export function traceOf(state: GameState, army: FieldArmy): ArmyTrace | null {
   const now = state.updatedAt
-  const base = { army: army.id, troops: armySize(army.troops), againstPlayer: null, againstGuild: null }
+  const base = { army: army.id, race: state.race ?? 'humans', troops: armySize(army.troops), againstPlayer: null, againstGuild: null }
   // Au rassemblement d'un ralliement, elle attend le départ, sous les yeux de tous ; parti (le serveur l'a écrit), c'est
   // déjà le chemin commun. Sa trace dit aussi au serveur qu'il doit faire vivre cette partie, son joueur fût-il absent.
   const rally = army.rally
@@ -85,7 +88,7 @@ export function traceOf(state: GameState, army: FieldArmy): ArmyTrace | null {
   const route = goal && routeBetween(state, army.position, goal)
   if (!route || !army.order) {
     const halt = army.status === 'marching' ? 'idle' : army.status
-    const camp = army.rest ? { camp: { race: state.race, since: army.rest.since, readyAt: army.rest.readyAt } } : {}
+    const camp = army.rest ? { camp: { since: army.rest.since, readyAt: army.rest.readyAt } } : {}
     return {
       ...base,
       route: [army.position],
@@ -132,8 +135,9 @@ export function sightArmy(trace: ArmyTrace, fog: string, now: number): ArmySight
   const from = warPosition(trace, now)
   if (!isExplored(fog, from)) return null
   const size = ARMY_SIZES.filter((entry) => trace.troops >= entry.from).at(-1)!.id
+  const race = trace.race ?? 'humans'
   if (now >= trace.arriveAt) {
-    return { size, route: [from], departAt: now, arriveAt: now, then: trace.halt, ...(trace.camp ? { camp: trace.camp } : {}) }
+    return { race, size, route: [from], departAt: now, arriveAt: now, then: trace.halt, ...(trace.camp ? { camp: trace.camp } : {}) }
   }
 
   const total = routeLength(trace.route)
@@ -149,7 +153,7 @@ export function sightArmy(trace: ArmyTrace, fog: string, now: number): ArmySight
   }
   const then = end < horizon ? 'gone' : horizon < total ? 'marching' : trace.halt
   const arriveAt = end >= total ? trace.arriveAt : now + Math.round((end - walked) / speed)
-  return { size, route: stretch(trace.route, walked, end), departAt: now, arriveAt, then }
+  return { race, size, route: stretch(trace.route, walked, end), departAt: now, arriveAt, then }
 }
 
 /** Le bout d'un chemin entre ces deux longueurs parcourues. */

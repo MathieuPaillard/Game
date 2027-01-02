@@ -51,7 +51,7 @@ describe('les armées des autres joueurs', () => {
     const { sees, march } = await neighbours()
     await march()
     const [army] = await sees('Arthur')
-    const fields = ['account', 'army', 'arriveAt', 'departAt', 'guild', 'key', 'name', 'route', 'size', 'then']
+    const fields = ['account', 'army', 'arriveAt', 'departAt', 'guild', 'key', 'name', 'race', 'route', 'size', 'then']
     expect(Object.keys(army).sort()).toEqual(fields)
   })
 
@@ -64,10 +64,10 @@ describe('les armées des autres joueurs', () => {
     server.giveGame('Morgane', { ...game, armies: [hurt] })
     expect((await act('Morgane', { type: 'rest', army: id })).data).toMatchObject({ ok: true })
     const since = server.now()
-    const camp = { race: game.race, since, readyAt: since + REST_SETUP_SECONDS * SECOND }
+    const camp = { since, readyAt: since + REST_SETUP_SECONDS * SECOND }
     const [army] = await sees('Arthur')
-    expect(army).toMatchObject({ then: 'resting', camp, route: [goal] })
-    const fields = ['account', 'army', 'arriveAt', 'camp', 'departAt', 'guild', 'key', 'name', 'route', 'size', 'then']
+    expect(army).toMatchObject({ race: game.race, then: 'resting', camp, route: [goal] })
+    const fields = ['account', 'army', 'arriveAt', 'camp', 'departAt', 'guild', 'key', 'name', 'race', 'route', 'size', 'then']
     expect(Object.keys(army).sort()).toEqual(fields)
 
     // Morgane ne revient pas : le serveur voit ses blessés se relever, puis le campement levé.

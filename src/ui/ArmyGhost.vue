@@ -1,7 +1,10 @@
 <script lang="ts">
+import type { RaceId } from '../game/config'
+
 /** Une de tes armées qui vient de quitter la carte, le temps de montrer comment (voir armyFates.ts). */
 export interface ArmyGhostMark {
   key: string
+  race: RaceId
   fate: 'fallen' | 'gone'
   x: number
   y: number
@@ -13,7 +16,7 @@ export interface ArmyGhostMark {
 <script setup lang="ts">
 import { computed } from 'vue'
 import MapFilm from './MapFilm.vue'
-import MapPicture, { ARMY, ARMY_FILMS } from './MapPicture'
+import MapPicture, { ARMY_GROUND, armyFilm, armyPicture } from './MapPicture'
 import MapPuff from './MapPuff.vue'
 import type { Lod } from './maps'
 
@@ -21,7 +24,7 @@ import type { Lod } from './maps'
 const props = defineProps<{ ghost: ArmyGhostMark; lod: Lod }>()
 const SIZE = 150
 const FEET = 30
-const film = computed(() => (props.lod === 'near' ? ARMY_FILMS[props.ghost.fate === 'fallen' ? 'death' : 'idle'] : null))
+const film = computed(() => (props.lod === 'near' ? armyFilm(props.ghost.race, props.ghost.fate === 'fallen' ? 'death' : 'idle') : null))
 const size = computed(() => SIZE * (film.value?.scale ?? 1))
 </script>
 
@@ -34,10 +37,10 @@ const size = computed(() => SIZE * (film.value?.scale ?? 1))
           :film="film"
           :size="size"
           :x="-size / 2"
-          :y="FEET - size * (film.ground ?? ARMY.ground)"
+          :y="FEET - size * (film.ground ?? ARMY_GROUND)"
           :once="ghost.fate === 'fallen' ? 'stay' : undefined"
         />
-        <MapPicture v-else :picture="ARMY" :size="SIZE" :y="FEET" />
+        <MapPicture v-else :picture="armyPicture(ghost.race)" :size="SIZE" :y="FEET" />
       </g>
     </g>
     <MapPuff v-if="ghost.fate === 'gone'" />
