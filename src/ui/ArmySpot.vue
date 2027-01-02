@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { HeroDef, RaceId } from '../game/config'
+import type { DragonNature, HeroDef, RaceId } from '../game/config'
 import type { FieldArmy } from '../game/rules'
 import type { RestCampMark } from './MapPicture'
 import type { FightFx } from './melee'
@@ -25,7 +25,8 @@ export interface ArmyMark {
   fight: FightFx | null
   /** Attaquée d'au moins trois côtés : son attaque baisse. */
   surrounded: boolean
-  dragon: boolean
+  /** Le dragon qui l'accompagne. */
+  dragon: { nature: DragonNature; level: number } | null
   hasKey: boolean
   /** Au combat, son adversaire est à sa gauche ; null sans adversaire. */
   foeOnLeft: boolean | null
@@ -40,6 +41,8 @@ export interface ArmyMark {
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import DragonFigure from './DragonFigure.vue'
+import { dragonAge, dragonSize, type DragonMove } from './dragonPictures'
 import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
@@ -74,6 +77,16 @@ const mirrored = computed(() => (props.army.fight ? props.army.foeOnLeft : props
 /** Le côté de son campement de repos. */
 const CAMP_SIZE = 230
 const camp = computed(() => props.army.camp && restCampFilm(props.army.camp))
+/** Le dragon, derrière elle : en route, il marche ou vole ; au combat, il mord ou crache ; et il fête la victoire avec elle. */
+const dragonMove = computed<DragonMove>(() => {
+  const { fight } = props.army
+  if (fight) return fight.round ? (fight.dragon ?? 'idle') : 'idle'
+  return move.value === 'attack' ? 'idle' : move.value
+})
+/** En marche, ceux qui volent passent au-dessus des soldats. */
+const dragonHeight = computed(() => (props.army.dragon && props.army.walking && dragonAge(props.army.dragon.level) >= 3 ? 40 : 0))
+/** Plus il est grand, plus il se tient à l'écart : la bannière ne lui cache pas la tête. */
+const dragonAside = computed(() => 20 + 0.27 * dragonSize(props.army.dragon?.level ?? 1))
 const running = computed(() => props.army.walking && props.army.hurry && !props.army.fight)
 </script>
 
@@ -94,6 +107,16 @@ const running = computed(() => props.army.walking && props.army.hurry && !props.
       <!-- Ce qu'on touche : les soldats et leur bannière, pas tout le carré de l'image -->
       <ellipse rx="46" ry="58" cy="-22" fill="transparent" />
       <MapPuff v-if="army.mood === 'born'" />
+      <g v-if="army.dragon" :transform="`translate(${mirrored ? dragonAside : -dragonAside} ${-4 - dragonHeight})`">
+        <DragonFigure
+          v-bind="army.dragon"
+          :move="dragonMove"
+          :size="dragonSize(army.dragon.level)"
+          :mirrored="mirrored ?? false"
+          :near="lod === 'near'"
+          :round="army.fight?.round"
+        />
+      </g>
       <g v-if="camp" pointer-events="none">
         <MapFilm
           :film="camp.film"
@@ -137,10 +160,6 @@ const running = computed(() => props.army.walking && props.army.hurry && !props.
       <g v-if="army.hero" transform="translate(54 -26)">
         <circle r="17" class="badge" />
         <MapEmoji class="emoji" :icon="army.hero.icon" :size="20" />
-      </g>
-      <g v-if="army.dragon" transform="translate(-54 -26)">
-        <circle r="17" class="badge dragon-badge" />
-        <MapEmoji class="emoji" icon="🐉" :size="20" />
       </g>
       <g v-if="army.hasKey" transform="translate(58 24)">
         <circle r="15" class="badge key-badge" />
@@ -221,9 +240,5 @@ const running = computed(() => props.army.walking && props.army.hurry && !props.
   stroke: var(--ember);
   stroke-width: 8;
   animation: alarm 1.2s steps(2, jump-none) infinite alternate;
-}
-
-.dragon-badge {
-  stroke: var(--ember);
 }
 </style>

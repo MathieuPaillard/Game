@@ -49,6 +49,8 @@ export interface FightFx {
   /** Son héros vient de tomber ; des monstres qu'il combattait viennent de fuir. */
   heroFell: boolean
   fled: boolean
+  /** Ce que fait son dragon : il mord, il crache, ou il est tombé ; null sans dragon. */
+  dragon: 'bite' | 'breath' | 'fallen' | null
 }
 
 /** Le dernier coup d'un combattant de la mêlée : ses coups critiques à la dernière manche. */
@@ -81,6 +83,7 @@ export function fightFx(battle: Battle, fighter: AllyFighter | FoeFighter): Figh
     skill: played && last?.skill && hero ? { icon: hero.icon, name: hero.name } : null,
     heroFell: played && last?.heroFell === true,
     fled: played && (last?.fled ?? 0) > 0,
+    dragon: !ally?.dragon ? null : ally.dragon.health <= 1e-9 ? 'fallen' : played && last?.breath ? 'breath' : 'bite',
   }
 }
 

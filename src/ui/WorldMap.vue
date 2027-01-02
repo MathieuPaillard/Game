@@ -6,6 +6,7 @@ import { getInvasionTheme } from '../game/events'
 import { ENCAMPMENTS, GEOGRAPHY, MOUNTAINS } from '../game/geography'
 import { getPlace } from '../game/holy'
 import {
+  dragonLevel,
   bossOf,
   aggroRadius,
   armyBattle,
@@ -1037,7 +1038,7 @@ const armies = computed<ArmyMark[]>(() =>
         fight: view ? duelFx(army, view, 'ours') : fighting ? fightFx(fighting.battle, fighting.ally) : null,
         // Attaquée d'au moins trois côtés : son attaque baisse.
         surrounded: fighting ? encircled(fighting.battle, fighting.ally.ref) : false,
-        dragon: army.dragon,
+        dragon: army.dragon && props.state.dragon?.nature ? { nature: props.state.dragon.nature, level: dragonLevel(props.state) } : null,
         hasKey: army.keys.length > 0,
         camp: army.rest && restCampMark(props.state.race, army.rest, props.now),
         foeOnLeft: foeAt ? foeAt.x < position.x : null,

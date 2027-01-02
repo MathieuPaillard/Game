@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   DRAGON_BREATH_EVERY,
   DRAGON_BREATH_TARGETS,
   DRAGON_EGG_ICON,
   DRAGON_HATCH_COST,
   DRAGON_HATCH_SECONDS,
-  DRAGON_ICON,
   DRAGON_MAX_LEVEL,
   DRAGON_UPKEEP_PER_LEVEL,
 } from '../game/config'
@@ -23,6 +22,8 @@ import {
 } from '../game/rules'
 import { formatAmount, formatDuration } from './format'
 import { dragonOfNature } from './world'
+import DragonFigure from './DragonFigure.vue'
+import { dragonAgeName } from './dragonPictures'
 import CostList from './CostList.vue'
 import { useSpeech } from './speech'
 
@@ -64,6 +65,13 @@ const coneFoes = computed(() => 1 + DRAGON_BREATH_TARGETS + (nature.value?.extra
 const natureTitle = computed(() => {
   const title = nature.value ? dragonOfNature(nature.value) : ''
   return title.charAt(0).toUpperCase() + title.slice(1)
+})
+
+// Son portrait, qui grandit avec lui ; on le touche, et il crache.
+const dragonPortrait = computed(() => 140 + 5 * level.value)
+const show = ref(0)
+watch(show, (times) => {
+  if (times) window.setTimeout(() => show.value === times && (show.value = 0), 1400)
 })
 
 const army = computed(() => dragonArmy(props.state))
@@ -112,9 +120,20 @@ const rest = computed(() => {
 
     <template v-else>
       <p class="dragon-line">
-        <span class="dragon-icon" aria-hidden="true">{{ DRAGON_ICON }}</span>
+        <button v-if="dragon.nature" type="button" class="portrait" aria-label="Le faire cracher" @click="show++">
+          <svg viewBox="-100 -138 200 180" aria-hidden="true">
+            <DragonFigure
+              :nature="dragon.nature"
+              :level="level"
+              :move="show ? 'breath' : 'idle'"
+              :size="dragonPortrait"
+              :asleep="rest !== null"
+              :round="show"
+            />
+          </svg>
+        </button>
         <span>
-          <strong>Niveau {{ level }}</strong>
+          <strong>{{ dragonAgeName(level) }} · niveau {{ level }}</strong>
           <span class="muted"> · attaque {{ formatAmount(dragonAttack(level)) }} · vie {{ formatAmount(dragonMaxHealth(state)) }}</span>
         </span>
       </p>
@@ -172,9 +191,18 @@ const rest = computed(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.dragon-icon {
-  font-size: 2.2rem;
-  line-height: 1;
+.portrait {
+  flex: none;
+  padding: 0;
+  border: 1px solid var(--seam);
+  border-radius: 0.6rem;
+  background: radial-gradient(circle at 50% 70%, rgb(255 255 255 / 0.1), transparent 70%);
+  cursor: pointer;
+}
+
+.portrait svg {
+  display: block;
+  width: min(11rem, 42vw);
 }
 
 .xp {

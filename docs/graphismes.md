@@ -116,6 +116,8 @@ Pour chaque image : le nom du fichier à utiliser, puis ce qu'il faut écrire ap
 
 Sur la carte, vu de près, un éclaireur court (`eclaireurs/<peuple>-course.webp` et `-course-dos.webp`, huit cases de 200 pixels, faites par `graphismes/scripts/eclaireurs_course.py`).
 
+Le dragon du joueur a vingt modèles (`src/ui/images/dragons/<nature><âge>.webp`, 320 pixels), et sept films chacun (`-repos`, `-route`, `-route-dos`, `-attaque`, `-souffle`, `-mort`, `-victoire`, en cases de 300 pixels), faits par `graphismes/scripts/dragons.py`. Tous remplissent le même cadre, les pattes à 0,726 de sa hauteur : c'est le jeu qui donne sa taille, selon son niveau (`dragonSize`).
+
 Les troupes de base des Elfes, des Nains et des Orcs, et l'éclaireur de chaque peuple, sont modélisés dans `graphismes/scripts/troupes_peuples.py` (`CADRE=jeu` pour le cadre du jeu), et leurs attaques dans `gestes_peuples.py` (six images, la première au repos), puis recadrés par `exporter_peuples.py` dans `src/ui/images/troupes/` et `src/ui/images/eclaireurs/`.
 
 ### Rangs des troupes
