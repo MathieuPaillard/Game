@@ -83,6 +83,7 @@ export function spyLines(result: SpyResult, at: number): string[] {
     `Troupes dans la cité : ${formatArmy(result.troops) || 'aucune'}.`,
     result.wounded > 0 ? `Blessés à l’Hôpital : ${formatAmount(result.wounded)}.` : '',
     result.walls > 0 ? `Remparts niveau ${result.walls} : ${result.guards} gardes.` : 'Pas de Remparts.',
+    result.golem ? '🗿 Un Golem de garde se tient aux portes : il se battra avec les défenseurs.' : '',
     result.dragon
       ? `🐉 Son dragon${nature ? ` (${nature.name})` : ''}, niveau ${result.dragon.level}, est dans son aire.`
       : 'Aucun dragon pour la défendre.',

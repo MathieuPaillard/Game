@@ -318,7 +318,7 @@ describe('la cité pendant l’absence', () => {
       `Le sort ${boon.name} a pris fin.`,
       `${defense.name} a veillé sur la cité pendant ton absence.`,
     ])
-    expect(events(before, { spells: [] })[1]).toBe(`${defense.name} a veillé sur la cité pendant ton absence, puis s’est dissipée.`)
+    expect(events(before, { spells: [] })[1]).toBe(`${defense.name} a veillé sur la cité pendant ton absence, puis a pris fin.`)
   })
 
   it('les récompenses des événements : citées, ou comptées quand elles sont nombreuses', () => {

@@ -38,6 +38,7 @@ import {
   checkWarMarch,
   checkWarOrder,
   gatherRate,
+  gatherYield,
   helpersNear,
   getBand,
   foeLevel,
@@ -248,6 +249,7 @@ const info = computed(() => {
       resource: node.resource,
       remaining: node.remaining,
       takenBy: node.takenBy,
+      sprung: node.sprung !== undefined,
     }
   }
   return null
@@ -305,8 +307,10 @@ const harvest = computed(() => {
   const node = info.value
   if (node?.kind !== 'node') return null
   const troops = { ...newArmy.selection }
-  const amount = Math.min(carryCapacity(props.state, troops, newArmy.hero), node.remaining)
-  const rate = gatherRate(props.state, troops, node.resource, newArmy.hero)
+  // (Avec le Filon profond, elle rapporte plus que ce qu'elle prend au gisement.)
+  const more = gatherYield(props.state)
+  const amount = Math.min(carryCapacity(props.state, troops, newArmy.hero), node.remaining) * more
+  const rate = gatherRate(props.state, troops, node.resource, newArmy.hero) * more
   return { amount, seconds: rate > 0 ? amount / rate : 0 }
 })
 const sidePercent = Math.round(SIDE_ATTACK_BONUS * 100)
@@ -439,6 +443,9 @@ const verb = computed(() => {
         </p>
         <p v-if="info.takenBy" class="warning" role="status">
           ⛏️ L’armée {{ of(playerName(info.takenBy)) }} le récolte : il est pris jusqu’à son départ.
+        </p>
+        <p v-else-if="info.sprung" class="hint">
+          🌱 Ton Chant de la sylve l’a fait pousser : il est à toi seul, et se fane à la fin du sort.
         </p>
         <p v-else-if="state.commonNodes" class="hint">Il est à tous les joueurs : la première armée arrivée le récolte.</p>
         <p class="muted">

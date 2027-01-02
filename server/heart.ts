@@ -544,6 +544,7 @@ function sameTrace(before: ArmyTrace, after: ArmyTrace, now: number): boolean {
     before.camp?.since === after.camp?.since &&
     before.againstPlayer === after.againstPlayer &&
     before.againstGuild === after.againstGuild &&
+    before.hiddenUntil === after.hiddenUntil &&
     marching === after.arriveAt > now &&
     Math.abs(before.arriveAt - after.arriveAt) < (marching ? 2 * SECOND : Infinity) &&
     distance(before.route.at(-1)!, after.route.at(-1)!) < 1 &&

@@ -19,6 +19,7 @@ import {
   duelOf,
   attackersOf,
   armyCapacity,
+  gatherYield,
   encircled,
   fighterOf,
   flankOf,
@@ -233,8 +234,12 @@ const mana = computed(() => {
 })
 const tiredCasters = computed(() => tired(mana.value))
 
-const capacity = computed(() => armyCapacity(props.state, props.army))
 const carried = computed(() => loadSize(props.army.load))
+// (Le Filon profond charge les armées qui récoltent un peu plus : elles gardent ce surplus, une fois le sort fini.)
+const capacity = computed(() => {
+  const own = armyCapacity(props.state, props.army)
+  return Math.max(carried.value, props.army.status === 'gathering' ? own * gatherYield(props.state) : own)
+})
 const load = computed(() =>
   RESOURCE_IDS.filter((id) => (props.army.load[id] ?? 0) >= 1).map((id) => ({
     id,

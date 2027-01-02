@@ -169,7 +169,11 @@ export function armyCapacity(state: GameState, army: FieldArmy, troops: Army = a
 
 /** Ce qu'une armée récolte par seconde sur un gisement de cette ressource. */
 export function gatherRate(state: GameState, troops: Army, resource: ResourceId, hero: HeroId | null = null): number {
-  return armySize(troops) * NODE_KINDS[resource].gatherRate * (1 + heroBonus(state, hero, 'gatherSpeed') + techBonus(state, 'gather'))
+  return (
+    armySize(troops) *
+    NODE_KINDS[resource].gatherRate *
+    (1 + heroBonus(state, hero, 'gatherSpeed') + techBonus(state, 'gather') + spellBonus(state, 'gather'))
+  )
 }
 
 /** Ce qu'une armée porte déjà. */

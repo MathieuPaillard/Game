@@ -17,12 +17,12 @@ import {
 import { assaultAfter } from './events.ts'
 import { raidGatesAround } from './geography.ts'
 import type { Band, GameState } from './state.ts'
-import { armySize, distance, draws, getBand, SECOND } from './basics.ts'
+import { distance, draws, getBand, SECOND } from './basics.ts'
 import { raidsHeldUntil } from './city.ts'
 import { aggroRadius, castleTier, raidGrowth, raidLength, raidLevel, raidMonsters, updateBand } from './monsters.ts'
 import { isAimed } from './armies.ts'
 import { fieldArmies, newBand, removeBand } from './spawns.ts'
-import { bandFighting, bandRef, CITY_REF, engage, leave, siegeOf } from './melee.ts'
+import { allyFallen, bandFighting, bandRef, CITY_REF, engage, leave, siegeOf } from './melee.ts'
 
 // --- Les raids : leur départ, leur marche, le grand assaut et les invasions ---
 
@@ -144,6 +144,5 @@ export function startSiege(state: GameState, bandId: number, at: number): GameSt
   const siege = siegeOf(next)
   const city = siege?.allies.find((ally) => ally.ref === CITY_REF)
   if (!siege || !city) return next
-  const nobody = armySize(city.sent) === 0 && (city.siege?.guards ?? 0) === 0 && city.dragon === null
-  return nobody ? leave(next, siege.id, CITY_REF, at, 'defeat') : next
+  return allyFallen(city) ? leave(next, siege.id, CITY_REF, at, 'defeat') : next
 }

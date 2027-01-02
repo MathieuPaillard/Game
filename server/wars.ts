@@ -21,6 +21,7 @@ import { DUEL_REACH, FORT_HITS, HUNT_SLACK, HUNT_WAIT_SECONDS, WAR_CASTLE_LEVEL,
 import { getPlace } from '../src/game/holy.ts'
 import {
   advance,
+  armiesHiddenUntil,
   assaultTogether,
   warOf,
   armyBattle,
@@ -519,7 +520,8 @@ export function warRoutes(
     const enemy = request.account === account.id ? null : store.accountById(request.account)
     const game = enemy && wars.gameAt(enemy.id, now)
     const army = game?.armies.find((candidate) => candidate.id === request.army)
-    if (!enemy || !game || !army) return { error: 'Cette armée n’est plus dehors.', status: 404 }
+    // Cachée par un sort (le Pas de brume), elle ne se laisse pas prendre en chasse. (Une poursuite déjà lancée continue.)
+    if (!enemy || !game || !army || armiesHiddenUntil(game) !== null) return { error: 'Cette armée n’est plus dehors.', status: 404 }
     const mine = store.guilds.memberOf(account.id)
     if (mine && mine.guildId === store.guilds.memberOf(enemy.id)?.guildId) return { error: 'C’est une armée de ta guilde.', status: 409 }
     return {

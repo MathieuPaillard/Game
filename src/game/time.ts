@@ -9,7 +9,7 @@ import { joinGarrison } from './mana.ts'
 import { levelDuration, netPerHour, recordActivity, researchDuration, workMinutes, admitWounded } from './city.ts'
 import { finishCrafting, gearDuration } from './forge.ts'
 import { hatch } from './heroes.ts'
-import { resetEncampment, spawnBand, spawnCamp, spawnNode, worldIsQuiet, worldTick } from './world.ts'
+import { endSpell, resetEncampment, spawnBand, spawnCamp, spawnNode, worldIsQuiet, worldTick } from './world.ts'
 import { ASSAULT_MARCH, endInvasions, invasionEndAt, launchAssault, raidArrival, spawnRaid, startSiege } from './raids.ts'
 import { defendPost, defendWar, endWar, leavePost } from './wars.ts'
 import { endDuel, idleReturn, idleReturnAt, startDuel } from './duels.ts'
@@ -37,7 +37,7 @@ function nextEvent(state: GameState): PendingEvent | null {
   for (const active of spells) {
     events.push({
       at: active.endsAt,
-      apply: (s) => ({ ...s, spells: s.spells.filter((other) => other.spell !== active.spell) }),
+      apply: (s) => endSpell(s, active.spell),
     })
   }
   for (const construction of constructions) {

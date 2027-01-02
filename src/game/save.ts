@@ -546,6 +546,7 @@ function isSound(state: GameState): boolean {
         camp.sprung.every(finite),
     ) &&
     works.every((work) => isObject(work) && finite(work.endsAt)) &&
+    state.spells.every((active) => finiteIfAny(active.victories)) &&
     state.heroes.every(
       (hero) => isObject(hero) && finite(hero.level) && finite(hero.xp) && isCounts(hero.attributes) && finiteOrNull(hero.restUntil),
     ) &&
@@ -573,6 +574,7 @@ function isSound(state: GameState): boolean {
             typeof ally.ref === 'string' &&
             [ally.start, ally.slot, ally.healthFactor, ally.morale].every(finite) &&
             (ally.poison === null || (isObject(ally.poison) && finite(ally.poison.damage) && finite(ally.poison.rounds))) &&
+            (!ally.siege?.golem || [ally.siege.golem.attack, ally.siege.golem.start, ally.siege.golem.health].every(finite)) &&
             (ally.hero === null ||
               (isObject(ally.hero) && [ally.hero.attack, ally.hero.start, ally.hero.health, ally.hero.rage].every(finite))) &&
             (ally.inspired === null || (isObject(ally.inspired) && finite(ally.inspired.attack) && finite(ally.inspired.until))) &&
@@ -593,7 +595,9 @@ function isSound(state: GameState): boolean {
         ),
     ) &&
     state.bands.every(isBand) &&
-    state.nodes.every((node) => isObject(node) && finite(node.id) && isPoint(node.position) && finite(node.remaining)) &&
+    state.nodes.every(
+      (node) => isObject(node) && finite(node.id) && isPoint(node.position) && finite(node.remaining) && finiteIfAny(node.sprung),
+    ) &&
     state.camps.every(
       (camp) => isObject(camp) && typeof camp.id === 'string' && isPoint(camp.position) && finite(camp.growth) && camp.growth > 0,
     ) &&

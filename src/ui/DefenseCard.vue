@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { RAID_CASTLE_LEVEL, RAID_PLUNDER_SHARE, WALL_GUARDS_PER_LEVEL, WAR_CASTLE_LEVEL } from '../game/config'
 import {
+  activeSpell,
   allySurvivors,
   armySize,
   foeSurvivors,
@@ -97,6 +98,8 @@ const respite = computed(() => (props.state.shieldUntil > props.now ? props.stat
 // Avant le premier palier, aucun joueur ne peut l'attaquer.
 const sheltered = computed(() => props.state.levels.castle < WAR_CASTLE_LEVEL)
 
+// Le Golem de garde des Nains, tant que son sort agit.
+const golem = computed(() => activeSpell(props.state, 'golem') !== undefined)
 // L'Égide des remparts : les défenseurs ont plus de vie pendant les sièges.
 const aegis = computed(() => Math.round(spellBonus(props.state, 'siegeHealth') * 100))
 </script>
@@ -168,6 +171,9 @@ const aegis = computed(() => Math.round(spellBonus(props.state, 'siegeHealth') *
     </ul>
     <p v-if="veil !== null" class="magic">
       <span aria-hidden="true">🌫️</span> La Brume d’oubli cache la cité : aucun raid ne partira avant {{ formatDuration(veil) }}.
+    </p>
+    <p v-if="golem" class="magic">
+      <span aria-hidden="true">🗿</span> Le Golem de garde se tient aux portes : il se battra, entier, à chaque siège.
     </p>
     <p v-if="aegis > 0" class="magic">
       <span aria-hidden="true">🛡️</span> L’Égide des remparts veille : +{{ aegis }} % de vie pour les défenseurs pendant les sièges.

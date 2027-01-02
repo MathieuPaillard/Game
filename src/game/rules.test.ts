@@ -2838,7 +2838,9 @@ describe('les sorts', () => {
   it('chaque sort a un niveau de Tour, un coût et une durée : des dizaines de minutes, une nuit pour une défense', () => {
     for (const spell of SPELLS) {
       expect(spell.towerLevel).toBeGreaterThanOrEqual(1)
-      expect(spell.durationSeconds).toBeGreaterThanOrEqual(20 * 60)
+      // (Un sort qui agit d'un coup ne dure pas, mais il se recharge : on ne le lance pas à la chaîne.)
+      if (spell.durationSeconds === 0) expect(spell.rechargeSeconds).toBeGreaterThanOrEqual(60 * 60)
+      else expect(spell.durationSeconds).toBeGreaterThanOrEqual(20 * 60)
       expect(Object.keys(spell.cost).length).toBeGreaterThan(0)
       if (spell.absence) expect(spell.durationSeconds).toBeGreaterThanOrEqual(6 * 60 * 60)
     }

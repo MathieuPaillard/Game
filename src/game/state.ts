@@ -100,6 +100,8 @@ export interface Crafting {
 export interface ActiveSpell {
   spell: SpellId
   endsAt: number
+  /** Les victoires de ses armées depuis qu'il agit, pour un sort qui les compte (les Tambours de guerre ; absent : aucune). */
+  victories?: number
 }
 
 /** Des monstres : un nombre pour chaque sorte. */
@@ -397,6 +399,8 @@ export interface DefenseResult {
   /** Les gardes de ses Remparts, et ceux qui sont tombés (ils sont remplacés ensuite). */
   guards: number
   guardsLost: number
+  /** Son golem de garde, s'il y en avait un. */
+  golem?: GolemFate
   /** Son dragon s'est battu (il était dans son aire, en forme), et il est tombé. */
   dragonFought: boolean
   dragonFell: boolean
@@ -418,6 +422,8 @@ export interface WarReport {
   /** Les gardes des Remparts de la cité, et ceux qui sont tombés (quand l'autre camp défendait sa cité). */
   guards?: number
   guardsLost?: number
+  /** Son golem de garde, s'il y en avait un. */
+  golem?: GolemFate
   /** L'armée n'a trouvé personne : la cité était partie, ou n'existait plus ; le poste était tombé, ou repris. */
   missed?: true
   /** L'autre camp comptait plusieurs armées, la garnison d'un poste ou un ralliement : chacune de ses armées (vide : personne ne le gardait). */
@@ -462,6 +468,8 @@ export interface CitySpy {
   /** Les gardes de ses Remparts, et leur niveau. */
   guards: number
   walls: number
+  /** Un golem de garde veille à ses portes. */
+  golem?: true
   /** Son dragon, s'il est dans son aire et en forme pour la défendre ; null sinon. */
   dragon: { level: number; nature: DragonNature | null } | null
   /** Ses armées dehors. */
@@ -753,6 +761,8 @@ export interface ResourceNode {
   remaining: number
   /** En ligne, l'autre joueur dont une armée le récolte en ce moment : il est pris. null s'il est libre (ou à une de tes armées). */
   takenBy: WarPlayer | null
+  /** Un sort l'a fait pousser, pour ce joueur seul (le serveur ne le connaît pas) : ce qu'il contenait alors. */
+  sprung?: number
 }
 
 /** Une nouvelle d'un gisement commun que vise une armée, écrite par le serveur : pris, libéré, ou épuisé (il ne reste rien). */
@@ -909,6 +919,8 @@ export interface BattleRound {
   enemyLost: Monsters
   /** Pendant un siège : les gardes des Remparts tombés dans la manche. */
   guardsLost?: number
+  /** Pendant un siège : le golem de garde s'est brisé pendant cette manche. */
+  golemFell?: true
   /** Le dragon est tombé pendant cette manche : blessé, il quitte le combat. */
   dragonFell?: true
   /** Ta troupe frappait sa cible de côté, ou de dos (rien : de face). */
@@ -981,7 +993,12 @@ export interface Siege {
   /** Les gardes des Remparts au début du siège, et les points de vie qui leur restent. */
   guards: number
   guardHealth: number
+  /** Le golem de pierre qu'un sort a mis aux portes : son attaque, sa vie au début du siège et ce qu'il en reste (absent : aucun). */
+  golem?: { attack: number; start: number; health: number }
 }
+
+/** Ce qu'un golem de garde est devenu dans une bataille : il a tenu, ou il s'est brisé (un autre se dressera au siège suivant). */
+export type GolemFate = 'stood' | 'broken'
 
 /**
  * Ce qu'ont en commun les combattants d'une mêlée. Chacun choisit une seule cible, dans l'autre camp ;
@@ -1122,6 +1139,8 @@ export interface SiegeReport {
   /** Les gardes des Remparts au début du siège, et ceux qui sont tombés (ils sont remplacés ensuite). */
   guards: number
   guardsLost: number
+  /** Le golem de garde, s'il y en avait un. */
+  golem?: GolemFate
   /**
    * Les troupes tombées pendant le siège qui se relevaient aussitôt, avant l'hôpital (les vieux rapports) ;
    * vide depuis : les blessés vont à l'hôpital (BattleReport.wounded).
