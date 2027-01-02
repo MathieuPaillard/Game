@@ -99,6 +99,7 @@ Boucle de jeu : récolter des ressources → construire et améliorer → entra�
   | Mages     | Mages     | Chantelunes       | Souffle-forges      | Crache-braises        |
 
 - **[Proposition]** Seuls le nom et l'image changent : les chiffres restent ceux de la famille. Les éclaireurs de chaque peuple ont aussi leur figure sur la grande carte.
+- **[Décidé]** (2 janvier 2027) Dans la cité, la garnison et la statue des héros sont aussi celles de chaque peuple : ses tentes, ses armes et sa bannière ; et l'un de ses grands guerriers, d'argent, de bronze ou de pierre.
 - **[Décidé]** (2 janvier 2027) Aux rangs II à V aussi, les troupes de base de chaque peuple ont leur apparence et leur attaque animée à elles.
 - **[Proposition]** Leurs noms, du rang II au rang V :
 

@@ -21,7 +21,7 @@ import {
 import { festivalAt } from '../game/events'
 import { CITY_PLOTS, CITY_SIEGE, CITY_SPOTS, footprint, movable, occupant } from '../game/layout'
 import BuildingWorkers from './BuildingWorkers.vue'
-import { buildingPicture, GARRISON, HEROES, RIVER, wallPicture, workStage } from './buildingPictures'
+import { buildingPicture, garrisonPicture, heroesPicture, RIVER, wallPicture, workStage } from './buildingPictures'
 import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
@@ -205,6 +205,10 @@ function press(id: BuildingId) {
   if (!props.arranging) emit('select', { kind: 'building', id })
   else if (canMove(id)) emit('pick', id)
 }
+
+/** La garnison et la statue des héros, dans le style de son peuple. */
+const camp = computed(() => garrisonPicture(props.state.race))
+const statue = computed(() => heroesPicture(props.state.race))
 
 /** La garnison, les héros, le siège : pendant qu'on aménage, ils n'ouvrent rien. */
 function open(selection: CitySelection) {
@@ -507,7 +511,7 @@ function lairText(id: string): string {
     >
       <ellipse class="spot-ring" rx="56" ry="27" cy="16" />
       <rect class="touch" x="-46" y="-44" width="92" height="112" />
-      <MapPicture class="building" :picture="GARRISON.picture" :size="GARRISON.size" :y="12" />
+      <MapPicture class="building" :picture="camp.picture" :size="camp.size" :y="12" />
       <g transform="translate(-34 -26)">
         <rect :x="-pill(garrison) / 2" y="-14" :width="pill(garrison)" height="28" rx="14" class="badge" />
         <text class="badge-text">{{ garrison }}</text>
@@ -526,7 +530,7 @@ function lairText(id: string): string {
     >
       <ellipse class="spot-ring" rx="56" ry="27" cy="16" />
       <rect class="touch" x="-46" y="-44" width="92" height="112" />
-      <MapPicture class="building" :picture="HEROES.picture" :size="HEROES.size" :y="12" />
+      <MapPicture class="building" :picture="statue.picture" :size="statue.size" :y="12" />
       <g transform="translate(34 -26)">
         <circle r="16" class="badge" :class="{ ready: heroes.ready }" />
         <text class="badge-text">{{ heroes.count }}</text>

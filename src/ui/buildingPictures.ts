@@ -382,9 +382,9 @@ export function workersAt(id: BuildingId, stage: number) {
   }
 }
 
-/** La garnison et le quartier des héros : ils ne bougent pas, et n'ont pas de chantier. */
-export const GARRISON = { picture: { href: fileOf('garnison'), ground: 0.66 }, size: 130 }
-export const HEROES = { picture: { href: fileOf('heros'), ground: 0.689 }, size: 122 }
+/** La garnison et la statue des héros de chaque peuple : elles ne bougent pas, et n'ont pas de chantier. */
+export const garrisonPicture = (race: RaceId) => ({ picture: { href: fileOf(`garnison${SUFFIXES[race]}`), ground: 0.66 }, size: 130 })
+export const heroesPicture = (race: RaceId) => ({ picture: { href: fileOf(`heros${SUFFIXES[race]}`), ground: 0.689 }, size: 122 })
 
 /** L'enceinte : une palissade, puis un mur de pierre, puis un mur plus haut aux tours coiffées de bleu, à ce niveau des Remparts. */
 const HIGH_WALL_LEVEL = 10
