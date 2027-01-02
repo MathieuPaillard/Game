@@ -120,7 +120,9 @@ const running = computed(() => props.army.walking && props.army.hurry && !props.
       <MapPuff v-if="army.mood === 'born'" />
       <g
         v-if="army.dragon"
-        :transform="alone ? `translate(0 ${24 - dragonHeight})` : `translate(${mirrored ? dragonAside : -dragonAside} ${-4 - dragonHeight})`"
+        :transform="
+          alone ? `translate(0 ${24 - dragonHeight})` : `translate(${mirrored ? dragonAside : -dragonAside} ${-4 - dragonHeight})`
+        "
       >
         <DragonFigure
           v-bind="army.dragon"
