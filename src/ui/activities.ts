@@ -40,7 +40,7 @@ const TRADES: Partial<Record<BuildingId, { trade: string; x: number; y: number; 
 export function activitiesAt(state: GameState, id: BuildingId): Activity[] {
   if (state.race === null || state.levels[id] === 0 || state.constructions.some((works) => works.building === id)) return []
   const race = state.race
-  const worker = (trade: string, seconds: number, place: Omit<Activity, 'key' | 'film' | 'size'>, size = 62): Activity => ({
+  const worker = (trade: string, seconds: number, place: Omit<Activity, 'key' | 'film' | 'size'>, size = 78): Activity => ({
     key: trade,
     film: film(`${trade}-${NAMES[race]}`, seconds, WORKER_GROUND),
     size,
@@ -56,7 +56,7 @@ export function activitiesAt(state: GameState, id: BuildingId): Activity[] {
     case 'barracks': {
       // Une recrue de la troupe qu'on entraîne frappe le mannequin : même durée, et le coup porte à la même case.
       const unit = state.trainings[0]?.unit
-      return unit ? [{ key: 'mannequin', film: film('mannequin', 1.2, 0.794), x: 62, y: 34, size: 42 }, soldier(unit, race, 26, 36)] : []
+      return unit ? [{ key: 'mannequin', film: film('mannequin', 1.2, 0.794), x: 66, y: 38, size: 52 }, soldier(unit, race, 24, 42)] : []
     }
     case 'hospital': {
       if (!state.healing) return []
@@ -64,7 +64,7 @@ export function activitiesAt(state: GameState, id: BuildingId): Activity[] {
       return healer ? [soldier(healer.id, race, -50, 36)] : []
     }
     case 'mageTower':
-      return state.spells.length > 0 ? [{ key: 'orbe', film: film(`orbe-${NAMES[race]}`, 1.6, 0.868), x: 0, y: -128, size: 84 }] : []
+      return state.spells.length > 0 ? [{ key: 'orbe', film: film(`orbe-${NAMES[race]}`, 1.6, 0.868), x: 0, y: -104, size: 96 }] : []
     case 'dragonRoost':
       // L'œuf, qu'il attende d'être couvé ou qu'il éclose.
       return state.dragon && state.dragon.stage !== 'grown'
