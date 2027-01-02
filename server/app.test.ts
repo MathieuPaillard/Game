@@ -320,13 +320,13 @@ describe('la partie', () => {
     server.wait(5000)
     const besieged = await server.call('POST', '/api/game/actions', { token, body: march })
     expect(besieged.data).toMatchObject({ ok: false, reason: 'La cité est assiégée : tes troupes défendent les remparts' })
-    expect(besieged.data.game.battles[0]).toMatchObject({ allies: [{ army: null, siege: { guards: 16 } }], foes: [{ band: 900 }] })
+    expect(besieged.data.game.battles[0]).toMatchObject({ allies: [{ army: null, siege: { guards: 20 } }], foes: [{ band: 900 }] })
 
     // Le siège se termine sur le serveur, et les troupes peuvent de nouveau sortir.
     server.wait(10 * 60 * 1000)
     const after = await server.call('POST', '/api/game/actions', { token, body: march })
     expect(after.data.ok).toBe(true)
-    expect(after.data.game.reports[0]).toMatchObject({ army: null, outcome: 'victory', siege: { guards: 16 } })
+    expect(after.data.game.reports[0]).toMatchObject({ army: null, outcome: 'victory', siege: { guards: 20 } })
     expect(after.data.game.stats.raidsRepelled).toBe(1)
   })
 

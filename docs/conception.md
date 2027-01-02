@@ -623,6 +623,22 @@ Demandés par le propriétaire le 1er janvier 2027 (il les appelle « raids » ;
 - **[Proposition]** Les défenseurs tombés pendant un siège ne se relèvent plus aussitôt : comme partout, ils sont blessés et vont à l'Hôpital (voir « La cité »). Une cité sans troupes ni gardes est pillée sans combat.
 - **[Décidé]** Plus tard, les **autres joueurs** pourront aussi attaquer la cité, et les Remparts la défendront de la même façon.
 
+### Les dégâts d'un assaut
+
+- **[Décidé]** (2 janvier 2027) Un assaut sur la cité, raid de monstres ou attaque d'un autre joueur, a un impact : les **murs**, la **garnison** et **chaque bâtiment** ont un état, de 0 à 100 %.
+- **[Décidé]** (2 janvier 2027) Les murs et la garnison défendent à 125 % au-dessus de 80 % d'état, à 100 % de 50 à 80 %, puis de moins en moins, jusqu'à 50 % à l'état 0.
+- **[Décidé]** (2 janvier 2027) Assaut repoussé : les murs perdent 5 à 15 points, selon la dureté du combat. Cité pillée : murs −40, garnison −30, et trois bâtiments tirés au sort −25.
+- **[Décidé]** (2 janvier 2027) Un bâtiment abîmé **produit moins** : normalement au-dessus de 80 %, puis de moins en moins, jusqu'à la moitié à 0 %. Un assaut ne touche **jamais au temps** : chantiers, recherches, entraînements, fabrications, soins et sorts gardent leur durée, et ne sont ni reculés ni annulés.
+- **[Décidé]** (2 janvier 2027) Le **Château** ne descend jamais sous 50 %.
+- **[Décidé]** (2 janvier 2027) On **répare** contre du bois et de la pierre, selon les dégâts et le niveau, bâtiment par bâtiment ou « Tout réparer ». Sans rien faire, tout se répare aussi tout seul, très lentement et gratuitement.
+- **[Proposition]** L'état des murs multiplie leurs gardes et le bonus de vie qu'ils donnent ; celui de la garnison, la vie des troupes de la cité pendant un siège (ni les gardes, ni le Golem de garde, ni le dragon, ni les armées dehors). La dureté d'un combat est la part de leur vie qu'ont perdue les défenseurs. Un siège où plusieurs raids se suivent ne compte que pour un assaut ; un raid qui renonce compte comme repoussé.
+- **[Proposition]** L'Entrepôt abîmé met un peu moins à l'abri : les trois quarts à 0 %. Les autres bâtiments qui ne produisent rien fonctionnent comme d'habitude : seuls leur apparence et leur réparation changent.
+- **[Proposition]** Les **débutants** sont ménagés : les dégâts grandissent avec le Château, de 30 % au niveau 3 (les premiers raids) à 100 % au niveau 10.
+- **[Proposition]** Une absence ne laisse pas de ruine : des murs qui ont tenu ne descendent pas sous 50 % ; un pillage ne laisse rien sous 25 % ; en 24 heures, rien ne descend de plus de 50 points sous son état au premier assaut, et pas plus de trois bâtiments en tout sont abîmés.
+- **[Proposition]** La réparation payée coûte, pour 100 points, la moitié du prix du niveau du bâtiment (toutes ressources additionnées), moitié bois, moitié pierre ; la garnison se paie au niveau de la Caserne. Elle dure 3 secondes par point et par niveau (40 points au niveau 10 : 20 minutes), sans prendre de place de chantier, même pendant une amélioration. Un assaut pendant une réparation ne la retarde pas. Seul, tout remonte d'un demi-point par heure.
+- **[Proposition]** Un éclaireur voit l'état des murs et de la garnison d'une cité espionnée.
+- **[À trancher]** Une cité en bon état se défend avec 16 à 24 % de troupes en moins qu’avant (41 % au Château 3, où les gardes comptent le plus ; `npm run sieges`) : faut-il grossir un peu les raids, ou rendre les Remparts moins forts ?
+
 ### Les attaques entre joueurs
 
 Faites le 5 décembre 2026, en ligne seulement. Les questions qui restaient (la protection des débutants, ce que gagne l'assaillant) ont reçu ces réponses par défaut : le propriétaire peut les changer.

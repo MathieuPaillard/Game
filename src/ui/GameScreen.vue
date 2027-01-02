@@ -41,6 +41,7 @@ import {
   timeUntilFamine,
   totalPower,
   warGoalText,
+  type ConditionId,
   type GameState,
   type Target,
   type Supplies,
@@ -158,6 +159,7 @@ const emit = defineEmits<{
   dismiss: [troops: Army]
   heal: [troops: Army]
   autoHeal: [on: boolean, reserve: number]
+  repair: [target: ConditionId | 'all']
   trial: [on: boolean]
   finish: []
   restart: []
@@ -1184,6 +1186,7 @@ onBeforeUnmount(() => {
           :task-at-zero="buildingId === 'walls' || buildingId === 'dragonRoost'"
           :upgrade-first="panel.kind === 'building' && panel.upgrade"
           @upgrade="upgradeBuilding(buildingId)"
+          @repair="(target) => emit('repair', target)"
         >
           <TrainingList v-if="buildingId === 'barracks'" :state="state" :now="now" @train="(unit, count) => emit('train', unit, count)" />
           <ResearchPanel v-else-if="buildingId === 'academy'" :state="state" :now="now" @research="(tech) => emit('research', tech)" />
@@ -1223,6 +1226,7 @@ onBeforeUnmount(() => {
           :state="state"
           :now="now"
           @dismiss="(troops) => emit('dismiss', troops)"
+          @repair="(target) => emit('repair', target)"
           @open-barracks="open({ kind: 'building', id: 'barracks' })"
           @open-hospital="open({ kind: 'building', id: 'hospital' })"
         />

@@ -8,6 +8,7 @@ import { armyOf, getBuilding, getTech, getUnit, HOUR, SECOND, TICK } from './bas
 import { joinGarrison } from './mana.ts'
 import { levelDuration, netPerHour, recordActivity, researchDuration, workMinutes, admitWounded } from './city.ts'
 import { careHelped, fillBeds, leaveBeds, nextCareAt, nextHealedAt } from './hospital.ts'
+import { outputBends } from './condition.ts'
 import { finishCrafting, gearDuration } from './forge.ts'
 import { hatch } from './heroes.ts'
 import { endSpell, resetEncampment, spawnBand, spawnCamp, spawnNode, worldIsQuiet, worldTick } from './world.ts'
@@ -249,12 +250,30 @@ export function settle(state: GameState, now: number): GameState {
  * pas de limite.
  */
 function accrue(state: GameState, until: number): GameState {
-  const hours = Math.max(0, until - state.updatedAt) / HOUR
-  const rates = netPerHour(state)
   const resources = { ...state.resources }
+  let from = state.updatedAt
+  let rates = netPerHour(state)
+  // Pendant que des bâtiments abîmés se réparent, la production grandit en ligne droite entre ces instants : compter
+  // chaque morceau d'après ses deux bouts donne le résultat exact, que l'on avance d'un coup ou pas à pas.
+  const bends = until > from ? outputBends(state, from, until) : null
+  for (const at of bends ? [...bends, until] : []) {
+    const later = netPerHour(state, at)
+    for (const id of RESOURCE_IDS) resources[id] = growing(resources[id], rates[id], later[id], (at - from) / HOUR)
+    from = at
+    rates = later
+  }
+  const hours = Math.max(0, until - from) / HOUR
   for (const id of RESOURCE_IDS) {
     // Les réserves ne descendent jamais sous zéro. Quand la nourriture manque, les troupes ont faim (isStarving).
     resources[id] = Math.max(0, resources[id] + rates[id] * hours)
   }
   return { ...state, resources, updatedAt: Math.max(state.updatedAt, until) }
+}
+
+/** Une réserve après `hours` heures, quand ce qu'elle gagne chaque heure passe en ligne droite de `first` à `last` (jamais moins). */
+function growing(amount: number, first: number, last: number, hours: number): number {
+  if (first >= 0 || last <= 0) return Math.max(0, amount + ((first + last) / 2) * hours)
+  // Elle baisse d'abord (sans passer sous zéro), puis remonte.
+  const turn = (hours * -first) / (last - first)
+  return Math.max(0, amount + (first / 2) * turn) + (last / 2) * (hours - turn)
 }

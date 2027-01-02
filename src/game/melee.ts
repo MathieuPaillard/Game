@@ -128,10 +128,12 @@ import {
   recordActivity,
   spellBonus,
   techBonus,
+  defenseOf,
   wallGuards,
   wallHealthBonus,
   admitWounded,
 } from './city.ts'
+import { damageCity } from './damage.ts'
 import { forgedFamilies, gearHealth, troopHealth } from './forge.ts'
 import { temperOf } from './temper.ts'
 import {
@@ -603,11 +605,13 @@ export function cityFighter(state: GameState, at: number): AllyFighter {
       techBonus(state, 'health') +
       spellBonus(state, 'health') +
       spellBonus(state, 'siegeHealth') +
-      wallHealthBonus(state.levels.walls)) *
+      wallHealthBonus(state.levels.walls) * defenseOf(state, 'walls', at)) *
     trialBoost(state)
   const guards = wallGuards(state)
   const golem = cityGolem(state)
-  return newAlly(state, CITY_REF, state.troops, healthFactor, at, {
+  // L'état des murs joue sur leurs gardes et sur le bonus de vie qu'ils donnent ; celui de la garnison, sur la vie de ses
+  // troupes seulement (ni les gardes, ni le golem, ni le dragon).
+  return newAlly(state, CITY_REF, state.troops, healthFactor * defenseOf(state, 'garrison', at), at, {
     army: null,
     ambush: false,
     siege: { guards, guardHealth: guards * WALL_GUARD.health, ...(golem ? { golem } : {}) },
@@ -2022,6 +2026,12 @@ export function siegeOf(state: GameState): Battle | undefined {
   return state.battles.find((battle) => battle.allies.some((ally) => ally.ref === CITY_REF))
 }
 
+/** La part de leur vie qu'ont perdue les défenseurs de la cité dans une bataille, de 0 à 1 : ce qu'elle a eu de dur. */
+export function hurtShare(city: AllyFighter): number {
+  const { start, now } = fighterHealth(city)
+  return start > 0 ? Math.min(1, Math.max(0, 1 - now / start)) : 0
+}
+
 /** Les défenseurs de la cité dans cette bataille (les autres alliés sont des armées venues les aider), s'il y en a. */
 export function cityDefenders(battle: Battle | undefined): AllyFighter | undefined {
   return battle?.allies.find((ally) => ally.army === null)
@@ -2050,7 +2060,7 @@ export function plunderOf(state: GameState, monsters: Monsters): Partial<Resourc
 /**
  * La cité quitte la mêlée : le siège se termine. Repoussés, les raids ont laissé leur butin, qui
  * rejoint les réserves ; vainqueurs, ils pillent la cité (tous ensemble), puis les monstres la laissent
- * tranquille un moment. Les défenseurs tombés sont blessés : ils vont à l'hôpital. Les raids encore debout s'en vont, et les armées venues aider la cité repartent,
+ * tranquille un moment. L'assaut abîme la cité (damageCity). Les défenseurs tombés sont blessés : ils vont à l'hôpital. Les raids encore debout s'en vont, et les armées venues aider la cité repartent,
  * sans vainqueur.
  */
 function leaveCity(state: GameState, battle: Battle, ally: AllyFighter, at: number, outcome: Outcome): GameState {
@@ -2071,11 +2081,20 @@ function leaveCity(state: GameState, battle: Battle, ally: AllyFighter, at: numb
   const withDragon = dragonAfterBattle(state, ally, roundsXp(ally.rounds), at, outcome)
   const guards = ally.siege?.guards ?? 0
   const golem = golemFate(ally)
-  const siege: SiegeReport = { guards, guardsLost: guards - guardsLeft, ...(golem ? { golem } : {}), healed: emptyArmy(), plunder }
+  const worn = damageCity(state, outcome === 'defeat', hurtShare(ally), `siège ${battle.id}`, at)
+  const siege: SiegeReport = {
+    guards,
+    guardsLost: guards - guardsLeft,
+    ...(golem ? { golem } : {}),
+    healed: emptyArmy(),
+    plunder,
+    damage: worn.damage,
+  }
   const items = outcome === 'defeat' ? [] : ally.found
   const report = allyReport(battle, ally, at, outcome, lost, enemyLost, ally.loot, null, withDragon.gain, siege, items)
   let next: GameState = {
     ...withDragon.state,
+    conditions: worn.state.conditions,
     troops,
     garrisonMana,
     wounded: admitWounded(state, lost).wounded,

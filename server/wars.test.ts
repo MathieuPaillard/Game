@@ -58,6 +58,25 @@ describe('les attaques entre joueurs', () => {
     expect(after.reports[0]).toMatchObject({ army: null, foe: { type: 'player', name: 'Arthur' }, outcome: 'defeat', at: war.arriveAt })
     expect(after.reports[0].siege?.plunder).toEqual(arthur.reports[0].loot)
     expect(after.troops).toEqual(emptyArmy())
+    // L'assaut a abîmé la cité de Morgane, dans sa partie seulement : ses murs, sa garnison et trois bâtiments.
+    const damage = after.reports[0].siege!.damage!
+    expect(damage.slice(0, 2)).toMatchObject([
+      { id: 'walls', from: 100, to: 60 },
+      { id: 'garrison', from: 100, to: 70 },
+    ])
+    const hurt = Object.keys(after.conditions)
+    expect(hurt.sort()).toEqual(damage.map((one) => one.id).sort())
+    expect(server.savedGame('Morgane').conditions).toEqual(after.conditions)
+    expect(arthur.conditions).toEqual({})
+    // Elle la fait réparer : le serveur vérifie l'ordre, et encaisse le bois et la pierre.
+    const order = (target: unknown) => server.call('POST', '/api/game/actions', { token: tokens.Morgane, body: { type: 'repair', target } })
+    expect((await order('lune')).status).toBe(400)
+    const repaired = await order('walls')
+    expect(repaired.data.ok).toBe(true)
+    const paid = repaired.data.game as GameState
+    expect(paid.conditions.walls?.repair).toMatchObject({ target: 100, startedAt: paid.updatedAt })
+    expect(paid.resources.wood).toBeLessThan(after.resources.wood)
+    expect((await order('walls')).data).toMatchObject({ ok: false })
     expect(after.shieldUntil).toBe(war.arriveAt + WAR_RESPITE_SECONDS * 1000)
     expect(server.savedGame('Morgane').reports[0]).toEqual(after.reports[0])
     expect(server.store.wars.nextDue(Number.MAX_SAFE_INTEGER)).toBeNull()

@@ -61,6 +61,7 @@ import {
   checkEquip,
   checkHatch,
   checkHealing,
+  checkRepair,
   checkMarch,
   checkRecruit,
   checkResearch,
@@ -100,6 +101,7 @@ import {
   startResearch,
   startTraining,
   startHealing,
+  startRepair,
   startUpgrade,
   nextToHeal,
   type BattleReport,
@@ -390,6 +392,9 @@ function play(state: GameState, now: number): GameState {
   // Les blessés de l'hôpital : autant qu'il y a de lits libres, dès qu'on le peut.
   const hurt = nextToHeal(g)
   if (checkHealing(g, hurt).ok) g = startHealing(g, hurt, now)
+
+  // Les dégâts des sièges : on répare tout, dès qu'on le peut.
+  if (checkRepair(g, 'all').ok) g = startRepair(g, 'all', now)
 
   // L'œuf de dragon : on le couve dès que l'aire est construite.
   if (checkHatch(g).ok) g = hatchEgg(g, now)

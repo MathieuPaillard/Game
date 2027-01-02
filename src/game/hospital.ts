@@ -5,10 +5,11 @@
 // plus tout le monde guérit vite. L'état ne retient pas les lits un par un, mais des groupes (BedGroup) : ceux d'une même
 // troupe entrés ensemble, qui guérissent ensemble et laissent leurs lits ensemble aux suivants.
 
-import { HEAL_COST_SHARE, HEAL_JOIN_SHARE, HEAL_RANK_TIME, HEAL_TIME_PER_TRAINING, RESOURCE_IDS, UNIT_IDS } from './config.ts'
+import { BUILDINGS, HEAL_COST_SHARE, HEAL_JOIN_SHARE, HEAL_RANK_TIME, HEAL_TIME_PER_TRAINING, RESOURCE_IDS, SOUND_CONDITION, UNIT_IDS } from './config.ts'
 import type { Army, Resources, UnitId } from './config.ts'
 import type { BedGroup, Check, GameState, HelpWork } from './state.ts'
 import { apportion, armyOf, armySize, emptyArmy, getRace, getUnit, HOUR, SECOND } from './basics.ts'
+import { conditionOf } from './condition.ts'
 import { joinGarrison } from './mana.ts'
 import { checkCost, constructionOf, hospitalBeds, netPerHour, protectedAmount, techBonus } from './city.ts'
 
@@ -169,6 +170,11 @@ export function fillBeds(state: GameState, at: number): GameState {
   return state.autoHealing.on ? putToBed(state, nextInLine(state, careBudget(state)), at) : state
 }
 
+/** Un bâtiment est-il assez abîmé pour que la production, ou ce que l'Entrepôt met à l'abri, change en se réparant ? */
+function changing(state: GameState): boolean {
+  return BUILDINGS.some(({ id }) => conditionOf(state, id) < SOUND_CONDITION)
+}
+
 /** Quand ce budget pourra payer ce coût, au rythme de production actuel (maintenant s'il le peut déjà, Infinity si jamais). */
 function payableAt(state: GameState, budget: Resources, rates: Resources, cost: Partial<Resources>): number {
   let at = state.updatedAt
@@ -217,6 +223,8 @@ export function nextCareAt(state: GameState): number | null {
   const at = Math.min(
     roundUp(payableAt(state, budget, rates, all), now, CARE_TICK),
     roundUp(firstPayable(state, budget, rates).at, now, SHORT_TICK),
+    // Une cité abîmée produit un peu plus à mesure qu'elle se répare : ces prévisions changent, on y regarde à chaque minute.
+    changing(state) ? (Math.floor(now / SHORT_TICK) + 1) * SHORT_TICK : Infinity,
   )
   return Number.isFinite(at) ? at : null
 }

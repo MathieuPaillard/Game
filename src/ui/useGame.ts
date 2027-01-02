@@ -27,6 +27,7 @@ import {
   withCommonNodes,
   withMonsterChanges,
   NO_SUPPLIES,
+  type ConditionId,
   type GameState,
   type MonsterChanges,
   type ResourceNode,
@@ -608,6 +609,7 @@ export function useGame() {
     /** Un éclaireur part espionner la cité d'un autre joueur, ou le poste d'une autre guilde : le serveur seul les connaît. */
     spy: (request: SpyRequest) => sendArmy((token) => server.spy(token, request)),
     dismiss: (troops: Army) => perform({ type: 'dismiss', troops }),
+    repair: (target: ConditionId | 'all') => perform({ type: 'repair', target }),
     heal: (troops: Army) => perform({ type: 'heal', troops }),
     autoHeal: (on: boolean, reserve: number) => perform({ type: 'autoHeal', on, reserve }),
     /** Le mode d'essai, pour tester seul : seulement sans compte (le serveur refuse cet ordre). */

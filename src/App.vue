@@ -56,6 +56,7 @@ const {
   dismiss,
   heal,
   autoHeal,
+  repair,
   setTrial,
   finishNow,
   restart,
@@ -146,6 +147,7 @@ watch(
     @dismiss="dismiss"
     @heal="heal"
     @auto-heal="autoHeal"
+    @repair="repair"
     @trial="setTrial"
     @finish="finishNow"
     @restart="restart"

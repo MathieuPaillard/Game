@@ -50,6 +50,7 @@ import {
   checkOrder,
   checkPlan,
   checkRecruit,
+  checkRepair,
   checkResearch,
   checkScout,
   checkTalent,
@@ -75,6 +76,7 @@ import {
   startMarch,
   setAutoHealing,
   startHealing,
+  startRepair,
   startResearch,
   startTraining,
   startUpgrade,
@@ -84,6 +86,7 @@ import {
   NO_SUPPLIES,
   restArmy,
   type Check,
+  type ConditionId,
   type GameState,
   type Target,
   type Supplies,
@@ -91,6 +94,8 @@ import {
 
 export type Action =
   | { type: 'upgrade'; building: BuildingId }
+  /** Réparer un bâtiment, la garnison, ou tout ce qui est abîmé. */
+  | { type: 'repair'; target: ConditionId | 'all' }
   /** Poser un bâtiment à cette place de la cité. */
   | { type: 'arrange'; building: BuildingId; x: number; y: number }
   /** Remettre tous les bâtiments à leur place de départ. */
@@ -182,6 +187,8 @@ export function checkAction(state: GameState, action: Action): Check {
   switch (action.type) {
     case 'upgrade':
       return checkUpgrade(state, action.building)
+    case 'repair':
+      return checkRepair(state, action.target)
     case 'arrange':
       return checkArrange(state, action.building, { x: action.x, y: action.y })
     case 'resetPlots':
@@ -247,6 +254,8 @@ function run(state: GameState, action: Action, now: number): GameState {
   switch (action.type) {
     case 'upgrade':
       return startUpgrade(state, action.building, now)
+    case 'repair':
+      return startRepair(state, action.target, now)
     case 'arrange':
       return arrangeBuilding(state, action.building, { x: action.x, y: action.y }, now)
     case 'resetPlots':
@@ -301,6 +310,7 @@ function run(state: GameState, action: Action, now: number): GameState {
 // --- Vérifier un ordre venu de l'extérieur ---
 
 const BUILDING_IDS = BUILDINGS.map((building) => building.id)
+const REPAIR_TARGETS: (ConditionId | 'all')[] = [...BUILDING_IDS, 'garrison', 'all']
 const TECH_IDS = TECHS.map((tech) => tech.id)
 /** Le nom d'un camp : `camp-57` (les règles vérifient ensuite qu'il est bien sur la carte). */
 const CAMP_ID = /^camp-\d{1,15}$/
@@ -322,6 +332,8 @@ export function parseAction(input: unknown): Action | null {
   switch (input.type) {
     case 'upgrade':
       return isOneOf(input.building, BUILDING_IDS) ? { type: 'upgrade', building: input.building } : null
+    case 'repair':
+      return isOneOf(input.target, REPAIR_TARGETS) ? { type: 'repair', target: input.target } : null
     case 'arrange':
       return isOneOf(input.building, BUILDING_IDS) && isCoordinate(input.x, CITY_SIZE.width) && isCoordinate(input.y, CITY_SIZE.height)
         ? { type: 'arrange', building: input.building, x: input.x, y: input.y }

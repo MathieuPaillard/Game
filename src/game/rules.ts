@@ -5,8 +5,10 @@
 //   - basics.ts : les briques de base (le temps, les nombres, les fiches, les distances, le hasard) ;
 //   - mana.ts : le mana des lanceurs de sorts ;
 //   - layout.ts : le plan de la cité (la place des bâtiments, et où l'on peut les poser) ;
+//   - condition.ts : l'état des bâtiments et de la garnison, et ce qu'il change ;
 //   - city.ts : la cité (production, chantiers, recherches, entraînement, hôpital, sorts, objectifs, événements, guilde) ;
 //   - hospital.ts : les lits de l'hôpital, les soins choisis ou automatiques, et l'aide de la guilde sur un travail ;
+//   - damage.ts : les dégâts d'un assaut sur la cité, et leur réparation ;
 //   - forge.ts : les armes et les armures de la Forge, et le savoir-faire de chaque peuple ;
 //   - monsters.ts : la taille, le niveau et le butin des bandes, des camps et des raids ;
 //   - heroes.ts : les héros, leur équipement, et le dragon ;
@@ -79,6 +81,7 @@ export {
   checkTraining,
   checkUpgrade,
   constructionOf,
+  defenseOf,
   currentQuest,
   QUEST_COUNTED_FROM_START,
   dragonLevel,
@@ -143,6 +146,8 @@ export {
   nextToHeal,
   workInProgress,
 } from './hospital.ts'
+export { conditionOf, defenseShare, INTACT, outputShare, repairOf, shelterShare } from './condition.ts'
+export { checkRepair, damageCity, damageScale, repairable, repairCost, repairDuration } from './damage.ts'
 export { checkCraft, forgedFamily, gearCost, gearDuration, gearForgeLevel, gearHealth, noGear, specialtyOf, troopHealth } from './forge.ts'
 export { lostShare, temperOf, weightyFamilies, type Temper } from './temper.ts'
 export {
@@ -405,6 +410,7 @@ export {
   setTrial,
   setAutoHealing,
   startHealing,
+  startRepair,
   startMarch,
   startPosting,
   startCrafting,

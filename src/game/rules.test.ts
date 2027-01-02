@@ -193,6 +193,7 @@ import {
   SCOUT_LEVEL_STEP,
   SCOUT_SPEED,
   SCOUT_SPEED_PER_LEVEL,
+  SOUND_DEFENSE,
   SPY_CASTLE_LEVEL,
 } from './config.ts'
 import {
@@ -2177,9 +2178,10 @@ describe('les raids et la défense de la cité', () => {
     const bare = siege(0)
     const walled = siege(4)
     expect(bare.siege).toEqual({ guards: 0, guardHealth: 0 })
-    expect(walled.siege?.guards).toBe(4 * WALL_GUARDS_PER_LEVEL)
-    expect(wallGuards(richGame({ walls: 4 }))).toBe(4 * WALL_GUARDS_PER_LEVEL)
-    expect(walled.healthFactor).toBeCloseTo(bare.healthFactor + wallHealthBonus(4))
+    // (Des murs et une garnison en bon état défendent à 125 %.)
+    expect(walled.siege?.guards).toBe(4 * WALL_GUARDS_PER_LEVEL * SOUND_DEFENSE)
+    expect(wallGuards(richGame({ walls: 4 }))).toBe(4 * WALL_GUARDS_PER_LEVEL * SOUND_DEFENSE)
+    expect(walled.healthFactor).toBeCloseTo(bare.healthFactor + wallHealthBonus(4) * SOUND_DEFENSE * SOUND_DEFENSE)
   })
 
   it('les gardes se battent même quand la garnison est vide, et sont au complet à chaque siège', () => {
@@ -2193,6 +2195,7 @@ describe('les raids et la défense de la cité', () => {
     const lost = runUntil(again.game, (s) => s.reports.length > 1)
     expect(lost.reports[0]).toMatchObject({ outcome: 'defeat' })
     expect(lost.reports[0].siege).toMatchObject({ guards: wallGuards(game), guardsLost: wallGuards(game) })
+    // (Les murs d'une si petite cité sont à peine abîmés : voir damage.test.ts.)
     expect(wallGuards(lost)).toBe(wallGuards(game))
   })
 
@@ -2857,7 +2860,7 @@ describe('les sorts', () => {
     const game = richGame({ castle: 7, mageTower: 7 }, { warrior: 50 })
     const plain = siege(game)
     const shielded = siege(castSpell(game, 'aegis', T0))
-    expect(shielded.healthFactor).toBeCloseTo(plain.healthFactor + 0.3)
+    expect(shielded.healthFactor).toBeCloseTo(plain.healthFactor + 0.3 * SOUND_DEFENSE)
   })
 
   it('la Brume d’oubli retient les raids jusqu’à ce qu’elle se lève', () => {
@@ -3866,7 +3869,8 @@ describe('le cône de flammes et les natures du dragon', () => {
     const home = withDragon(richGame({}, { warrior: 50 }), 1, 'scale')
     const { game } = withRaid(home, { troll: 500 }, RAID_SPEED, 2, 'trolls')
     const city = siegeOf(runUntil(game, (s) => s.battles.length > 0))!.allies[0]
-    expect(city.dragon!.start).toBeCloseTo(dragonMaxHealth(home, true) * city.healthFactor, 5)
+    // (L'état de la garnison ne joue pas sur lui.)
+    expect(city.dragon!.start).toBeCloseTo((dragonMaxHealth(home, true) * city.healthFactor) / SOUND_DEFENSE, 5)
     expect(dragonMaxHealth(home, true) / dragonMaxHealth(home)).toBeCloseTo(natureOf('scale').homeHealth, 5)
   })
 
@@ -5653,6 +5657,7 @@ describe('le brouillard de guerre et les éclaireurs', () => {
       wounded: 0,
       guards: wallGuards(there),
       walls: 4,
+      condition: { walls: 100, garrison: 100 },
       dragon: { level: 3, nature: 'storm' },
       armiesOut: 0,
       plunder: warPlunder(there, Infinity),

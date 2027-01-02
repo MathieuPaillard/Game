@@ -5,6 +5,7 @@ import {
   ACTIVITY_MARGIN,
   ARMY_SIGHT,
   BAND_KINDS,
+  BUILDINGS,
   BAND_SIGHT_FACTOR,
   BAND_SPAWN_SECONDS,
   CAMP_RESPAWN_SECONDS,
@@ -110,6 +111,7 @@ import {
   updateBand,
   nodeAmount,
 } from './monsters.ts'
+import { repairOf } from './condition.ts'
 import { gearHealth, noGear } from './forge.ts'
 import { checkCommand, checkDragon, getHero, getHeroDef, heroArmy } from './heroes.ts'
 import {
@@ -177,6 +179,7 @@ export function newGame(race: RaceId, now: number, seed = now, city: Point = sol
     city: { ...city },
     resources: { ...START_RESOURCES },
     levels: { ...START_LEVELS },
+    conditions: {},
     plots: {},
     constructions: [],
     techs: emptyTechs(),
@@ -671,6 +674,8 @@ export function checkFinish(state: GameState): Check {
     state.research !== null ||
     state.crafting !== null ||
     state.healing !== null ||
+    BUILDINGS.some(({ id }) => repairOf(state, id) !== null) ||
+    repairOf(state, 'garrison') !== null ||
     state.dragon?.stage === 'hatching'
   return busy ? { ok: true } : { ok: false, reason: 'Rien n’est en cours' }
 }

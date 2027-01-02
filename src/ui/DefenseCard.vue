@@ -9,6 +9,7 @@ import {
   protectedAmount,
   raidsHeldUntil,
   cityDefenders,
+  defenseOf,
   siegeOf,
   spellBonus,
   wallGuards,
@@ -32,7 +33,7 @@ const emit = defineEmits<{ showRaid: [band: number] }>()
 
 const level = computed(() => props.state.levels.walls)
 const guards = computed(() => wallGuards(props.state))
-const healthBonus = computed(() => Math.round(wallHealthBonus(level.value) * 100))
+const healthBonus = computed(() => Math.round(wallHealthBonus(level.value) * defenseOf(props.state, 'walls') * 100))
 const defenders = computed(() => armySize(props.state.troops))
 const safe = computed(() => protectedAmount(props.state))
 const plunderPercent = Math.round(RAID_PLUNDER_SHARE * 100)
@@ -124,7 +125,7 @@ const aegis = computed(() => Math.round(spellBonus(props.state, 'siegeHealth') *
     <ul class="facts">
       <li v-if="level > 0">
         <span aria-hidden="true">🧱</span> <strong>{{ guards }} gardes</strong> veillent sur les murs, toujours au complet au début d’un
-        siège ({{ WALL_GUARDS_PER_LEVEL }} de plus à chaque niveau).
+        siège ({{ WALL_GUARDS_PER_LEVEL }} de plus à chaque niveau, et plus ou moins selon l’état des murs).
       </li>
       <li v-else>
         <span aria-hidden="true">🧱</span> Aucun garde : {{ say('construis les Remparts') }}, chaque niveau en ajoute
@@ -188,6 +189,10 @@ const aegis = computed(() => Math.round(spellBonus(props.state, 'siegeHealth') *
       Repoussé, il laisse son butin dans tes réserves. Victorieux, il emporte
       {{ plunderPercent }} % de ce qui n’est pas à l’abri. Les défenseurs qui tombent ne sont que blessés : {{ say('l’Hôpital') }} les
       soigne ensuite.
+    </p>
+    <p class="muted">
+      Un assaut abîme la cité : repoussé, les murs seulement ; pillée, les murs, la garnison et trois bâtiments. Il ne retarde jamais un
+      travail en cours.
     </p>
     <p class="muted">
       <template v-if="sheltered">

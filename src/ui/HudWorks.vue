@@ -16,6 +16,7 @@ import {
   type GameState,
 } from '../game/rules'
 import { plural } from '../game/words'
+import { conditionName, damagedOf } from './damage'
 import { gearName } from './forge'
 import { formatClock, formatDuration } from './format'
 import { scoutGoalText } from './scouting'
@@ -28,6 +29,9 @@ const say = useSpeech()
 // étiquettes de l'écran (`.hud-chip`), est dans GameScreen.
 const props = defineProps<{ state: GameState; now: number }>()
 const emit = defineEmits<{ open: [building: BuildingId]; finish: [] }>()
+
+/** Ce qu'on répare en ce moment. */
+const repairs = computed(() => damagedOf(props.state, props.now).filter((one) => one.repair))
 
 /** Ce qui est en cours dans la cité : chaque étiquette ouvre le bâtiment concerné. */
 const activities = computed(() => {
@@ -83,6 +87,16 @@ const activities = computed(() => {
       label: `Soins : ${plural(inCare(state), 'blessé')}`,
       endsAt: care.endsAt,
       building: 'hospital',
+    })
+  }
+  // Les réparations payées.
+  for (const { id, repair } of repairs.value) {
+    list.push({
+      key: `repair-${id}`,
+      icon: '🧱',
+      label: `Réparation : ${conditionName(state.race, id)}`,
+      endsAt: props.now + (repair?.left ?? 0),
+      building: id === 'garrison' ? 'barracks' : id,
     })
   }
   // L'œuf de dragon qui éclôt.
@@ -142,6 +156,7 @@ const works = computed(() => {
   if (state.research) parts.push({ icon: '📜', count: '', words: 'une recherche' })
   if (state.crafting) parts.push({ icon: '⚒️', count: '', words: say('une pièce à la Forge') })
   if (workInProgress(state, { kind: 'healing' }, props.now)) parts.push({ icon: '🩹', count: '', words: 'des soins' })
+  if (repairs.value.length) parts.push({ icon: '🧱', count: `${repairs.value.length}`, words: plural(repairs.value.length, 'réparation') })
   if (state.dragon?.stage === 'hatching') parts.push({ icon: DRAGON_EGG_ICON, count: '', words: 'une éclosion' })
   if (state.spells.length) parts.push({ icon: '🪄', count: `${state.spells.length}`, words: plural(state.spells.length, 'sort') })
   if (state.scouts.length) parts.push({ icon: '🔭', count: `${state.scouts.length}`, words: plural(state.scouts.length, 'éclaireur') })

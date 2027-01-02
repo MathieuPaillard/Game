@@ -5,14 +5,16 @@ import { bossOf, armySize, foeLoot, getHeroDef, loadSize, postText, type BattleR
 import { describeBattle, foesName, postTitle, reportTitle, woundedNote } from './battleLog'
 import { agree, of, playerName, plural } from '../game/words'
 import { attributesText, formatAgo, formatAmount, formatArmy, formatDuration, formatMonsters, resourcesText } from './format'
+import { damageText } from './damage'
 import { playersText } from './world'
 import { heroWords } from './stats'
 import BossNotes from './BossNotes.vue'
 import ItemLine from './ItemLine.vue'
 import ScoutReports from './ScoutReports.vue'
-import { useSpeech } from './speech'
+import { useRace, useSpeech } from './speech'
 
 const say = useSpeech()
+const race = useRace()
 
 // Les derniers rapports de bataille, du plus récent au plus ancien, avec le journal de chaque combat.
 // Un siège se raconte du point de vue de la cité : ses défenseurs, ses gardes, ses blessés soignés. Un second onglet
@@ -269,6 +271,9 @@ function opponentLosses(report: BattleReport): string {
               <span v-else-if="lootLeft(report)" class="muted">· {{ lootLeft(report) }}</span>
             </p>
             <p v-if="report.siege && resourcesText(report.siege.plunder)" class="lost">Pillé : {{ resourcesText(report.siege.plunder) }}</p>
+            <p v-if="report.siege && damageText(race(), report.siege.damage)" class="lost">
+              Dégâts : {{ damageText(race(), report.siege.damage) }}
+            </p>
             <p v-if="report.comrades?.length" class="muted">🤝 Avec {{ playersText(report.comrades) }} : vous avez combattu ensemble.</p>
             <div v-if="report.items?.length" class="found">
               <p class="won"><span aria-hidden="true">🎁</span> Trouvé, envoyé au coffre de la cité :</p>

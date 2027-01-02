@@ -60,6 +60,7 @@ import { addArmies, apportion, armySize, distance, emptyArmy, getArmy, getUnit, 
 import { castersIn, keepMana, manaNow } from './mana.ts'
 import { NO_SUPPLIES, suppliesCost } from './camping.ts'
 import { addResources, admitWounded, castleAt, drumVictory, moraleFloor, protectedAmount } from './city.ts'
+import { damageCity } from './damage.ts'
 import { cityBandGrowth } from './monsters.ts'
 import {
   checkCommand,
@@ -105,6 +106,7 @@ import {
   breathes,
   CITY_REF,
   cityFighter,
+  hurtShare,
   companionsAfter,
   countVictory,
   flamesOf,
@@ -885,6 +887,7 @@ export function assault(
       guards,
       guardsLost: guards - defenders.guards,
       ...golem,
+      hurt: hurtShare(city),
       dragonFought: city.dragon !== null,
       dragonFell: city.dragon !== null && city.dragon.health <= 1e-9,
       starving: city.starving,
@@ -1007,6 +1010,7 @@ export function assaultTogether(
       guards,
       guardsLost: guards - defenders.guards,
       ...golemOf(city),
+      hurt: hurtShare(city),
       dragonFought: city.dragon !== null,
       dragonFell: city.dragon !== null && city.dragon.health <= 1e-9,
       starving: city.starving,
@@ -1236,7 +1240,7 @@ export function endWar(state: GameState, armyId: number, at: number): GameState 
 /**
  * L'issue d'une attaque, pour la cité attaquée, à l'heure de l'arrivée de l'assaillant : ses blessés (à
  * l'Hôpital), le mana de ses lanceurs de sorts, l'expérience de son dragon (tombé, il se repose), son rapport ; pillée,
- * elle perd ce que l'assaillant emporte, et elle est à l'abri des autres joueurs pendant WAR_RESPITE_SECONDS.
+ * elle perd ce que l'assaillant emporte ; l'assaut l'abîme (damageCity). Pillée, elle est à l'abri des autres joueurs pendant WAR_RESPITE_SECONDS.
  */
 export function defendWar(state: GameState, attackId: number, at: number): GameState {
   const attack = state.incoming.find((entry) => entry.id === attackId)
@@ -1279,12 +1283,16 @@ export function defendWar(state: GameState, attackId: number, at: number): GameS
     dragonGain = gained.gain
   }
   const foe: Foe = { type: 'player', ...attack.attacker }
+  // L'assaut abîme la cité, comme un siège de monstres.
+  const worn = damageCity(next, result.outcome === 'defeat', result.hurt ?? 0, `attaque ${attackId}`, at)
+  next = worn.state
   const siege: SiegeReport = {
     guards: result.guards,
     guardsLost: result.guardsLost,
     ...(result.golem ? { golem: result.golem } : {}),
     healed: emptyArmy(),
     plunder: { ...result.plunder },
+    damage: worn.damage,
   }
   const report: BattleReport = {
     at,
