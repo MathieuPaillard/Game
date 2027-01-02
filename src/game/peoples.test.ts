@@ -69,7 +69,21 @@ describe('les troupes de base de chaque peuple', () => {
     }
   })
 
-  it('les rangs suivants, les troupes propres et les monstres gardent leur nom', () => {
+  it('à chaque rang, chaque peuple a ses troupes de base à lui, avec un nom que personne d’autre ne porte', () => {
+    const base = UNITS.filter((unit) => unit.line === unit.family)
+    const names = others.flatMap((race) => base.map((unit) => inWordsOf(race, unit.name)))
+    expect(new Set([...names, ...UNITS.map((unit) => unit.name)]).size).toBe(names.length + UNITS.length)
+    for (const race of others) {
+      for (const unit of base) {
+        expect(hasOwnLook(race, unit)).toBe(true)
+        const name = inWordsOf(race, unit.name)
+        for (const again of others) expect(inWordsOf(again, name)).toBe(name)
+        expect(unitDescriptionOf(race, unit)).toBe(unitDescriptionOf(race, getUnit(unit.family)))
+      }
+    }
+  })
+
+  it('les troupes propres et les monstres gardent leur nom', () => {
     for (const race of others) {
       for (const unit of UNITS.filter((one) => !hasOwnLook(race, one))) expect(inWordsOf(race, unit.name)).toBe(unit.name)
       for (const monster of MONSTERS) expect(inWordsOf(race, monster.name)).toBe(monster.name)
