@@ -629,9 +629,16 @@ export function checkSalvage(state: GameState, itemId: number): Check {
   return state.items.some((item) => item.id === itemId) ? { ok: true } : { ok: false, reason: 'Cet objet n’est pas dans le coffre' }
 }
 
+/** Les héros de cette partie : ceux de son peuple, puis les mercenaires, recrutés avant que chaque peuple n'ait les siens. */
+export function heroesOf(state: GameState): HeroDef[] {
+  const own = state.race ?? 'humans'
+  return [...HEROES.filter((hero) => hero.race === own), ...HEROES.filter((hero) => hero.race !== own && getHero(state, hero.id))]
+}
+
 export function checkRecruit(state: GameState, heroId: HeroId): Check {
   const hero = getHeroDef(heroId)
   if (getHero(state, heroId)) return { ok: false, reason: 'Ce héros est déjà à ton service' }
+  if (hero.race !== (state.race ?? 'humans')) return { ok: false, reason: 'Ce héros sert un autre peuple' }
   if (state.levels.castle < hero.castleLevel) {
     return { ok: false, reason: `Nécessite le Château niveau ${hero.castleLevel}` }
   }

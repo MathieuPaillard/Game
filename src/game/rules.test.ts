@@ -815,7 +815,8 @@ describe('production', () => {
     start = castSpell(start, 'harvest', T0)
     // Deux héros, avec un talent chacun.
     start = learnTalent(recruitHero(start, 'ysolde', T0), 'ysolde', 'spears', T0)
-    start = learnTalent(recruitHero(start, 'durgan', T0), 'durgan', 'pickaxes', T0)
+    // (Durgan, un mercenaire : les Humains ne le recrutent plus.)
+    start = withHero(start, 'durgan', { pickaxes: 1 })
     // Trois armées dehors : vers un camp (le plus proche), vers un gisement, et contre une bande.
     const camp = [...base.camps].sort((a, b) => distance(a.position, base.city) - distance(b.position, base.city))[0]
     start = startMarch(start, toCamp(camp.id), armyOf({ warrior: 30 }), T0, 'ysolde')

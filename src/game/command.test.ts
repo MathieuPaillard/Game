@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HERO_MAX_LEVEL, HERO_YOUTH_LEVEL, HEROES, type Army, type HeroId } from './config.ts'
+import { HERO_MAX_LEVEL, HERO_YOUTH_LEVEL, HEROES, RACES, type Army, type HeroId } from './config.ts'
 import { performAction } from './actions.ts'
 import {
   advance,
@@ -67,7 +67,11 @@ describe('le commandement', () => {
     expect(at(1, { ...state, levels: { ...state.levels, castle: 5 } })).toBeGreaterThan(at(1))
     expect(at(1, { ...state, techs: { ...state.techs, leadership: 5 } })).toBe(Math.round(at(1) * 1.25))
     const limits = HEROES.map((def) => commandAt(state, hero(def.id)))
-    expect(new Set(limits).size).toBe(HEROES.length)
+    // (Entre les quatre de chaque peuple.)
+    for (const { id } of RACES) {
+      const own = HEROES.filter((def) => def.race === id).map((def) => commandAt(state, hero(def.id)))
+      expect(new Set(own).size).toBe(own.length)
+    }
     expect(commandLimit(state, null)).toBeLessThan(Math.min(...limits))
   })
 

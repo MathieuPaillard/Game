@@ -192,7 +192,7 @@ const STAGES: { stage: Stage; foes: Foe[] }[] = [
 ]
 
 /** Les héros qui mènent les armées, dans l'ordre : une seule, ou trois autour d'un camp. */
-const LEADERS: HeroId[] = ['ysolde', 'garrok', 'faelan']
+const LEADERS: HeroId[] = ['ysolde', 'aldric', 'thalia']
 
 /** La partie de ce moment : rien d'autre ne bouge sur la carte que l'adversaire du combat. */
 function setup(stage: Stage, troops: Partial<Army>, seed: number): GameState {

@@ -110,18 +110,19 @@ export function spellPower(def: { heal?: number; spellCost?: number }, mana: num
 
 /**
  * Le mana d'un combattant après une manche : ceux qui ont lancé leur sort (`cast`) le paient, puis tous
- * les lanceurs présents (`present`) récupèrent MANA_PER_ROUND, sans dépasser le plein.
+ * les lanceurs présents (`present`) récupèrent MANA_PER_ROUND (et cette part du plein, `gift`, que leur rend un héros), sans dépasser le plein.
  */
 export function manaAfterRound<K extends string>(
   mana: Partial<Record<K, number>>,
   present: K[],
   cast: K[],
   cost: (id: K) => number,
+  gift = 0,
 ): Partial<Record<K, number>> {
   const next: Partial<Record<K, number>> = {}
   for (const id of present) {
     const before = mana[id] ?? MANA_MAX
-    const after = Math.min(MANA_MAX, before - (cast.includes(id) ? cost(id) : 0) + MANA_PER_ROUND)
+    const after = Math.min(MANA_MAX, before - (cast.includes(id) ? cost(id) : 0) + MANA_PER_ROUND + gift * MANA_MAX)
     if (after < MANA_MAX) next[id] = after
   }
   return next

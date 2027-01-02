@@ -187,6 +187,7 @@ export {
   getRarity,
   heroArmy,
   heroAttributes,
+  heroesOf,
   heroBonus,
   heroFighting,
   heroResting,

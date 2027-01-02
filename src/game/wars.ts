@@ -3,6 +3,7 @@
 
 import { counts, roundCap, strike, total, type StrikeResult } from './battle.ts'
 import {
+  SKILL_CAPS,
   DRAGON_BREATH_TARGETS,
   ENCIRCLED_ATTACK_MALUS,
   ENCIRCLED_SIDES,
@@ -85,6 +86,12 @@ import {
 } from './armies.ts'
 import { returnKeys } from './spawns.ts'
 import {
+  boostOf,
+  braced,
+  giftOf,
+  markOf,
+  payInBlood,
+  type SkillGift,
   afterBlows,
   allyFallen,
   allyStacks,
@@ -618,6 +625,9 @@ function playWarRound(
   // étourdissent (`stunned`), inspirent (`inspired`).
   const morale = sides.map((side) => side.fighter.morale)
   const inspired = sides.map((side) => side.fighter.inspired)
+  const marked = sides.map((side) => side.fighter.marked)
+  const gifts = new Map<number, SkillGift>()
+  for (const s of fighting) groups[s].stacks = braced(groups[s].stacks, inspired[s], round)
   const stunned = new Set<number>()
   const skills = new Map<number, { foes: number; damage: number }>()
   for (const s of fighting) {
@@ -631,7 +641,7 @@ function playWarRound(
     let hit = 0
     if (skill.strike) {
       const index = UNIT_IDS.length
-      const blow = skillBlow(groups[s].stacks[index], skill.strike, power)
+      const blow = skillBlow(groups[s].stacks[index], skill.strike, power, 1 - hero.health / hero.start)
       const blows = touched.map((k) => {
         const luck = [warId, round, s, 'compétence', k]
         const result = strike([blow], [current[s][index]], groups[k].stacks, current[k], capOn(k), luck)
@@ -645,7 +655,15 @@ function playWarRound(
       if (skill.fear && sides[k].fighter.army !== null) morale[k] = Math.max(0, morale[k] - skill.fear * power)
     }
     if (skill.rally) morale[s] = Math.min(MORALE_MAX, morale[s] + skill.rally * power)
-    if (skill.inspire) inspired[s] = { attack: skill.inspire.attack * power, until: round + skill.inspire.rounds - 1 }
+    if (skill.mark)
+      marked[touched[0]] = { share: Math.min(SKILL_CAPS.mark, skill.mark.share * power), until: round + skill.mark.rounds - 1 }
+    const boost = boostOf(skill, power, round)
+    if (boost) {
+      inspired[s] = boost
+      groups[s].stacks = braced(groups[s].stacks, boost, round)
+    }
+    payInBlood(skill, current[s])
+    gifts.set(s, giftOf(skill, power))
     skills.set(s, { foes: touched.length, damage: hit })
   }
 
@@ -684,7 +702,7 @@ function playWarRound(
         // Sa cible : un défenseur la frappe de sa place ; une riposte frappe de face.
         const aimed = j === 0
         const factor = factorOf(s, aimed && s !== 0 ? flankBonus(relative(s)) : 0)
-        const striking = strikingAt(from.stacks, speed, factor, bite)
+        const striking = strikingAt(from.stacks, speed, factor * markOf(marked[k], round), bite)
         if (striking.every((stack) => stack.attack <= 0)) return
         const cap = Math.max(0, capOn(k) - dealt[s][k])
         const luck = aimed ? [warId, round, s, speed] : [warId, round, s, speed, 'riposte', k]
@@ -755,6 +773,7 @@ function playWarRound(
       struck[s],
       after,
       !stunned.has(s),
+      gifts.get(s),
     )
     const opponents = opponentsOf(s)
     const played: BattleRound = {
@@ -792,6 +811,7 @@ function playWarRound(
       mana,
       taken: taken[s],
       inspired: boost && boost.until > round ? boost : null,
+      marked: marked[s] && marked[s].until > round ? marked[s] : undefined,
       rounds: [...fighter.rounds, played],
     }
     if (armyMorale(side.state, updated, morale[s], group.health, after, s === 0 && surrounded, played)) routed.add(s)

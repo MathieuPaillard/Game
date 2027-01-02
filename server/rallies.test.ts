@@ -38,7 +38,7 @@ async function guildmates(troops = 4000) {
   const game = (place: typeof HOME): GameState => {
     const city = cityAt(place, { warrior: troops, archer: troops }, { castle: 10, barracks: 10 })
     const quiet = { ...city, nextRaidAt: null, assaultAt: T0 + 1e12 }
-    return recruitHero(recruitHero(quiet, 'ysolde', T0), 'garrok', T0)
+    return recruitHero(recruitHero(quiet, 'ysolde', T0), 'aldric', T0)
   }
   const tokens = await server.players({ Arthur: game(HOME), Merlin: game(NEXT_DOOR), Morgane: game(FAR) })
   const guild = await server.foundGuild(tokens, ABC)
@@ -160,10 +160,10 @@ describe('les ralliements', () => {
     expect(marched.data.ok).toBe(true)
     await launch('Arthur')
     const { id } = (await seen())[0]
-    expect((await join('Arthur', id, { hero: 'garrok' })).status).toBe(200)
+    expect((await join('Arthur', id, { hero: 'aldric' })).status).toBe(200)
     expect(now('Arthur').armies).toHaveLength(3)
     // Un héros déjà parti, ou pas de héros du tout : non.
-    expect((await join('Arthur', id, { hero: 'garrok', troops: { warrior: 1 } })).status).toBe(409)
+    expect((await join('Arthur', id, { hero: 'aldric', troops: { warrior: 1 } })).status).toBe(409)
     expect((await join('Arthur', id, { hero: null })).status).toBe(400)
   })
 
@@ -174,7 +174,7 @@ describe('les ralliements', () => {
     expect((await launch('Arthur', { delay: 7 })).status).toBe(400)
     expect((await launch('Arthur', { troops: { warrior: RALLY_MAX_TROOPS, archer: 1 } })).status).toBe(409)
     expect((await launch('Arthur', { delay: 5, troops: { warrior: RALLY_MAX_TROOPS - 100 } })).status).toBe(201)
-    expect((await launch('Arthur', { hero: 'garrok' })).data.error).toMatch('Tu mènes déjà un ralliement')
+    expect((await launch('Arthur', { hero: 'aldric' })).data.error).toMatch('Tu mènes déjà un ralliement')
     const { id } = (await seen())[0]
     expect((await join('Merlin', id, { troops: { warrior: 101 } })).data.error).toMatch('20 000 troupes au plus')
     expect((await join('Merlin', id, { troops: { warrior: 100 } })).status).toBe(200)
@@ -248,7 +248,7 @@ describe('les ralliements contre la cité d’un joueur', () => {
     const server = testServer()
     const game = (place: typeof HOME, troops: Partial<Army>): GameState => {
       const city = cityAt(place, troops, { castle: 10, barracks: 10 })
-      return recruitHero(recruitHero({ ...city, nextRaidAt: null, assaultAt: T0 + 1e12 }, 'ysolde', T0), 'garrok', T0)
+      return recruitHero(recruitHero({ ...city, nextRaidAt: null, assaultAt: T0 + 1e12 }, 'ysolde', T0), 'aldric', T0)
     }
     const many = { warrior: 6000, archer: 6000 }
     const tokens = await server.players({ Arthur: game(HOME, many), Merlin: game(NEXT_DOOR, many), Morgane: game(FAR, garrison) })
@@ -275,7 +275,7 @@ describe('les ralliements contre la cité d’un joueur', () => {
     const [{ id, name }] = await seen()
     expect(name).toBe('Cité de Morgane')
     expect((await join(id)).status).toBe(200)
-    expect((await join(id, { hero: 'garrok', troops: { warrior: 50 } })).status).toBe(200)
+    expect((await join(id, { hero: 'aldric', troops: { warrior: 50 } })).status).toBe(200)
     server.wait(14 * MINUTE)
     server.heart.beat()
     expect(now('Morgane').incoming).toEqual([])

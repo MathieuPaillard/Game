@@ -3,6 +3,7 @@
 
 import { counts, roundCap, shareRoom, statsOf, strike, total, type Stack, type StrikeResult } from './battle.ts'
 import {
+  SKILL_CAPS,
   ASSAULT_REWARD_HOURS,
   BATTLE_ROUND_SECONDS,
   DRAGON_BREATH_EVERY,
@@ -58,6 +59,7 @@ import {
 } from './config.ts'
 import { getPlace, type PlaceId } from './holy.ts'
 import type {
+  Boost,
   AllyFighter,
   Band,
   Battle,
@@ -973,12 +975,16 @@ function strikingCasters<K extends string>(
  */
 // Ce que partagent les manches des mêlées contre les monstres (playRound) et des batailles entre joueurs (playWarRound).
 
-/** Le coup de la compétence d'un héros : son groupe, frappant plus fort (`power` : celle de son Esprit), avec ce que la compétence change à ses coups. */
-export function skillBlow(hero: Stack, skill: NonNullable<ActiveSkillDef['strike']>, power: number): Stack {
+/**
+ * Le coup d'un héros qui lance sa compétence : son attaque (avec les bonus de son armée), fois la puissance du coup. Sa rage de
+ * blessé (`wrath`) compte la vie qu'il a perdue (`hurt`, de 0 à 1) ; contre un boss, `boss`.
+ */
+export function skillBlow(hero: Stack, skill: NonNullable<ActiveSkillDef['strike']>, power: number, hurt = 0, boss = false): Stack {
   const stats = hero.stats ?? statsOf(hero)
+  const fury = 1 + (skill.wrath ?? 0) * Math.min(1, Math.max(0, hurt))
   return {
     ...hero,
-    attack: hero.attack * skill.power * power,
+    attack: hero.attack * skill.power * power * fury * (boss ? (skill.boss ?? 1) : 1),
     stats: {
       ...stats,
       magic: skill.magic ?? stats.magic,
@@ -987,6 +993,49 @@ export function skillBlow(hero: Stack, skill: NonNullable<ActiveSkillDef['strike
     },
   }
 }
+
+/** L'élan que donne cette compétence à l'armée du héros qui la lance à cette manche ; null si elle n'en donne pas. */
+export function boostOf(skill: ActiveSkillDef, power: number, round: number): Boost | null {
+  const { inspire, shield } = skill
+  if (!inspire && !shield) return null
+  return {
+    attack: (inspire?.attack ?? 0) * power,
+    ...(shield?.armor && { armor: shield.armor * power }),
+    ...(shield?.dodge && { dodge: Math.min(SKILL_CAPS.dodge, shield.dodge * power) }),
+    until: round + Math.max(inspire?.rounds ?? 0, shield?.rounds ?? 0) - 1,
+  }
+}
+
+/** Une armée protégée par cet élan : ses groupes ont plus d'armure, de résistance et d'esquive. */
+export function braced(stacks: Stack[], boost: Boost | null, round: number): Stack[] {
+  const { armor = 0, dodge = 0, until } = boost ?? { until: 0 }
+  if (until < round || (armor === 0 && dodge === 0)) return stacks
+  return stacks.map((stack) => {
+    const stats = stack.stats ?? statsOf(stack)
+    return {
+      ...stack,
+      stats: { ...stats, defense: stats.defense + armor, resistance: stats.resistance + armor, dodge: Math.min(0.75, stats.dodge + dodge) },
+    }
+  })
+}
+
+/** Ses troupes paient la compétence de leur héros (`cost`), d'un peu de la vie qui leur reste. Change `health`. */
+export function payInBlood(skill: ActiveSkillDef, health: number[]): void {
+  if (skill.cost) UNIT_IDS.forEach((_, i) => (health[i] *= 1 - skill.cost!))
+}
+
+/** Ce que cette marque ajoute aux coups que reçoit celui qui la porte, à cette manche. */
+export const markOf = (marked: FighterBase['marked'], round: number): number => (marked && marked.until >= round ? 1 + marked.share : 1)
+
+/** Ce que rend à son armée, à la fin de la manche, la compétence qu'un héros vient de lancer. */
+export interface SkillGift {
+  heal: number
+  mana: number
+}
+export const giftOf = (skill: ActiveSkillDef, power: number): SkillGift => ({
+  heal: Math.min(SKILL_CAPS.heal, (skill.heal ?? 0) * power),
+  mana: Math.min(1, (skill.mana ?? 0) * power),
+})
 
 /**
  * Combien un combattant a encore de monde debout (un héros attire les coups comme plusieurs) : quand un combattant en
@@ -1027,7 +1076,8 @@ export function sharesOf(stacks: Stack[], health: number[], weights: number[], w
  * après les coups ; `after` : la vie de ses groupes, que ses soins changent). Ses soigneurs encore debout, s'ils ont assez
  * de mana, rendent de la vie à ses troupes : des tombés se relèvent. Ses lanceurs de sorts qui ont frappé de leur sort
  * (s'il a frappé : `striking`), ou soigné, le paient ; tous récupèrent un peu de mana. Renvoie ce qu'il a perdu, ceux
- * qui se sont relevés, ses groupes debout (`left`), sa vie, son mana, ses sorts et ses lanceurs à court de mana.
+ * qui se sont relevés, ses groupes debout (`left`), sa vie, son mana, ses sorts et ses lanceurs à court de mana. `gift` : ce que
+ * lui rend la compétence que son héros vient de lancer.
  */
 export function afterBlows(
   state: GameState,
@@ -1037,8 +1087,17 @@ export function afterBlows(
   struck: number[],
   after: number[],
   striking: boolean,
+  gift: SkillGift = { heal: 0, mana: 0 },
 ) {
-  const { healed, casters: healers } = healTroops(fighter, struck, after, 1 + techBonus(state, 'heal'))
+  const { healed: mended, casters: healers } = healTroops(fighter, struck, after, 1 + techBonus(state, 'heal'))
+  let healed = mended
+  if (gift.heal > 0) {
+    UNIT_IDS.forEach((id, i) => {
+      const missing = Math.max(0, fighter.sent[id] * troopHealth(fighter, UNITS[i]) - after[i])
+      after[i] += missing * gift.heal
+      healed += missing * gift.heal
+    })
+  }
   const left = counts(stacks, after)
   const health = emptyArmy()
   const lost: Partial<Army> = {}
@@ -1050,7 +1109,7 @@ export function afterBlows(
   })
   const strikers = strikingCasters(UNIT_IDS, UNITS, fighter.mana, before, striking)
   const spells = UNIT_IDS.filter((id) => strikers.includes(id) || healers.includes(id))
-  const mana = manaAfterRound(fighter.mana, castersIn(fighter.sent), spells, (id) => getUnit(id).spellCost ?? 0)
+  const mana = manaAfterRound(fighter.mana, castersIn(fighter.sent), spells, (id) => getUnit(id).spellCost ?? 0, gift.mana)
   const drained = CASTER_IDS.filter((id) => before[UNIT_IDS.indexOf(id)] > 0 && !canCast(getUnit(id).spellCost, fighter.mana[id]))
   return { healed, left, health, lost, raised, spells, mana, drained }
 }
@@ -1238,7 +1297,13 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
   // (`morale`), étourdissent des monstres (`stunned`) et inspirent leur armée (`inspired`).
   const morale = new Map<string, number>()
   const stunned = new Set<string>()
-  const inspired = new Map<string, { attack: number; until: number }>()
+  const inspired = new Map<string, Boost>()
+  const marked = new Map<string, { share: number; until: number }>()
+  const gifts = new Map<string, SkillGift>()
+  for (const ally of battle.allies) {
+    const group = groups.get(ally.ref)!
+    group.stacks = braced(group.stacks, ally.inspired, round)
+  }
   const skills = new Map<string, { foes: number; damage: number }>()
   for (const ally of battle.allies) {
     const hero = ally.hero
@@ -1251,9 +1316,10 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
     let damage = 0
     if (skill.strike) {
       const index = UNIT_IDS.length
-      const blow = skillBlow(groups.get(ally.ref)!.stacks[index], skill.strike, power)
+      const hurt = 1 - hero.health / hero.start
       const blows = touched.map((foe) => {
         const luck = [state.seed, battle.id, round, ally.ref, 'compétence', foe.ref]
+        const blow = skillBlow(groups.get(ally.ref)!.stacks[index], skill.strike!, power, hurt, bossFoe(foe) !== undefined)
         const result = strike(
           [blow],
           [current.get(ally.ref)![index]],
@@ -1271,7 +1337,18 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
       if (skill.fear && !fearless(state, foe)) morale.set(foe.ref, Math.max(0, (morale.get(foe.ref) ?? foe.morale) - skill.fear * power))
     }
     if (skill.rally) morale.set(ally.ref, Math.min(MORALE_MAX, (morale.get(ally.ref) ?? ally.morale) + skill.rally * power))
-    if (skill.inspire) inspired.set(ally.ref, { attack: skill.inspire.attack * power, until: round + skill.inspire.rounds - 1 })
+    if (skill.mark && touched[0]) {
+      const share = Math.min(SKILL_CAPS.mark, skill.mark.share * power)
+      marked.set(touched[0].ref, { share, until: round + skill.mark.rounds - 1 })
+    }
+    const boost = boostOf(skill, power, round)
+    if (boost) {
+      inspired.set(ally.ref, boost)
+      const group = groups.get(ally.ref)!
+      group.stacks = braced(group.stacks, boost, round)
+    }
+    payInBlood(skill, current.get(ally.ref)!)
+    gifts.set(ally.ref, giftOf(skill, power))
     skills.set(ally.ref, { foes: touched.length, damage })
   }
 
@@ -1318,7 +1395,8 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
         if (weights[k] <= 0) return
         const aimed = opponent.ref === fighter.target
         const factor = factorOf(fighter, aimed ? flankBonus(relativeSlot(battle, fighter)) : 0)
-        const striking = strikingAt(from.stacks, speed, factor, bite)
+        const mark = isAlly(opponent) ? 1 : markOf(marked.get(opponent.ref) ?? opponent.marked, round)
+        const striking = strikingAt(from.stacks, speed, factor * mark, bite)
         if (striking.every((stack) => stack.attack <= 0)) return
         const cap = Math.max(0, roundCap(opponent.start) - dealtTo(fighter.ref, opponent.ref))
         const luck = aimed
@@ -1439,6 +1517,7 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
       regen: Math.round(regen),
     }
     if (stunned.has(spent.ref)) updated.stunned = round
+    if (marked.has(spent.ref)) updated.marked = marked.get(spent.ref)
     // Ses petits accourent.
     if (boss?.brood && round % boss.brood.every === 0 && body >= 0 && after[body] > 1e-9) {
       const { monster, count, max } = boss.brood
@@ -1489,6 +1568,7 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
       struck,
       after,
       opponentsOf(battle, ally).length > 0,
+      gifts.get(ally.ref),
     )
     const taken = total(hits.get(ally.ref) ?? []) + poisonDamage
     const played: BattleRound = {
