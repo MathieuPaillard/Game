@@ -99,6 +99,18 @@ Boucle de jeu : récolter des ressources → construire et améliorer → entra�
   | Mages     | Mages     | Chantelunes       | Souffle-forges      | Crache-braises        |
 
 - **[Proposition]** Seuls le nom et l'image changent : les chiffres restent ceux de la famille. Les rangs II à V ont encore les noms et les images des humains, en attendant les leurs. Les éclaireurs de chaque peuple ont aussi leur figure sur la grande carte.
+- **[Décidé]** (2 janvier 2027) Chaque peuple a son **tempérament au combat**, dès la première partie, contre les monstres comme contre les joueurs, en campagne comme aux portes de sa cité. Chaque force s'y paie.
+- **[Proposition]** Les quatre tempéraments :
+
+  | Peuple | Tempérament | Ce qu'il change |
+  |---|---|---|
+  | Humains | 🤝 Toutes armes | L'attaque selon le nombre de familles qui pèsent au moins 15 % des combattants (sans les soigneurs) : une, −4 % ; deux, rien ; trois, +4 % ; quatre, +7 % |
+  | Elfes | 🌠 Première salve | Archers et mages : +25 % d'attaque pendant 4 manches, puis −10 % |
+  | Nains | 🏔️ La montagne tient | +3 d'armure à chaque manche, jusqu'à +24, mais −10 % d'attaque |
+  | Orcs | 💢 Soif de sang | −8 % d'attaque au début, puis +3 % par dixième de vie perdu |
+
+- **[Proposition]** Mesuré (`npm run combats:factions -- temperaments`) : chaque tempérament vaut entre −3,5 % et +4,3 % de troupes, selon la composition de l'armée, aux Châteaux 5, 10 et 25. Le héros, les gardes et le dragon n'en profitent pas. Une partie déjà commencée l'apprend par un message, une seule fois.
+- **[Décidé]** Ensuite, chaque peuple aura son **campement de repos** à lui : les Humains emportent plus de réserves, les Elfes y retrouvent leur mana plus vite, les Nains s'y retranchent, les Orcs s'y relèvent plus vite en mangeant davantage.
 - **[À trancher]** Faut-il donner à chaque troupe de base une force et une faiblesse (les Danselames esquivent mieux mais sont moins protégés, les Gardes-pierre sont mieux protégés mais plus lents…) ?
 - **[Proposition]** Chaque troupe propre appartient à l'une des quatre familles (une famille différente pour chaque race) : elle en a les forces et les faiblesses, et profite des talents de héros qui renforcent cette famille. Elle est plus forte que la troupe de base de sa famille, mais plus chère, et s'entraîne à partir de la Caserne niveau 4. Les autres races ne peuvent pas l'entraîner.
 - **[Décidé]** Chaque race a aussi ses **soigneurs**, qui soignent leur armée pendant les batailles : druides pour les elfes, chamans pour les orcs, prêtres pour les humains, runistes pour les nains.

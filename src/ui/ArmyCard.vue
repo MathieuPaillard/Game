@@ -54,6 +54,7 @@ import { formatAmount, formatArmy, formatDuration, formatMonsters } from './form
 import { fightingMana, restingMana, tired } from './mana'
 import { useSpeech } from './speech'
 import { heroWords, moraleWord } from './stats'
+import { temperName, temperNow } from './temper'
 import { armyIcon, armyStatusText, bandName, chasers, comradesOf, playersText, reinforcements, outrunText } from './world'
 
 // La fiche d'une armée dehors : où elle en est, et ce qu'elle porte. Pour lui donner un ordre, on
@@ -203,6 +204,7 @@ const fight = computed(() => {
           skill: getHeroDef(ally.hero.id).active,
         }
       : null,
+    temper: temperNow(props.state, ally),
     inspired: ally.inspired !== null && ally.inspired.until > battle.round ? Math.round(ally.inspired.attack * 100) : 0,
     target: target
       ? { name: foeName(target.foe), monsters: formatMonsters(foeSurvivors(target)), morale: moraleWord(target.morale) }
@@ -414,6 +416,7 @@ const load = computed(() =>
           coups entre tous, selon leur nombre.</template
         >
       </p>
+      <p>{{ temperName(state.race) }} : {{ fight.temper }}.</p>
       <p v-if="fight.front.melee > 0">
         <span aria-hidden="true">🛡️</span> Premier rang :
         <template v-if="fight.front.engaged < fight.front.melee">

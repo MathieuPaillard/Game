@@ -125,7 +125,8 @@ export {
   wallHealthBonus,
   workInProgress,
 } from './city.ts'
-export { checkCraft, forgedFamily, gearCost, gearDuration, gearForgeLevel, gearHealth, noGear, specialtyOf } from './forge.ts'
+export { checkCraft, forgedFamily, gearCost, gearDuration, gearForgeLevel, gearHealth, noGear, specialtyOf, troopHealth } from './forge.ts'
+export { lostShare, temperOf, weightyFamilies, type Temper } from './temper.ts'
 export {
   aggroRadius,
   bandGrowth,
@@ -239,7 +240,6 @@ export {
 export {
   cityDefenders,
   allySurvivors,
-  troopHealth,
   armyBattle,
   attackersOf,
   bandBattle,

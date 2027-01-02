@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { RACES, UNITS, type RaceId } from '../game/config'
+import { RACES, TEMPERS, UNITS, type RaceId } from '../game/config'
 import AccountLine from './AccountLine.vue'
 import NoticeBar from './NoticeBar.vue'
+import { temperName, temperRule } from './temper'
 
 defineProps<{ busy: boolean; notice: string | null; offline: boolean; player: string | null }>()
 const emit = defineEmits<{ choose: [race: RaceId]; logout: []; goOnline: []; dismissNotice: [] }>()
@@ -27,6 +28,10 @@ function raceUnit(race: RaceId) {
         <h2>{{ race.name }}</h2>
         <p class="race-style">{{ race.style }}</p>
         <p class="muted">{{ race.description }}</p>
+        <p class="race-temper">
+          <strong>{{ temperName(race.id) }}</strong> : {{ TEMPERS[race.id].motto }}.
+          <span class="muted">{{ temperRule(race.id) }}</span>
+        </p>
         <ul class="race-bonuses">
           <li v-for="bonus in race.bonuses" :key="bonus">{{ bonus }}</li>
           <li v-if="raceUnit(race.id)">

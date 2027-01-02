@@ -50,7 +50,6 @@ import {
   type MonsterId,
   type Point,
   type Resources,
-  type UnitDef,
   type UnitId,
 } from './config.ts'
 import { getPlace, type PlaceId } from './holy.ts'
@@ -118,7 +117,8 @@ import {
   wallHealthBonus,
   admitWounded,
 } from './city.ts'
-import { forgedFamilies, gearHealth } from './forge.ts'
+import { forgedFamilies, gearHealth, troopHealth } from './forge.ts'
+import { temperOf } from './temper.ts'
 import {
   bandPhase,
   bandPosition,
@@ -407,11 +407,6 @@ export function fighterHealth(fighter: AllyFighter | FoeFighter): { start: numbe
 
 function sumOf(values: Partial<Record<string, number>>): number {
   return Object.values(values).reduce<number>((sum, value) => sum + (value ?? 0), 0)
-}
-
-/** La vie d'une troupe de cet allié : la sienne, grandie par tout ce qui protège son armée, et par l'armure de sa famille. */
-export function troopHealth(ally: Pick<AllyFighter, 'healthFactor' | 'armor'>, unit: UnitDef): number {
-  return unit.health * (ally.healthFactor + (ally.armor?.[unit.family] ?? 0))
 }
 
 /** Les troupes, les gardes des Remparts et le dragon encore debout d'un combattant de ton camp. */
@@ -704,21 +699,23 @@ export function allyStacks(state: GameState, ally: AllyFighter): { stacks: Stack
   const hunger = (isStarving(state) ? 1 - STARVATION_ATTACK_MALUS : 1) * trialBoost(state)
   const attackBonus = techBonus(state, 'attack') + heroBonus(state, hero, 'attack') + spellBonus(state, 'attack')
   const forged = forgedFamilies(state)
+  const temper = temperOf(state, ally)
   const stacks: Stack[] = UNIT_IDS.map((id) => {
     const unit = getUnit(id)
     const gear = forged[unit.family]
     const factor =
       (1 + attackBonus + gear.attack + heroBonus(state, hero, 'familyAttack', unit.family)) *
       gear.edge *
+      temper.attack[unit.family] *
       hunger *
       spellPower(unit, ally.mana[id])
-    const stats = fightingStats(unit, ally.mana[id])
+    const stats = gear.stats(fightingStats(unit, ally.mana[id]))
     return {
       family: unit.family,
       attack: unit.attack * factor,
       health: troopHealth(ally, unit),
       count: 0,
-      stats: gear.stats(stats),
+      stats: temper.defense > 0 ? { ...stats, defense: stats.defense + temper.defense } : stats,
       front: inFront(unit.family),
       exposed: inFront(unit.family),
       reach: gear.reach,

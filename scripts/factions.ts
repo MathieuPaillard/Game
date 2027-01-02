@@ -6,8 +6,10 @@
 //
 //   npm run combats:factions          (les trois moments de la partie, une minute environ)
 //   npm run combats:factions -- 10    (un seul : le Château 5, 10 ou 25)
+//   npm run combats:factions -- temperaments 10   (le tempérament de chaque peuple, seul : TEMPERS)
+//   npm run combats:factions -- rivaux 10         (chaque peuple contre chaque autre, tout compris)
 
-import { RACES, SPECIALTIES, SPECIALTY_LEVELS, type Army, type RaceId } from '../src/game/config.ts'
+import { RACES, SPECIALTIES, SPECIALTY_LEVELS, TEMPERS, type Army, type RaceId, type TemperDef } from '../src/game/config.ts'
 import { armyOf, assaultPost, frontRank, newGame, noGear, emptyArmy, type FieldArmy, type GameState } from '../src/game/rules.ts'
 
 const T0 = Date.UTC(2026, 0, 1)
@@ -87,6 +89,9 @@ function worth(race: RaceId, castle: number, recipe: Recipe, size: number): numb
   const plain = RACES.find((r) => r.id !== race)!.id
   const kept = SPECIALTIES[plain]
   SPECIALTIES[plain] = { ...kept, families: [] }
+  // Le savoir-faire seul : ni l'un ni l'autre n'a son tempérament.
+  const own = [TEMPERS[race], TEMPERS[plain]]
+  TEMPERS[race] = TEMPERS[plain] = NEUTRAL
   let [low, high] = [-0.1, 0.5]
   while (high - low > 0.01) {
     const middle = (low + high) / 2
@@ -94,16 +99,64 @@ function worth(race: RaceId, castle: number, recipe: Recipe, size: number): numb
     else high = middle
   }
   SPECIALTIES[plain] = kept
+  ;[TEMPERS[race], TEMPERS[plain]] = own
   return (low + high) / 2
 }
 
-const only = Number(process.argv[2] ?? 0)
-for (const { castle, size } of STAGES.filter((stage) => !only || stage.castle === only)) {
-  const width = frontRank(side('humans', castle, 0, {}, 0))
-  console.log(`\nChâteau ${castle}, ${size} troupes, ${width} soldats au premier rang d'un pan`)
+/** Un peuple sans tempérament ni savoir-faire, le temps du banc : l'adversaire témoin. */
+const NEUTRAL: TemperDef = { name: '', icon: '', motto: '', effect: { kind: 'bulwark', perRound: 0, most: 0, malus: 0 } }
+
+/** Le renfort qui rend égale la rencontre de ces deux peuples, aux mêmes troupes, à un point près. */
+function edge(race: RaceId, other: RaceId, castle: number, level: number, recipe: Recipe, size: number): number {
+  const a = side(race, castle, level, recipe.shares, size)
+  let [low, high] = [-0.25, 0.25]
+  while (high - low > 0.01) {
+    const middle = (low + high) / 2
+    if (wins(a, side(other, castle, level, recipe.shares, size * (1 + middle))) > 0.5) low = middle
+    else high = middle
+  }
+  return (low + high) / 2
+}
+
+/** Ce que vaut le tempérament de chaque peuple, seul, contre un témoin qui n'en a pas. */
+function tempers(castle: number, size: number) {
+  console.log(`\nTempéraments, Château ${castle}, ${size} troupes`)
   console.log(`  ${''.padEnd(42)}${RACES.map((race) => race.name.padStart(9)).join('')}`)
   for (const recipe of RECIPES) {
-    const cells = RACES.map((race) => `${(worth(race.id, castle, recipe, size) * 100).toFixed(1)} %`.padStart(9))
+    const cells = RACES.map(({ id }) => {
+      const plain = RACES.find((race) => race.id !== id)!.id
+      const kept = TEMPERS[plain]
+      TEMPERS[plain] = NEUTRAL
+      const value = edge(id, plain, castle, 0, recipe, size)
+      TEMPERS[plain] = kept
+      return `${(value * 100).toFixed(1)} %`.padStart(9)
+    })
     console.log(`  ${recipe.name.padEnd(42)}${cells.join('')}`)
   }
 }
+
+/** Chaque peuple contre chaque autre, tempérament et savoir-faire complets. */
+function rivals(castle: number, size: number) {
+  const pairs = RACES.flatMap((a, i) => RACES.slice(i + 1).map((b) => [a, b] as const))
+  console.log(`\nPeuple contre peuple (+ : le premier l'emporte), Château ${castle}, ${size} troupes`)
+  for (const [a, b] of pairs) {
+    const cells = RECIPES.map((recipe) => `${(edge(a.id, b.id, castle, SPECIALTY_LEVELS, recipe, size) * 100).toFixed(1)} %`.padStart(9))
+    console.log(`  ${`${a.name} / ${b.name}`.padEnd(20)}${cells.join('')}`)
+  }
+}
+
+const [mode, chosen] = Number.isNaN(Number(process.argv[2] ?? 0)) ? [process.argv[2], process.argv[3]] : ['', process.argv[2]]
+const only = Number(chosen ?? 0)
+if (mode)
+  for (const { castle, size } of STAGES.filter((stage) => !only || stage.castle === only))
+    (mode === 'rivaux' ? rivals : tempers)(castle, size)
+else
+  for (const { castle, size } of STAGES.filter((stage) => !only || stage.castle === only)) {
+    const width = frontRank(side('humans', castle, 0, {}, 0))
+    console.log(`\nChâteau ${castle}, ${size} troupes, ${width} soldats au premier rang d'un pan`)
+    console.log(`  ${''.padEnd(42)}${RACES.map((race) => race.name.padStart(9)).join('')}`)
+    for (const recipe of RECIPES) {
+      const cells = RACES.map((race) => `${(worth(race.id, castle, recipe, size) * 100).toFixed(1)} %`.padStart(9))
+      console.log(`  ${recipe.name.padEnd(42)}${cells.join('')}`)
+    }
+  }

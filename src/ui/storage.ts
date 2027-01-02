@@ -49,6 +49,13 @@ export function saveLocalGame(state: GameState | null): boolean {
   return write(SAVE_KEY, state && { version: SAVE_VERSION, state })
 }
 
+/** Le joueur a-t-il déjà lu cette nouveauté du jeu sur cet appareil ? */
+export const newsRead = (id: string): boolean => readRaw(`royaume-nouveaute-${id}`) !== null
+
+export function markNewsRead(id: string) {
+  write(`royaume-nouveaute-${id}`, true)
+}
+
 export function loadSession(): Session | null {
   const session = read(SESSION_KEY) as Session | null
   return typeof session?.token === 'string' && typeof session.player?.name === 'string' ? session : null
