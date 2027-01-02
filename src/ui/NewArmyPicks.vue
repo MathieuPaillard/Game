@@ -4,7 +4,7 @@
 // (`march` : la marche, depuis la cité), le mana qui manque à ses lanceurs de sorts. Pas pour une récolte. Dans la petite
 // fenêtre d'une sortie (`compact`), les héros montrent leur figurine, et les réglettes des troupes restent repliées.
 import { computed } from 'vue'
-import { STARVATION_ATTACK_MALUS, TEMPERS } from '../game/config'
+import { REST_STYLES, STARVATION_ATTACK_MALUS, TEMPERS } from '../game/config'
 import { getUnit, timeUntilFamine, suppliesCost, type GameState } from '../game/rules'
 import CostList from './CostList.vue'
 import CountPicker from './CountPicker.vue'
@@ -25,11 +25,13 @@ const hungryOnArrival = computed(() => {
   return !props.army.gathering && famineIn !== null && famineIn < props.march
 })
 /** Ce que l'armée peut emporter : la part de ses troupes qu'elle pourra relever. */
-const KITS = [
+const style = computed(() => REST_STYLES[props.state.race])
+const kits = computed(() => [
   { share: 0, name: 'Rien' },
   { share: 0.5, name: 'Pour la moitié' },
   { share: 1, name: 'Pour toute l’armée' },
-]
+  ...(style.value.kit > 1 ? [{ share: style.value.kit, name: 'Une fois et demie' }] : []),
+])
 /** Pour des Humains : ce que vaut le mélange des troupes choisies. */
 const mix = computed(() => mixText(props.state.race, { ...props.army.selection }))
 const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
@@ -108,7 +110,7 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
   <fieldset v-if="!army.gathering" class="hero-pick">
     <legend>De quoi soigner en route</legend>
     <ul class="chips">
-      <li v-for="choice in KITS" :key="choice.share">
+      <li v-for="choice in kits" :key="choice.share">
         <button type="button" class="chip" :aria-pressed="army.kit === choice.share" @click="army.chooseKit(choice.share)">
           {{ choice.name }}
         </button>
@@ -118,6 +120,12 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
       <p class="muted">
         🩹 {{ formatAmount(army.supplies.bandages) }} bandages et 🍞 {{ formatAmount(army.supplies.rations) }} rations : arrêtée, ton armée
         pourra monter un campement et relever ses blessés. Ce qui reste au retour t’est rendu.
+        <template v-if="army.kit > 1">
+          Tant qu’elle portera ce surplus, elle rapportera {{ Math.round(style.burden * 100) }} % de butin et de récolte en moins.
+        </template>
+      </p>
+      <p class="muted">
+        <strong>{{ style.icon }} {{ style.name }}</strong> : {{ style.motto.toLowerCase() }}.
       </p>
       <CostList :cost="suppliesCost(army.supplies)" :reserves="state.resources" label="Coût des bandages et des provisions" />
     </template>

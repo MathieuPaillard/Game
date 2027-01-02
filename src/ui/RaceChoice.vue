@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RACES, TEMPERS, UNITS, type RaceId } from '../game/config'
+import { RACES, REST_STYLES, TEMPERS, UNITS, type RaceId } from '../game/config'
 import AccountLine from './AccountLine.vue'
 import NoticeBar from './NoticeBar.vue'
 import { temperName, temperRule } from './temper'
@@ -31,6 +31,10 @@ function raceUnit(race: RaceId) {
         <p class="race-temper">
           <strong>{{ temperName(race.id) }}</strong> : {{ TEMPERS[race.id].motto }}.
           <span class="muted">{{ temperRule(race.id) }}</span>
+        </p>
+        <p class="race-temper">
+          <strong>{{ REST_STYLES[race.id].icon }} {{ REST_STYLES[race.id].name }}</strong> (campement de repos) :
+          <span class="muted">{{ REST_STYLES[race.id].motto }}.</span>
         </p>
         <ul class="race-bonuses">
           <li v-for="bonus in race.bonuses" :key="bonus">{{ bonus }}</li>

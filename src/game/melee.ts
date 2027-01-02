@@ -41,6 +41,7 @@ import {
   UNIT_IDS,
   UNITS,
   WALL_GUARD,
+  REST_STYLES,
   type ActiveSkillDef,
   type Army,
   type CampId,
@@ -149,7 +150,7 @@ import {
   stash,
   stoneDrop,
 } from './heroes.ts'
-import { armyHealthFactor, carryCapacity, carryHome, fitLoad, loadSize, mergeLoot, nextStep } from './armies.ts'
+import { armyHealthFactor, armyCapacity, carryHome, fitLoad, loadSize, mergeLoot, nextStep } from './armies.ts'
 import { removeBand, removeCamp, returnKey, returnKeys } from './spawns.ts'
 
 // --- Les batailles : des mêlées, manche par manche ---
@@ -483,7 +484,9 @@ function newAlly(
 
 export function armyFighter(state: GameState, army: FieldArmy, at: number, ambush: boolean): AllyFighter {
   const healthFactor = armyHealthFactor(state, army.hero)
-  return newAlly(state, armyRef(army.id), army.troops, healthFactor, at, {
+  // Surprise dans son campement une fois monté : chez les Nains, il est retranché.
+  const entrenched = army.rest && at >= army.rest.readyAt ? REST_STYLES[state.race].defense : 0
+  const fighter = newAlly(state, armyRef(army.id), army.troops, healthFactor, at, {
     army: army.id,
     ambush,
     siege: null,
@@ -491,6 +494,7 @@ export function armyFighter(state: GameState, army: FieldArmy, at: number, ambus
     mana: manaNow(army.mana, castersIn(army.troops), at),
     hero: army.hero === null ? null : battleHero(state, army.hero, healthFactor, at),
   })
+  return entrenched > 0 ? { ...fighter, entrenched } : fighter
 }
 
 /** La cité se défend : ses troupes, mieux protégées par les Remparts, leurs gardes, et le dragon s'il est dans son aire. */
@@ -700,6 +704,8 @@ export function allyStacks(state: GameState, ally: AllyFighter): { stacks: Stack
   const attackBonus = techBonus(state, 'attack') + heroBonus(state, hero, 'attack') + spellBonus(state, 'attack')
   const forged = forgedFamilies(state)
   const temper = temperOf(state, ally)
+  // L'armure que donnent le tempérament de son peuple, et un campement retranché.
+  const extra = temper.defense + (ally.entrenched ?? 0)
   const stacks: Stack[] = UNIT_IDS.map((id) => {
     const unit = getUnit(id)
     const gear = forged[unit.family]
@@ -715,7 +721,7 @@ export function allyStacks(state: GameState, ally: AllyFighter): { stacks: Stack
       attack: unit.attack * factor,
       health: troopHealth(ally, unit),
       count: 0,
-      stats: temper.defense > 0 ? { ...stats, defense: stats.defense + temper.defense } : stats,
+      stats: extra > 0 ? { ...stats, defense: stats.defense + extra } : stats,
       front: inFront(unit.family),
       exposed: inFront(unit.family),
       reach: gear.reach,
@@ -1606,7 +1612,7 @@ export function leave(state: GameState, battleId: number, ref: string, at: numbe
     next = gained.state
     heroGain = gained.gain
   }
-  const room = army ? carryCapacity(next, survivors, army.hero) - loadSize(army.load) : 0
+  const room = army ? armyCapacity(next, army, survivors) - loadSize(army.load) : 0
   const loot = outcome === 'defeat' ? {} : fitLoad(ally.loot, room)
   // Les objets trouvés partent au coffre de la cité ; anéantie, l'armée les perd.
   const items = outcome === 'defeat' ? [] : ally.found

@@ -973,6 +973,8 @@ export interface AllyFighter extends FighterBase {
   starving: boolean
   /** Une bande l'a attaquée la première. */
   ambush: boolean
+  /** Attaquée dans son campement retranché (les Nains) : des points d'armure de plus, pour toute la bataille. */
+  entrenched?: number
   /** La cité se défend : les gardes des Remparts ; null pour une armée. */
   siege: Siege | null
   /** Le dragon se bat avec elle ; null s'il n'est pas là. */

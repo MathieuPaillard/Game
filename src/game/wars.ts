@@ -72,7 +72,7 @@ import {
   skillPower,
 } from './heroes.ts'
 import {
-  carryCapacity,
+  armyCapacity,
   carryHome,
   fitLoad,
   loadSize,
@@ -829,7 +829,7 @@ export function assault(
   const [own, city] = sides.map((side) => side.fighter)
   const survivors = allySurvivors(own).troops
   const defenders = allySurvivors(city)
-  const room = carryCapacity(attacker, survivors, army.hero) - loadSize(army.load)
+  const room = armyCapacity(attacker, army, survivors) - loadSize(army.load)
   const plunder = outcome === 'victory' ? warPlunder(defender, room) : {}
   const guards = city.siege?.guards ?? 0
   const cityLost = fallenOf(city, defenders.troops)
@@ -929,7 +929,7 @@ export function assaultTogether(
   const fought = attackers.some((side) => (side.hurt ?? 0) > 0)
   const takers = attackers.map((side, i) => {
     const won = side.left === 'victory' && armySize(survivors[i]) > 0
-    const room = won ? carryCapacity(side.state, survivors[i], armies[i].hero) - loadSize(armies[i].load) : 0
+    const room = won ? armyCapacity(side.state, armies[i], survivors[i]) - loadSize(armies[i].load) : 0
     return { room: Math.max(0, room), weight: fought ? (side.hurt ?? 0) : armySize(survivors[i]) }
   })
   const wanted = outcome === 'defeat' ? warPlunder(defender, total(takers.map((taker) => taker.room))) : {}

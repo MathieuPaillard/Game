@@ -10,6 +10,7 @@ import {
   RESOURCES,
   RESOURCE_IDS,
   SIDE_ATTACK_BONUS,
+  REST_STYLES,
 } from '../game/config'
 import {
   allySurvivors,
@@ -17,7 +18,7 @@ import {
   checkWithdraw,
   duelOf,
   attackersOf,
-  carryCapacity,
+  armyCapacity,
   encircled,
   fighterOf,
   flankOf,
@@ -152,12 +153,13 @@ const rally = computed(() => {
 const resting = computed(() => {
   const { rest } = props.army
   if (!rest) return null
-  const { healed, endsAt } = restForecast(props.army, props.now)
+  const { healed, endsAt } = restForecast(props.state.race, props.army, props.now)
   return { setup: rest.readyAt > props.now ? rest.readyAt - props.now : null, healed, left: Math.max(0, endsAt - props.now) }
 })
+const restStyle = computed(() => REST_STYLES[props.state.race])
 const canRest = computed(() => {
   if (!checkRest(props.state, props.army.id).ok) return null
-  const { healed, endsAt } = restForecast(props.army, props.now)
+  const { healed, endsAt } = restForecast(props.state.race, props.army, props.now)
   return { healed, left: endsAt - props.now }
 })
 
@@ -205,6 +207,7 @@ const fight = computed(() => {
         }
       : null,
     temper: temperNow(props.state, ally),
+    entrenched: ally.entrenched ?? 0,
     inspired: ally.inspired !== null && ally.inspired.until > battle.round ? Math.round(ally.inspired.attack * 100) : 0,
     target: target
       ? { name: foeName(target.foe), monsters: formatMonsters(foeSurvivors(target)), morale: moraleWord(target.morale) }
@@ -230,7 +233,7 @@ const mana = computed(() => {
 })
 const tiredCasters = computed(() => tired(mana.value))
 
-const capacity = computed(() => carryCapacity(props.state, props.army.troops, props.army.hero))
+const capacity = computed(() => armyCapacity(props.state, props.army))
 const carried = computed(() => loadSize(props.army.load))
 const load = computed(() =>
   RESOURCE_IDS.filter((id) => (props.army.load[id] ?? 0) >= 1).map((id) => ({
@@ -417,6 +420,7 @@ const load = computed(() =>
         >
       </p>
       <p>{{ temperName(state.race) }} : {{ fight.temper }}.</p>
+      <p v-if="fight.entrenched">{{ restStyle.icon }} {{ restStyle.name }} : +{{ fight.entrenched }} d’armure pour cette bataille.</p>
       <p v-if="fight.front.melee > 0">
         <span aria-hidden="true">🛡️</span> Premier rang :
         <template v-if="fight.front.engaged < fight.front.melee">
@@ -453,6 +457,9 @@ const load = computed(() =>
       <template v-else>Au campement, ses blessés se relèvent peu à peu.</template>
       {{ plural(resting.healed, 'blessé') }} {{ agree(resting.healed, 'relevé') }} dans {{ formatDuration(resting.left) }} si rien ne la
       dérange. Un ordre, ou une attaque, lève le campement.
+    </p>
+    <p v-if="resting || canRest" class="muted">
+      <strong>{{ restStyle.icon }} {{ restStyle.name }}</strong> : {{ restStyle.motto.toLowerCase() }}.
     </p>
     <template v-if="mana.length && !duel">
       <p v-if="fighting" class="muted">Le mana de ses lanceurs de sorts (+ un peu à chaque manche) :</p>

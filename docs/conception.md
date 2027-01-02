@@ -110,7 +110,6 @@ Boucle de jeu : récolter des ressources → construire et améliorer → entra�
   | Orcs | 💢 Soif de sang | −8 % d'attaque au début, puis +3 % par dixième de vie perdu |
 
 - **[Proposition]** Mesuré (`npm run combats:factions -- temperaments`) : chaque tempérament vaut entre −3,5 % et +4,3 % de troupes, selon la composition de l'armée, aux Châteaux 5, 10 et 25. Le héros, les gardes et le dragon n'en profitent pas. Une partie déjà commencée l'apprend par un message, une seule fois.
-- **[Décidé]** Ensuite, chaque peuple aura son **campement de repos** à lui : les Humains emportent plus de réserves, les Elfes y retrouvent leur mana plus vite, les Nains s'y retranchent, les Orcs s'y relèvent plus vite en mangeant davantage.
 - **[À trancher]** Faut-il donner à chaque troupe de base une force et une faiblesse (les Danselames esquivent mieux mais sont moins protégés, les Gardes-pierre sont mieux protégés mais plus lents…) ?
 - **[Proposition]** Chaque troupe propre appartient à l'une des quatre familles (une famille différente pour chaque race) : elle en a les forces et les faiblesses, et profite des talents de héros qui renforcent cette famille. Elle est plus forte que la troupe de base de sa famille, mais plus chère, et s'entraîne à partir de la Caserne niveau 4. Les autres races ne peuvent pas l'entraîner.
 - **[Décidé]** Chaque race a aussi ses **soigneurs**, qui soignent leur armée pendant les batailles : druides pour les elfes, chamans pour les orcs, prêtres pour les humains, runistes pour les nains.
@@ -467,8 +466,18 @@ Demandés par le propriétaire le 1er janvier 2027 (il les appelle « raids » ;
 - **[Proposition]** En chemin, ils ne se battent pas, ne portent rien et ne mangent pas. Une armée entièrement vaincue disparaît de la carte, et on ramène tous ses blessés à la cité, le temps de la marche.
 - **[Proposition]** Les **lits** ne décident plus qui survit, mais combien de blessés l'Hôpital soigne à la fois. Tous peuvent attendre, même sans Hôpital.
 - **[Décidé]** (1er janvier 2027) Avant de partir, une armée peut emporter des **bandages** et des **provisions**, et soigner ses blessés en route, dans un petit **campement de repos**, modélisé et animé pour chaque peuple.
-- **[Proposition]** On choisit au départ : rien, de quoi relever la moitié de l'armée, ou toute l'armée. Un bandage (15 bois, 5 nourriture) relève une troupe de rang I ; il en faut 2 au rang II, 3 au rang III, 6 au rang IV et 10 au rang V. Une ration (10 nourriture) nourrit un soldat vingt minutes. Ce qui reste au retour est rendu ; une armée entièrement vaincue perd ses réserves.
-- **[Proposition]** L'armée s'arrête où elle est et monte son campement en une minute. Ensuite, chaque minute, jusqu'à 5 % de l'armée se relève, tant qu'il reste des bandages et des provisions. Puis elle reprend son plan de marche, ou attend tes ordres. Un nouvel ordre, ou une attaque, lève le campement ; les blessés déjà relevés le restent.
+- **[Proposition]** On choisit au départ : rien, de quoi relever la moitié de l'armée, ou toute l'armée. Un bandage (15 bois, 5 nourriture) relève une troupe de rang I ; il en faut 2 au rang II, 3 au rang III, 6 au rang IV et 10 au rang V. Une ration (10 nourriture) par soldat suffit à relever toute une armée (deux chez les Orcs). Ce qui reste au retour est rendu ; une armée entièrement vaincue perd ses réserves.
+- **[Proposition]** L'armée s'arrête où elle est et monte son campement en une minute (trois chez les Nains). Ensuite, chaque minute, une part de l'armée se relève (5 %, selon son peuple), tant qu'il reste des bandages et des provisions. Puis elle reprend son plan de marche, ou attend tes ordres. Un nouvel ordre, ou une attaque, lève le campement ; les blessés déjà relevés le restent.
+- **[Décidé]** (2 janvier 2027) Chaque peuple a son campement à lui, avec un avantage et ce qu'il coûte.
+- **[Proposition]** Les quatre campements ; le temps est celui d'une armée à moitié blessée :
+
+  | Peuple | Campement | Avantage | Ce qu'il coûte | Temps |
+  |---|---|---|---|---|
+  | Humains | 🎒 Longue campagne | On peut emporter de quoi relever une fois et demie l'armée | 20 % de butin et de récolte en moins tant qu'elle porte ce surplus | 11 min |
+  | Elfes | 🌿 Clairière | Le mana revient deux fois plus vite à chaque tournée de soins | 4 % de l'armée se relève par minute, au lieu de 5 % | 14 min |
+  | Nains | 🧱 Camp retranché | Attaquée dans son camp monté, l'armée a +15 d'armure pour la bataille | Trois minutes pour le monter, au lieu d'une | 13 min |
+  | Orcs | 🍖 Festin | 7,5 % de l'armée se relève par minute | Deux fois plus de provisions | 8 min |
+
 - **[Décidé]** Les autres joueurs voient le campement sur la carte, dans le style de son peuple. Ils n'apprennent ni le nombre des blessés, ni ce qui reste de bandages et de provisions. Une attaque le lève.
 - **[Proposition]** Pas de campement pendant une attaque contre un joueur, une garnison ou un ralliement : au retour seulement.
 

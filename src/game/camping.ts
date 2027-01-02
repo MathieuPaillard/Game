@@ -1,39 +1,33 @@
 // Les soins en campagne : les bandages et les provisions qu'une armée emporte, et le campement de repos où ses blessés se
 // relèvent. Le campement avance par événements à heure fixe (time.ts), pas à chaque seconde : rejouer une absence d'un coup
-// ou seconde par seconde donne le même résultat. Une attaque ou un nouvel ordre le lève.
+// ou seconde par seconde donne le même résultat. Une attaque ou un nouvel ordre le lève. Chaque peuple a le sien (REST_STYLES).
+
+export { bandagesFor } from './armies.ts'
 
 import {
   BANDAGE_COST,
   RATION_COST,
-  RATION_ROUNDS,
-  RANK_COST,
   RESOURCE_IDS,
+  MANA_MAX,
+  MANA_REFILL_SECONDS,
   REST_ROUND_SECONDS,
-  REST_ROUND_SHARE,
-  REST_SETUP_SECONDS,
+  REST_STYLES,
   UNIT_IDS,
   type Army,
+  type RaceId,
   type Resources,
 } from './config.ts'
 import { addArmies, apportion, armySize, emptyArmy, getArmy, getUnit, SECOND, updateArmy } from './basics.ts'
-import { nextStep } from './armies.ts'
+import { bandagesFor, bandagesOf, nextStep } from './armies.ts'
 import { checkCost } from './city.ts'
-import { mergeMana } from './mana.ts'
-import type { Check, FieldArmy, GameState, Supplies } from './state.ts'
+import { castersIn, mergeMana } from './mana.ts'
+import type { Check, FieldArmy, GameState, ManaPool, Supplies } from './state.ts'
 
 export const NO_SUPPLIES: Supplies = { bandages: 0, rations: 0 }
 
-/** Combien de bandages demande une troupe : un au premier rang, puis davantage, comme grandit son coût. */
-const bandagesOf = (rank: number): number => Math.round(RANK_COST ** (rank - 1))
-
-/** Les bandages qu'il faut pour relever toutes ces troupes. */
-export function bandagesFor(troops: Army): number {
-  return UNIT_IDS.reduce((sum, id) => sum + troops[id] * bandagesOf(getUnit(id).rank), 0)
-}
-
-/** De quoi relever cette part (de 0 à 1) d'une armée : ses bandages, et les rations du temps qu'il faut. */
-export function suppliesFor(troops: Army, share: number): Supplies {
-  return { bandages: Math.ceil(bandagesFor(troops) * share), rations: Math.ceil(armySize(troops) * share) }
+/** De quoi relever cette part (1 : tout entière) d'une armée de ce peuple : ses bandages, et les rations du temps qu'il faut. */
+export function suppliesFor(race: RaceId, troops: Army, share: number): Supplies {
+  return { bandages: Math.ceil(bandagesFor(troops) * share), rations: Math.ceil(armySize(troops) * share * REST_STYLES[race].appetite) }
 }
 
 /** Ce que coûtent ces bandages et ces provisions. */
@@ -49,10 +43,10 @@ export function suppliesCost({ bandages, rations }: Supplies): Partial<Resources
 /** Ce que valent, au retour, les bandages et les provisions qui restent (une ration entamée est perdue). */
 export const leftovers = ({ bandages, rations }: Supplies): Partial<Resources> => suppliesCost({ bandages, rations: Math.floor(rations) })
 
-/** Cette armée peut-elle emporter cela ? Pas plus que de quoi la relever tout entière, et la cité le paie. */
+/** Cette armée peut-elle emporter cela ? Pas plus que ce que permet son peuple, et la cité le paie. */
 export function checkSupplies(state: GameState, troops: Army, supplies: Supplies): Check {
   const { bandages, rations } = supplies
-  const most = suppliesFor(troops, 1)
+  const most = suppliesFor(state.race, troops, REST_STYLES[state.race].kit)
   const fits = [bandages, rations].every((count) => Number.isInteger(count) && count >= 0)
   if (!fits || bandages > most.bandages || rations > most.rations) {
     return { ok: false, reason: 'C’est plus de bandages ou de provisions que cette armée n’en a besoin' }
@@ -66,16 +60,17 @@ export function checkPacked(departure: Check, state: GameState, troops: Army, su
 }
 
 /** Les rations que mange l'armée à chaque tournée, ses blessés compris. */
-export function rationsPerRound(army: Pick<FieldArmy, 'troops' | 'wounded'>): number {
-  return (armySize(army.troops) + armySize(army.wounded)) / RATION_ROUNDS
+export function rationsPerRound(race: RaceId, army: Pick<FieldArmy, 'troops' | 'wounded'>): number {
+  const { share, appetite } = REST_STYLES[race]
+  return (armySize(army.troops) + armySize(army.wounded)) * share * appetite
 }
 
 /** Ceux qui se relèveront à la prochaine tournée : un peu de chaque sorte, tant qu'il reste des bandages et des provisions. */
-export function nextHealed(army: Pick<FieldArmy, 'troops' | 'wounded' | 'supplies'>): Army {
+export function nextHealed(race: RaceId, army: Pick<FieldArmy, 'troops' | 'wounded' | 'supplies'>): Army {
   const healed = emptyArmy()
   const hurt = armySize(army.wounded)
   if (hurt === 0 || army.supplies.rations <= 0) return healed
-  const most = Math.min(hurt, Math.ceil((armySize(army.troops) + hurt) * REST_ROUND_SHARE))
+  const most = Math.min(hurt, Math.ceil((armySize(army.troops) + hurt) * REST_STYLES[race].share))
   const shares = apportion(
     most,
     UNIT_IDS.map((id) => army.wounded[id]),
@@ -99,7 +94,7 @@ export function checkRest(state: GameState, armyId: number): Check {
   if (armySize(army.wounded) === 0) return { ok: false, reason: 'Elle n’a aucun blessé' }
   if (army.supplies.bandages <= 0) return { ok: false, reason: 'Elle n’a plus de bandages' }
   if (army.supplies.rations <= 0) return { ok: false, reason: 'Elle n’a plus de provisions' }
-  if (armySize(nextHealed(army)) === 0) return { ok: false, reason: 'Il ne lui reste pas assez de bandages pour ces blessés' }
+  if (armySize(nextHealed(state.race, army)) === 0) return { ok: false, reason: 'Il ne lui reste pas assez de bandages pour ces blessés' }
   return { ok: true }
 }
 
@@ -107,7 +102,7 @@ export function checkRest(state: GameState, armyId: number): Check {
 export function pitchCamp(state: GameState, armyId: number, at: number): GameState {
   const army = getArmy(state, armyId)
   if (!army) return state
-  const readyAt = at + REST_SETUP_SECONDS * SECOND
+  const readyAt = at + REST_STYLES[state.race].setup * SECOND
   const rest = { since: at, readyAt, nextAt: readyAt + REST_ROUND_SECONDS * SECOND }
   return updateArmy(state, { ...army, rest, status: 'resting', order: null, plan: [], outrun: null })
 }
@@ -116,24 +111,41 @@ export function pitchCamp(state: GameState, armyId: number, at: number): GameSta
 export function restRound(state: GameState, armyId: number, at: number): GameState {
   const army = getArmy(state, armyId)
   if (!army?.rest) return state
-  const healed = nextHealed(army)
+  const healed = nextHealed(state.race, army)
   const wounded = { ...army.wounded }
   for (const id of UNIT_IDS) wounded[id] -= healed[id]
   const supplies = {
     bandages: army.supplies.bandages - bandagesFor(healed),
-    rations: Math.max(0, army.supplies.rations - rationsPerRound(army)),
+    rations: Math.max(0, army.supplies.rations - rationsPerRound(state.race, army)),
   }
   const next: FieldArmy = {
     ...army,
     troops: addArmies(army.troops, healed),
     // Les lanceurs de sorts qui se relèvent n'ont plus de mana : il remontera avec celui des autres.
-    mana: mergeMana(army.mana, army.troops, emptyMana(healed, at), healed, at),
+    mana: soothed(
+      mergeMana(army.mana, army.troops, emptyMana(healed, at), healed, at),
+      addArmies(army.troops, healed),
+      REST_STYLES[state.race].mana,
+    ),
     wounded,
     supplies,
   }
-  const goesOn = armySize(nextHealed(next)) > 0
+  const goesOn = armySize(nextHealed(state.race, next)) > 0
   if (!goesOn) return updateArmy(state, nextStep(state, { ...next, rest: null }))
   return updateArmy(state, { ...next, rest: { ...army.rest, nextAt: at + REST_ROUND_SECONDS * SECOND } })
+}
+
+/** Le mana que rend en plus une tournée au campement : `bonus` fois celui qui remonte pendant ce temps. */
+function soothed(pool: ManaPool, troops: Army, bonus: number): ManaPool {
+  if (bonus === 0) return pool
+  const extra = (bonus * MANA_MAX * REST_ROUND_SECONDS) / MANA_REFILL_SECONDS
+  const points = { ...pool.points }
+  for (const id of castersIn(troops)) {
+    const value = (points[id] ?? MANA_MAX) + extra
+    if (value >= MANA_MAX) delete points[id]
+    else points[id] = value
+  }
+  return { ...pool, points }
 }
 
 const emptyMana = (troops: Army, at: number) => ({
@@ -142,13 +154,13 @@ const emptyMana = (troops: Army, at: number) => ({
 })
 
 /** Quand le campement sera levé, si rien ne le dérange, et combien de blessés se seront relevés. */
-export function restForecast(army: FieldArmy, now: number): { healed: number; endsAt: number } {
-  const readyAt = now + REST_SETUP_SECONDS * SECOND
+export function restForecast(race: RaceId, army: FieldArmy, now: number): { healed: number; endsAt: number } {
+  const readyAt = now + REST_STYLES[race].setup * SECOND
   let nextAt = army.rest?.nextAt ?? readyAt + REST_ROUND_SECONDS * SECOND
   let current = army
   let total = 0
   for (;;) {
-    const healed = nextHealed(current)
+    const healed = nextHealed(race, current)
     const count = armySize(healed)
     if (count === 0) return { healed: total, endsAt: nextAt - REST_ROUND_SECONDS * SECOND }
     total += count
@@ -156,7 +168,7 @@ export function restForecast(army: FieldArmy, now: number): { healed: number; en
     for (const id of UNIT_IDS) wounded[id] -= healed[id]
     const supplies = {
       bandages: current.supplies.bandages - bandagesFor(healed),
-      rations: Math.max(0, current.supplies.rations - rationsPerRound(current)),
+      rations: Math.max(0, current.supplies.rations - rationsPerRound(race, current)),
     }
     current = { ...current, troops: addArmies(current.troops, healed), wounded, supplies }
     nextAt += REST_ROUND_SECONDS * SECOND
