@@ -307,7 +307,7 @@ const harvest = computed(() => {
   const node = info.value
   if (node?.kind !== 'node') return null
   const troops = { ...newArmy.selection }
-  // (Avec le Filon profond, elle rapporte plus que ce qu'elle prend au gisement.)
+  // (Avec la Veine mère, elle rapporte plus que ce qu'elle prend au gisement.)
   const more = gatherYield(props.state)
   const amount = Math.min(carryCapacity(props.state, troops, newArmy.hero), node.remaining) * more
   const rate = gatherRate(props.state, troops, node.resource, newArmy.hero) * more

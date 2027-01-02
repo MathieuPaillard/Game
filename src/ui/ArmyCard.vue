@@ -235,7 +235,7 @@ const mana = computed(() => {
 const tiredCasters = computed(() => tired(mana.value))
 
 const carried = computed(() => loadSize(props.army.load))
-// (Le Filon profond charge les armées qui récoltent un peu plus : elles gardent ce surplus, une fois le sort fini.)
+// (La Veine mère charge les armées qui récoltent un peu plus : elles gardent ce surplus, une fois le sort fini.)
 const capacity = computed(() => {
   const own = armyCapacity(props.state, props.army)
   return Math.max(carried.value, props.army.status === 'gathering' ? own * gatherYield(props.state) : own)

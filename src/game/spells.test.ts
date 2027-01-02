@@ -404,7 +404,7 @@ describe('le Golem de garde', () => {
   })
 })
 
-describe('le Filon profond', () => {
+describe('la Veine mère', () => {
   it('les armées récoltent plus vite, et rapportent plus que ce qu’elles prennent au gisement', () => {
     const troops = { warrior: 50 }
     const run = (cast: boolean, remaining: number) => {

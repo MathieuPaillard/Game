@@ -517,7 +517,7 @@ export function activeSpell<K extends SpellEffect['kind']>(
 /** Le moral sous lequel un sort empêche les armées de descendre (le Serment du roi) ; 0, la déroute, sans lui. */
 export const moraleFloor = (state: GameState): number => activeSpell(state, 'morale')?.effect.floor ?? 0
 
-/** Combien de fois ce qu'elles prennent à un gisement les armées rapportent (le Filon profond) ; 1 sans lui. */
+/** Combien de fois ce qu'elles prennent à un gisement les armées rapportent (la Veine mère) ; 1 sans lui. */
 export const gatherYield = (state: GameState): number => 1 + (activeSpell(state, 'gather')?.effect.yield ?? 0)
 
 /** Jusqu'à quand un sort cache ses armées aux autres joueurs (le Pas de brume), ou null. */

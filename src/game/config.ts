@@ -636,7 +636,7 @@ export const SPELLS: SpellDef[] = [
   {
     id: 'deepVein',
     race: 'dwarves',
-    name: 'Filon profond',
+    name: 'Veine mère',
     icon: '⛏️',
     description: 'Tes armées récoltent 30 % plus vite, et rapportent 10 % de plus de chaque gisement',
     effect: { kind: 'gather', amount: 0.3, yield: 0.1 },

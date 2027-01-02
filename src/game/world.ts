@@ -845,7 +845,7 @@ function disband(state: GameState, army: FieldArmy, at: number): GameState {
 function gather(state: GameState, army: FieldArmy, at: number): GameState {
   const node = army.order?.type === 'node' ? getNode(state, army.order.node) : undefined
   if (!node) return updateArmy(state, nextStep(state, army))
-  // Avec le Filon profond, elle rapporte plus que ce qu'elle prend au gisement, et s'en charge d'autant plus.
+  // Avec la Veine mère, elle rapporte plus que ce qu'elle prend au gisement, et s'en charge d'autant plus.
   const more = gatherYield(state)
   const room = armyCapacity(state, army) * more - loadSize(army.load)
   const rate = gatherRate(state, army.troops, node.resource, army.hero) * WORLD_TICK_SECONDS
