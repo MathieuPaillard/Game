@@ -214,6 +214,8 @@ export {
   powerDetail,
   researchPower,
   totalPower,
+  armyPower,
+  spiedPower,
   troopsPower,
   unitPower,
   type PowerDetail,

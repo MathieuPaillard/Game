@@ -3,7 +3,7 @@ import { DRAGON_NATURES, FORT_HITS } from '../game/config'
 import { ENCAMPMENTS } from '../game/geography'
 import { getPlace } from '../game/holy'
 import { armyOf, getHeroDef, type CitySpy, type GuildPost, type Scout, type ScoutReport, type ScoutTarget } from '../game/rules'
-import { formatArmy, formatDuration, resourcesText } from './format'
+import { formatAmount, formatArmy, formatDuration, resourcesText } from './format'
 import { foundText, lastSpyReport, scoutGoalText, scoutStatus, spyLines } from './scouting'
 
 const MORGANE = { account: 2, name: 'Morgane', tag: 'LYS' }
@@ -114,6 +114,32 @@ describe('ce qu’a vu un éclaireur en espionnant', () => {
       `À piller (si une armée victorieuse pouvait tout porter) : ${resourcesText({ food: 500 })}.`,
       `Elle était à l’abri des attaques encore ${formatDuration(20 * MINUTE)}.`,
     ])
+  })
+
+  it('la puissance présente, avec son détail ; avec des armées dehors, le total reste inconnu', () => {
+    const power = { city: 800, troops: 450, gear: 0, heroes: 200, dragon: 0 }
+    const told = (armiesOut: number) => spyLines(city({ power, armiesOut }), 0)
+    expect(told(0)[1]).toBe(
+      `⚡ Puissance dans la cité : ${formatAmount(1450)} (bâtiments et recherches ${formatAmount(800)} · troupes 450 · héros 200).`,
+    )
+    expect(told(0)).toContain('Toutes ses armées sont rentrées.')
+    expect(told(1)[1]).toBe(told(0)[1])
+    expect(told(1)).toContain('1 armée dehors : sa puissance totale reste inconnue.')
+  })
+
+  it('une garnison : la puissance de chaque armée, puis de toutes', () => {
+    const army = (name: string, power: number) => ({
+      player: { account: 3, name, tag: 'LYS' },
+      troops: armyOf({ rider: 25 }),
+      hero: null,
+      dragon: false,
+      power,
+    })
+    const armies = [army('Morgane', 400), army('Perceval', 300)]
+    const lines = spyLines({ type: 'post', armies, hits: null }, 0)
+    expect(lines[1]).toBe(`Morgane [LYS] : ${formatArmy(armyOf({ rider: 25 }))} · ⚡ 400`)
+    expect(lines.at(-1)).toBe('⚡ Puissance de la garnison : 700.')
+    expect(spyLines({ type: 'post', armies: [armies[0]], hits: null }, 0)).toHaveLength(2)
   })
 
   it('un poste que personne ne garde ; un fort, et les victoires qui l’ont entamé', () => {

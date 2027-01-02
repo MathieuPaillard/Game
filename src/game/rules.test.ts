@@ -403,7 +403,9 @@ import {
   scoutPosition,
   scoutSpeed,
   sendScout,
+  spiedPower,
   spyCity,
+  troopsPower,
   spyPost,
   startSpying,
   withSpotted,
@@ -5647,6 +5649,7 @@ describe('le brouillard de guerre et les éclaireurs', () => {
       armiesOut: 0,
       plunder: warPlunder(there, Infinity),
       shieldUntil: 0,
+      power: spiedPower(there, scout.arriveAt),
     })
     const told = advance(withSpyResult(sent, ORDER.id, seen), scout.arriveAt)
     expect(told.scoutReports[0]).toMatchObject({ kind: 'scout', id: scout.id, at: scout.arriveAt, target: ORDER.target, result: seen })
@@ -5660,7 +5663,9 @@ describe('le brouillard de guerre et les éclaireurs', () => {
     const seen = spyPost([{ state: posted, army: posted.armies[0].id, player: MORGANE }], 4)
     expect(seen).toEqual({
       type: 'post',
-      armies: [{ player: MORGANE, troops: armyOf({ warrior: 40 }), hero: null, dragon: false }],
+      armies: [
+        { player: MORGANE, troops: armyOf({ warrior: 40 }), hero: null, dragon: false, power: troopsPower(armyOf({ warrior: 40 })) },
+      ],
       hits: 4,
     })
     expect(spyPost([], null)).toEqual({ type: 'post', armies: [], hits: null })

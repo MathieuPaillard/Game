@@ -3,7 +3,16 @@
 import { DRAGON_NATURES, FORT_HITS, type Point } from '../game/config'
 import { ENCAMPMENTS, regionAt } from '../game/geography'
 import { getPlace } from '../game/holy'
-import { getHeroDef, postText, type Scout, type ScoutReport, type ScoutTarget, type SpyResult } from '../game/rules'
+import {
+  getHeroDef,
+  postText,
+  type Scout,
+  type ScoutReport,
+  type ScoutTarget,
+  type SpiedArmy,
+  type SpiedPower,
+  type SpyResult,
+} from '../game/rules'
 import { of, playerName, plural } from '../game/words'
 import { formatAmount, formatArmy, formatDuration, resourcesText } from './format'
 
@@ -21,6 +30,26 @@ export function scoutStatus(scout: Scout, now: number): string {
   return `rentre dans ${formatDuration(Math.max(0, scout.returnAt - now))}`
 }
 
+/** La puissance vue dans une cité, et ce qui la compose : « ⚡ Puissance dans la cité : 1 250 (bâtiments et recherches 800 · troupes 450). » */
+function powerLine(power: SpiedPower): string {
+  const parts: [string, number][] = [
+    ['bâtiments et recherches', power.city],
+    ['troupes', power.troops],
+    ['équipement des troupes', power.gear],
+    ['héros', power.heroes],
+    ['dragon', power.dragon],
+  ]
+  const total = parts.reduce((sum, [, points]) => sum + points, 0)
+  const detail = parts.flatMap(([name, points]) => (points > 0 ? [`${name} ${formatAmount(points)}`] : []))
+  return `⚡ Puissance dans la cité : ${formatAmount(total)} (${detail.join(' · ')}).`
+}
+
+/** La puissance de toute une garnison, quand elle compte plusieurs armées ; '' sinon, ou pour un vieux rapport. */
+function garrisonPower(armies: SpiedArmy[]): string {
+  if (armies.length < 2 || armies.some((army) => army.power === undefined)) return ''
+  return `⚡ Puissance de la garnison : ${formatAmount(armies.reduce((sum, army) => sum + army.power!, 0))}.`
+}
+
 /** Ce qu'a vu un éclaireur en espionnant, ligne par ligne (`at` : l'heure où il l'a vu). */
 export function spyLines(result: SpyResult, at: number): string[] {
   if (result.type === 'missed') return ['Il n’a trouvé personne : la cité avait changé de place, ou le poste était tombé.']
@@ -32,8 +61,10 @@ export function spyLines(result: SpyResult, at: number): string[] {
             `Sa garnison : ${plural(result.armies.length, 'armée')}.`,
             ...result.armies.map((army) => {
               const hero = army.hero ? ` + ${getHeroDef(army.hero).icon} ${getHeroDef(army.hero).name}` : ''
-              return `${playerName(army.player)} : ${formatArmy(army.troops) || 'personne'}${hero}${army.dragon ? ' + 🐉 son dragon' : ''}`
+              const power = army.power === undefined ? '' : ` · ⚡ ${formatAmount(army.power)}`
+              return `${playerName(army.player)} : ${formatArmy(army.troops) || 'personne'}${hero}${army.dragon ? ' + 🐉 son dragon' : ''}${power}`
             }),
+            garrisonPower(result.armies),
           ]
     if (result.hits !== null) {
       lines.push(
@@ -42,18 +73,21 @@ export function spyLines(result: SpyResult, at: number): string[] {
           : `Le fort est intact : il tombe à la ${FORT_HITS}e victoire.`,
       )
     }
-    return lines
+    return lines.filter(Boolean)
   }
   const nature = result.dragon?.nature ? DRAGON_NATURES.find((def) => def.id === result.dragon?.nature) : undefined
   return [
     `Château niveau ${result.castle}.`,
+    result.power ? powerLine(result.power) : '',
     `Troupes dans la cité : ${formatArmy(result.troops) || 'aucune'}.`,
     result.wounded > 0 ? `Blessés à l’Hôpital : ${formatAmount(result.wounded)}.` : '',
     result.walls > 0 ? `Remparts niveau ${result.walls} : ${result.guards} gardes.` : 'Pas de Remparts.',
     result.dragon
       ? `🐉 Son dragon${nature ? ` (${nature.name})` : ''}, niveau ${result.dragon.level}, est dans son aire.`
       : 'Aucun dragon pour la défendre.',
-    result.armiesOut > 0 ? `${plural(result.armiesOut, 'armée')} dehors.` : 'Toutes ses armées sont rentrées.',
+    result.armiesOut > 0
+      ? `${plural(result.armiesOut, 'armée')} dehors${result.power ? ' : sa puissance totale reste inconnue' : ''}.`
+      : 'Toutes ses armées sont rentrées.',
     `À piller (si une armée victorieuse pouvait tout porter) : ${resourcesText(result.plunder) || 'rien'}.`,
     result.shieldUntil > at ? `Elle était à l’abri des attaques encore ${formatDuration(result.shieldUntil - at)}.` : '',
   ].filter(Boolean)

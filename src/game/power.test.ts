@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { BUILDINGS, FAMILIES, GEAR_MAX_LEVEL, MAX_LEVEL, MAX_RANK, RESOURCE_IDS, TECHS, UNITS, type UnitId } from './config.ts'
+import { restoreState } from './save.ts'
 import {
   advance,
   armyOf,
+  armyPower,
   buildingPower,
   cityPower,
   dismissTroops,
@@ -20,6 +22,8 @@ import {
   startHealing,
   startMarch,
   startUpgrade,
+  spiedPower,
+  spyCity,
   talentsOf,
   totalPower,
   troopsPower,
@@ -152,5 +156,53 @@ describe('la part publique', () => {
     expect(totalPower(fewer)).toBe(totalPower(game) - 12 * unitPower(getUnit('warrior')))
     expect(cityPower(fewer)).toBe(cityPower(game))
     expect(cityPower({ ...game, troops: armyOf() })).toBe(cityPower(game))
+  })
+})
+
+describe('ce qu’un éclaireur voit de la puissance', () => {
+  const total = (game: GameState) => Object.values(spiedPower(game, game.updatedAt)).reduce((sum, points) => sum + points, 0)
+
+  it('tout est là : c’est toute la puissance du joueur', () => {
+    const game = recruitHero(city(), 'ysolde', T0)
+    expect(total(game)).toBe(totalPower(game))
+    expect(spiedPower(game, T0)).toMatchObject({ city: cityPower(game), troops: powerDetail(game).troops })
+  })
+
+  it('une armée dehors, son héros et le dragon qu’elle emmène n’y sont pas : seul leur nombre se voit', () => {
+    const dragon = { stage: 'grown' as const, hatchAt: null, xp: 0, restUntil: null, nature: 'storm' as const }
+    const full = { ...recruitHero(city(), 'ysolde', T0), dragon }
+    full.levels = { ...full.levels, dragonRoost: 5 }
+    const target = { type: 'point' as const, x: full.city.x + 40, y: full.city.y }
+    const sent = startMarch(full, target, armyOf({ warrior: 30 }), T0, 'ysolde', true)
+    const gone = armyPower(sent, sent.armies[0])
+    expect(gone).toBe(troopsPower(armyOf({ warrior: 30 })) + heroPower(sent.heroes[0]) + dragonPower(1))
+    expect(spiedPower(sent, T0)).toMatchObject({ troops: troopsPower(armyOf({ archer: 20 })), heroes: 0, dragon: 0 })
+    expect(total(sent)).toBe(totalPower(sent) - gone)
+    expect(spyCity(sent, T0)).toMatchObject({ armiesOut: 1, dragon: null })
+  })
+
+  it('un dragon blessé, que l’éclaireur ne voit pas, n’y compte pas non plus', () => {
+    const resting = { stage: 'grown' as const, hatchAt: null, xp: 0, restUntil: T0 + 1000, nature: 'storm' as const }
+    const game = city({ dragon: resting, levels: { ...city().levels, dragonRoost: 5 } })
+    expect(spiedPower(game, T0).dragon).toBe(0)
+    expect(spyCity(game, T0).dragon).toBeNull()
+  })
+
+  it('les vieux rapports, sans puissance, se relisent ; un rapport abîmé est oublié', () => {
+    const game = city()
+    const { power, ...old } = spyCity(game, T0)
+    const report = (id: number, result: object) => ({
+      kind: 'scout',
+      id,
+      at: T0,
+      target: { type: 'player', account: 2, name: 'Morgane', tag: null },
+      place: { x: 10, y: 10 },
+      result,
+      found: { places: [], encampments: [] },
+    })
+    const scoutReports = [report(1, old), report(2, { ...old, power }), report(3, { ...old, power: { ...power, troops: 'x' } })]
+    const back = restoreState(JSON.parse(JSON.stringify({ ...game, scoutReports })))!
+    expect(back.scoutReports.map((one) => one.id)).toEqual([1, 2])
+    expect(back.scoutReports[1]).toMatchObject({ result: { power } })
   })
 })
