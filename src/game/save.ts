@@ -453,6 +453,9 @@ export function restoreState(saved: unknown): GameState | null {
       commonMonsters: state.commonMonsters ?? false,
       monsterNews: (state.monsterNews ?? []).filter(isMonsterNews),
       felled: state.felled ?? [],
+      // Avant le carnet des boss, il était vide.
+      bossNotes: (state.bossNotes ?? []).filter((note) => note.place && BOSSES.some((boss) => boss.id === note.kind)),
+      bossLore: (state.bossLore ?? []).filter((id) => BOSSES.some((boss) => boss.id === id)),
       rescues: (state.rescues ?? []).filter(isRescue),
       convoys: (state.convoys ?? []).filter(isConvoy),
       nextNodeAt: state.nextNodeAt === undefined ? state.updatedAt : state.nextNodeAt,

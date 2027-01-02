@@ -3,8 +3,8 @@
   python scripts/boss.py sanglier hydre@a3    (Python avec bpy ; PIXELS, ECH)
   python scripts/boss.py exporter [sanglier…] : l'image fixe (384) et les quatre films, dans src/ui/images/boss
 
-@r0 à @r7 : au repos ; @a0 à @a5 : son coup, vers la droite ; @x0 à @x7 : sa chute ; @v0 à @v7 : sa victoire.
-Un boss garde sa place : il n'a pas de marche. Chaque geste est un jeu de nombres (`gestes`) que le modèle suit.
+@m0 à @m7 : en marche vers la droite ; @d0 à @d7 : de dos ; @r0 à @r7 : au repos ; @a0 à @a5 : son coup, vers la droite ; @x0 à @x7 : sa chute ; @v0 à @v7 : sa victoire.
+Chaque geste est un jeu de nombres (`gestes`) que le modèle suit.
 """
 import os
 import sys
@@ -20,9 +20,9 @@ DOSSIER = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '
 def gestes(q, i):
     """Où en est le geste : s et c, le souffle du repos ; coup, de -1 (l'élan) à 1 (l'impact) ; chute, de 0 à 1 ; joie."""
     t = TAU * i / 8
-    g = dict(s=0.0, c=1.0, t=0.0, coup=0.0, chute=0.0, joie=0.0)
-    if q == 'r':
-        g.update(s=math.sin(t), c=math.cos(t), t=t)
+    g = dict(s=0.0, c=1.0, t=0.0, coup=0.0, chute=0.0, joie=0.0, marche=q in 'md' and q != '', dos=q == 'd', pas=t)
+    if q in ('r', 'm', 'd'):
+        g.update(s=math.sin(t), c=math.cos(t), t=t + 1e-6)
     elif q == 'a':
         g.update(coup=(0, -0.6, -1, 1, 0.75, 0.25)[i])
     elif q == 'x':
@@ -66,9 +66,10 @@ def sanglier(g):
     roche, mousse = matiere('rocB', '#5f6068', '#8b8c93', 2), matiere('mousseB', '#48653a', '#739654', 3)
     groin, rune = matiere('groinB', '#a86f64', '#cf9a8c', 3), matiere('runeB', '#ff8a2a', '#ffd070', 3, lueur=1.3)
     avant = scene()
-    k = K(-0.25, 0.05, -34, 1.5)
+    k = K(*((-0.1, 0.25, 40) if g['dos'] else (-0.25, 0.05, -38) if g['marche'] else (-0.25, 0.05, -34)), 1.5)
+    va = lambda d: 0.24 * math.cos(g['pas'] + d) if g['marche'] else 0
     gratte = max(0, -g['coup'])
-    k.pattes(sombre, noir(), ((0.5, 0.3, 0.02 - 0.2 * gratte), (0.56, -0.3, 0.02 + 0.22 * max(0, g['coup'])), (-0.62, 0.28, 0), (-0.56, -0.3, 0)), (0.23, 0.13), 0.66, (0.15, 0.13, 0.09))
+    k.pattes(sombre, noir(), ((0.5, 0.3, 0.02 - 0.2 * gratte + va(0)), (0.56, -0.3, 0.02 + 0.22 * max(0, g['coup']) + va(math.pi)), (-0.62, 0.28, va(math.pi)), (-0.56, -0.3, va(0))), (0.23, 0.13), 0.66, (0.15, 0.13, 0.09))
     corps = scene()
     k.boule((-0.18, 0, 0.92), (0.86, 0.54, 0.55), poil, 0.12, 3, ry=-8)
     k.boule((0.36, 0, 1.1), (0.6, 0.57, 0.64), poil, 0.15, 5)
@@ -104,7 +105,7 @@ def sanglier(g):
         for z in (0.78, 0.95, 1.12):
             k.boule((1.66 - 0.4 * (z - 0.85) ** 2, 0.63 * s, z), (0.035, 0.03, 0.04), rune)
     bouge(tete, autour(k, (0.72, 0, 1.0), ry=3 * g['s'] + 22 * max(0, -g['coup']) - 26 * max(0, g['coup']) - 24 * g['joie'] + 14 * g['chute']))
-    bouge(corps, autour(k, (-0.5, 0, 0.6), ry=-5 * g['coup'] - 9 * g['joie'] + 0.6 * g['s'], dz=0.012 * g['s']))
+    bouge(corps, autour(k, (-0.5, 0, 0.6), ry=-5 * g['coup'] - 9 * g['joie'] + (2.2 * math.sin(2 * g['pas']) if g['marche'] else 0.6 * g['s']), dz=0.05 * abs(g['s']) if g['marche'] else 0.012 * g['s']))
     if g['chute']:
         bouge(avant, autour(k, (0, 0.34, 0.0), rx=-74 * g['chute'], dx=-0.3 * g['chute'], dz=0.16 * g['chute']))
     elif g['coup']:
@@ -119,21 +120,8 @@ def araignee(g):
     corps, poil = matiere('araB', '#3b2a4f', '#5f4580', 3.5), matiere('araB2', '#241a33', '#3d2e54', 4)
     venin, soie = matiere('veninB', '#7cff5a', '#d0ffa0', 3, lueur=1.2), matiere('soieA', '#cfc9dc', '#f4f0fb', 3)
     marque = matiere('marqueB', '#d02c62', '#ff6a92', 3, lueur=0.5)
-    # Son nid : la toile au sol, et les œufs
-    n = K(0, 0.1, 0, 1.0)
-    for i in range(10):
-        a = TAU * i / 10
-        n.baton((0, 0, 0.02), (2.05 * math.cos(a), 2.05 * math.sin(a), 0.02), 0.016, 0.016, soie, 5)
-    for r in (0.75, 1.3, 1.85):
-        for i in range(10):
-            a, b = TAU * i / 10, TAU * (i + 1) / 10
-            m_ = (r * 0.9 * math.cos((a + b) / 2), r * 0.9 * math.sin((a + b) / 2), 0.02)
-            n.tube([(r * math.cos(a), r * math.sin(a), 0.02), m_, (r * math.cos(b), r * math.sin(b), 0.02)], (0.014, 0.014), soie, 5)
-    for x, y, r in ((-1.5, -0.75, 0.25), (-1.2, -1.1, 0.19), (-1.72, -0.3, 0.17), (1.55, 0.7, 0.24), (1.25, 1.05, 0.2)):
-        n.boule((x, y, r * 0.8), (r, r, r * 1.15), soie, 0.08, 3)
-        n.boule((x + 0.02, y - r * 0.72, r * 0.9), (r * 0.42, r * 0.3, r * 0.5), venin)
     avant = scene()
-    k = K(-0.05, 0.3, 26, 1.28)
+    k = K(*((0.05, 0.1, 138) if g['dos'] else (-0.1, 0.3, 46) if g['marche'] else (-0.05, 0.3, 26)), 1.28)
     cabre = max(0, -g['coup']) + 0.8 * g['joie']
     frappe = max(0, g['coup'])
     mort = g['chute']
@@ -147,6 +135,9 @@ def araignee(g):
         for j in range(5):  # des piquants
             a = R(30 + 28 * j)
             k.baton((0.55 * s * math.sin(a), 0.85 + 0.55 * math.cos(a), 1.85), (0.85 * s * math.sin(a), 0.9 + 0.95 * math.cos(a), 2.25), 0.07, 0.006, poil, 6)
+    for x, y, z, r in ((0.0, 1.12, 2.1, 0.25), (-0.3, 0.98, 2.04, 0.2), (0.3, 1.0, 2.04, 0.21), (0.08, 1.42, 1.94, 0.2), (-0.24, 1.34, 1.94, 0.17)):  # ses œufs, sur son dos
+        k.boule((x, y, z), (r, r, r * 1.1), soie, 0.08, 3)
+        k.boule((x, y - r * 0.6, z + r * 0.5), (r * 0.45, r * 0.35, r * 0.45), venin)
     k.boule((0, -0.18, 0.86), (0.54, 0.54, 0.42), poil)
     k.boule((0, -0.64, 0.92), (0.4, 0.34, 0.33), corps)
     for x, z, r in ((0.12, 1.02, 0.11), (0.3, 1.0, 0.07), (0.09, 1.19, 0.06), (0.22, 1.16, 0.05)):
@@ -172,6 +163,9 @@ def araignee(g):
             c, d = math.cos(R(a)) * s, math.sin(R(a))
             pas = 0.05 * math.sin(g['t'] + 1.7 * i + (0 if s > 0 else 2)) if g['t'] else 0
             ap = 0.3 * frappe if i == 0 else 0
+            if g['marche']:  # quatre pattes se lèvent pendant que les quatre autres poussent
+                f = g['pas'] + (math.pi if (i % 2 == 0) == (s > 0) else 0)
+                pas, ap = 0.3 * max(0, math.sin(f)), 0.26 * math.cos(f)
             replie = 1 - 0.5 * mort
             m1 = (0.34 * c, -0.18 + 0.32 * d, 0.86 + dz)
             m2 = (0.58 * l * c * replie, -0.18 + 0.58 * l * d - ap * 0.5, h + 0.6 * leve + dz * 0.4 + pas)
@@ -195,12 +189,14 @@ def colosse(g):
     marbre, rune = matiere('marbreB', '#a8a294', '#d8d2c2', 2), matiere('coeurB', '#28c8ff', '#a8f0ff', 3, lueur=1.5)
     mousse, lierre = matiere('mousseC', '#48653a', '#739654', 3), matiere('lierreC', '#3c6a34', '#5f9448', 4)
     avant = scene()
-    k = K(-0.1, 0.1, 14, 1.28)
+    k = K(*((0, 0.1, 140) if g['dos'] else (-0.1, 0.1, 40) if g['marche'] else (-0.1, 0.1, 14)), 1.28)
     frappe, elan = max(0, g['coup']), max(0, -g['coup'])
     mort = g['chute']
     for s in (-1, 1):
-        k.boite((0.42 * s, -0.06, 0), (0.58, 0.72, 0.32), p[1], 0.09)
-        k.boite((0.4 * s, 0, 0.3), (0.46, 0.5, 0.52), p[0], 0.09, (0, 0, -4 * s))
+        f = g['pas'] + (math.pi if s > 0 else 0)
+        y, z = (-0.3 * math.cos(f), 0.2 * max(0, -math.sin(f))) if g['marche'] else (0, 0)
+        k.boite((0.42 * s, -0.06 + y, z), (0.58, 0.72, 0.32), p[1], 0.09)
+        k.boite((0.4 * s, 0.5 * y, 0.3 + 0.7 * z), (0.46, 0.5, 0.52), p[0], 0.09, (0, 0, -4 * s))
     haut = scene()
     k.boite((0, 0, 0.76), (0.98, 0.66, 0.36), p[1], 0.1)
     k.boite((0, 0, 1.1), (1.5, 0.92, 0.9), p[0], 0.17)
@@ -246,8 +242,9 @@ def colosse(g):
         droit = s > 0
         a = (-150 * elan - 62 * frappe) if droit else (18 * elan - 12 * frappe)
         a += -150 * g['joie'] if g['joie'] else 0
+        a += 24 * math.cos(g['pas']) * s if g['marche'] else 0
         bouge(bras, autour(k, (1.1 * s, 0, 1.95), rx=a + 3 * g['s'] * s, ry=-12 * mort * s))
-    bouge(haut, autour(k, (0, 0, 0.8), rx=1.2 * g['s'] - 9 * elan + 20 * frappe, rz=(-14 * elan + 16 * frappe), dz=0.015 * g['s'] - 0.1 * frappe))
+    bouge(haut, autour(k, (0, 0, 0.8), rx=1.2 * g['s'] - 9 * elan + 20 * frappe, rz=(-14 * elan + 16 * frappe), ry=3.5 * g['c'] if g['marche'] else 0, dz=(0.06 * abs(g['s']) if g['marche'] else 0.015 * g['s']) - 0.1 * frappe))
     if mort:
         # Il tombe à genoux, puis en tas : ses blocs roulent
         bpy.context.view_layer.update()
@@ -269,14 +266,7 @@ def colosse(g):
 def hydre(g):
     ec, ventre, fonce = matiere('hydA', '#1f5f63', '#3c9390', 2.6), matiere('hydB', '#b8a468', '#dfd09a', 3), matiere('hydC', '#153c48', '#276070', 3)
     gueule, feu = matiere('hydG', '#8c1f3c', '#c8405c', 3), matiere('hydF', '#b45cff', '#ecb8ff', 3, lueur=1.4)
-    eau, ecume = matiere('mareB', '#1f4a5a', '#2f6a78', 2), matiere('rocheH', '#5b6268', '#868e92', 2)
-    n = K(0, 0.15, 0, 1.0)
-    n.tour((0, 0, 0), [(2.15, 0), (2.1, 0.05), (1.9, 0.06), (0.01, 0.06)], eau, 40, onde=lambda a, i: 1 + 0.05 * math.sin(5 * a) + 0.03 * math.sin(9 * a + 1))
-    for i in range(11):
-        a = TAU * i / 11 + 0.2
-        r = 0.16 + 0.08 * ((i * 7) % 3) / 2
-        n.roc((2.0 * math.cos(a), 2.0 * math.sin(a), 0.03), (r, r, r * 0.8), ecume, i)
-    k = K(-0.1, 0.55, -60, 1.15)
+    k = K(*((-0.35, 0.1, 40) if g['dos'] else (-0.2, 0.55, -50) if g['marche'] else (-0.1, 0.55, -60)), 1.15)
     frappe, elan, mort = max(0, g['coup']), max(0, -g['coup']), g['chute']
     bas = 0.42 * mort
     k.courbe([(-0.9, 0.1, 0.7 - bas), (-1.5, 0.3, 0.5), (-1.75, 0.0, 0.3), (-1.5, -0.5, 0.25), (-1.0, -0.75 + 0.1 * g['s'], 0.35), (-0.75, -0.9, 0.6 + 0.12 * g['s'] - bas)], (0.42, 0.03), ec, 5)
@@ -284,10 +274,13 @@ def hydre(g):
     k.boule((0.36, 0, 0.98 - bas), (0.66, 0.66, 0.66), ec, 0.05, 6)
     k.boule((0.42, -0.02, 0.72 - bas), (0.64, 0.5, 0.5), ventre)
     for x, y in ((0.52, -0.58), (0.52, 0.58), (-0.72, -0.62), (-0.72, 0.6)):
-        k.tube([(x, y, 0.75 - bas), (x + 0.08, y * 1.25, 0.4 - 0.5 * bas), (x + 0.16, y * 1.2, 0.1)], (0.3, 0.19), ec)
-        k.boule((x + 0.26, y * 1.2, 0.1), (0.26, 0.2, 0.11), fonce)
+        f = g['pas'] + (math.pi if (x > 0) == (y > 0) else 0)
+        dx, h = (0.24 * math.cos(f), 0.18 * max(0, math.sin(-f))) if g['marche'] else (0, 0)
+        k.tube([(x, y, 0.75 - bas), (x + 0.08 + 0.5 * dx, y * 1.25, 0.4 - 0.5 * bas + 0.6 * h), (x + 0.16 + dx, y * 1.2, 0.1 + h)], (0.3, 0.19), ec)
+        x += dx
+        k.boule((x + 0.26, y * 1.2, 0.1 + h), (0.26, 0.2, 0.11), fonce)
         for i in (-1, 0, 1):
-            k.baton((x + 0.42, y * 1.2 + 0.1 * i, 0.1), (x + 0.62, y * 1.2 + 0.13 * i, 0.03), 0.055, 0.008, ivoire(), 7)
+            k.baton((x + 0.42, y * 1.2 + 0.1 * i, 0.1 + h), (x + 0.62, y * 1.2 + 0.13 * i, 0.03 + h), 0.055, 0.008, ivoire(), 7)
     for i in range(6):
         x = 0.1 - 0.24 * i
         h = (0.3, 0.42, 0.44, 0.36, 0.26, 0.18)[i]
@@ -338,7 +331,7 @@ def hydre(g):
 
 
 BOSS = dict(sanglier=sanglier, araignee=araignee, colosse=colosse, hydre=hydre)
-FILMS = dict(r=('repos', 8), a=('attaque', 6), x=('mort', 8), v=('victoire', 8))
+FILMS = dict(m=('marche', 8), d=('marche-dos', 8), r=('repos', 8), a=('attaque', 6), x=('mort', 8), v=('victoire', 8))
 
 
 def exporter(noms):

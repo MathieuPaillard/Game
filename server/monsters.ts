@@ -15,13 +15,15 @@
 
 import {
   BOSS_HEAL_HOURS,
-  BOSS_SIGHT,
+  BOSS_NOTE_STEP,
   COMMON_BAND_CITY_CLEAR,
   COMMON_BAND_HEAL_SECONDS,
   COMMON_BAND_RETURN_SECONDS,
   COMMON_CAMP_RETURN_SECONDS,
   COMMON_MONSTERS_ARMY_RADIUS,
   COMMON_MONSTERS_CITY_RADIUS,
+  SCOUT_EXPLORE_RADIUS,
+  type BossId,
   type EncampmentId,
   type MonsterId,
   type Point,
@@ -60,6 +62,7 @@ import {
   raidOf,
   withCommonMonsters,
   type Band,
+  type BossNews,
   type Battle,
   type Camp,
   type EncampmentState,
@@ -115,7 +118,16 @@ interface RaidRow {
  */
 function watched(game: GameState): FieldArmy[] {
   const rallied = game.armies.flatMap((army) =>
-    army.rally && army.rally.target.type !== 'player' ? [{ ...army, position: army.rally.place, order: army.rally.target, plan: [] }] : [],
+    army.rally && army.rally.target.type !== 'player'
+      ? [
+          {
+            ...army,
+            position: army.rally.next?.route.at(-1) ?? (army.rally.started ? army.rally.route.at(-1)! : army.rally.place),
+            order: army.rally.target,
+            plan: [],
+          },
+        ]
+      : [],
   )
   return [...fieldArmies(game), ...rallied]
 }
@@ -463,6 +475,19 @@ export function monsters(store: Store) {
     return camp && by ? { ...camp, taken: { by } } : camp
   }
 
+  /** Ce boss tel qu'il est vraiment à cette heure : où il rôde (ou se bat), et la vie qui lui reste, en parts ; null s'il n'est plus là. */
+  function bossNow(id: number, now: number): { id: number; band: Band; place: Point; life: number } | null {
+    const fresh = alive(id, now) ? commonBand(id, now) : null
+    if (!fresh) return null
+    const owner = ownerOf(id)
+    const band = owner?.band ?? lairNow(monsterOf(id).spot, now).band ?? fresh
+    const place = owner ? { ...owner.position } : bandPosition(band, now)
+    return { id, band, place, life: (owner?.monsters ?? band.monsters)[fresh.kind as BossId] ?? 0 }
+  }
+
+  /** Le boss de ce carré, s'il est là. */
+  const bossIn = (block: number, now: number) => bossNow(monsterId(bossSpot(block), lairNow(bossSpot(block), now).times), now)
+
   /** Les numéros des monstres à moins de `radius` de ce point (bandes, puis camps), et les grands campements qu'il touche. */
   function around(center: Point, radius: number, now: number) {
     const bands = new Set<number>()
@@ -475,7 +500,10 @@ export function monsters(store: Store) {
       if (home && distance(home, center) <= radius) bands.add(id)
     }
     for (const block of bandBlocksNear(center, radius)) add(bandSpot(block))
-    for (const block of bossBlocksNear(center, radius)) add(bossSpot(block))
+    for (const block of bossBlocksNear(center, radius)) {
+      const boss = bossIn(block, now)
+      if (boss && distance(boss.place, center) <= radius) bands.add(boss.id)
+    }
     ENCAMPMENTS.forEach((def, index) => {
       if (distance(def.center, center) > radius + def.radius) return
       encampments.push(index)
@@ -530,7 +558,7 @@ export function monsters(store: Store) {
   function knows(copy: Band, truth: Band, now: number): boolean {
     if ((copy.taken?.by.account ?? null) !== (truth.taken?.by.account ?? null) || copy.taken?.fighting !== truth.taken?.fighting)
       return false
-    if (copy.chase || copy.invasion?.id !== truth.invasion?.id || copy.kind !== truth.kind) return false
+    if (copy.chase || copy.still !== truth.still || copy.invasion?.id !== truth.invasion?.id || copy.kind !== truth.kind) return false
     if ((copy.regroupUntil ?? 0) !== (truth.regroupUntil ?? 0) || JSON.stringify(copy.monsters) !== JSON.stringify(truth.monsters))
       return false
     return copy.direction === truth.direction && distance(bandPosition(copy, now), bandPosition(truth, now)) < ASTRAY
@@ -538,6 +566,50 @@ export function monsters(store: Store) {
 
   const sameGate = (a: EncampmentState | undefined, b: EncampmentState) =>
     a !== undefined && a.resetAt === b.resetAt && a.gateOpen === b.gateOpen && a.sprung.length === b.sprung.length
+
+  /**
+   * Le carnet des boss de ce joueur, complété : ce qu'ont étudié les éclaireurs arrivés depuis la dernière fois (tous les boss
+   * autour de l'endroit qu'ils exploraient), où sont ceux qu'il a sous les yeux, et ceux qui ne sont plus là. `changed` : sa
+   * partie ne le sait pas encore.
+   */
+  function bossNews(game: GameState, now: number): { news: BossNews; changed: boolean } {
+    let changed = false
+    const armies = watched(game)
+    const inSight = (place: Point) =>
+      (distance(place, game.city) <= COMMON_MONSTERS_CITY_RADIUS && isExplored(game.explored, place)) ||
+      armies.some((army) => distance(army.position, place) <= COMMON_MONSTERS_ARMY_RADIUS)
+    const notes = new Map(
+      game.bossNotes.map((note) => {
+        if (note.gone) return [note.id, note]
+        const boss = bossNow(note.id, now)
+        if (!boss) {
+          changed = true
+          return [note.id, { ...note, gone: true as const }]
+        }
+        const life = note.life === null ? null : boss.life
+        if (!inSight(boss.place) || (life === note.life && distance(boss.place, note.place) <= BOSS_NOTE_STEP)) return [note.id, note]
+        changed = true
+        return [note.id, { ...note, place: boss.place, life, seenAt: now }]
+      }),
+    )
+    const lore = new Set(game.bossLore)
+    const reports = game.scoutReports.flatMap((report) => {
+      if (report.kind !== 'scout' || report.bosses === undefined) return []
+      if (report.bosses !== null) return [{ id: report.id, bosses: report.bosses }]
+      changed = true
+      const bosses = bossBlocksNear(report.place, SCOUT_EXPLORE_RADIUS).flatMap((block) => {
+        const boss = bossIn(block, now)
+        if (!boss || distance(boss.place, report.place) > SCOUT_EXPLORE_RADIUS) return []
+        const seen = { kind: boss.band.kind as BossId, place: boss.place, life: boss.life }
+        lore.add(seen.kind)
+        notes.set(boss.id, { id: boss.id, ...seen, seenAt: now })
+        return [seen]
+      })
+      return [{ id: report.id, bosses }]
+    })
+    const all = [...notes.values()].sort((a, b) => b.seenAt - a.seenAt)
+    return { news: { notes: all, lore: [...lore], reports }, changed }
+  }
 
   /** Tout ce que voit ce joueur : autour de sa cité, sur les terres explorées, et autour de ses armées. */
   function view(account: number, game: GameState, now: number): MonsterChanges {
@@ -559,11 +631,17 @@ export function monsters(store: Store) {
     }
     look(game.city, COMMON_MONSTERS_CITY_RADIUS, (point) => isExplored(fog, point))
     for (const army of watched(game)) look(army.position, COMMON_MONSTERS_ARMY_RADIUS, () => true)
-    // Les boss se voient de loin, sur les terres explorées : on prépare un ralliement contre eux.
-    for (const block of bossBlocksNear(game.city, BOSS_SIGHT)) {
-      const id = monsterId(bossSpot(block), lairNow(bossSpot(block), now).times)
-      const band = bands.has(id) ? null : bandSeenBy(account, id, now)
-      if (band && band !== 'own' && distance(band.home, game.city) <= BOSS_SIGHT && isExplored(fog, band.home)) bands.set(id, band)
+    // Les boss du carnet restent sur la carte, même hors de vue, là où on les a vus la dernière fois. Une armée lancée sur l'un
+    // d'eux suit sa piste : on le voit alors où il est.
+    const { news: bosses } = bossNews(game, now)
+    const tracked = new Set(game.armies.flatMap(({ order }) => (order?.type === 'band' ? [order.band] : [])))
+    for (const { id, gone, life, place } of bosses.notes) {
+      if (gone || bands.has(id) || own.includes(id)) continue
+      const seen = tracked.has(id) ? bandSeenBy(account, id, now) : null
+      const band = commonBand(id, now)
+      if (seen && seen !== 'own') bands.set(id, seen)
+      else if (band)
+        bands.set(id, { ...band, still: true, home: { ...place }, monsters: life === null ? band.monsters : { [band.kind]: life } })
     }
     // Les raids qui visent la guilde, où qu'ils soient : on peut aller aider.
     for (const [id, row] of raids) {
@@ -571,13 +649,19 @@ export function monsters(store: Store) {
       if (band && band !== 'own') bands.set(id, band)
     }
     ENCAMPMENTS.forEach((def, index) => (seen.encampments[def.id as EncampmentId] = gateNow(index, now)))
-    return { ...seen, bands: [...bands.values()], camps: [...camps.values()], own }
+    return { ...seen, bands: [...bands.values()], camps: [...camps.values()], own, bosses }
   }
 
   return {
     report,
     view,
     blowsFor,
+
+    /** Où sera ce boss à l'heure `at`, s'il continue de rôder ; null si ce n'en est pas un, ou s'il n'est plus là. */
+    bossAt(id: number, now: number, at: number): Point | null {
+      const boss = lairOf(monsterOf(id).spot).type === 'boss' ? bossNow(id, now) : null
+      return boss && (ownerOf(id) ? boss.place : bandPosition(boss.band, at))
+    },
 
     /** Ce monstre est-il là, et debout ? */
     standing: (id: number, now: number) => isCommonMonster(id) && alive(id, now),
@@ -650,9 +734,11 @@ export function monsters(store: Store) {
         if (!sameGate(game.encampments[id], gate)) news.encampments[id] = gate
       }
       news.blows = blowsFor(account, game, now)
+      const bosses = bossNews(game, now)
+      if (bosses.changed) news.bosses = bosses.news
       const lists = [news.bands, news.camps, news.gone, news.blows, news.raids, news.rescued, news.left]
       const some = lists.reduce((sum, list) => sum + (list?.length ?? 0), Object.keys(news.encampments).length)
-      return some > 0 ? news : null
+      return some > 0 || bosses.changed ? news : null
     },
 
     /**

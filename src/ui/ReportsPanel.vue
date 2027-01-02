@@ -7,6 +7,7 @@ import { agree, of, playerName, plural } from '../game/words'
 import { attributesText, formatAgo, formatAmount, formatArmy, formatDuration, formatMonsters, resourcesText } from './format'
 import { playersText } from './world'
 import { heroWords } from './stats'
+import BossNotes from './BossNotes.vue'
 import ItemLine from './ItemLine.vue'
 import ScoutReports from './ScoutReports.vue'
 import { useSpeech } from './speech'
@@ -17,7 +18,8 @@ const say = useSpeech()
 // Un siège se raconte du point de vue de la cité : ses défenseurs, ses gardes, ses blessés soignés. Un second onglet
 // garde les rapports d'éclaireurs. `scouts` : il s'ouvre sur eux (le dernier rapport venu en est un).
 const props = defineProps<{ state: GameState; now: number; scouts?: boolean }>()
-const tab = ref<'battles' | 'scouts'>(props.scouts ? 'scouts' : 'battles')
+const emit = defineEmits<{ boss: [band: number] }>()
+const tab = ref<'battles' | 'scouts' | 'bosses'>(props.scouts ? 'scouts' : 'battles')
 
 const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
 // Le journal de chaque rapport, dans le même ordre que les rapports.
@@ -126,10 +128,15 @@ function opponentLosses(report: BattleReport): string {
     <div class="tabs" role="tablist">
       <button type="button" class="tab" role="tab" :aria-selected="tab === 'battles'" @click="tab = 'battles'">⚔️ Batailles</button>
       <button type="button" class="tab" role="tab" :aria-selected="tab === 'scouts'" @click="tab = 'scouts'">🔭 Éclaireurs</button>
+      <button type="button" class="tab" role="tab" :aria-selected="tab === 'bosses'" @click="tab = 'bosses'">💀 Boss</button>
     </div>
     <template v-if="tab === 'scouts'">
       <h2 id="reports-title" class="section-title">Rapports d’éclaireurs</h2>
       <ScoutReports :state="state" :now="now" />
+    </template>
+    <template v-else-if="tab === 'bosses'">
+      <h2 id="reports-title" class="section-title">Carnet des boss</h2>
+      <BossNotes :state="state" :now="now" @show="emit('boss', $event)" />
     </template>
     <template v-else>
       <h2 id="reports-title" class="section-title">Rapports de bataille</h2>

@@ -165,6 +165,8 @@ export function scoutArrives(state: GameState, scoutId: number, at: number): Gam
     place: { ...scout.place },
     result: scout.result,
     found: discovered(before, explored),
+    // (Les boss sont communs à tous : le serveur dira ceux qu'il a étudiés.)
+    ...(state.commonMonsters && scout.target.type === 'point' ? { bosses: null } : {}),
   }
   return {
     ...state,

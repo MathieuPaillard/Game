@@ -4,6 +4,7 @@ import { DRAGON_NATURES, FORT_HITS, type Point } from '../game/config'
 import { ENCAMPMENTS, regionAt } from '../game/geography'
 import { getPlace } from '../game/holy'
 import {
+  getBandKind,
   getHeroDef,
   postText,
   type Scout,
@@ -14,7 +15,7 @@ import {
   type SpyResult,
 } from '../game/rules'
 import { of, playerName, plural } from '../game/words'
-import { formatAmount, formatArmy, formatDuration, resourcesText } from './format'
+import { monsterCount, formatAmount, formatArmy, formatDuration, resourcesText } from './format'
 
 /** Ce que va voir un éclaireur : une région (« Forêt des Murmures »), « la cité de Morgane [LYS] », « la tour de [LYS] ». */
 export function scoutGoalText(target: ScoutTarget, place: Point): string {
@@ -93,7 +94,7 @@ export function spyLines(result: SpyResult, at: number): string[] {
   ].filter(Boolean)
 }
 
-/** Ce qu'une exploration a fait sortir de la brume : les lieux saints et les grands campements. */
+/** Ce qu'une exploration a fait sortir de la brume : les lieux saints, les grands campements, et les boss qu'il a étudiés. */
 export function foundText(report: Extract<ScoutReport, { kind: 'scout' }>): string {
   const places = report.found.places.map((id) => {
     const place = getPlace(id)
@@ -103,7 +104,8 @@ export function foundText(report: Extract<ScoutReport, { kind: 'scout' }>): stri
     const def = ENCAMPMENTS.find((camp) => camp.id === id)
     return def ? `⛺ ${def.name}` : ''
   })
-  return [...places, ...camps].filter(Boolean).join(' · ')
+  const bosses = (report.bosses ?? []).map(({ kind, life }) => `💀 ${getBandKind(kind).name} (${monsterCount(kind, life)} de vie)`)
+  return [...places, ...camps, ...bosses].filter(Boolean).join(' · ')
 }
 
 /** Le dernier rapport d'un éclaireur sur cette cible (une cité, par son compte ; ou un poste), s'il y en a un. */

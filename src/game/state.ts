@@ -505,6 +505,32 @@ export interface SpiedArmy {
  * Un rapport d'éclaireur : ce qu'a vu ton éclaireur (en espionnant ; en explorant, les lieux saints et les grands
  * campements qu'il a découverts), ou un espion d'un autre joueur repéré dans ta cité.
  */
+/** Un boss du carnet : où et quand on l'a vu, et la vie qu'il avait (en parts, BOSS_PARTS ; null tant qu'on ne l'a pas étudié). */
+export interface BossNote {
+  /** Son numéro, celui de sa bande : un boss qui revient en a un autre, et il est à découvrir de nouveau. */
+  id: number
+  kind: BossId
+  place: Point
+  seenAt: number
+  life: number | null
+  /** Il n'est plus là : vaincu, par toi ou par d'autres. */
+  gone?: true
+}
+
+/** Ce que le serveur dit du carnet d'un joueur : voir bossNotes.ts. */
+export interface BossNews {
+  notes: BossNote[]
+  lore: BossId[]
+  reports: { id: number; bosses: SeenBoss[] }[]
+}
+
+/** Un boss qu'un éclaireur a étudié : son espèce, sa vie ce jour-là (en parts), et sa place. */
+export interface SeenBoss {
+  kind: BossId
+  life: number
+  place: Point
+}
+
 export type ScoutReport =
   | {
       kind: 'scout'
@@ -515,6 +541,8 @@ export type ScoutReport =
       result: SpyResult | null
       /** En explorant : les lieux saints et les grands campements sortis de la brume. */
       found: { places: PlaceId[]; encampments: EncampmentId[] }
+      /** En explorant, en ligne : les boss qu'il a étudiés ; null tant que le serveur ne l'a pas dit (absent des rapports d'avant). */
+      bosses?: SeenBoss[] | null
     }
   | { kind: 'spied'; id: number; at: number; spy: WarPlayer }
 
@@ -680,6 +708,8 @@ export interface MonsterChanges {
   rescued?: { band: number; by: WarPlayer[] }[]
   /** Les raids d'un autre qu'elle combattait, et qui s'en vont (la cité est tombée) : ses batailles contre eux cessent. */
   left?: number[]
+  /** Son carnet des boss, tel que le serveur le complète (absent : rien de neuf). */
+  bosses?: BossNews
 }
 
 /** Ce que le serveur a prévu de dire des monstres communs à une partie, à cette heure. */
@@ -1290,6 +1320,9 @@ export interface GameState {
   monsterNews: MonsterNews[]
   /** Les monstres communs que cette partie a vaincus depuis la dernière visite (leurs numéros) : le serveur les retire à tous. */
   felled: number[]
+  /** Le carnet des boss : ceux qu'on a découverts, le dernier d'abord, et les espèces dont on connaît les forces. */
+  bossNotes: BossNote[]
+  bossLore: BossId[]
   /** Les raids qu'ont arrêtés pour toi les membres de ta guilde, le plus récent d'abord (MAX_RESCUES au plus). */
   rescues: Rescue[]
   /** Les convois des membres de ta guilde : ceux en route, et ceux d'il y a moins d'un jour. */

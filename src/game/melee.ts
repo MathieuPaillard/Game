@@ -97,6 +97,7 @@ import {
   addArmies,
   bossOf,
 } from './basics.ts'
+import { studyBoss } from './bossNotes.ts'
 import {
   canCast,
   CASTER_IDS,
@@ -918,7 +919,7 @@ function foeStacks(foe: FoeFighter): { stacks: Stack[]; health: number[] } {
  */
 export function fearless(state: GameState, fighter: AllyFighter | FoeFighter): boolean {
   if (isAlly(fighter)) return fighter.army === null
-  if (fighter.camp !== null || fighter.foe.type === 'place') return true
+  if (fighter.camp !== null || fighter.foe.type === 'place' || bossFoe(fighter)) return true
   const band = fighter.band === null ? undefined : getBand(state, fighter.band)
   if (band?.still) return true
   const standing = (Object.keys(fighter.health) as MonsterId[]).filter((id) => (fighter.health[id] ?? 0) > 1e-9)
@@ -1640,8 +1641,10 @@ function foeFalls(state: GameState, battleId: number, ref: string, at: number): 
       found: item && ally.ref === finder?.ref ? [...ally.found, item] : ally.found,
     })),
   })
-  // Un boss laisse à chacun selon la vie qu'il lui a prise.
+  // Un boss laisse à chacun selon la vie qu'il lui a prise. Au carnet, il n'est plus là.
   if (boss) {
+    const band = foe.band === null ? undefined : getBand(next, foe.band)
+    if (band) next = studyBoss(next, band, 0, at)
     for (const { ref: ally } of battle.allies) {
       const spoils = bossSpoils(next, getBattle(next, battleId)!, foe, boss, ally, true)
       next = updateBattle(spoils.state, spoils.battle)
@@ -1819,6 +1822,8 @@ export function closeBattle(state: GameState, battleId: number, at: number, fled
     const band = foe.band === null ? undefined : getBand(next, foe.band)
     if (!band) continue
     const monsters = foeLeft(foe)
+    const boss = bossOf(band.kind)
+    if (boss) next = studyBoss(next, band, monsters[boss.id] ?? 0, at)
     // Ses lanceurs de sorts gardent le mana qui leur reste : il remontera pendant sa ronde.
     const mana: ManaPool<MonsterId> = { points: keepMana(foe.mana, monsterCastersIn(monsters)), at }
     const prey = canChase(band) ? (fled.find((id) => foe.target === armyRef(id)) ?? fled[0]) : undefined

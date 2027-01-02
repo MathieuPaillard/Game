@@ -21,6 +21,9 @@ import {
   BARRIER_WAVES,
   BOSS_BLOCK,
   BOSS_CELL,
+  BOSS_CITY_CLEAR,
+  BOSS_STEPS,
+  BOSS_STRIDE,
   CAMP_BLOCK,
   CAMP_BLOCK_SHARE,
   CAMP_CELL,
@@ -861,6 +864,78 @@ export function bossLairsAt(block: number): Point[] {
     bossLairs.set(block, lairs)
   }
   return lairs
+}
+
+const bossTrails = new Map<string, readonly Point[]>()
+
+/**
+ * Le chemin où rôde, à sa guise, le boss qui s'est installé à cet endroit : d'une place de son carré à une autre, au hasard
+ * (toujours le même), sans toucher de montagne ni passer sur une cité, puis retour. Une boucle : le dernier point rejoint le premier.
+ */
+export function bossTrail(home: Point): readonly Point[] {
+  const key = `${home.x},${home.y}`
+  let trail = bossTrails.get(key)
+  if (!trail) {
+    trail = drawTrail(home)
+    if (bossTrails.size > 1000) bossTrails.clear()
+    bossTrails.set(key, trail)
+  }
+  return trail
+}
+
+function drawTrail(home: Point): Point[] {
+  const center = levelZone(home) === BARRIERS.length
+  const block = center ? HYDRA_BLOCK : Math.floor(home.y / BOSS_BLOCK) * BOSS_COLUMNS + Math.floor(home.x / BOSS_BLOCK)
+  const spots = bossLairsAt(block)
+  const start = spots.findIndex((spot) => spot.x === home.x && spot.y === home.y)
+  if (start < 0) return [{ ...home }]
+  const nexts = new Map<number, number[]>()
+  const around = (from: number): number[] => {
+    let list = nexts.get(from)
+    if (!list) {
+      list = spots.flatMap((spot, i) => (i !== from && gap(spot, spots[from]) <= BOSS_STRIDE && bossPasses(spots[from], spot) ? [i] : []))
+      nexts.set(from, list)
+    }
+    return list
+  }
+  // À l'aller, il préfère les places où il n'est pas encore passé.
+  const path = [start]
+  const seen = new Set(path)
+  for (let step = 0; step < BOSS_STEPS; step++) {
+    const here = path[path.length - 1]
+    const all = around(here).filter((i) => i !== path[path.length - 2])
+    const fresh = all.filter((i) => !seen.has(i))
+    const choice = fresh.length > 0 ? fresh : all
+    if (choice.length === 0) break
+    const next = choice[Math.floor(hashed(home.x * 31 + step, home.y) * choice.length)]
+    path.push(next)
+    seen.add(next)
+  }
+  // Puis il rentre par le chemin qui a le moins d'étapes.
+  const last = path[path.length - 1]
+  const from = new Map<number, number>([[last, last]])
+  const queue = [last]
+  for (let i = 0; i < queue.length && !from.has(start); i++) {
+    for (const next of around(queue[i])) {
+      if (from.has(next)) continue
+      from.set(next, queue[i])
+      queue.push(next)
+    }
+  }
+  const back: number[] = []
+  for (let at = from.get(start); at !== undefined && at !== last; at = from.get(at)) back.unshift(at)
+  return [...path, ...back].map((i) => ({ ...spots[i] }))
+}
+
+/** Un boss peut-il aller tout droit d'un endroit à l'autre ? */
+function bossPasses(a: Point, b: Point): boolean {
+  if (!clear(a, b, GEOGRAPHY.mountains)) return false
+  const steps = Math.ceil(gap(a, b) / 40)
+  for (let i = 1; i < steps; i++) {
+    const point = { x: a.x + ((b.x - a.x) * i) / steps, y: a.y + ((b.y - a.y) * i) / steps }
+    if (nearStart(point, BOSS_CITY_CLEAR) || !clearOfMountains(point, BOSS_CITY_CLEAR, GEOGRAPHY.mountains)) return false
+  }
+  return true
 }
 
 /**

@@ -8,7 +8,7 @@
 
 import type { Hono } from 'hono'
 import { parseRally, parseRallyArmy } from '../src/game/actions.ts'
-import { RALLY_MAX_TROOPS } from '../src/game/config.ts'
+import { RALLY_MAX_TROOPS, type Point } from '../src/game/config.ts'
 import {
   advance,
   armySize,
@@ -21,6 +21,7 @@ import {
   marchSpeed,
   rallyGoal,
   rallyJourney,
+  routeBetween,
   startRally,
   checkExplored,
   checkWarTarget,
@@ -96,6 +97,20 @@ export function rallies(store: Store, realm: Realm, player: (account: Account) =
     return true
   }
 
+  /** Le chemin commun : celui de l'appel ; ou vers un boss, qui rôde, celui de l'endroit où il sera quand on y arrivera. */
+  function routeTo(rally: RallyRow, speed: number, at: number): Point[] {
+    const game = rally.target.type === 'band' ? store.loadGame(rally.leaderId) : null
+    if (rally.target.type !== 'band' || !game) return rally.route
+    let route = rally.route
+    for (let i = 0; i < 4; i++) {
+      const place = realm.bossAt(rally.target.band, at, rallyJourney(route, speed, at).arriveAt)
+      const next = place && routeBetween(game, rally.meet, place)
+      if (!next) break
+      route = next
+    }
+    return route
+  }
+
   return {
     cancel,
 
@@ -113,7 +128,8 @@ export function rallies(store: Store, realm: Realm, player: (account: Account) =
       const late = all.filter((army) => army.arriveAt > at)
       if (ready.length === 0) return cancel(rally, 'personne n’était au rendez-vous', at)
       const host = hostOf(ready.map(({ accountId, troops }) => ({ race: store.loadGame(accountId)?.race ?? 'humans', troops })))
-      const journey = { ...rallyJourney(rally.route, Math.min(...ready.map((army) => army.speed)), at), host }
+      const speed = Math.min(...ready.map((army) => army.speed))
+      const journey = { ...rallyJourney(routeTo(rally, speed, at), speed, at), host }
       if (onCity) {
         if (!departOnCity(rally, ready, journey, at)) return
       } else rewrite(ready, at, (state, army) => withRallyStart(state, army, journey))

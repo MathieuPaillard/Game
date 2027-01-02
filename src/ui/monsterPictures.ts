@@ -88,13 +88,12 @@ function filmsOf(id: MonsterId, name: string, pace: Pace, scale: number, rise: n
   }
 }
 
-/** Les films d'un boss : il garde sa place, et n'a pas de marche. Ses gestes tiennent dans son image (graphismes/scripts/boss.py). */
+/** Les films d'un boss : il avance d'un pas lourd. Ses gestes tiennent dans son image (graphismes/scripts/boss.py). */
 function bossFilms(name: string): FilmSet {
-  const idle = { href: bossFile(`${name}-repos`), frames: 8, seconds: 3.6 }
   return {
-    walk: idle,
-    walkBack: idle,
-    idle,
+    walk: { href: bossFile(`${name}-marche`), frames: 8, seconds: 1.9 },
+    walkBack: { href: bossFile(`${name}-marche-dos`), frames: 8, seconds: 1.9 },
+    idle: { href: bossFile(`${name}-repos`), frames: 8, seconds: 3.6 },
     attack: { href: bossFile(`${name}-attaque`), frames: 6, seconds: 1.05 },
     death: { href: bossFile(`${name}-mort`), frames: 8, seconds: 1.4 },
     victory: { href: bossFile(`${name}-victoire`), frames: 8, seconds: 1.5 },

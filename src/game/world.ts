@@ -224,6 +224,8 @@ export function newGame(race: RaceId, now: number, seed = now, city: Point = sol
     commonMonsters: false,
     monsterNews: [],
     felled: [],
+    bossNotes: [],
+    bossLore: [],
     rescues: [],
     convoys: [],
     camps: [],

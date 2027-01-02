@@ -1245,6 +1245,7 @@ onBeforeUnmount(() => {
           @attack="sendFar"
           @garrison="(request) => sendFar(request, true)"
           @spy="(request) => emit('spy', request)"
+          @scout="(at) => emit('scout', at.x, at.y)"
         />
 
         <NeighbourCard
@@ -1326,7 +1327,13 @@ onBeforeUnmount(() => {
         </template>
 
         <PowerPanel v-else-if="panel.kind === 'power'" :state="state" />
-        <ReportsPanel v-else-if="panel.kind === 'reports'" :state="state" :now="now" :scouts="reportsOnScouts" />
+        <ReportsPanel
+          v-else-if="panel.kind === 'reports'"
+          :state="state"
+          :now="now"
+          :scouts="reportsOnScouts"
+          @boss="(band) => open({ kind: 'target', target: { type: 'band', band } })"
+        />
         <EventsPanel v-else-if="panel.kind === 'events'" :state="state" :now="now" />
         <GuildPanel
           v-else-if="panel.kind === 'guild'"
