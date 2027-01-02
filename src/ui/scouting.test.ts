@@ -179,6 +179,9 @@ describe('les rapports d’éclaireurs', () => {
     const found = { ...report(1, { type: 'point' }), found: { places: [SHRINE.id], encampments: [camp.id] } }
     expect(foundText(found)).toBe(`${SHRINE.icon} ${SHRINE.name} · ⛺ ${camp.name}`)
     expect(foundText(report(1, { type: 'point' }))).toBe('')
+    // En ligne, les boss qu'il a étudiés, et leur vie ce jour-là.
+    const studied = { ...report(1, { type: 'point' }), bosses: [{ kind: 'hydra' as const, life: 63, place: { x: 0, y: 0 } }] }
+    expect(foundText(studied)).toBe('💀 Hydre à cinq têtes (63 % de vie)')
   })
 
   it('le dernier rapport sur une cible : le plus récent d’abord, et seulement s’il est écrit', () => {

@@ -2866,7 +2866,7 @@ export const BOSSES: BossDef[] = [
   {
     id: 'spiderQueen',
     level: 11,
-    home: 'Elle tisse son nid dans les forêts. Il faut un joueur fort, ou deux ou trois ensemble.',
+    home: 'Elle hante surtout les forêts, ses œufs sur le dos. Il faut un joueur fort, ou deux ou trois ensemble.',
     power: {
       icon: '🕸️',
       name: 'Couvée',
@@ -2880,7 +2880,7 @@ export const BOSSES: BossDef[] = [
   {
     id: 'stoneColossus',
     level: 14,
-    home: 'Il dort dans les collines. Un adversaire pour un ralliement.',
+    home: 'Il arpente surtout les collines. Un adversaire pour un ralliement.',
     power: {
       icon: '🪨',
       name: 'Peau de pierre',
@@ -2893,7 +2893,7 @@ export const BOSSES: BossDef[] = [
   {
     id: 'hydra',
     level: 21,
-    home: 'Il n’y en a qu’une, au centre de la carte. Un adversaire pour un grand ralliement.',
+    home: 'Il n’y en a qu’une, et elle rôde au centre de la carte. Un adversaire pour un grand ralliement.',
     power: {
       icon: '🐲',
       name: 'Têtes qui repoussent',
@@ -2912,10 +2912,18 @@ export const BOSS_ITEM_SHARE = 0.1
 /** La carte est découpée en carrés de ce côté : un boss au plus dans chacun, qui revient chaque fois à une autre place (sur cette grille). */
 export const BOSS_BLOCK = 1600
 export const BOSS_CELL = 200
+/** Un boss rôde à cette allure (une bande : PATROL_SPEED), d'une place de son carré à une autre à moins de BOSS_STRIDE, autant de fois avant de rentrer. */
+export const BOSS_SPEED = 3
+export const BOSS_STRIDE = 480
+export const BOSS_STEPS = 16
+/** En chemin, il passe au moins à cette distance des places des cités. */
+export const BOSS_CITY_CLEAR = 75
+/** Dans le carnet, l'endroit où l'on voit un boss se réécrit quand il s'en est éloigné d'autant. */
+export const BOSS_NOTE_STEP = 150
 /** L'Hydre vit à moins de cette distance du centre de la carte. */
 export const HYDRA_RADIUS = 1500
-/** Un joueur voit les boss de ses terres explorées jusqu'à cette distance de sa cité. */
-export const BOSS_SIGHT = 5000
+/** Le carnet garde au plus autant de boss découverts. */
+export const MAX_BOSS_NOTES = 60
 
 export interface BandKindDef {
   id: BandKindId

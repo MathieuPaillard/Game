@@ -360,6 +360,7 @@ export {
   type SpyOrder,
 } from './scouts.ts'
 export { duelOf, foeWithdrew, meet, withDuel } from './duels.ts'
+export { bossNote, knowsBoss, studyBoss } from './bossNotes.ts'
 export { armyTraces, rallyOf, traceOf, sightArmy, type RallySighting, type ArmySighting, type ArmyTrace, type Halt } from './sightings.ts'
 export { advance } from './time.ts'
 export {

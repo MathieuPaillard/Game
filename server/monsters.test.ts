@@ -102,7 +102,7 @@ describe('les monstres communs', () => {
     for (const band of shared) expect(morgane.bands).toContainEqual(band)
     expect(arthur.camps.length).toBeGreaterThan(0)
 
-    server.giveGame('Arthur', { ...arthur, explored: emptyFog() })
+    server.giveGame('Arthur', { ...arthur, explored: emptyFog(), bossNotes: [] })
     await server.call('GET', '/api/game', { token: tokens.Arthur })
     expect(server.savedGame('Arthur').bands).toEqual([])
   })

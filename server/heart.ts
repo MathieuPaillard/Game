@@ -437,11 +437,21 @@ export function createHeart({
     const gates = changed(0, view.encampments)
     // (Celles qui poursuivent ou combattent ses armées ne sont pas dans `bands` : elles vivent dans sa partie.)
     const own = changed(-1, view.own)
+    const bosses = changed(-2, view.bosses)
     for (const id of view.own ?? []) written.set(id, 'own')
     const gone = all ? [] : [...before.keys()].filter((id) => !written.has(id))
     link.monsters = written
-    if (!all && !gates && !own && !some && bands.length + camps.length + gone.length === 0) return null
-    return { all, bands, camps, gone, encampments: gates ? view.encampments : {}, ...told, ...(own && { own: view.own }) }
+    if (!all && !gates && !own && !bosses && !some && bands.length + camps.length + gone.length === 0) return null
+    return {
+      all,
+      bands,
+      camps,
+      gone,
+      encampments: gates ? view.encampments : {},
+      ...told,
+      ...(own && { own: view.own }),
+      ...(bosses && { bosses: view.bosses }),
+    }
   }
 
   function end(link: Link) {

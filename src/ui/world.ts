@@ -4,6 +4,7 @@ import { BOSS_PARTS, CHASE_SPEED, NODE_KINDS, type MonsterId } from '../game/con
 import { getPlace } from '../game/holy'
 import { of, playerName } from '../game/words'
 import {
+  bossNote,
   bossOf,
   bandBattle,
   aggroRadius,
@@ -288,11 +289,11 @@ export function armyStatusText(state: GameState, army: FieldArmy): string {
   }
 }
 
-/** La part de la vie de ce boss qui lui reste (0 à 1) : celle du combat de tes armées, ou celle que lui ont laissée les derniers. */
-export function bossHealth(state: GameState, band: Band): number {
+/** Ce qu'on sait d'un boss : la part de sa vie (0 à 1 ; null si on ne l'a pas étudié), et quand on l'a vue (null : en direct, au combat). */
+export function bossLife(state: GameState, band: Band): { ratio: number | null; at: number | null } {
   const boss = bossOf(band.kind)
-  if (!boss) return 1
   const fighter = bandBattle(state, band.id)?.foe
-  const left = fighter ? (fighter.health[boss.id] ?? 0) / getMonster(boss.id).health : (band.monsters[boss.id] ?? 0)
-  return left / BOSS_PARTS
+  if (boss && fighter) return { ratio: (fighter.health[boss.id] ?? 0) / getMonster(boss.id).health / BOSS_PARTS, at: null }
+  const note = bossNote(state, band.id)
+  return note && note.life !== null ? { ratio: note.life / BOSS_PARTS, at: note.seenAt } : { ratio: null, at: note?.seenAt ?? null }
 }

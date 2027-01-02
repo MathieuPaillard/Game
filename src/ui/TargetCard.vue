@@ -2,6 +2,8 @@
 import { computed, ref } from 'vue'
 import type { ArmyRequest, GarrisonRequest, SpyRequest, WarRequest } from '../game/actions'
 import {
+  SCOUT_EXPLORE_RADIUS,
+  type BossId,
   BOSS_HEAL_HOURS,
   BOSS_ITEM_SHARE,
   GARRISON_MAX_ARMIES,
@@ -18,6 +20,10 @@ import {
   type Resources,
 } from '../game/config'
 import {
+  bandPosition,
+  checkScout,
+  distance,
+  knowsBoss,
   bossOf,
   getRarity,
   bandBattle,
@@ -75,12 +81,12 @@ import SpySection from './SpySection.vue'
 import FieldArmies from './FieldArmies.vue'
 import NewArmyPicks from './NewArmyPicks.vue'
 import ManaList from './ManaList.vue'
-import { attributesText, monsterCount, formatAmount, formatDuration } from './format'
+import { formatAgo, attributesText, formatAmount, formatDuration } from './format'
 import { holyOf, ownProgress, placeBonusText } from './holy'
 import { useNewArmy } from './newArmy'
 import { monsterMana, tired } from './mana'
 import { statLines, traitLines } from './stats'
-import { bossHealth, bandName, comradesOf, foreignRaidText, playersText, takenText } from './world'
+import { bossLife, bandName, comradesOf, foreignRaidText, playersText, takenText } from './world'
 import RallyForm from './RallyForm.vue'
 import { useSpeech } from './speech'
 
@@ -106,6 +112,7 @@ const emit = defineEmits<{
   attack: [request: WarRequest]
   garrison: [request: GarrisonRequest]
   spy: [request: SpyRequest]
+  scout: [place: { x: number; y: number }]
 }>()
 
 /** Ce que sont les bandes du grand campement. */
@@ -177,7 +184,10 @@ const info = computed(() => {
       encampment: band.encampment !== null,
       // Un boss : ce qu'il sait faire, ce qu'il laisse, et la vie qui lui reste.
       boss: bossOf(band.kind) ?? null,
-      life: bossHealth(props.state, band),
+      life: bossLife(props.state, band),
+      // Sans l'avoir étudié (un éclaireur, un combat), on ne sait rien de ses forces.
+      known: bandFighting(props.state, band.id) || (bossOf(band.kind) !== undefined && knowsBoss(props.state, band.kind as BossId)),
+      place: bandPosition(band, props.now),
       // En ligne, elle a affaire à un autre joueur.
       taken: band.taken ? takenText(band.taken) : null,
       // Quand son grand campement se repeuplera.
@@ -322,12 +332,25 @@ function launched() {
   rallying.value = false
   called.value = true
 }
-/** La vie d'un boss, en pour cent : celle du combat en cours, ou celle que lui ont laissée les derniers. */
-const bossLife = computed(() => {
+/** La vie d'un boss, en pour cent : en direct, ou telle qu'on l'a vue la dernière fois ; null si on n'en sait rien. */
+const lifeLeft = computed(() => {
   const target = info.value
-  if (target?.kind !== 'band' || !target.boss) return 0
-  return Math.ceil(target.life * 100)
+  return target?.kind !== 'band' || target.life.ratio === null ? null : Math.ceil(target.life.ratio * 100)
 })
+/** Un boss dont on ne sait rien : sa fiche ne dit ni ses forces, ni ce qu'il laisse. */
+const mystery = computed(() => info.value?.kind === 'band' && info.value.boss !== null && !info.value.known)
+/** Les éclaireurs en route vers ce boss. */
+const studying = computed(() => {
+  const target = info.value
+  if (target?.kind !== 'band' || !target.boss) return []
+  return props.state.scouts
+    .filter(
+      (scout) => scout.target.type === 'point' && scout.arriveAt > props.now && distance(scout.place, target.place) <= SCOUT_EXPLORE_RADIUS,
+    )
+    .map((scout) => scout.arriveAt - props.now)
+})
+const scoutCheck = computed(() => (info.value?.kind === 'band' ? checkScout(props.state, rounded(info.value.place)) : null))
+const rounded = ({ x, y }: { x: number; y: number }) => ({ x: Math.round(x), y: Math.round(y) })
 const canRally = computed(() => props.guild !== null && rallyGoal(props.state, props.target) !== null)
 
 // --- La garnison d'un lieu saint que tient une guilde : la tenir (la sienne), ou l'attaquer (une autre) ---
@@ -534,41 +557,59 @@ const verb = computed(() => {
           </p>
         </template>
         <template v-else-if="info.kind === 'band' && info.boss">
-          <div class="boss-life">
+          <div v-if="lifeLeft !== null" class="boss-life">
             <p>
-              ❤️ Vie : <strong>{{ bossLife }} %</strong>
+              ❤️ Vie : <strong>{{ lifeLeft }} %</strong>
+              <span v-if="info.life.at !== null" class="muted">, vue {{ formatAgo(now - info.life.at) }}</span>
             </p>
-            <div class="boss-bar" aria-hidden="true"><span :style="{ width: `${bossLife}%` }" /></div>
+            <div class="boss-bar" aria-hidden="true"><span :style="{ width: `${lifeLeft}%` }" /></div>
           </div>
+          <p v-else>
+            ❤️ Vie : <strong>inconnue</strong
+            ><span v-if="info.life.at !== null" class="muted">. Dernière trace {{ formatAgo(now - info.life.at) }}</span>
+          </p>
           <p v-if="comrades" class="hint" role="status">⚔️ {{ comrades }} : vous combattez ce boss ensemble.</p>
           <p v-else-if="info.taken && !info.fighting" class="warning" role="status">Ce boss {{ info.taken }}. Tu peux l’attaquer aussi.</p>
-          <p class="hint">{{ info.boss.home }}</p>
-          <p class="warning">
-            <span aria-hidden="true">{{ info.boss.power.icon }}</span> <strong>{{ info.boss.power.name }}</strong> :
-            {{ info.boss.power.text }}
-          </p>
-          <p class="muted">
-            Un boss garde ses blessures d’un combat à l’autre : on peut l’user peu à peu, seul, à plusieurs ou en ralliement. Laissé
-            tranquille
-            {{ BOSS_HEAL_HOURS }} heures, il est de nouveau au complet. Un boss n’attaque personne de lui-même.
-          </p>
-          <div>
-            <p><strong>🎁 Récompenses des héros</strong></p>
-            <ul class="boss-gifts">
-              <li>
-                Beaucoup d’expérience, et une part du butin, selon la vie que ton armée lui a prise, même si le boss tient encore debout.
-              </li>
-              <li>
-                Un objet {{ getRarity(info.boss.item).name.toLowerCase() }} ou mieux, de niveau {{ info.boss.level }}, pour chaque armée
-                présente à sa chute qui lui a pris {{ Math.round(BOSS_ITEM_SHARE * 100) }} % de sa vie. Avant sa chute, ou avec moins, c’est
-                une chance.
-              </li>
-              <li>
-                Le trophée <strong>{{ info.boss.trophy.icon }} {{ info.boss.trophy.name }}</strong> ({{
-                  attributesText(info.boss.trophy.attributes)
-                }}, pour toujours) à chaque héros présent à sa chute, une seule fois.
-              </li>
-            </ul>
+          <p v-if="mystery" class="hint">Tu ne sais rien de ses forces. Envoie un éclaireur l’étudier, ou va l’affronter…</p>
+          <template v-else>
+            <p class="hint">{{ info.boss.home }}</p>
+            <p class="warning">
+              <span aria-hidden="true">{{ info.boss.power.icon }}</span> <strong>{{ info.boss.power.name }}</strong> :
+              {{ info.boss.power.text }}
+            </p>
+            <p class="muted">
+              Un boss garde ses blessures d’un combat à l’autre : on peut l’user peu à peu, seul, à plusieurs ou en ralliement. Laissé
+              tranquille
+              {{ BOSS_HEAL_HOURS }} heures, il est de nouveau au complet. Un boss rôde à sa guise et n’attaque personne de lui-même : la
+              carte montre le dernier endroit où on l’a aperçu, et une armée lancée à l’attaque suit sa piste.
+            </p>
+            <div>
+              <p><strong>🎁 Récompenses des héros</strong></p>
+              <ul class="boss-gifts">
+                <li>
+                  Beaucoup d’expérience, et une part du butin, selon la vie que ton armée lui a prise, même si le boss tient encore debout.
+                </li>
+                <li>
+                  Un objet {{ getRarity(info.boss.item).name.toLowerCase() }} ou mieux, de niveau {{ info.boss.level }}, pour chaque armée
+                  présente à sa chute qui lui a pris {{ Math.round(BOSS_ITEM_SHARE * 100) }} % de sa vie. Avant sa chute, ou avec moins,
+                  c’est une chance.
+                </li>
+                <li>
+                  Le trophée <strong>{{ info.boss.trophy.icon }} {{ info.boss.trophy.name }}</strong> ({{
+                    attributesText(info.boss.trophy.attributes)
+                  }}, pour toujours) à chaque héros présent à sa chute, une seule fois.
+                </li>
+              </ul>
+            </div>
+          </template>
+          <div class="study">
+            <p v-for="(left, n) in studying" :key="n" class="hint" role="status">
+              🔭 Ton éclaireur arrive dans {{ formatDuration(left) }}.
+            </p>
+            <p v-if="scoutCheck && !scoutCheck.ok" class="muted">{{ say(scoutCheck.reason) }}.</p>
+            <button class="btn" type="button" :disabled="!scoutCheck?.ok" @click="emit('scout', rounded(info.place))">
+              🔭 Envoyer un éclaireur {{ mystery ? 'l’étudier' : 'le retrouver' }}
+            </button>
           </div>
         </template>
         <template v-else-if="info.kind === 'band'">
@@ -597,10 +638,10 @@ const verb = computed(() => {
             >
           </p>
         </template>
-        <ul class="foes" aria-label="Monstres">
+        <ul v-if="!mystery" class="foes" aria-label="Monstres">
           <li v-for="f in foes" :key="f.monster.id">
             <span aria-hidden="true">{{ f.monster.icon }}</span> {{ f.monster.name }}
-            <strong>{{ monsterCount(f.monster.id, f.count) }}</strong>
+            <strong v-if="!bossOf(f.monster.id)">{{ f.count }}</strong>
             <span v-if="bossOf(f.monster.id)" class="muted"> · se bat comme les {{ getUnit(f.monster.family).name }}</span>
             <span v-else class="muted"> · se battent comme des {{ getUnit(f.monster.family).name }}</span>
             <span v-if="f.monster.spellCost !== undefined" class="caster"> · lancent des sorts</span>
@@ -621,7 +662,7 @@ const verb = computed(() => {
           </p>
           <ManaList :casters="foeMana" label="Mana des monstres" />
         </template>
-        <p class="loot">
+        <p v-if="!mystery" class="loot">
           {{ info.kind === 'band' && info.boss ? 'Butin, à partager :' : 'Butin :' }}
           <span v-for="item in loot" :key="item.id">
             <span aria-hidden="true">{{ RESOURCES[item.id].icon }}</span> {{ formatAmount(item.amount) }}
@@ -745,6 +786,13 @@ const verb = computed(() => {
 
 .garrison strong {
   color: var(--gilt);
+}
+
+.study {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
 }
 
 /* La vie d'un boss, et ce qu'il laisse aux héros. */

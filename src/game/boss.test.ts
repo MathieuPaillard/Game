@@ -1,11 +1,13 @@
 // Les boss : où ils vivent, leurs pouvoirs, leurs blessures, et ce qu'ils laissent aux héros.
 
 import { describe, expect, it } from 'vitest'
-import { BOSSES, BOSS_PARTS, MAP_SIZE, type Army, type BossId } from './config.ts'
-import { bossBlocksNear, bossLairsAt, regionAt } from './geography.ts'
+import { BOSSES, BOSS_PARTS, BOSS_SPEED, MAP_SIZE, type Army, type BossId } from './config.ts'
+import { bossBlocksNear, bossLairsAt, HYDRA_BLOCK, regionAt } from './geography.ts'
 import {
   advance,
   armyOf,
+  bandPosition,
+  distance,
   bandMonsters,
   bossOf,
   bossSpot,
@@ -20,9 +22,11 @@ import {
   rallyGoal,
   recruitHero,
   startMarch,
+  studyBoss,
   type FoeFighter,
   type GameState,
 } from './rules.ts'
+import { noteBosses } from './bossNotes.ts'
 
 const T0 = Date.UTC(2027, 0, 2)
 const SECOND = 1000
@@ -80,13 +84,46 @@ describe('les boss sur la carte', () => {
     for (const { home } of of('spiderQueen')) expect(regionAt(home).region.terrain).not.toBe('hills')
     for (const { home } of of('stoneColossus')) expect(regionAt(home).region.terrain).not.toBe('forest')
     for (const band of all)
-      expect(band).toMatchObject({ still: true, level: bossOf(band.kind)!.level, monsters: { [band.kind]: BOSS_PARTS } })
+      expect(band).toMatchObject({ still: false, level: bossOf(band.kind)!.level, monsters: { [band.kind]: BOSS_PARTS } })
   })
 
   it('vaincu, il revient à une autre place', () => {
     const block = bossBlocksNear(MIDDLE, MAP_SIZE).find((one) => bossLairsAt(one).length > 5)!
     const homes = [0, 1, 2, 3, 4].map((times) => JSON.stringify(commonBand(monsterId(bossSpot(block), times), T0)!.home))
     expect(new Set(homes).size).toBeGreaterThan(2)
+  })
+})
+
+describe('un boss rôde', () => {
+  it('à sa guise, d’un pas régulier, sans jamais sauter, et loin de sa place', () => {
+    for (const block of [0, 11, 47, HYDRA_BLOCK].flatMap((one) => (commonBand(monsterId(bossSpot(one), 0), T0) ? [one] : []))) {
+      const band = commonBand(monsterId(bossSpot(block), 0), T0)!
+      const places = Array.from({ length: 600 }, (_, i) => bandPosition(band, T0 + i * SECOND))
+      for (let i = 1; i < places.length; i++) expect(distance(places[i], places[i - 1])).toBeLessThanOrEqual(BOSS_SPEED + 1e-6)
+      expect(Math.max(...places.map((place) => distance(place, places[0])))).toBeGreaterThan(200)
+    }
+  })
+})
+
+describe('le carnet des boss', () => {
+  const band = { ...newBand(BOSS, 'titanBoar', 1, { x: 100, y: 100 }, { titanBoar: 70 }, 1, T0), still: true }
+
+  it('un boss aperçu y entre sans que l’on sache rien de ses forces ; étudié, on connaît son espèce et sa vie', () => {
+    const seen = noteBosses(newGame('humans', T0), [band], T0)
+    expect(seen.bossNotes).toEqual([{ id: BOSS, kind: 'titanBoar', place: { x: 100, y: 100 }, seenAt: T0, life: null }])
+    expect(seen.bossLore).toEqual([])
+    const studied = studyBoss(seen, band, 70, T0 + SECOND)
+    expect(studied.bossNotes).toMatchObject([{ life: 70, seenAt: T0 + SECOND }])
+    expect(studied.bossLore).toEqual(['titanBoar'])
+  })
+
+  it('un combat l’étudie aussi ; vaincu, il n’est plus là', () => {
+    const fought = until(against('titanBoar', { warrior: 800, archer: 400 }), round(6))
+    const gone = orderArmy(fought, fought.armies[0].id, { type: 'city' }, fought.updatedAt)
+    expect(gone.bossLore).toEqual(['titanBoar'])
+    expect(gone.bossNotes).toMatchObject([{ id: BOSS, life: gone.bands[0].monsters.titanBoar }])
+    const won = until(against('titanBoar', { warrior: 3000 }), (now) => now.battles.length === 0 && now.reports.length > 0)
+    expect(won.bossNotes).toMatchObject([{ id: BOSS, gone: true }])
   })
 })
 

@@ -10,6 +10,7 @@ import {
   BAND_LOOT_GROWTH,
   BAND_SIZE,
   BAND_TIER_LEVELS,
+  BOSS_SPEED,
   CAMP_LOOT,
   CAMP_STRENGTH,
   GUARDIANS_CASTLE,
@@ -38,7 +39,7 @@ import {
   type ResourceId,
   type Resources,
 } from './config.ts'
-import { levelOf, regionAt, type Place } from './geography.ts'
+import { bossTrail, levelOf, regionAt, type Place } from './geography.ts'
 import { getPlace, guardianCamp, placeKind } from './holy.ts'
 import type { Band, Camp, Foe, GameState, Monsters } from './state.ts'
 import { along, bossOf, distance, distanceToSegment, getBandKind, getCampKind, SECOND } from './basics.ts'
@@ -137,10 +138,10 @@ export function aggroRadius(level: number): number {
   return BAND_AGGRO_RADIUS + BAND_AGGRO_PER_LEVEL * (Math.min(level, BAND_AGGRO_MAX_LEVEL) - 1)
 }
 
-/** Cette bande prend-elle en chasse les armées qu'elle voit ? Les chefs gardent leur place, et les raids leur route. */
+/** Cette bande prend-elle en chasse les armées qu'elle voit ? Les chefs gardent leur place, les raids leur route, et un boss ne s'en prend à personne. */
 export function canChase(band: Band): boolean {
   // (Celle qui a affaire à un autre joueur ne s'occupe que de lui.)
-  return !band.raid && !band.still && !band.taken
+  return !band.raid && !band.still && !band.taken && !bossOf(band.kind)
 }
 
 /** Sortie d'une bataille, cette bande se regroupe-t-elle encore ? (Elle n'attaque ni ne poursuit personne.) */
@@ -265,6 +266,25 @@ export function patrolOf(home: Point): Patrol {
   return patrol
 }
 
+const TRAILS = new Map<readonly Point[], Patrol>()
+
+/** Le chemin d'une bande : sa ronde, ou pour un boss, celui où il rôde à sa guise (bossTrail). */
+function pathOf(band: Band): Patrol {
+  if (!bossOf(band.kind)) return patrolOf(band.home)
+  const loop = bossTrail(band.home)
+  let trail = TRAILS.get(loop)
+  if (!trail) {
+    trail = { loop, length: loop.reduce((sum, point, i) => sum + distance(point, loop[(i + 1) % loop.length]), 0) }
+    if (TRAILS.size > 1000) TRAILS.clear()
+    TRAILS.set(loop, trail)
+  }
+  return trail
+}
+
+/** La longueur du chemin où rôde un boss installé à cet endroit. */
+export const trailLength = (home: Point): number =>
+  bossTrail(home).reduce((sum, point, i, all) => sum + distance(point, all[(i + 1) % all.length]), 0)
+
 /** Les étapes de la ronde d'une bande autour de son repaire. */
 export function patrolLoop(home: Point): readonly Point[] {
   return patrolOf(home).loop
@@ -285,8 +305,10 @@ export function bandPhase(band: Band, at: number): number {
     const walked = band.since === null ? 0 : (RAID_SPEED * Math.max(0, at - band.since)) / SECOND
     return Math.min(raidLength(band), band.phase + walked)
   }
-  const { length } = patrolOf(band.home)
-  const walked = band.since === null ? 0 : (band.direction * PATROL_SPEED * Math.max(0, at - band.since)) / SECOND
+  const { length } = pathOf(band)
+  if (length === 0) return 0
+  const speed = bossOf(band.kind) ? BOSS_SPEED : PATROL_SPEED
+  const walked = band.since === null ? 0 : (band.direction * speed * Math.max(0, at - band.since)) / SECOND
   return (((band.phase + walked) % length) + length) % length
 }
 
@@ -302,7 +324,7 @@ export function bandPosition(band: Band, at: number): Point {
     const length = raidLength(band)
     return along(band.home, band.goal ?? band.home, length === 0 ? 1 : bandPhase(band, at) / length)
   }
-  const loop = patrolLoop(band.home)
+  const { loop } = pathOf(band)
   let rest = bandPhase(band, at)
   for (let i = 0; i < loop.length; i++) {
     const from = loop[i]

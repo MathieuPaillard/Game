@@ -1,16 +1,16 @@
 // Les boss en ligne : les mêmes pour tous, usés peu à peu par plusieurs joueurs, et vaincus pour tous.
 
 import { expect, it, vi } from 'vitest'
-import { BOSSES, BOSS_HEAL_HOURS, BOSS_PARTS, BOSS_SIGHT } from '../src/game/config.ts'
+import { BOSSES, BOSS_HEAL_HOURS, BOSS_PARTS } from '../src/game/config.ts'
 import { bossBlocksNear } from '../src/game/geography.ts'
-import { advance, bossSpot, commonBand, distance, monsterId, recruitHero, type GameState } from '../src/game/rules.ts'
+import { advance, bandPosition, bossSpot, commonBand, distance, monsterId, recruitHero, type GameState } from '../src/game/rules.ts'
 import { ABC, HOME, HOUR, NEXT_DOOR, T0, cityAt, testServer } from './testServer.ts'
 
 vi.mock('../src/game/config.ts', async (original) => (await import('../src/game/testCommand.ts')).withoutCommandLimit(await original()))
 
 const SECOND = 1000
 /** Le sanglier titanesque le plus proche des cités. */
-const BOAR = bossBlocksNear(HOME, BOSS_SIGHT)
+const BOAR = bossBlocksNear(HOME, 5000)
   .map((block) => monsterId(bossSpot(block), 0))
   .filter((id) => commonBand(id, T0)?.kind === 'titanBoar' && distance(commonBand(id, T0)!.home, HOME) > 300)
   .sort((a, b) => distance(commonBand(a, T0)!.home, HOME) - distance(commonBand(b, T0)!.home, HOME))[0]
@@ -26,7 +26,12 @@ async function hunters() {
   const tokens = await server.players({ Arthur: game(HOME), Merlin: game(NEXT_DOOR) })
   await server.foundGuild(tokens, ABC)
   const visit = (name: string) => server.call('GET', '/api/game', { token: tokens[name] })
-  for (const name of ['Arthur', 'Merlin']) await visit(name)
+  for (const name of ['Arthur', 'Merlin']) {
+    // Chacun l'a découvert : sans cela, le boss ne serait pas sur leur carte.
+    const place = bandPosition(commonBand(BOAR, T0)!, T0)
+    server.giveGame(name, { ...server.savedGame(name), bossNotes: [{ id: BOAR, kind: 'titanBoar', place, seenAt: T0, life: 100 }] })
+    await visit(name)
+  }
   const act = async (name: string, body: object) => (await server.call('POST', '/api/game/actions', { token: tokens[name], body })).data
   const now = (name: string) => advance(server.savedGame(name), server.now())
   const until = (done: () => boolean, limit = 3000) => {
@@ -39,12 +44,6 @@ async function hunters() {
   const boar = (name: string) => now(name).bands.find((band) => band.id === BOAR)
   return { server, tokens, visit, act, now, until, boar }
 }
-
-it('on voit les boss de loin, sur les terres explorées', async () => {
-  const { boar } = await hunters()
-  expect(boar('Arthur')).toMatchObject({ kind: 'titanBoar', monsters: { titanBoar: BOSS_PARTS } })
-  expect(boar('Merlin')).toEqual(boar('Arthur'))
-})
 
 it('blessé par l’un, il l’est pour l’autre ; laissé tranquille, il guérit', async () => {
   const { server, visit, act, now, until, boar } = await hunters()
@@ -86,5 +85,40 @@ it('en ralliement, il tombe pour tous : chaque héros a son trophée, le butin s
   expect(boar('Merlin')).toBeUndefined()
   server.wait(BOSSES[0].returnHours * HOUR)
   await visit('Merlin')
-  expect(now('Merlin').bands).toMatchObject([{ id: BOAR + 1, still: true }])
+  // (Le nouveau n'est pas annoncé ; on ne le voit que s'il rôde tout près.)
+  expect(boar('Merlin')).toBeUndefined()
+  expect(now('Merlin').bossNotes.find((note) => note.id === BOAR)).toMatchObject({ gone: true })
+  expect(commonBand(BOAR + 1, server.now())!.home).not.toEqual(commonBand(BOAR, T0)!.home)
+})
+
+it('rien ne dit où sont les boss : un éclaireur les découvre, étudie leur vie, et le carnet garde où il les a vus', async () => {
+  const server = testServer()
+  server.store.monsters.save({ spot: Math.floor(BOAR / 1e9), times: 0, dead: false, band: null, renewsAt: null })
+  const city = cityAt(HOME, {}, { castle: 10, scoutRelay: 1 })
+  const tokens = await server.players({ Arthur: { ...city, nextRaidAt: null, assaultAt: T0 + 1e12 } })
+  const visit = () => server.call('GET', '/api/game', { token: tokens.Arthur })
+  await visit()
+  const arthur = () => advance(server.savedGame('Arthur'), server.now())
+  const near = distance(bandPosition(commonBand(BOAR, T0)!, T0), HOME) <= 1000
+  expect(arthur().bands).toHaveLength(near ? 1 : 0)
+  expect(arthur().bossLore).toEqual([])
+
+  const { x, y } = bandPosition(commonBand(BOAR, T0)!, T0 + 60 * SECOND)
+  const body = { type: 'scout', x: Math.round(x), y: Math.round(y) }
+  const sent = await server.call('POST', '/api/game/actions', { token: tokens.Arthur, body })
+  expect(sent.data).toMatchObject({ ok: true })
+  server.wait(sent.data.game.scouts[0].arriveAt - server.now() + SECOND)
+  await visit()
+  const [report] = arthur().scoutReports
+  expect(report).toMatchObject({ kind: 'scout', bosses: [{ kind: 'titanBoar', life: 100 }] })
+  expect(arthur().bossLore).toEqual(['titanBoar'])
+  const [note] = arthur().bossNotes
+  expect(note).toMatchObject({ id: BOAR, life: 100 })
+  expect(distance(note.place, bandPosition(commonBand(BOAR, T0)!, server.now()))).toBeLessThan(10)
+
+  // Vaincu par un autre : le carnet le dit, et rien n'annonce le suivant.
+  server.store.monsters.save({ spot: Math.floor(BOAR / 1e9), times: 0, dead: true, band: null, renewsAt: server.now() + HOUR })
+  await visit()
+  expect(arthur().bossNotes).toMatchObject([{ id: BOAR, gone: true }])
+  expect(arthur().bands).toEqual([])
 })

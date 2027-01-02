@@ -162,7 +162,7 @@ export function rallyStarts(state: GameState, armyId: number): GameState {
   return change(state, armyId, (rally) => (rally.next ? { ...rally, ...rally.next, next: null, started: true } : rally))
 }
 
-/** Arrivée devant sa cible : de retour dans le monde, elle l'attaque à la seconde suivante, puis rentrera à la cité. */
+/** Arrivée devant sa cible (au bout du chemin commun : un boss a pu rôder ailleurs depuis l'appel) : de retour dans le monde, elle l'attaque à la seconde suivante, puis rentrera à la cité. */
 export function rallyArrives(state: GameState, armyId: number, at: number): GameState {
   const army = getArmy(state, armyId)
   const rally = army?.rally
@@ -170,7 +170,7 @@ export function rallyArrives(state: GameState, armyId: number, at: number): Game
   const back: FieldArmy = {
     ...army,
     rally: null,
-    position: { ...rally.place },
+    position: { ...rally.route.at(-1)! },
     order: { ...rally.target },
     plan: [{ type: 'city' }],
     status: 'marching',

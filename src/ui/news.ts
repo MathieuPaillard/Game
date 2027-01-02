@@ -3,11 +3,11 @@
 
 import { GEAR_NAMES, TRAVEL_STONE } from '../game/config'
 import { getPlace } from '../game/holy'
-import { armySize, getBuilding, getTech, getUnit, type GameState } from '../game/rules'
+import { armySize, getBandKind, getBuilding, getTech, getUnit, type GameState } from '../game/rules'
 import { buildingNameOf, inWordsOf } from '../game/peoples'
 import { agree, of, playerName, plural } from '../game/words'
 import { foeName, reportTitle } from './battleLog'
-import { formatAmount, formatDuration, resourcesText } from './format'
+import { formatAmount, formatDuration, monsterCount, resourcesText } from './format'
 import { bandName, comingToHelp, outrunText, rescueText } from './world'
 import { foundText, scoutGoalText } from './scouting'
 
@@ -126,6 +126,18 @@ export function newsBetween(before: GameState, state: GameState): News[] {
         text: `🔭 La brume se lève : ${scoutGoalText(report.target, report.place)}${foundText(report) ? ` · ${foundText(report)}` : ''}`,
         good: true,
       })
+  }
+  // Un boss entre au carnet, ou on apprend ses forces.
+  for (const note of state.bossNotes) {
+    const old = before.bossNotes.find((other) => other.id === note.id)
+    const { name } = getBandKind(note.kind)
+    if (note.gone) continue
+    if (note.life !== null && (!old || old.life === null)) {
+      news.push({
+        text: `💀 ${name} : ${monsterCount(note.kind, note.life)} de vie. Ses forces sont dans ton carnet (Rapports, Boss).`,
+        good: true,
+      })
+    } else if (!old) news.push({ text: `💀 Tu as découvert une créature : ${name} !`, good: true })
   }
   // Une pierre de passage gagnée (un objectif, un palier, un camp vaincu) s'annonce aussi.
   const found = state.travelStones - before.travelStones

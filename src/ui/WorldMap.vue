@@ -72,7 +72,7 @@ import ShotFlight from './ShotFlight.vue'
 import WorldGround from './WorldGround.vue'
 import StructureSpot, { type StructureMark } from './StructureSpot.vue'
 import { FOG_SIZE, fogImage, fogRuns } from './fog'
-import { formatClock, formatDuration, formatShort } from './format'
+import { formatAgo, formatClock, formatDuration, formatShort } from './format'
 import {
   campDots,
   REGION_SHAPES,
@@ -88,7 +88,7 @@ import {
 } from './maps'
 import { duelClashes, duelFoes, duelFx, duelMarks, duelPlaces, duelView, onCity } from './duels'
 import { atTheGates, battleMarks, battlePlaces, clashesOf, fightFx, shotsOf } from './melee'
-import { bossHealth, armyIcon, comingToHelp, foreignRaidText, monstersGroup, takenText, type Selection } from './world'
+import { bossLife, armyIcon, comingToHelp, foreignRaidText, monstersGroup, takenText, type Selection } from './world'
 
 // Les alentours de la cité : les camps, les gisements, les bandes qui patrouillent (avec la zone où
 // elles voient venir une armée, et leur poursuite), les raids qui marchent sur la cité, tes armées et
@@ -813,7 +813,7 @@ const bands = computed<BandMark[]>(() => {
     const boss = bossOf(band.kind)
     // (Un boss n'attaque personne : pas de cercle.)
     const radius = boss ? 0 : canChase(band) ? sightRadius(band.level) : aggroRadius(band.level)
-    const hasLoop = !band.raid && !band.still
+    const hasLoop = !band.raid && !band.still && !boss
     // Hors de la carte, ni elle, ni son cercle, ni sa ronde : on ne la dessine pas. Un raid se dessine
     // toujours, avec son chemin jusqu'à la cité ; de très loin, seulement les bandes qui poursuivent une
     // armée ou se battent.
@@ -875,7 +875,7 @@ const bands = computed<BandMark[]>(() => {
         // Un chef du grand campement garde sa place : pas de ronde, mais un insigne.
         still: band.still,
         chief: boss ? '💀' : band.still ? (CHIEF_BADGES[band.kind] ?? null) : null,
-        boss: boss ? bossHealth(props.state, band) : null,
+        boss: boss ? (bossLife(props.state, band).ratio ?? 1) : null,
         power: boss && battle && battle.round > 0 && fighting?.foe.power === battle.round ? `${boss.power.icon} ${boss.power.name}` : null,
         invader: invasion?.icon ?? null,
         loop: hasLoop
@@ -885,17 +885,21 @@ const bands = computed<BandMark[]>(() => {
           : '',
         radius,
         name: band.raid ? raidName : name,
-        sublabel: band.raid
-          ? raidState
-          : taken
-            ? `${taken.fighting ? '⚔️' : '⚑'} ${playerName(taken.by)}`
-            : helping
-              ? 'Vient en renfort !'
-              : hunting
-                ? 'Te poursuit !'
-                : returning
-                  ? 'Regagne sa ronde'
-                  : null,
+        // Un boss hors de vue : la carte montre où on l'a vu la dernière fois.
+        sublabel:
+          boss && band.still && !battle && !taken
+            ? `dernière trace ${formatAgo(Math.max(0, props.now - (bossLife(props.state, band).at ?? props.now)))}`
+            : band.raid
+              ? raidState
+              : taken
+                ? `${taken.fighting ? '⚔️' : '⚑'} ${playerName(taken.by)}`
+                : helping
+                  ? 'Vient en renfort !'
+                  : hunting
+                    ? 'Te poursuit !'
+                    : returning
+                      ? 'Regagne sa ronde'
+                      : null,
         label: band.raid
           ? `${raidName}, niveau ${level}, ${band.victim ? raidState : besieging ? 'assiège la cité' : left === null ? 'au combat' : `arrive à la cité dans ${formatDuration(left)}`}`
           : boss
@@ -965,7 +969,7 @@ const chases = computed(() =>
     return [{ key: band.id, from: chase.position, to: armyPosition(army) }]
   }),
 )
-const patrols = computed(() => bands.value.filter((band) => !band.raid && !band.still))
+const patrols = computed(() => bands.value.filter((band) => !band.raid && !band.still && band.boss === null))
 const raids = computed(() => bands.value.filter((band) => band.raid))
 
 /** Les ralliements : leurs armées, rassemblées ou en chemin ensemble, se montrent en une seule troupe. */

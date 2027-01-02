@@ -26,7 +26,7 @@ import {
 } from './config.ts'
 import { chance } from './chance.ts'
 import { invasionAt } from './events.ts'
-import { bossesAt, bossLairsAt, campKindAt, commonCampAt, commonLairsAt, ENCAMPMENTS, levelAround } from './geography.ts'
+import { bossesAt, bossLairsAt, bossTrail, campKindAt, commonCampAt, commonLairsAt, ENCAMPMENTS, levelAround } from './geography.ts'
 import type {
   Band,
   BandInvasion,
@@ -41,7 +41,8 @@ import type {
   WarPlayer,
 } from './state.ts'
 import { bossOf, getBand, SECOND } from './basics.ts'
-import { bandGrowth, bandMonsters, bandTierLevel, campGrowth, patrolOf, updateBand } from './monsters.ts'
+import { noteBosses, withBossNews } from './bossNotes.ts'
+import { bandGrowth, bandMonsters, bandTierLevel, campGrowth, patrolOf, trailLength, updateBand } from './monsters.ts'
 import { campNumber, newBand, removeBand } from './spawns.ts'
 import {
   assaultReward,
@@ -186,11 +187,15 @@ function chief(id: number, encampment: number, index: number): Band | null {
 /** Le boss de ce carré : l'un de ceux qui vivent sur la terre où il s'installe, à une autre place chaque fois qu'il revient. */
 function bossAt(id: number, times: number, block: number): Band | null {
   const lairs = bossLairsAt(block)
-  const home = lairs[Math.floor(chance('boss', block, times, 'place') * lairs.length)]
+  // (D'une place d'où il peut rôder : pas coincé entre deux cités, ou au pied d'une montagne. Un carré qui n'en a pas n'a pas de boss.)
+  const drawn = Math.floor(chance('boss', block, times, 'place') * lairs.length)
+  const turned = [...lairs.slice(drawn), ...lairs.slice(0, drawn)]
+  const home = turned.find((place) => bossTrail(place).length >= 8)
   if (!home) return null
   const kinds = bossesAt(home)
   const kind = kinds[Math.floor(chance('boss', block, times, 'sorte') * kinds.length)]
-  return { ...newBand(id, kind, bossOf(kind)!.level, home, bandMonsters(kind, 1), 1, 0), still: true }
+  const phase = chance('boss', block, times, 'chemin') * trailLength(home)
+  return { ...newBand(id, kind, bossOf(kind)!.level, home, bandMonsters(kind, 1), 1, 0), phase }
 }
 
 function patrol(
@@ -313,7 +318,8 @@ export function withMonsterChanges(state: GameState, changes: MonsterChanges, at
   for (const raid of changes.raids ?? []) if (!bandFighting(next, raid.id)) next = updateBand(next, raid)
   for (const { band, by } of changes.rescued ?? []) next = rescued(next, band, by, at)
   for (const id of changes.left ?? []) next = raidLeaves(next, id, at)
-  return next
+  if (changes.bosses) next = withBossNews(next, changes.bosses)
+  return noteBosses(next, changes.bands, at)
 }
 
 /** Des membres de la guilde ont vaincu ce raid sans toi : il est repoussé, comme si tu l'avais fait (son butin est à eux). */
