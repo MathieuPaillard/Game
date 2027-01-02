@@ -4,7 +4,7 @@
 // (`march` : la marche, depuis la cité), le mana qui manque à ses lanceurs de sorts. Pas pour une récolte. Dans la petite
 // fenêtre d'une sortie (`compact`), les héros montrent leur figurine, et les réglettes des troupes restent repliées.
 import { computed } from 'vue'
-import { STARVATION_ATTACK_MALUS } from '../game/config'
+import { STARVATION_ATTACK_MALUS, TEMPERS } from '../game/config'
 import { getUnit, timeUntilFamine, suppliesCost, type GameState } from '../game/rules'
 import CostList from './CostList.vue'
 import CountPicker from './CountPicker.vue'
@@ -13,6 +13,7 @@ import { formatAmount, formatDuration } from './format'
 import { HERO_PICTURES } from './heroPictures'
 import type { NewArmy } from './newArmy'
 import { useSpeech } from './speech'
+import { mixText, temperName } from './temper'
 
 const say = useSpeech()
 
@@ -29,6 +30,8 @@ const KITS = [
   { share: 0.5, name: 'Pour la moitié' },
   { share: 1, name: 'Pour toute l’armée' },
 ]
+/** Pour des Humains : ce que vaut le mélange des troupes choisies. */
+const mix = computed(() => mixText(props.state.race, { ...props.army.selection }))
 const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
 </script>
 
@@ -80,6 +83,11 @@ const malusPercent = Math.round(STARVATION_ATTACK_MALUS * 100)
       </button>
     </div>
   </div>
+
+  <p v-if="!army.gathering" class="muted">
+    <strong>{{ temperName(state.race) }}</strong> : <template v-if="mix">{{ mix }}.</template>
+    <template v-else>{{ TEMPERS[state.race].motto.toLowerCase() }}.</template>
+  </p>
 
   <component :is="compact ? 'details' : 'div'" class="troops">
     <summary v-if="compact">Régler les troupes</summary>

@@ -17,8 +17,9 @@ import {
   type GearPiece,
   type Resources,
   type SpecialtyEffect,
+  type UnitDef,
 } from './config.ts'
-import type { Check, Crafting, GameState } from './state.ts'
+import type { AllyFighter, Check, Crafting, GameState } from './state.ts'
 import { SECOND, trialBoost } from './basics.ts'
 import { checkPay, levelCost, levelDuration } from './city.ts'
 
@@ -117,4 +118,9 @@ export function gearHealth(state: GameState): Record<Family, number> {
     Family,
     number
   >
+}
+
+/** La vie d'une troupe de cet allié : la sienne, grandie par tout ce qui protège son armée, et par l'armure de sa famille. */
+export function troopHealth(ally: Pick<AllyFighter, 'healthFactor' | 'armor'>, unit: UnitDef): number {
+  return unit.health * (ally.healthFactor + (ally.armor?.[unit.family] ?? 0))
 }

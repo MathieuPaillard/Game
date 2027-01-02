@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { GarrisonRequest, SpyRequest, WarRequest } from '../game/actions'
 import {
+  TEMPERS,
   DRAGON_EGG_ICON,
   TRIAL_BOOST,
   ASSAULT_NOTICE_HOURS,
@@ -90,6 +91,8 @@ import TrainingList from './TrainingList.vue'
 import WorldMap from './WorldMap.vue'
 import { formatAmount, formatClock, formatDuration, formatShort, resourcesText } from './format'
 import { newsBetween } from './news'
+import { markNewsRead, newsRead } from './storage'
+import { temperName, temperRule } from './temper'
 import { rewardTitle } from './events'
 import { festivalAt } from '../game/events'
 import { can } from '../game/guilds'
@@ -851,6 +854,19 @@ watch(
     setFight(fightMusic(props.state, battleSeenAt, now))
   },
 )
+// Les tempéraments des peuples sont arrivés en cours de route : une partie déjà commencée l'apprend, une seule fois.
+const TEMPER_NEWS = 'temperaments'
+const temperNews = ref<string | null>(null)
+if (props.state.quests.length === 0) markNewsRead(TEMPER_NEWS)
+else if (!newsRead(TEMPER_NEWS)) {
+  const { race } = props.state
+  temperNews.value = `Nouveau : chaque peuple se bat à sa façon. Le tien, ${temperName(race)} : ${TEMPERS[race].motto.toLowerCase()}. ${temperRule(race)}`
+}
+function readTemperNews() {
+  temperNews.value = null
+  markNewsRead(TEMPER_NEWS)
+}
+
 watch(
   () => props.notice,
   (notice) => {
@@ -1042,6 +1058,7 @@ onBeforeUnmount(() => {
           <!-- Les messages : connexion perdue, ordre refusé -->
           <div class="hud-toasts">
             <NoticeBar :notice="notice" :offline="offline" @dismiss="emit('dismissNotice')" />
+            <NoticeBar v-if="temperNews" :notice="temperNews" :offline="false" @dismiss="readTemperNews" />
             <p v-if="planning && chosenArmies.length && !toast" class="toast good plan-toast" role="status">
               <span v-if="selectedArmy">Plan ({{ selectedArmy.plan.length }}/{{ PLAN_MAX_STEPS }}) : touche tes cibles</span>
               <span v-else>Plan de {{ plural(chosenArmies.length, 'armée') }} : touche tes cibles</span>

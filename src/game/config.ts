@@ -1323,6 +1323,54 @@ export const SPECIALTIES: Record<RaceId, SpecialtyDef> = {
   },
 }
 
+// --- Le tempérament des peuples ---
+// Chaque peuple mène une bataille à sa façon, dès la première partie, sans rien construire (temper.ts). Chaque force s'y
+// paie. Mesuré par `npm run combats:factions -- temperaments`.
+export type TemperEffect =
+  /** Des troupes variées : l'attaque selon le nombre de familles (une, deux, trois, quatre) qui pèsent au moins `share` des combattants. */
+  | { kind: 'mixed'; share: number; bonus: [number, number, number, number] }
+  /** Archers et mages frappent plus fort pendant les premières manches, puis moins fort. */
+  | { kind: 'volley'; rounds: number; bonus: number; malus: number }
+  /** Des points d'armure de plus à chaque manche, jusqu'à `most`, contre une attaque plus faible. */
+  | { kind: 'bulwark'; perRound: number; most: number; malus: number }
+  /** L'attaque, d'abord plus faible, grandit avec la part de vie perdue (`bonus` de plus si toute était perdue). */
+  | { kind: 'fury'; malus: number; bonus: number }
+
+export interface TemperDef {
+  name: string
+  icon: string
+  /** En une phrase, pour le joueur. */
+  motto: string
+  effect: TemperEffect
+}
+
+export const TEMPERS: Record<RaceId, TemperDef> = {
+  humans: {
+    name: 'Toutes armes',
+    icon: '🤝',
+    motto: 'Plus tes troupes sont variées, plus elles frappent fort',
+    effect: { kind: 'mixed', share: 0.15, bonus: [-0.04, 0, 0.04, 0.07] },
+  },
+  elves: {
+    name: 'Première salve',
+    icon: '🌠',
+    motto: 'Tes archers et tes mages ouvrent la bataille en force, puis s’essoufflent',
+    effect: { kind: 'volley', rounds: 4, bonus: 0.25, malus: 0.1 },
+  },
+  dwarves: {
+    name: 'La montagne tient',
+    icon: '🏔️',
+    motto: 'Plus la bataille dure, plus tes troupes résistent, mais elles frappent moins fort',
+    effect: { kind: 'bulwark', perRound: 3, most: 24, malus: 0.1 },
+  },
+  orcs: {
+    name: 'Soif de sang',
+    icon: '💢',
+    motto: 'Plus tes troupes prennent de coups, plus elles frappent fort',
+    effect: { kind: 'fury', malus: 0.08, bonus: 0.3 },
+  },
+}
+
 /** Une troupe inflige 2 fois plus de dégâts à la famille qu'elle domine. */
 export const COUNTER_BONUS = 2
 /** Quand les réserves de nourriture sont vides, les troupes ont faim : 0.3 = 30 % d'attaque en moins. */
