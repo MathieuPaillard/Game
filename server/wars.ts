@@ -31,6 +31,8 @@ import {
   foeWithdrew,
   huntJourney,
   marchSpeed,
+  soloDragon,
+  emptyArmy,
   meet,
   traceOf,
   warArrival,
@@ -203,9 +205,17 @@ export function wars(store: Store, garrisons: Garrisons, lives: Lives) {
   }
 
   /** Le nouveau chemin d'une poursuite, d'ici ; null : sa proie lui échappe (elle rentrera avant, ou elle est partie sous la brume). */
-  function pursuit(hunter: GameState, from: Point, game: GameState, prey: FieldArmy, speed: number, at: number): Journey | null {
+  function pursuit(
+    hunter: GameState,
+    from: Point,
+    game: GameState,
+    prey: FieldArmy,
+    speed: number,
+    at: number,
+    flying: boolean,
+  ): Journey | null {
     const trace = traceOf(game, prey)
-    const journey = trace && huntJourney(hunter, from, trace, speed, at)
+    const journey = trace && huntJourney(hunter, from, trace, speed, at, flying)
     return journey && checkExplored(hunter, journey.route.at(-1)!, at).ok ? journey : null
   }
 
@@ -239,7 +249,7 @@ export function wars(store: Store, garrisons: Garrisons, lives: Lives) {
     }
     if (!game || !prey || !hunterAccount || !preyAccount) return escaped()
     if (distance(armyPosition(prey, at), march.place) > DUEL_REACH) {
-      const journey = pursuit(hunter, march.place, game, prey, march.prey!.speed, at)
+      const journey = pursuit(hunter, march.place, game, prey, march.prey!.speed, at, soloDragon(army))
       if (!journey) return escaped()
       redirect(war, { ...journey, arriveAt: Math.max(journey.arriveAt, at + 1000) }, at, now)
       return true
@@ -373,10 +383,11 @@ export function wars(store: Store, garrisons: Garrisons, lives: Lives) {
         const trace = game && prey && traceOf(game, prey)
         if (trace && distance(warPosition(trace, war.arriveAt), war.route.at(-1)!) <= HUNT_SLACK) continue
         const hunter = gameAt(war.attackerId, now)
-        const march = hunter?.armies.find((army) => army.war?.id === war.id)?.war
-        if (!hunter || !march?.prey) continue
+        const hunting = hunter?.armies.find((army) => army.war?.id === war.id)
+        const march = hunting?.war
+        if (!hunter || !hunting || !march?.prey) continue
         const from = warPosition(march, now)
-        const journey = game && prey && pursuit(hunter, from, game, prey, march.prey.speed, now)
+        const journey = game && prey && pursuit(hunter, from, game, prey, march.prey.speed, now, soloDragon(hunting))
         // (Elle s'est déjà arrêtée : il ne reste qu'à le dire à son joueur.)
         if (!journey && war.route.length === 1) continue
         redirect(war, journey ?? { route: [from], departAt: now, arriveAt: warArrival(now, 0, 1) + 1000 }, now, now, journey !== null)
@@ -481,7 +492,7 @@ interface Aim {
   post: GuildPost | null
   note: () => number
   /** Une armée à poursuivre : par où la rattraper, pour l'armée qui part d'ici à cette vitesse ; null : on ne la rattrapera pas. */
-  chase?: { army: number; journey: (state: GameState, from: Point, speed: number) => Journey | null }
+  chase?: { army: number; journey: (state: GameState, from: Point, speed: number, flying: boolean) => Journey | null }
   announce: (id: number, march: WarMarch) => void
 }
 
@@ -534,7 +545,7 @@ export function warRoutes(
       target: wars.player(enemy),
       post: null,
       note: () => store.wars.add(account.id, enemy.id, now, army.id),
-      chase: { army: army.id, journey: (state, from, speed) => wars.pursuit(state, from, game, army, speed, now) },
+      chase: { army: army.id, journey: (state, from, speed, flying) => wars.pursuit(state, from, game, army, speed, now, flying) },
       // Son joueur voit venir l'armée.
       announce: (id, { route, departAt, arriveAt }) => {
         const incoming = { id, attacker: wars.player(account), route, departAt, arriveAt, army: army.id, result: null }
@@ -608,7 +619,8 @@ export function warRoutes(
       const sent = 'army' in request ? current.armies.find((army) => army.id === request.army)! : null
       const from = sent ? armyPosition(sent, now) : current.city
       const hero = sent ? sent.hero : 'hero' in request ? request.hero : null
-      const journey = aim.chase?.journey(current, from, marchSpeed(current, hero))
+      const flying = soloDragon(sent ?? ('army' in request ? { troops: emptyArmy(), dragon: false } : request))
+      const journey = aim.chase?.journey(current, from, marchSpeed(current, hero, flying), flying)
       if (aim.chase && !journey)
         return c.json({ error: 'Trop loin : cette armée sera hors de portée avant que la tienne la rattrape.' }, 409)
 

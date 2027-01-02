@@ -250,7 +250,7 @@ describe('la fin d’une bataille contre des monstres', () => {
     expect(ending('victory', { rounds: [round({ fled: 1 })] })).toBe('Victoire en 1 manche : démoralisés, les monstres ont fui.')
     expect(ending('defeat')).toBe('Défaite en 3 manches : ton armée a été anéantie.')
     expect(ending('defeat', { dragon: { xp: 0, level: 1, levelsGained: 0, wounded: true } })).toBe(
-      'Défaite en 3 manches : ton escorte a été anéantie, et le dragon ne se bat jamais seul.',
+      'Défaite en 3 manches : ton escorte a été anéantie, et le dragon ne se bat pas sans elle.',
     )
     expect(ending('retreat')).toBe('Après 3 manches, tu as ordonné la retraite.')
     expect(ending('retreat', { routed: true })).toBe('Après 3 manches, à bout de moral, ton armée a fui vers la cité avec ses survivants.')

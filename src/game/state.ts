@@ -443,6 +443,8 @@ export interface WarReport {
   lost: Army
   hero: HeroId | null
   dragon: boolean
+  /** Son dragon est tombé. */
+  dragonFell?: true
   /** Les gardes des Remparts de la cité, et ceux qui sont tombés (quand l'autre camp défendait sa cité). */
   guards?: number
   guardsLost?: number
@@ -845,7 +847,7 @@ export interface FieldArmy {
   escaped: number[]
   /** Le héros qui la mène, ou null. */
   hero: HeroId | null
-  /** Le dragon l'accompagne. */
+  /** Le dragon l'accompagne ; sans aucune troupe, il est parti seul (soloDragon). */
   dragon: boolean
   /** Les clefs qu'elle porte : celles des grands campements dont elle a vaincu le gardien. */
   keys: EncampmentId[]

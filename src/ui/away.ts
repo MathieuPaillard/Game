@@ -4,6 +4,7 @@ import { FORT_HITS, GEAR_NAMES, GUILD_TECHS, RESOURCE_IDS, TRAVEL_STONE, type Re
 import {
   armySize,
   carePause,
+  soloDragon,
   currentQuest,
   dragonLevel,
   dragonNature,
@@ -22,7 +23,7 @@ import {
   type GameState,
 } from '../game/rules'
 import { getPlace } from '../game/holy'
-import { OUTCOME_NAMES, bandLabel, foeName, foesName } from './battleLog'
+import { OUTCOME_NAMES, bandLabel, foeName, foesName, wipedOut } from './battleLog'
 import { buildingNameOf, inWordsOf } from '../game/peoples'
 import { agree, of, playerName, plural } from '../game/words'
 import { rewardTitle } from './events'
@@ -119,8 +120,14 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   for (const army of before.armies) {
     if (after.armies.some((a) => a.id === army.id)) continue
     // Anéantie (même dans une victoire, ou par un piège), l'armée n'est pas rentrée : son rapport le dit.
-    const wiped = after.reports.some((r) => r.army === army.id && armySize(r.lost) >= armySize(r.sent))
-    if (!wiped) events.push('Une de tes armées est rentrée à la cité, avec ce qu’elle portait.')
+    const wiped = after.reports.some((r) => r.army === army.id && wipedOut(r))
+    if (!wiped) {
+      events.push(
+        soloDragon(army)
+          ? '🐉 Ton dragon est rentré à la cité, avec ce qu’il portait.'
+          : 'Une de tes armées est rentrée à la cité, avec ce qu’elle portait.',
+      )
+    }
   }
   // Les blessés de ces combats, qui attendent à l'hôpital.
   const waiting = armySize(after.wounded)

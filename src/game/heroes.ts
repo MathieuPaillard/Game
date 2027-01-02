@@ -16,6 +16,8 @@ import {
   DRAGON_HEALTH,
   DRAGON_NATURES,
   DRAGON_REST_SECONDS,
+  DRAGON_SOLO_LEVEL,
+  DRAGON_SOLO_REST_SECONDS,
   HERO_ATTACK,
   HERO_ATTRIBUTE_POINTS,
   HERO_BASE_XP,
@@ -81,7 +83,7 @@ import type {
   Item,
   Outcome,
 } from './state.ts'
-import { apportion, armyOf, armySize, byId, getCampKind, random, SECOND, bossOf } from './basics.ts'
+import { apportion, armyOf, armySize, byId, getCampKind, random, SECOND, bossOf, soloDragon } from './basics.ts'
 import { addResources, checkPay, dragonLevel, techBonus } from './city.ts'
 import { foeLevel, monsterGrowth } from './monsters.ts'
 
@@ -110,9 +112,18 @@ export function dragonResting(state: GameState, at = state.updatedAt): boolean {
 /** Le dragon peut-il partir avec une nouvelle armée ? */
 export function checkDragon(state: GameState): Check {
   if (state.dragon?.stage !== 'grown') return { ok: false, reason: 'Tu n’as pas encore de dragon' }
-  if (dragonArmy(state)) return { ok: false, reason: 'Le dragon accompagne déjà une armée' }
+  const army = dragonArmy(state)
+  if (army) return { ok: false, reason: soloDragon(army) ? 'Le dragon est déjà parti seul' : 'Le dragon accompagne déjà une armée' }
   if (dragonResting(state)) return { ok: false, reason: 'Le dragon, blessé, se repose dans son aire' }
   return { ok: true }
+}
+
+/** Le dragon peut-il partir seul, sans troupes ni héros ? Il faut qu'il ait grandi (DRAGON_SOLO_LEVEL). */
+export function checkSoloDragon(state: GameState): Check {
+  if (state.dragon?.stage === 'grown' && dragonLevel(state) < DRAGON_SOLO_LEVEL) {
+    return { ok: false, reason: `Le dragon part seul à partir du niveau ${DRAGON_SOLO_LEVEL}` }
+  }
+  return checkDragon(state)
 }
 
 /** Le dragon est-il dans son aire, en forme, pour défendre la cité à l'instant `at` ? */
@@ -141,8 +152,9 @@ export function dragonAfterBattle(
   outcome: Outcome,
 ): { state: GameState; gain: DragonGain | null } {
   if (!ally.dragon || !state.dragon) return { state, gain: null }
-  // Tombé au combat, ou resté seul quand toute son escorte est tombée : il regagne son aire et s'y repose.
-  return dragonGains(state, xp, ally.dragon.health <= 1e-9 || (ally.siege === null && outcome === 'defeat'), at)
+  // Tombé au combat, ou resté sans personne quand toute son escorte est tombée : il regagne son aire et s'y repose.
+  const wounded = ally.dragon.health <= 1e-9 || (ally.siege === null && outcome === 'defeat')
+  return dragonGains(state, xp, wounded, at, ally.siege === null && soloDragon({ troops: ally.sent, dragon: true }))
 }
 
 /** Le héros gagne cette expérience ; blessé (`wounded`), il se repose avant de se battre de nouveau. Renvoie la partie, et ce qu'il a gagné. */
@@ -166,14 +178,24 @@ export function winTrophy(state: GameState, id: HeroId, boss: BossId): GameState
   return !hero || hero.trophies.includes(boss) ? state : updateHero(state, { ...hero, trophies: [...hero.trophies, boss] })
 }
 
-/** Le dragon gagne cette expérience ; blessé (`wounded`), il se repose dans son aire. Renvoie la partie, et ce qu'il a gagné. */
-export function dragonGains(state: GameState, xp: number, wounded: boolean, at: number): { state: GameState; gain: DragonGain | null } {
+/**
+ * Le dragon gagne cette expérience ; blessé (`wounded`), il se repose dans son aire, plus longtemps s'il était parti seul
+ * (`solo`). Renvoie la partie, et ce qu'il a gagné.
+ */
+export function dragonGains(
+  state: GameState,
+  xp: number,
+  wounded: boolean,
+  at: number,
+  solo = false,
+): { state: GameState; gain: DragonGain | null } {
   const dragon = state.dragon
   if (!dragon) return { state, gain: null }
   const before = dragonLevel(state)
+  const rest = solo ? DRAGON_SOLO_REST_SECONDS : DRAGON_REST_SECONDS
   const next: GameState = {
     ...state,
-    dragon: { ...dragon, xp: dragon.xp + xp, restUntil: wounded ? at + DRAGON_REST_SECONDS * SECOND : dragon.restUntil },
+    dragon: { ...dragon, xp: dragon.xp + xp, restUntil: wounded ? at + rest * SECOND : dragon.restUntil },
   }
   const level = dragonLevel(next)
   return { state: next, gain: { xp, level, levelsGained: level - before, wounded } }

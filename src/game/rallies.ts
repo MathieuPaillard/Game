@@ -13,7 +13,7 @@
 import { HOST_GROUPS, type Army, type HeroId, type Point, type RaceId } from './config.ts'
 import { ENCAMPMENTS } from './geography.ts'
 import type { Check, FieldArmy, GameState, HostPart, Journey, Rally, RallyStart, RallyTarget } from './state.ts'
-import { bossOf, distance, getArmy, getBand, getBandKind, getCamp, getCampKind, updateArmy } from './basics.ts'
+import { soloDragon, bossOf, distance, getArmy, getBand, getBandKind, getCamp, getCampKind, updateArmy } from './basics.ts'
 import { foeLevel } from './monsters.ts'
 import { marchSpeed } from './armies.ts'
 import { wakeSpawns } from './world.ts'
@@ -78,6 +78,7 @@ export function checkRally(
 ): Check {
   const ready: Check = rally.target.type === 'player' ? checkWarReady(state) : { ok: true }
   if (!ready.ok) return ready
+  if (soloDragon({ troops, dragon })) return { ok: false, reason: 'Seul, le dragon ne peut ni lancer ni rejoindre un ralliement' }
   if (hero === null) return { ok: false, reason: 'Une armée ralliée a toujours un héros à sa tête' }
   const leaves = checkLeaving(state, rally.meet, troops, hero, dragon, true)
   if (!leaves.ok) return leaves

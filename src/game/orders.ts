@@ -21,7 +21,7 @@ import {
   type UnitId,
 } from './config.ts'
 import type { Dragon, FieldArmy, GameState, Target } from './state.ts'
-import { getArmy, getBuilding, getTech, getUnit, SECOND, updateArmy } from './basics.ts'
+import { getArmy, getBuilding, getTech, getUnit, SECOND, soloDragon, updateArmy } from './basics.ts'
 import {
   addResources,
   checkCast,
@@ -494,7 +494,7 @@ export function startWar(
   if (!check.ok) throw new Error(check.reason)
   const packed = checkSupplies(current, troops, supplies)
   if (!packed.ok) throw new Error(packed.reason)
-  const war = newWar(current, order, current.city, hero, now)
+  const war = newWar(current, order, current.city, hero, now, soloDragon({ troops, dragon }))
   return { ...leaving(current, troops, hero, dragon, now, { war }, supplies), shieldUntil: 0 }
 }
 
@@ -505,7 +505,7 @@ export function sendToWar(state: GameState, armyId: number, order: WarOrder, now
   if (!check.ok) throw new Error(check.reason)
   const army = getArmy(current, armyId)!
   const from = armyPosition(army, now)
-  const war = newWar(current, order, from, army.hero, now)
+  const war = newWar(current, order, from, army.hero, now, soloDragon(army))
   return {
     ...updateArmy(current, { ...army, position: from, order: null, plan: [], status: 'marching', rest: null, post: null, war }),
     shieldUntil: 0,

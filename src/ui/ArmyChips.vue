@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { armySize, bandFighting, getHeroDef, soloArmies, type GameState } from '../game/rules'
+import { bandFighting, getHeroDef, soloArmies, type GameState } from '../game/rules'
 import { maxArmies } from '../game/rules'
 import { plural } from '../game/words'
 import { huntersOf } from './duels'
-import { armyIcon, armyStatusText, chasers, reinforcements } from './world'
+import { armyCount, armyIcon, armyStatusText, chasers, reinforcements } from './world'
 
 // Tes armées dehors, en haut à droite de l'écran, aux alentours : une étiquette chacune (ce qu'elle fait, ses troupes, son
 // héros, et un « ❗ » quand une bande la poursuit). La toucher la choisit sur la carte. Leur allure, celle des étiquettes
@@ -33,7 +33,7 @@ const armies = computed(() =>
     id: army.id,
     icon: armyIcon(army),
     hero: army.hero === null ? null : getHeroDef(army.hero).icon,
-    size: armySize(army.troops),
+    size: armyCount(army),
     status: armyStatusText(props.state, army),
     steps: army.plan.length,
     // Une bande la poursuit (sans compter celle qu'elle combat déjà).

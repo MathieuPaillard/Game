@@ -3,7 +3,7 @@
 // chaque manche, et ce qu'elle vient de raconter. (BattleScene, contre des monstres, connaît en plus leur vie exacte.)
 import { computed } from 'vue'
 import { MORALE_MAX, UNIT_IDS } from '../game/config'
-import { duelOf, getHeroDef, getUnit, type FieldArmy } from '../game/rules'
+import { soloDragon, duelOf, getHeroDef, getUnit, type FieldArmy } from '../game/rules'
 import { inWordsOf } from '../game/peoples'
 import { plural, playerName } from '../game/words'
 import { useRace, useSpeech } from './speech'
@@ -33,7 +33,14 @@ const sides = computed(() => {
   if (!duel.value || !view.value) return []
   const { ours, theirs } = view.value
   return [
-    { key: 'ours', name: 'Ton armée', race: race(), rows: rowsOf(ours, true), hero: props.army.hero, dragon: props.army.dragon },
+    {
+      key: 'ours',
+      name: soloDragon(props.army) ? 'Ton dragon' : 'Ton armée',
+      race: race(),
+      rows: rowsOf(ours, true),
+      hero: props.army.hero,
+      dragon: props.army.dragon,
+    },
     {
       key: 'theirs',
       name: playerName(duel.value.foe),

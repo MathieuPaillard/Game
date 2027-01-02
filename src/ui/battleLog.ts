@@ -36,6 +36,44 @@ import { getPlace } from '../game/holy'
 import { agree, of, playerName, plural } from '../game/words'
 import { monsterCount, formatAmount, formatArmy, formatDuration } from './format'
 
+/** Le dragon s'était-il battu dehors seul, sans troupes ? */
+export function soloReport(report: BattleReport): boolean {
+  return report.army !== null && armySize(report.sent) === 0
+}
+
+/** Personne n'est revenu de cette bataille : toute l'armée est tombée, ou le dragon parti seul. */
+export function wipedOut(report: BattleReport): boolean {
+  return soloReport(report) ? report.dragon?.wounded === true : armySize(report.lost) >= armySize(report.sent)
+}
+
+/** L'autre joueur n'avait-il envoyé que son dragon ? */
+function foeSolo({ war, siege, field }: BattleReport): boolean {
+  return war !== undefined && !war.missed && !war.armies && war.dragon && armySize(war.troops) === 0 && Boolean(siege || field)
+}
+
+/** Une phrase d'un rapport, où « ton armée » (ou celle de l'autre joueur) devient « ton dragon » quand il était parti seul. */
+export function voiced(report: BattleReport, text: string): string {
+  let said = text
+  if (foeSolo(report)) {
+    said = said
+      .replace(/l’armée ((?:de |d’)[^:]*?) est tombée/g, 'le dragon $1 est tombé')
+      .replace(/ à celle (?=de |d’)/g, ' au dragon ')
+      .replace(/(l)’armée (?=de |d’)/gi, '$1e dragon ')
+  }
+  if (!soloReport(report)) return said
+  return said
+    .replace(/ à celle (?=de |d’)/g, ' à l’armée ')
+    .replace(/à la tienne, qui s’est arrêtée là où elle/g, 'à ton dragon, qui s’est arrêté là où il')
+    .replace(/à la tienne/g, 'à ton dragon')
+    .replace(/attaqué la tienne/g, 'attaqué ton dragon')
+    .replace(/on armée (est tombé|s’est retiré|s’est arrêté)e/g, 'on dragon $1')
+    .replace(/on armée/g, 'on dragon')
+    .replace(/arrêté là où elle était/g, 'arrêté là où il était')
+    .replace(/Encerclée/g, 'Encerclé')
+    .replace(/qui la frapp/g, 'qui le frapp')
+    .replace(/(pour|par) tes troupes/g, '$1 ton dragon')
+}
+
 /** L'issue d'une bataille, pour le titre d'un rapport. */
 export const OUTCOME_NAMES: Record<Outcome, string> = {
   victory: 'Victoire',
@@ -152,7 +190,11 @@ export interface BattleStory {
 function fieldEnding(report: BattleReport, name: string, length: string): string {
   if (report.war?.missed) return `L’armée ${of(name)} a échappé à la tienne, qui s’est arrêtée là où elle était.`
   const fled = report.rounds.some((round) => round.fled)
-  const fallen = report.war ? UNIT_IDS.every((id) => report.war!.lost[id] >= report.war!.troops[id]) : false
+  const fallen = foeSolo(report)
+    ? report.war?.dragonFell === true
+    : report.war
+      ? UNIT_IDS.every((id) => report.war!.lost[id] >= report.war!.troops[id])
+      : false
   const endings: Record<Outcome, string> = {
     victory: `Victoire en ${length} : l’armée ${of(name)} ${fallen ? 'est tombée' : fled ? 'a fui' : 'a battu en retraite'}.`,
     defeat: `Défaite en ${length} : ton armée est tombée face à celle ${of(name)}.`,
@@ -181,14 +223,16 @@ function warEnding(report: BattleReport, player: string, count: number, length: 
     }
     return endings[report.outcome]
   }
-  const survivors = UNIT_IDS.some((id) => report.sent[id] > report.lost[id])
+  const survivors = !wipedOut(report)
   const endings: Record<Outcome, string> = {
     victory:
       count === 0
         ? `Personne ne défendait la cité ${of(name)} : ton armée l’a pillée sans combat.`
         : survivors
           ? `Victoire en ${length} : la cité ${of(name)} est tombée, et ton armée la pille.`
-          : `Victoire en ${length}, mais aucun de tes soldats n’a survécu pour emporter le pillage.`,
+          : soloReport(report)
+            ? `Victoire en ${length}, mais ton dragon est tombé : il n’emporte rien.`
+            : `Victoire en ${length}, mais aucun de tes soldats n’a survécu pour emporter le pillage.`,
     defeat: `Défaite en ${length} : ton armée est tombée devant la cité ${of(name)}.`,
     retreat: withdrawn(report, length),
     draw: undecided(length),
@@ -306,7 +350,17 @@ function skillText(hero: HeroDef, used: { foes: number; damage: number }): strin
   return `${skill.icon} ${hero.name} ${skill.verb}${hit}${effects.length ? ` ; ${effects.join(' ; ')}` : ''}.`
 }
 
+/** Le récit d'une bataille, d'après son rapport. */
 export function describeBattle(report: BattleReport): BattleStory {
+  const { advantages, rounds, ending } = tell(report)
+  return {
+    advantages,
+    rounds: rounds.map(({ title, text }) => ({ title, text: voiced(report, text) })),
+    ending: voiced(report, ending),
+  }
+}
+
+function tell(report: BattleReport): BattleStory {
   const units = UNIT_IDS.filter((id) => report.sent[id] > 0)
   const monsters = (Object.keys(report.enemies) as MonsterId[]).filter((id) => (report.enemies[id] ?? 0) > 0)
   // Pendant un siège, les gardes des Remparts se battent aux côtés des troupes de la cité.
@@ -485,14 +539,18 @@ export function describeBattle(report: BattleReport): BattleStory {
         draw: `Après ${length}, le raid renonce et repart sans rien emporter.`,
       }
     : {
-        victory: !UNIT_IDS.some((id) => report.sent[id] > report.lost[id])
-          ? `Victoire en ${length}, mais aucun de tes soldats n’a survécu pour rapporter le butin.`
+        victory: wipedOut(report)
+          ? soloReport(report)
+            ? `Victoire en ${length}, mais ton dragon est tombé : il ne rapporte rien.`
+            : `Victoire en ${length}, mais aucun de tes soldats n’a survécu pour rapporter le butin.`
           : report.rounds.some((round) => round.fled)
             ? `Victoire en ${length} : démoralisés, les monstres ont fui.`
             : `Victoire en ${length}.`,
-        defeat: report.dragon
-          ? `Défaite en ${length} : ton escorte a été anéantie, et le dragon ne se bat jamais seul.`
-          : `Défaite en ${length} : ton armée a été anéantie.`,
+        defeat: soloReport(report)
+          ? `Défaite en ${length} : ton dragon est tombé, et regagne son aire.`
+          : report.dragon
+            ? `Défaite en ${length} : ton escorte a été anéantie, et le dragon ne se bat pas sans elle.`
+            : `Défaite en ${length} : ton armée a été anéantie.`,
         retreat: report.routed
           ? `Après ${length}, à bout de moral, ton armée a fui vers la cité avec ses survivants.`
           : `Après ${length}, tu as ordonné la retraite.`,

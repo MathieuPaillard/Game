@@ -25,7 +25,7 @@ const emit = defineEmits<{ sent: [] }>()
 const say = useSpeech()
 const guild = useGuild()
 
-const newArmy = useNewArmy(props)
+const newArmy = useNewArmy(props, false, false)
 const delay = ref(RALLY_DELAYS[1])
 const meet = computed(() => props.rally?.meet ?? props.state.city)
 const march = computed(() => (props.rally ? marchDuration(props.state, props.state.city, meet.value, newArmy.hero) : 0))

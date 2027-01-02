@@ -23,6 +23,7 @@ import {
   armySize,
   checkArrange,
   checkMarchSlot,
+  checkSoloDragon,
   checkOrder,
   checkPlan,
   currentQuest,
@@ -591,8 +592,10 @@ function startSortie(goal: Selection, at?: Point) {
   // La cité d'un autre joueur ou un poste : leur fiche compose l'armée, et passe par le serveur.
   if (goal.kind !== 'target') return open(goal)
   const slot = checkMarchSlot(props.state, goal.target)
-  if (!slot.ok) return flash(`${slot.reason}.`)
-  if (armySize(props.state.troops) === 0) return flash('Aucune troupe dans la cité : entraîne-en à la Caserne.')
+  // Le dragon peut partir seul : sans troupes dans la cité, et là où aucun chemin ne mène.
+  const flight = checkSoloDragon(props.state).ok && checkMarchSlot(props.state, goal.target, true).ok
+  if (!slot.ok && !flight) return flash(`${slot.reason}.`)
+  if (armySize(props.state.troops) === 0 && !flight) return flash('Aucune troupe dans la cité : entraîne-en à la Caserne.')
   const box = stage.value?.getBoundingClientRect()
   open(null)
   sortie.value = {

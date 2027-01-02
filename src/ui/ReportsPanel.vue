@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { FORT_HITS, HERO_REST_SECONDS, STARVATION_ATTACK_MALUS, UNIT_IDS, type Army } from '../game/config'
 import { bossOf, armySize, foeLoot, getHeroDef, loadSize, postText, type BattleReport, type GameState, type HeroGain } from '../game/rules'
-import { describeBattle, foesName, postTitle, reportTitle, woundedNote } from './battleLog'
+import { describeBattle, foesName, postTitle, reportTitle, soloReport, voiced, wipedOut, woundedNote } from './battleLog'
 import { agree, of, playerName, plural } from '../game/words'
 import { attributesText, formatAgo, formatAmount, formatArmy, formatDuration, formatMonsters, resourcesText } from './format'
 import { playersText } from './world'
@@ -45,7 +45,7 @@ function dragonText(report: BattleReport): string {
   const gain = report.dragon
   if (!gain) return ''
   const levelUp = gain.levelsGained > 0 ? ` et passe au niveau ${gain.level} !` : '.'
-  // Il se repose quand il est tombé, ou quand il est resté seul : il ne se bat jamais sans escorte.
+  // Il se repose quand il est tombé, ou quand son escorte est tombée : parti avec elle, il ne se bat pas sans elle.
   const fell = report.rounds.some((round) => round.dragonFell)
   const rest = !gain.wounded
     ? ''
@@ -58,8 +58,8 @@ function dragonText(report: BattleReport): string {
 /** Pourquoi une victoire dehors n'a pas rapporté tout le butin, ou '' si l'armée a tout emporté. */
 function lootLeft(report: BattleReport): string {
   if (report.siege || loadSize(report.loot) >= loadSize(foeLoot(report.foe)) - 0.5) return ''
-  const survivors = armySize(report.sent) > armySize(report.lost)
-  return survivors ? 'ton armée n’a pas pu tout emporter' : 'plus personne n’était debout pour l’emporter'
+  if (soloReport(report)) return wipedOut(report) ? 'tombé, il n’a rien emporté' : 'ton dragon n’a pas pu tout emporter'
+  return !wipedOut(report) ? 'ton armée n’a pas pu tout emporter' : 'plus personne n’était debout pour l’emporter'
 }
 
 /** Les défenseurs tombés pendant un siège : ceux qu'on a relevés ensuite, et ceux perdus pour de bon. */
@@ -122,7 +122,8 @@ function opponentLosses(report: BattleReport): string {
   if (!war) return ''
   const guards = war.guardsLost ? `🧱 ${war.guardsLost} ${say('gardes des Remparts')}` : ''
   const golem = war.golem === 'broken' ? '🗿 son Golem de garde' : ''
-  return [formatArmy(war.lost), guards, golem].filter(Boolean).join(' + ') || 'aucune'
+  const dragon = war.dragonFell ? '🐉 son dragon' : ''
+  return [formatArmy(war.lost), guards, golem, dragon].filter(Boolean).join(' + ') || 'aucune'
 }
 </script>
 
@@ -172,13 +173,23 @@ function opponentLosses(report: BattleReport): string {
               <span class="muted">· {{ formatAgo(now - report.at) }}</span>
             </p>
             <p v-if="report.war?.missed && report.foe.type === 'post'" class="muted">
-              Le poste visé n’était plus là : il était tombé, démoli ou repris. Ton armée attend sur place.
+              {{ voiced(report, 'Le poste visé n’était plus là : il était tombé, démoli ou repris. Ton armée attend sur place.') }}
             </p>
             <p v-else-if="report.war?.missed && report.field" class="muted">
-              L’armée visée a échappé à la tienne : hors de vue, rentrée à sa cité ou à l’abri. Ton armée s’est arrêtée là où elle était.
+              {{
+                voiced(
+                  report,
+                  'L’armée visée a échappé à la tienne : hors de vue, rentrée à sa cité ou à l’abri. Ton armée s’est arrêtée là où elle était.',
+                )
+              }}
             </p>
             <p v-else-if="report.war?.missed" class="muted">
-              La cité visée n’était plus là : elle avait changé de place, ou n’existait plus. Ton armée rentre sans combattre.
+              {{
+                voiced(
+                  report,
+                  'La cité visée n’était plus là : elle avait changé de place, ou n’existait plus. Ton armée rentre sans combattre.',
+                )
+              }}
             </p>
             <p v-else-if="report.post" class="muted">
               🛡️ Ton armée gardait {{ postText(report.post) }} : {{ plural(report.rounds.length, 'manche') }},
@@ -189,20 +200,20 @@ function opponentLosses(report: BattleReport): string {
               <template v-if="report.rounds.length === 0">personne ne le gardait.</template>
               <template v-else>
                 {{ plural(report.rounds.length, 'manche') }} contre sa garnison, {{ agree(report.rounds.length, 'jouée') }}
-                d’un coup à l’arrivée de ton armée.
+                {{ voiced(report, 'd’un coup à l’arrivée de ton armée.') }}
               </template>
             </p>
             <p v-else-if="report.siege && report.rounds.length === 0" class="muted">
               Personne ne défendait la cité : ni troupes, ni {{ say('gardes sur les Remparts') }}.
             </p>
             <p v-else-if="report.field" class="muted">
-              {{ report.field === 'attack' ? 'Ton armée a rattrapé la sienne' : 'Son armée a attaqué la tienne' }} en pleine carte :
-              {{ plural(report.rounds.length, 'manche') }}, en {{ formatDuration(report.at - report.startedAt) }}.
+              {{ voiced(report, report.field === 'attack' ? 'Ton armée a rattrapé la sienne' : 'Son armée a attaqué la tienne') }} en pleine
+              carte : {{ plural(report.rounds.length, 'manche') }}, en {{ formatDuration(report.at - report.startedAt) }}.
             </p>
             <p v-else-if="report.foe.type === 'player'" class="muted">
               {{ report.siege ? 'Aux portes de la cité' : `Aux portes de la cité ${of(playerName(report.foe))}` }} :
-              {{ plural(report.rounds.length, 'manche') }}, {{ agree(report.rounds.length, 'jouée') }}
-              d’un coup à l’arrivée de l’armée.
+              {{ plural(report.rounds.length, 'manche') }}, {{ agree(report.rounds.length, 'jouée') }} d’un coup à l’arrivée
+              {{ soloReport(report) ? 'du dragon' : 'de l’armée' }}.
             </p>
             <p v-else class="muted">
               <template v-if="report.siege">Aux portes de la cité : </template>
@@ -228,6 +239,7 @@ function opponentLosses(report: BattleReport): string {
                 <span class="muted">· il se relève pour le prochain siège, tant que le sort agit</span>
               </p>
             </template>
+            <p v-else-if="soloReport(report)">Envoyé : 🐉 ton dragon, seul</p>
             <template v-else>
               <p>Envoyés : {{ ownArmy(report.sent) }}</p>
               <p>Pertes : {{ ownArmy(report.lost) || 'aucune' }}</p>
@@ -255,11 +267,11 @@ function opponentLosses(report: BattleReport): string {
                 Pris à l’autre armée : {{ resourcesText(report.loot) || 'rien' }}
               </p>
               <p v-else-if="report.field && (report.outcome === 'defeat' || report.outcome === 'retreat')" class="lost">
-                Si ton armée transportait quelque chose, c’est resté sur place.
+                Si {{ soloReport(report) ? 'ton dragon' : 'ton armée' }} transportait quelque chose, c’est resté sur place.
               </p>
               <p v-else-if="!report.siege && !report.post && report.foe.type === 'player' && report.outcome === 'victory'" class="won">
                 Pillé : {{ resourcesText(report.loot) || 'rien' }}
-                <span class="muted">· ton armée le rapporte à la cité</span>
+                <span class="muted">· {{ soloReport(report) ? 'ton dragon' : 'ton armée' }} le rapporte à la cité</span>
               </p>
             </template>
             <p v-else>Monstres vaincus : {{ formatMonsters(report.enemyLost) || 'aucun' }}</p>

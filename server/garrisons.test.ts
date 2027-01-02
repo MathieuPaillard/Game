@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  DRAGON_SOLO_LEVEL,
   FORT_HITS,
   FORT_HIT_GAP_SECONDS,
   IDLE_RETURN_SECONDS,
@@ -10,7 +11,7 @@ import {
 } from '../src/game/config.ts'
 import { GEOGRAPHY } from '../src/game/geography.ts'
 import { getPlace } from '../src/game/holy.ts'
-import { advance, armySize, type GameState } from '../src/game/rules.ts'
+import { advance, armySize, dragonXpForLevel, type GameState } from '../src/game/rules.ts'
 import { FAR, HOME, HOUR, LYS, NEXT_DOOR, T0, cityAt, spotNear, testServer, type TestServer } from './testServer.ts'
 
 // Des armées de toute taille : la limite de commandement a ses propres tests (command.test.ts).
@@ -63,6 +64,25 @@ async function worldOf(server: TestServer, token: string) {
 }
 
 describe('les garnisons', () => {
+  it('un dragon seul ne tient pas garnison, qu’il sorte de la cité ou soit déjà dehors', async () => {
+    const server = testServer()
+    const { tokens, tower } = await setting(server)
+    const lair = city(NEXT_DOOR)
+    server.giveGame('Gauvain', {
+      ...lair,
+      levels: { ...lair.levels, dragonRoost: DRAGON_SOLO_LEVEL },
+      dragon: { stage: 'grown', hatchAt: null, xp: dragonXpForLevel(DRAGON_SOLO_LEVEL), restUntil: null, nature: 'storm' },
+    })
+    const refused = { status: 409, data: { error: 'Seul, le dragon ne tient pas garnison.' } }
+    const alone = { post: { structure: tower }, troops: {}, dragon: true }
+    expect(await server.call('POST', '/api/garrison', { token: tokens.Gauvain, body: alone })).toMatchObject(refused)
+    const target = { type: 'point', x: NEXT_DOOR.x + 40, y: NEXT_DOOR.y }
+    const body = { type: 'march', target, troops: {}, dragon: true }
+    const out = await server.call('POST', '/api/game/actions', { token: tokens.Gauvain, body })
+    expect(out.data.ok).toBe(true)
+    expect(await station(server, tokens.Gauvain, { structure: tower }, out.data.game.armies[0].id)).toMatchObject(refused)
+  })
+
   it('un membre poste une armée à un bâtiment de sa guilde : elle y marche, y reste, et la carte le montre', async () => {
     const server = testServer()
     const { tokens, tower } = await setting(server)

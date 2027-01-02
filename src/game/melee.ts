@@ -7,6 +7,7 @@ import {
   ASSAULT_REWARD_HOURS,
   BATTLE_ROUND_SECONDS,
   DRAGON_BREATH_EVERY,
+  DRAGON_SOLO_PRESENCE,
   DRAGON_BREATH_POWER,
   DRAGON_BREATH_TARGETS,
   DRAGON_FAMILY,
@@ -102,6 +103,7 @@ import {
   updateArmy,
   addArmies,
   bossOf,
+  soloDragon,
 } from './basics.ts'
 import { studyBoss } from './bossNotes.ts'
 import {
@@ -509,9 +511,18 @@ function bossSpoils(
   }
 }
 
-/** Un combattant de ton camp est tombé : toutes ses troupes (dehors, le dragon ne se bat jamais seul), ou tous les défenseurs de la cité. */
+/** Le dragon parti seul, dans une bataille : ni troupes, ni héros, ni Remparts autour de lui. */
+export function soloFighter(ally: AllyFighter): boolean {
+  return ally.army !== null && soloDragon({ troops: ally.sent, dragon: ally.dragon !== null })
+}
+
+/**
+ * Un combattant de ton camp est tombé : toutes ses troupes (dehors, le dragon qui les accompagne ne se bat pas sans elles),
+ * le dragon parti seul, ou tous les défenseurs de la cité.
+ */
 export function allyFallen(ally: AllyFighter): boolean {
   const { troops, guards, dragon } = allySurvivors(ally)
+  if (soloFighter(ally)) return !dragon
   return armySize(troops) === 0 && (ally.siege === null || (guards === 0 && !dragon && golemFate(ally) !== 'stood'))
 }
 
@@ -862,6 +873,7 @@ export function allyStacks(state: GameState, ally: AllyFighter): { stacks: Stack
       health: ally.dragon.start,
       count: 0,
       stats: statsOf({ family: DRAGON_FAMILY, stats: DRAGON_STATS }),
+      ...(soloFighter(ally) ? { presence: DRAGON_SOLO_PRESENCE } : {}),
     })
     health.push(ally.dragon.health)
   }
@@ -951,17 +963,20 @@ function foeStacks(foe: FoeFighter): { stacks: Stack[]; health: number[] } {
 }
 
 /**
- * Ce combattant fuit-il quand son moral tombe à zéro ? Pas la cité, ni un camp (qui défend son repaire),
- * ni un chef d'un grand campement, ni des monstres qui ne connaissent pas la peur.
+ * Ce combattant reste-t-il, même quand tout va mal ? La cité, le dragon parti seul, un camp (qui défend son repaire),
+ * un chef d'un grand campement, et des monstres qui ne connaissent pas la peur.
  */
 export function fearless(state: GameState, fighter: AllyFighter | FoeFighter): boolean {
-  if (isAlly(fighter)) return fighter.army === null
+  if (isAlly(fighter)) return steadfast(fighter)
   if (fighter.camp !== null || fighter.foe.type === 'place' || bossFoe(fighter)) return true
   const band = fighter.band === null ? undefined : getBand(state, fighter.band)
   if (band?.still) return true
   const standing = (Object.keys(fighter.health) as MonsterId[]).filter((id) => (fighter.health[id] ?? 0) > 1e-9)
   return standing.length > 0 && standing.every((id) => getMonster(id).stats?.fearless === true)
 }
+
+/** Celui des tiens qui ne connaît ni la peur ni la déroute : la cité, ou le dragon parti seul. */
+export const steadfast = (ally: AllyFighter): boolean => ally.army === null || soloFighter(ally)
 
 /**
  * Le moral d'un combattant après une manche : ses pertes de la manche (une part de sa vie du début)
@@ -1247,7 +1262,7 @@ export function armyMorale(
   const leaderId = getArmy(state, next.army)?.hero ?? null
   const leader = leaderId === null ? undefined : getHero(state, leaderId)
   const steadiness = leader ? heroSteadiness(leader) : 0
-  next.morale = moraleAfter(morale, lostShare, surrounded, false, steadiness)
+  next.morale = moraleAfter(morale, lostShare, surrounded, steadfast(next), steadiness)
   if (played.heroFell) next.morale = Math.max(0, next.morale - HERO_FALL_MORALE)
   // Le Serment du roi : ses armées ne perdent pas courage.
   next.morale = Math.max(moraleFloor(state), next.morale)
@@ -1859,7 +1874,8 @@ export function leave(state: GameState, battleId: number, ref: string, at: numbe
       next = won
     }
   }
-  const room = army ? armyCapacity(next, army, survivors) - loadSize(army.load) : 0
+  const fallen = allyFallen(ally)
+  const room = army && !fallen ? armyCapacity(next, army, survivors) - loadSize(army.load) : 0
   const loot = outcome === 'defeat' ? {} : fitLoad(ally.loot, room)
   // Les objets trouvés partent au coffre de la cité ; anéantie, l'armée les perd.
   const items = outcome === 'defeat' ? [] : ally.found
@@ -1869,7 +1885,7 @@ export function leave(state: GameState, battleId: number, ref: string, at: numbe
   if (!army) return next
   // Les tombés sont blessés : ils suivent l'armée, avec ceux d'avant.
   const wounded = addArmies(army.wounded, lost)
-  if (armySize(survivors) === 0) {
+  if (fallen) {
     // Plus personne debout : on ramène ses blessés à la cité, et ses clefs retournent à leurs gardiens.
     return returnKeys(carryHome(removeArmy(next, army.id), wounded, army.position, at), army.keys, at)
   }

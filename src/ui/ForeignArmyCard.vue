@@ -61,7 +61,7 @@ function send(request: ArmyRequest) {
 <template>
   <article class="plaque">
     <header class="plaque-head">
-      <span class="plaque-icon" aria-hidden="true">{{ doingIcon(army, now) }}</span>
+      <span class="plaque-icon" aria-hidden="true">{{ army.dragon ? '🐉' : doingIcon(army, now) }}</span>
       <div>
         <h2 class="plaque-name">{{ army.name }}</h2>
         <p class="plaque-level">{{ sizeName(army) }} · {{ doingText(army, now) }}</p>

@@ -3,7 +3,7 @@
 // (`planning`, tenu par GameScreen) et que l'on retire d'ici.
 import { computed } from 'vue'
 import { PLAN_MAX_STEPS } from '../game/config'
-import { targetPosition, type FieldArmy, type GameState, type Target } from '../game/rules'
+import { soloDragon, targetPosition, type FieldArmy, type GameState, type Target } from '../game/rules'
 import { plural } from '../game/words'
 import { orderText } from './world'
 
@@ -49,7 +49,8 @@ function remove(index: number) {
       <template v-else>Touche sur la carte, dans l’ordre, les bandes, les camps, les gisements ou les endroits où aller.</template>
     </p>
     <p v-else-if="!steps.length" class="muted">
-      Donne plusieurs ordres à la suite : ton armée passe au suivant après une victoire, une récolte ou une arrivée.
+      Donne plusieurs ordres à la suite : {{ soloDragon(army) ? 'ton dragon' : 'ton armée' }} passe au suivant après une victoire, une
+      récolte ou une arrivée.
     </p>
     <p v-if="steps.length" class="muted">
       Une cible disparue est sautée. Un nouvel ordre, une retraite, une déroute ou un combat sans vainqueur effacent le plan.

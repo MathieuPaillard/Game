@@ -9,7 +9,7 @@
 
 import { BATTLE_ROUND_SECONDS, DUEL_GAP, IDLE_RETURN_SECONDS, UNIT_IDS, type Army, type Resources } from './config.ts'
 import type { Duel, FieldArmy, GameState, Outcome, Target, WarPlayer } from './state.ts'
-import { armyOf, getArmy, SECOND, updateArmy } from './basics.ts'
+import { armyOf, getArmy, SECOND, soloDragon, updateArmy } from './basics.ts'
 import { armyCapacity, fitLoad, loadSize, mergeLoot, nextStep } from './armies.ts'
 import { drumVictory } from './city.ts'
 import { countVictory, duelRound } from './melee.ts'
@@ -31,8 +31,9 @@ function standings(sent: Army, rounds: Duel['result']['rounds']): Partial<Army>[
   })
 }
 
-/** Ce qu'un vainqueur de ces troupes prend d'un chargement laissé sur place, avec ce qu'il porte déjà. */
-function spoils(state: GameState, army: FieldArmy, troops: Army, left: Partial<Resources>): Partial<Resources> {
+/** Ce qu'un vainqueur de ces troupes prend d'un chargement laissé sur place, avec ce qu'il porte déjà (`dragonFell` : parti seul, il n'emporte rien). */
+function spoils(state: GameState, army: FieldArmy, troops: Army, dragonFell: boolean, left: Partial<Resources>): Partial<Resources> {
+  if (dragonFell && soloDragon(army)) return {}
   return fitLoad(left, armyCapacity(state, army, troops) - loadSize(army.load))
 }
 
@@ -74,7 +75,7 @@ export function meet(
       foePlace,
       result: own,
       foes: seen,
-      loot: own.outcome === 'victory' ? spoils(hunter.state, chasing, own.survivors, caught.load) : {},
+      loot: own.outcome === 'victory' ? spoils(hunter.state, chasing, own.survivors, own.dragonFell, caught.load) : {},
       ours,
       theirs,
     },
@@ -88,7 +89,7 @@ export function meet(
       foePlace: place,
       result: other,
       foes: attackers,
-      loot: other.outcome === 'victory' ? spoils(prey.state, caught, other.survivors, chasing.load) : {},
+      loot: other.outcome === 'victory' ? spoils(prey.state, caught, other.survivors, other.dragonFell, chasing.load) : {},
       ours: theirs,
       theirs: ours,
     },
@@ -114,7 +115,7 @@ export function startDuel(state: GameState, armyId: number): GameState {
 }
 
 /** La bataille s'arrête après la manche `round`, avec cette issue pour cette armée. */
-export function cutDuel(duel: Duel, round: number, outcome: 'victory' | 'retreat', loot: Partial<Resources> = {}): Duel {
+export function cutDuel(duel: Duel, round: number, outcome: 'victory' | 'retreat'): Duel {
   const rounds = duel.result.rounds.slice(0, round)
   const standing = armyOf(duel.theirs[round - 1])
   const lost = armyOf({})
@@ -131,8 +132,9 @@ export function cutDuel(duel: Duel, round: number, outcome: 'victory' | 'retreat
       heroFell: rounds.some((played) => played.heroFell === true),
       dragonFell: rounds.some((played) => played.dragonFell === true),
     },
-    foes: { ...duel.foes, lost },
-    loot,
+    // (Son dragon, tombé plus tard dans la bataille entière, est encore debout.)
+    foes: { ...duel.foes, lost, dragonFell: undefined },
+    loot: {},
     ours: duel.ours.slice(0, round),
     theirs: duel.theirs.slice(0, round),
   }
@@ -153,8 +155,9 @@ export function foeWithdrew(state: GameState, armyId: number, left: { duel: Duel
   const army = getArmy(state, armyId)
   if (!army?.duel || army.duel.id !== left.duel.id || army.duel.cut) return state
   const round = left.duel.result.rounds.length
-  const loot = spoils(state, army, armyOf(army.duel.ours[round - 1]), left.load)
-  return updateArmy(state, { ...army, duel: cutDuel(army.duel, round, 'victory', loot) })
+  const cut = cutDuel(army.duel, round, 'victory')
+  const loot = spoils(state, army, cut.result.survivors, cut.result.dragonFell, left.load)
+  return updateArmy(state, { ...army, duel: { ...cut, loot } })
 }
 
 /**
