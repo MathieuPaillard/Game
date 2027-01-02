@@ -4,6 +4,7 @@
 import {
   ARMY_SIGHT,
   BAND_KINDS,
+  BOSSES,
   CAMP_KINDS,
   CAMP_LOOT,
   CITY_SIGHT,
@@ -348,6 +349,8 @@ export function restoreState(saved: unknown): GameState | null {
         talents: restoreTalents(hero, hero.talents),
         attributes: { ...noAttributes(), ...hero.attributes },
         restUntil: hero.restUntil ?? null,
+        // Avant les boss, personne n'avait de trophée.
+        trophies: (hero.trophies ?? []).filter((id) => BOSSES.some((boss) => boss.id === id)),
         // Avant l'équipement, les héros ne portaient rien ; un objet qui n'existe plus est retiré.
         equipment: restoreEquipment(hero.equipment),
         // Avant le commandement, les héros ne retenaient pas la composition de leur armée.

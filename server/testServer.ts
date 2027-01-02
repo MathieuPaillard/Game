@@ -5,10 +5,11 @@ import type { Context } from 'hono'
 import { expect } from 'vitest'
 import { MAP_SIZE, RESOURCE_IDS, type Army, type BuildingId, type Point } from '../src/game/config.ts'
 import { FOG_CELLS, emptyFog, revealCells } from '../src/game/fog.ts'
-import { bandBlocksNear, campBlocksNear, ENCAMPMENTS, GEOGRAPHY, MAP_CENTER } from '../src/game/geography.ts'
+import { bandBlocksNear, bossBlocksNear, campBlocksNear, ENCAMPMENTS, GEOGRAPHY, MAP_CENTER } from '../src/game/geography.ts'
 import {
   armyOf,
   bandSpot,
+  bossSpot,
   campSpot,
   chiefSpot,
   distance,
@@ -41,6 +42,7 @@ function withoutMonsters(store: Store) {
   const spots = [
     ...bandBlocksNear(MAP_CENTER, MAP_SIZE).map(bandSpot),
     ...campBlocksNear(MAP_CENTER, MAP_SIZE).map(campSpot),
+    ...bossBlocksNear(MAP_CENTER, MAP_SIZE).map(bossSpot),
     ...ENCAMPMENTS.flatMap((def, index) => def.bands.map((_, i) => chiefSpot(index, i))),
   ]
   store.transaction(() => {

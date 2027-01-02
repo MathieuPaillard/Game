@@ -207,6 +207,7 @@ import {
   cityBandGrowth,
   bandLoot,
   bandMonsters,
+  bossOf,
   bandPosition,
   CAMP_BASE_GROWTH,
   campDefenders,
@@ -670,7 +671,7 @@ function withDragon(game: GameState, level = 1, nature: DragonNature = 'storm'):
 
 /** Un héros tout neuf : niveau 1, sans expérience, sans compétence ni attribut placé, en forme, sans équipement. */
 function newHero(id: HeroId, level = 1): Hero {
-  return { id, level, xp: 0, talents: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }
+  return { id, level, xp: 0, talents: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null, trophies: [] }
 }
 
 /** Recrute un héros, avec ses compétences déjà apprises (sans dépendre de son expérience). */
@@ -1786,7 +1787,8 @@ describe('les bandes de monstres', () => {
   it('une bande plus forte a plus de monstres, et une plus grande zone d’aggro, jusqu’à un plafond', () => {
     for (let level = 2; level <= MAX_BAND_LEVEL; level++) {
       expect(aggroRadius(level)).toBeGreaterThan(aggroRadius(level - 1))
-      for (const kind of BAND_KINDS) {
+      // (Un boss a toujours la même force.)
+      for (const kind of BAND_KINDS.filter(({ id }) => !bossOf(id))) {
         expect(total(bandMonsters(kind.id, level))).toBeGreaterThan(total(bandMonsters(kind.id, level - 1)))
       }
     }

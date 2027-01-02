@@ -266,6 +266,7 @@ describe('la partie', () => {
         restUntil: null,
         equipment: {},
         formation: null,
+        trophies: [],
       },
     ])
     const talent = (id: string) => act({ type: 'talent', hero: 'ysolde', talent: id })

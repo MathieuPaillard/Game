@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { FORT_HITS, HERO_REST_SECONDS, STARVATION_ATTACK_MALUS, UNIT_IDS, type Army } from '../game/config'
-import { armySize, foeLoot, getHeroDef, loadSize, postText, type BattleReport, type GameState, type HeroGain } from '../game/rules'
+import { bossOf, armySize, foeLoot, getHeroDef, loadSize, postText, type BattleReport, type GameState, type HeroGain } from '../game/rules'
 import { describeBattle, foesName, postTitle, reportTitle, woundedNote } from './battleLog'
 import { agree, of, playerName, plural } from '../game/words'
-import { formatAgo, formatAmount, formatArmy, formatDuration, formatMonsters, resourcesText } from './format'
+import { attributesText, formatAgo, formatAmount, formatArmy, formatDuration, formatMonsters, resourcesText } from './format'
 import { playersText } from './world'
 import { heroWords } from './stats'
 import ItemLine from './ItemLine.vue'
@@ -31,7 +31,11 @@ function heroText(gain: HeroGain): string {
   const rest = gain.wounded
     ? ` Blessé${words.e}, ${words.il} se repose ${Math.round(HERO_REST_SECONDS / 60)} minutes avant de se battre de nouveau en personne.`
     : ''
-  return `${hero.icon} ${hero.name} gagne ${formatAmount(gain.xp)} XP${levelUp}${rest}`
+  const boss = gain.trophy && bossOf(gain.trophy)
+  const trophy = boss
+    ? ` Trophée : ${boss.trophy.icon} ${boss.trophy.name} (${attributesText(boss.trophy.attributes)}), pour toujours.`
+    : ''
+  return `${hero.icon} ${hero.name} gagne ${formatAmount(gain.xp)} XP${levelUp}${rest}${trophy}`
 }
 
 /** Ce qu'a vécu le dragon : « 🐉 Le dragon gagne 120 XP et passe au niveau 2 ! » */
@@ -245,7 +249,7 @@ function opponentLosses(report: BattleReport): string {
               </p>
             </template>
             <p v-else>Monstres vaincus : {{ formatMonsters(report.enemyLost) || 'aucun' }}</p>
-            <p v-if="report.outcome === 'victory' && !report.war">
+            <p v-if="(report.outcome === 'victory' || resourcesText(report.loot)) && !report.war">
               Butin : {{ resourcesText(report.loot) || 'rien' }}
               <span v-if="report.siege" class="muted">· déjà dans tes réserves</span>
               <span v-else-if="lootLeft(report)" class="muted">· {{ lootLeft(report) }}</span>

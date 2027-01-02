@@ -2421,6 +2421,9 @@ export const WORLD_TICK_SECONDS = 1
 
 // --- Monstres et camps ---
 
+/** Les boss de la grande carte (en ligne) : d'énormes créatures, qui gardent leurs blessures d'un combat à l'autre. */
+export type BossId = 'titanBoar' | 'spiderQueen' | 'stoneColossus' | 'hydra'
+
 export type MonsterId =
   | 'wolf'
   | 'goblin'
@@ -2442,6 +2445,9 @@ export type MonsterId =
   | 'behemoth'
   | 'chimera'
   | 'demon'
+  // Les boss (voir BOSSES), et les petits que la Reine araignée appelle pendant le combat.
+  | BossId
+  | 'spiderling'
 
 export interface MonsterDef {
   id: MonsterId
@@ -2647,6 +2653,63 @@ export const MONSTERS: MonsterDef[] = [
     tier: 5,
     stats: { resistance: 60, fearless: true },
   },
+  // Les boss : chacun de ces « monstres » est un centième de la créature (BOSS_PARTS) : sa vie, et la force de ses coups,
+  // qui baissent donc ensemble. Sa bande en compte cent quand elle est au complet.
+  {
+    id: 'titanBoar',
+    name: 'Sanglier titanesque',
+    icon: '🐗',
+    family: 'rider',
+    attack: 90,
+    health: 600,
+    xp: 6,
+    tier: 1,
+    stats: { defense: 30, dodge: 0, fearless: true },
+  },
+  {
+    id: 'spiderQueen',
+    name: 'Reine araignée',
+    icon: '🕷️',
+    family: 'archer',
+    attack: 480,
+    health: 8000,
+    xp: 40,
+    tier: 2,
+    stats: { defense: 20, dodge: 0.1, poison: 0.5, fearless: true },
+  },
+  {
+    id: 'stoneColossus',
+    name: 'Colosse de pierre',
+    icon: '🗿',
+    family: 'warrior',
+    attack: 2500,
+    health: 40000,
+    xp: 120,
+    tier: 3,
+    stats: { defense: 250, resistance: 0, speed: 1, dodge: 0, fearless: true },
+  },
+  {
+    id: 'hydra',
+    name: 'Hydre à cinq têtes',
+    icon: '🐲',
+    family: 'mage',
+    attack: 5500,
+    health: 200_000,
+    xp: 800,
+    tier: 5,
+    stats: { defense: 60, resistance: 60, speed: 2, magic: false, dodge: 0, fearless: true },
+  },
+  {
+    id: 'spiderling',
+    name: 'Petites araignées',
+    icon: '🕸️',
+    family: 'archer',
+    attack: 60,
+    health: 250,
+    xp: 1,
+    tier: 2,
+    stats: { poison: 0.3 },
+  },
 ]
 
 export type CampKindId = 'wolfDen' | 'goblinCamp' | 'hauntedRuins' | 'trollLair' | 'wyvernNest'
@@ -2749,6 +2812,7 @@ export type BandKindId =
   | 'eliteGuard'
   | 'warlord'
   | 'watchtower'
+  | BossId
   // Celles des paliers suivants.
   | 'bears'
   | 'spiders'
@@ -2762,6 +2826,96 @@ export type BandKindId =
   | 'behemoths'
   | 'chimeras'
   | 'demons'
+
+/** La vie d'un boss est découpée en autant de parts : sa bande compte une « troupe » par part encore debout. */
+export const BOSS_PARTS = 100
+
+export interface BossDef {
+  /** Le même nom pour sa bande (BAND_KINDS) et pour son monstre (MONSTERS). */
+  id: BossId
+  /** Son niveau, tel que le voit le joueur : celui des objets qu'il laisse. */
+  level: number
+  /** Où il vit, et ce qu'il fait, en quelques mots pour sa fiche. */
+  home: string
+  power: { icon: string; name: string; text: string }
+  /** Une charge à la première manche, puis toutes les `every` manches : ses coups frappent `factor` fois plus fort. */
+  charge?: { every: number; factor: number }
+  /** Toutes les `every` manches, `count` petits viennent se battre, sans dépasser `max`. Ils s'en vont avec le combat. */
+  brood?: { every: number; monster: MonsterId; count: number; max: number }
+  /** Une manche où il perd moins que la part `below` de sa vie entière lui en rend la part `share`. */
+  regrow?: { below: number; share: number }
+  /** Vaincu, il revient ailleurs après ce temps, en heures. */
+  returnHours: number
+  /** La rareté minimale de son objet. */
+  item: RarityId
+  /** Le trophée du héros qui menait une armée à sa chute, une fois par héros : des points d'attributs, pour toujours. */
+  trophy: { icon: string; name: string; attributes: Partial<Attributes> }
+}
+
+export const BOSSES: BossDef[] = [
+  {
+    id: 'titanBoar',
+    level: 5,
+    home: 'Il rôde dans les Marches, pas loin des cités. Un seul joueur peut en venir à bout.',
+    power: { icon: '💢', name: 'Charge', text: 'À la première manche, puis toutes les 5 manches, ses coups frappent deux fois plus fort.' },
+    charge: { every: 5, factor: 2 },
+    returnHours: 6,
+    item: 'rare',
+    trophy: { icon: '🐗', name: 'Défense gravée', attributes: { strength: 2 } },
+  },
+  {
+    id: 'spiderQueen',
+    level: 11,
+    home: 'Elle tisse son nid dans les forêts. Il faut un joueur fort, ou deux ou trois ensemble.',
+    power: {
+      icon: '🕸️',
+      name: 'Couvée',
+      text: 'Toutes les 4 manches, de petites araignées viennent la défendre. Son venin ronge tes troupes.',
+    },
+    brood: { every: 4, monster: 'spiderling', count: 20, max: 80 },
+    returnHours: 24,
+    item: 'rare',
+    trophy: { icon: '🕷️', name: 'Crochet venimeux', attributes: { agility: 2 } },
+  },
+  {
+    id: 'stoneColossus',
+    level: 14,
+    home: 'Il dort dans les collines. Un adversaire pour un ralliement.',
+    power: {
+      icon: '🪨',
+      name: 'Peau de pierre',
+      text: 'Son armure arrête près des trois quarts des coups physiques, mais rien contre la magie : amène des mages.',
+    },
+    returnHours: 48,
+    item: 'epic',
+    trophy: { icon: '🗿', name: 'Éclat du cœur', attributes: { vigor: 3 } },
+  },
+  {
+    id: 'hydra',
+    level: 21,
+    home: 'Il n’y en a qu’une, au centre de la carte. Un adversaire pour un grand ralliement.',
+    power: {
+      icon: '🐲',
+      name: 'Têtes qui repoussent',
+      text: 'Une manche où elle perd moins de 1 % de sa vie, elle en regagne 0,5 %. Frappez fort, tous ensemble.',
+    },
+    regrow: { below: 0.01, share: 0.005 },
+    returnHours: 72,
+    item: 'epic',
+    trophy: { icon: '🐲', name: 'Écaille de l’Hydre', attributes: { strength: 2, agility: 2, spirit: 2, vigor: 2 } },
+  },
+]
+/** Laissé tranquille aussi longtemps, un boss blessé est de nouveau au complet. */
+export const BOSS_HEAL_HOURS = 24
+/** Une armée qui lui a pris cette part de sa vie dans le combat où il tombe est sûre d'avoir un objet ; moins, sa chance baisse d'autant. */
+export const BOSS_ITEM_SHARE = 0.1
+/** La carte est découpée en carrés de ce côté : un boss au plus dans chacun, qui revient chaque fois à une autre place (sur cette grille). */
+export const BOSS_BLOCK = 1600
+export const BOSS_CELL = 200
+/** L'Hydre vit à moins de cette distance du centre de la carte. */
+export const HYDRA_RADIUS = 1500
+/** Un joueur voit les boss de ses terres explorées jusqu'à cette distance de sa cité. */
+export const BOSS_SIGHT = 5000
 
 export interface BandKindDef {
   id: BandKindId
@@ -2865,6 +3019,39 @@ export const BAND_KINDS: BandKindDef[] = [
     name: 'Tour de guet',
     monsters: { skeleton: 6, goblin: 2 },
     loot: { wood: 100, stone: 100, gold: 20 },
+    minLevel: 99,
+    tier: 1,
+  },
+  // Les boss (voir BOSSES) : ni leur force ni leur butin ne grandissent avec leur niveau.
+  {
+    id: 'titanBoar',
+    name: 'Sanglier titanesque',
+    monsters: { titanBoar: BOSS_PARTS },
+    loot: { food: 4000, wood: 4000, gold: 1000 },
+    minLevel: 99,
+    tier: 1,
+  },
+  {
+    id: 'spiderQueen',
+    name: 'Reine araignée',
+    monsters: { spiderQueen: BOSS_PARTS },
+    loot: { food: 15_000, wood: 15_000, gold: 5000, mana: 2000 },
+    minLevel: 99,
+    tier: 1,
+  },
+  {
+    id: 'stoneColossus',
+    name: 'Colosse de pierre',
+    monsters: { stoneColossus: BOSS_PARTS },
+    loot: { stone: 80_000, gold: 20_000, mana: 10_000 },
+    minLevel: 99,
+    tier: 1,
+  },
+  {
+    id: 'hydra',
+    name: 'Hydre à cinq têtes',
+    monsters: { hydra: BOSS_PARTS },
+    loot: { food: 200_000, wood: 200_000, stone: 200_000, gold: 80_000, mana: 40_000 },
     minLevel: 99,
     tier: 1,
   },
@@ -3944,7 +4131,7 @@ export const CHALLENGE_THEMES: ChallengeThemeDef[] = [
   },
 ]
 /** Les points de la Grande Chasse pour chaque adversaire vaincu. */
-export const HUNT_POINTS = { band: 1, invader: 2, chief: 2, camp: 2, raid: 3, guardians: 2 }
+export const HUNT_POINTS = { band: 1, invader: 2, chief: 2, camp: 2, raid: 3, guardians: 2, boss: 5 }
 /** La récompense de chaque palier : ce nombre d'heures de la production de la cité, de chaque ressource. */
 export const TIER_REWARD_HOURS = [1, 2, 3, 5, 8]
 

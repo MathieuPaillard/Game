@@ -82,6 +82,7 @@ import {
   SECOND,
   TICK,
   updateArmy,
+  bossOf,
 } from './basics.ts'
 import { castersIn, fullMana, keepMana, mergeMana } from './mana.ts'
 import { leftovers } from './camping.ts'
@@ -646,7 +647,7 @@ export function bandsNearPath(state: GameState, from: Point, to: Point, except?:
   const route = routeBetween(state, from, to) ?? [from, to]
   const near = (band: Band) => route.some((point, i) => i > 0 && distanceToSegment(center(band), route[i - 1], point) <= reach(band))
   return state.bands
-    .filter((band) => !band.victim && !(except?.type === 'band' && except.band === band.id))
+    .filter((band) => !band.victim && !bossOf(band.kind) && !(except?.type === 'band' && except.band === band.id))
     .filter(near)
     .sort((a, b) => distance(from, center(a)) - distance(from, center(b)))
 }
@@ -726,6 +727,8 @@ function threatens(state: GameState, band: Band, army: FieldArmy, towers: Map<En
   const tower = band.encampment === null ? undefined : towers.get(band.encampment)
   if (hunts && tower && towerSees(state, tower, army.position)) return true
   const radius = hunts ? sightRadius(band.level) : aggroRadius(band.level)
+  // Un boss ne s'en prend à personne : il attend qu'on l'attaque.
+  if (bossOf(band.kind)) return false
   if (band.still) return distance(band.home, army.position) <= radius && inSight(state, band.home, army.position)
   return patrolSees(state, band.home, army.position, radius)
 }
@@ -872,7 +875,8 @@ function checkAggro(state: GameState, at: number): GameState {
       const targeted = army.status !== 'fighting' && army.order?.type === 'band' && army.order.band === band.id
       // (Elle se regroupe, ou a affaire à un autre joueur ; un raid n'en veut qu'à la cité qu'il vise, et à ses armées ; ou
       // l'armée est à l'abri, aux portes de la cité.)
-      if ((regrouping(band, at) || band.taken || band.victim || (!band.raid && atGates(next, army))) && !targeted) continue
+      if ((regrouping(band, at) || band.taken || band.victim || bossOf(band.kind) || (!band.raid && atGates(next, army))) && !targeted)
+        continue
       next = targeted ? engage(next, armyRef(id), bandRef(band.id), at) : engage(next, bandRef(band.id), armyRef(id), at, true)
     }
   }
@@ -966,7 +970,7 @@ export function helpersNear(state: GameState, target: Target, at = state.updated
   const place = targetPosition(state, target, at)
   if (!place || maxHelpers(state, MAX_ATTACKERS) === 0) return []
   const band = target.type === 'band' ? getBand(state, target.band) : undefined
-  if (target.type !== 'camp' && (!band || band.encampment !== null)) return []
+  if (target.type !== 'camp' && (!band || band.encampment !== null || bossOf(band.kind))) return []
   return state.bands
     .filter((other) => other.id !== band?.id && hearsFight(state, other, place, at))
     .sort((a, b) => distance(place, bandPosition(a, at)) - distance(place, bandPosition(b, at)) || a.id - b.id)
@@ -981,7 +985,11 @@ function callHelp(state: GameState, at: number): GameState {
   let next = state
   for (const battle of state.battles) {
     if (battle === siegeOf(state)) continue
-    const calls = battle.foes.some((foe) => foe.camp !== null || (foe.band !== null && getBand(state, foe.band)?.encampment === null))
+    // (Contre un boss, personne n'accourt : il effraie aussi les monstres.)
+    const calls = battle.foes.some((foe) => {
+      const band = foe.band === null ? undefined : getBand(state, foe.band)
+      return foe.camp !== null || (band?.encampment === null && !bossOf(band.kind))
+    })
     const armies = battle.allies.flatMap((ally) => (ally.army === null ? [] : (getArmy(state, ally.army) ?? [])))
     const room = maxHelpers(state, armies.length) - (battle.helpers ?? 0)
     if (!calls || room <= 0) continue

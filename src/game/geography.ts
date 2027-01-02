@@ -19,6 +19,8 @@ import {
   BARRIER_MIN_REACH,
   BARRIER_TAPER,
   BARRIER_WAVES,
+  BOSS_BLOCK,
+  BOSS_CELL,
   CAMP_BLOCK,
   CAMP_BLOCK_SHARE,
   CAMP_CELL,
@@ -56,9 +58,11 @@ import {
   START_MOUNTAIN_CLEAR,
   START_SPACING,
   TEMPLE_RING,
+  HYDRA_RADIUS,
   ZONES,
   ZONE_LEVELS,
   type BandKindId,
+  type BossId,
   type CampKindId,
   type EncampmentDef,
   type Point,
@@ -568,6 +572,8 @@ const AROUND: Point[] = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => ({ x: Math.cos((k * 
 
 /** Ce qui reste libre autour d'un repaire de bande (sa ronde, et un peu plus) et d'un gisement. */
 const BAND_CLEAR = 80
+/** Un boss tient bien plus de place. */
+const BOSS_CLEAR = 130
 const NODE_CLEAR = 50
 
 /** Aucune montagne à moins de `clearance` de ce point (ni dessus, ni dans huit directions autour) ? */
@@ -826,6 +832,55 @@ export function commonLairsAt(block: number): Point[] {
     commonLairs.set(block, lairs)
   }
   return lairs
+}
+
+// Les boss : un par carré (BOSS_BLOCK) hors du Cœur, et l'Hydre, seule au centre (le dernier numéro).
+const BOSS_COLUMNS = Math.ceil(MAP_SIZE / BOSS_BLOCK)
+export const HYDRA_BLOCK = BOSS_COLUMNS ** 2
+const bossLairs = new Map<number, Point[]>()
+
+/** Les places où peut s'installer le boss de ce carré. */
+export function bossLairsAt(block: number): Point[] {
+  let lairs = bossLairs.get(block)
+  if (!lairs) {
+    const middle = { x: MAP_SIZE / 2, y: MAP_SIZE / 2 }
+    const points =
+      block === HYDRA_BLOCK
+        ? gridSpots(5, BOSS_CELL, BOSS_CLEAR, middle, HYDRA_RADIUS)
+        : blockPoints(5, BOSS_CELL, BOSS_BLOCK, BOSS_COLUMNS, block)
+    lairs = points.filter(
+      (spot) =>
+        freeLand(spot, BOSS_CLEAR, GEOGRAPHY) &&
+        (levelZone(spot) === BARRIERS.length) === (block === HYDRA_BLOCK) &&
+        !nearStart(spot, START_SPOT_CLEAR) &&
+        blocksNear(spot, CAMP_SPOT_CLEAR, CAMP_BLOCK, CAMP_COLUMNS).every((camp) => {
+          const place = commonCampAt(camp)
+          return !place || gap(place, spot) >= CAMP_SPOT_CLEAR
+        }),
+    )
+    bossLairs.set(block, lairs)
+  }
+  return lairs
+}
+
+/**
+ * Les boss qui vivent à cet endroit : l'Hydre au Cœur ; la Reine araignée dans les forêts et le Colosse dans les collines des
+ * Terres sauvages (l'un ou l'autre ailleurs) ; dans les Marches, le sanglier, et un sur deux de ceux-là sur leurs terres.
+ */
+export function bossesAt(point: Point): BossId[] {
+  const zone = levelZone(point)
+  if (zone === BARRIERS.length) return ['hydra']
+  const { terrain } = regionAt(point).region
+  const own: BossId[] = terrain === 'forest' ? ['spiderQueen'] : terrain === 'hills' ? ['stoneColossus'] : []
+  if (zone === 0) return ['titanBoar', ...own]
+  return own.length > 0 ? own : ['spiderQueen', 'stoneColossus']
+}
+
+/** Les carrés des boss autour d'un point, l'Hydre comprise. */
+export function bossBlocksNear(center: Point, radius: number): number[] {
+  const middle = { x: MAP_SIZE / 2, y: MAP_SIZE / 2 }
+  const blocks = blocksNear(center, radius, BOSS_BLOCK, BOSS_COLUMNS)
+  return gap(center, middle) <= radius + HYDRA_RADIUS ? [...blocks, HYDRA_BLOCK] : blocks
 }
 
 /** Les carrés de `size` de côté qui touchent le disque de rayon `radius` autour de `center`. */

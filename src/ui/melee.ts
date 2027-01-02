@@ -3,6 +3,7 @@
 
 import { UNIT_IDS, type Army, type Family, type MonsterId, type Point } from '../game/config'
 import {
+  bossFoe,
   distance,
   fighterHealth,
   fighterOf,
@@ -139,6 +140,8 @@ function slotOffsets(width: number, height: number): Point[] {
 }
 const SLOT_OFFSETS = slotOffsets(130, 160)
 const CITY_SLOT_OFFSETS = slotOffsets(150, 150)
+/** Un boss est énorme : on se tient bien plus loin de lui. */
+const BOSS_SLOT_OFFSETS = slotOffsets(215, 190)
 
 /**
  * Où dessiner chaque combattant d'une mêlée : chacun autour de sa cible, à sa place. Restent où ils
@@ -160,7 +163,8 @@ export function battleLayout(state: GameState, battle: Battle, now: number): Map
     if (!stays) {
       visiting.add(ref)
       const center = place(target.ref, visiting)
-      const offset = (target.ref === 'city' ? CITY_SLOT_OFFSETS : SLOT_OFFSETS)[fighter.slot]
+      const offsets = target.ref === 'city' ? CITY_SLOT_OFFSETS : 'foe' in target && bossFoe(target) ? BOSS_SLOT_OFFSETS : SLOT_OFFSETS
+      const offset = offsets[fighter.slot]
       point = { x: center.x + offset.x, y: center.y + offset.y }
     }
     layout.set(ref, point)

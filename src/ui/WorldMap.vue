@@ -6,6 +6,7 @@ import { getInvasionTheme } from '../game/events'
 import { ENCAMPMENTS, GEOGRAPHY, MOUNTAINS } from '../game/geography'
 import { getPlace } from '../game/holy'
 import {
+  bossOf,
   aggroRadius,
   armyBattle,
   armySize,
@@ -87,7 +88,7 @@ import {
 } from './maps'
 import { duelClashes, duelFoes, duelFx, duelMarks, duelPlaces, duelView, onCity } from './duels'
 import { atTheGates, battleMarks, battlePlaces, clashesOf, fightFx, shotsOf } from './melee'
-import { armyIcon, comingToHelp, foreignRaidText, monstersGroup, takenText, type Selection } from './world'
+import { bossHealth, armyIcon, comingToHelp, foreignRaidText, monstersGroup, takenText, type Selection } from './world'
 
 // Les alentours de la cité : les camps, les gisements, les bandes qui patrouillent (avec la zone où
 // elles voient venir une armée, et leur poursuite), les raids qui marchent sur la cité, tes armées et
@@ -809,7 +810,9 @@ const bands = computed<BandMark[]>(() => {
     const position = placed.value.get(`band:${band.id}`) ?? drawnPosition(band, props.now)
     // Une bande en patrouille prend en chasse l'armée qu'elle voit : son cercle, c'est sa vue. Les
     // chefs et les raids attaquent ce qui entre dans leur zone d'aggro.
-    const radius = canChase(band) ? sightRadius(band.level) : aggroRadius(band.level)
+    const boss = bossOf(band.kind)
+    // (Un boss n'attaque personne : pas de cercle.)
+    const radius = boss ? 0 : canChase(band) ? sightRadius(band.level) : aggroRadius(band.level)
     const hasLoop = !band.raid && !band.still
     // Hors de la carte, ni elle, ni son cercle, ni sa ronde : on ne la dessine pas. Un raid se dessine
     // toujours, avec son chemin jusqu'à la cité ; de très loin, seulement les bandes qui poursuivent une
@@ -819,7 +822,7 @@ const bands = computed<BandMark[]>(() => {
     const busy = band.chase !== null || fighting !== undefined
     const seen =
       (band.raid && (!band.victim || band.victim.ally)) ||
-      ((lod.value !== 'far' || busy) &&
+      ((lod.value !== 'far' || busy || bossOf(band.kind)) &&
         (busy || explored(position)) &&
         (shown(position.x, position.y, Math.max(SPOT_REACH, radius)) || (hasLoop && shown(band.home.x, band.home.y, PATROL_RADIUS))))
     if (!seen) return []
@@ -871,7 +874,9 @@ const bands = computed<BandMark[]>(() => {
         goal: band.raid ? band.goal : null,
         // Un chef du grand campement garde sa place : pas de ronde, mais un insigne.
         still: band.still,
-        chief: band.still ? (CHIEF_BADGES[band.kind] ?? null) : null,
+        chief: boss ? '💀' : band.still ? (CHIEF_BADGES[band.kind] ?? null) : null,
+        boss: boss ? bossHealth(props.state, band) : null,
+        power: boss && battle && battle.round > 0 && fighting?.foe.power === battle.round ? `${boss.power.icon} ${boss.power.name}` : null,
         invader: invasion?.icon ?? null,
         loop: hasLoop
           ? patrolLoop(band.home)
@@ -893,9 +898,11 @@ const bands = computed<BandMark[]>(() => {
                   : null,
         label: band.raid
           ? `${raidName}, niveau ${level}, ${band.victim ? raidState : besieging ? 'assiège la cité' : left === null ? 'au combat' : `arrive à la cité dans ${formatDuration(left)}`}`
-          : band.still
-            ? `${name}, ${chief}, niveau ${level}${battle ? ', au combat' : ''}`
-            : `${name}, ${invasion ? `envahisseurs (${invasion.name})` : 'bande'} de niveau ${level}, ${doing}`,
+          : boss
+            ? `${name}, boss de niveau ${level}${battle ? ', au combat' : ''}`
+            : band.still
+              ? `${name}, ${chief}, niveau ${level}${battle ? ', au combat' : ''}`
+              : `${name}, ${invasion ? `envahisseurs (${invasion.name})` : 'bande'} de niveau ${level}, ${doing}`,
         level,
         group: monstersGroup(band.monsters),
         danger: dangers.value.has(band.id),

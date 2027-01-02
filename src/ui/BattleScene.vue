@@ -6,6 +6,7 @@ import { unitPicture } from './unitPictures'
 import { computed, ref, watch } from 'vue'
 import { MORALE_MAX, RAGE_MAX, UNIT_IDS, type MonsterId, type UnitId } from '../game/config'
 import {
+  bossOf,
   allySurvivors,
   fighterOf,
   foeSurvivors,
@@ -19,7 +20,7 @@ import {
 } from '../game/rules'
 import { plural } from '../game/words'
 import { foeName } from './battleLog'
-import { formatShort } from './format'
+import { monsterCount, formatShort } from './format'
 import { fightFx } from './melee'
 
 // La scène d'une bataille, dans le panneau : tes troupes face à leur cible, groupe par groupe, avec ce
@@ -41,6 +42,8 @@ interface Row {
   name: string
   count: number
   of: number
+  /** Ce qu'on écrit à la place de ces deux nombres. */
+  text?: string
   ratio: number
 }
 
@@ -91,10 +94,12 @@ const theirs = computed<Row[]>(() => {
         key: `foe:${id}`,
         picture: MONSTER_PICTURES[id].picture.href,
         // Un gros monstre est plus grand qu'un gobelin, comme sur la carte.
-        size: MONSTER_PICTURES[id].size / 38,
+        size: Math.min(3.2, MONSTER_PICTURES[id].size / 38),
         name: monster.name,
         count: left[id] ?? 0,
         of: foe.enemies[id] ?? 0,
+        // Un boss : la part de sa vie, et non un nombre.
+        text: bossOf(id) ? monsterCount(id, left[id] ?? 0) : undefined,
         ratio: full > 0 ? (foe.health[id] ?? 0) / full : 0,
       }
     })
@@ -178,7 +183,7 @@ const percent = (ratio: number) => `${Math.max(0, Math.min(1, ratio)) * 100}%`
             <div class="row-body">
               <p class="row-head">
                 <span class="row-name">{{ row.name }}</span>
-                <span class="row-count">{{ row.count }}/{{ row.of }}</span>
+                <span class="row-count">{{ row.text ?? `${row.count}/${row.of}` }}</span>
               </p>
               <span class="bar"><span class="fill" :style="{ width: percent(row.ratio) }"></span></span>
             </div>
@@ -217,7 +222,7 @@ const percent = (ratio: number) => `${Math.max(0, Math.min(1, ratio)) * 100}%`
             <div class="row-body">
               <p class="row-head">
                 <span class="row-name">{{ row.name }}</span>
-                <span class="row-count">{{ row.count }}/{{ row.of }}</span>
+                <span class="row-count">{{ row.text ?? `${row.count}/${row.of}` }}</span>
               </p>
               <span class="bar foe"><span class="fill" :style="{ width: percent(row.ratio) }"></span></span>
             </div>

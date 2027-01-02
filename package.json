@@ -20,6 +20,7 @@
     "test:watch": "vitest",
     "simulation": "node --disable-warning=ExperimentalWarning scripts/simulation.ts",
     "combats": "node --disable-warning=ExperimentalWarning scripts/combats.ts",
+    "combats:boss": "node --disable-warning=ExperimentalWarning scripts/boss.ts",
     "combats:factions": "node --disable-warning=ExperimentalWarning scripts/factions.ts",
     "pacing": "node --disable-warning=ExperimentalWarning scripts/pacing.ts",
     "essai-guerre": "node --disable-warning=ExperimentalWarning scripts/essai-guerre.ts",

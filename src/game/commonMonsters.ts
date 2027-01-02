@@ -26,7 +26,7 @@ import {
 } from './config.ts'
 import { chance } from './chance.ts'
 import { invasionAt } from './events.ts'
-import { campKindAt, commonCampAt, commonLairsAt, ENCAMPMENTS, levelAround } from './geography.ts'
+import { bossesAt, bossLairsAt, campKindAt, commonCampAt, commonLairsAt, ENCAMPMENTS, levelAround } from './geography.ts'
 import type {
   Band,
   BandInvasion,
@@ -40,7 +40,7 @@ import type {
   Rescue,
   WarPlayer,
 } from './state.ts'
-import { getBand, SECOND } from './basics.ts'
+import { bossOf, getBand, SECOND } from './basics.ts'
 import { bandGrowth, bandMonsters, bandTierLevel, campGrowth, patrolOf, updateBand } from './monsters.ts'
 import { campNumber, newBand, removeBand } from './spawns.ts'
 import {
@@ -52,6 +52,7 @@ import {
   closeBattle,
   fearless,
   foeSurvivors,
+  isBrood,
   leave,
   moraleAfter,
   retarget,
@@ -62,10 +63,11 @@ import {
 
 /** Combien de fois une place peut servir avant que les numéros ne se mélangent. */
 const RETURNS = 1e9
-// Les places : d'abord celles des bandes, puis celles des camps, puis celles des bandes des grands campements.
+// Les places : d'abord celles des bandes, puis celles des camps, puis celles des bandes des grands campements, et celles des boss.
 const BANDS = 1
 const CAMPS = 1e5
 const CHIEFS = 2e5
+const BOSS_SPOTS = 3e5
 /** Après elles, une « place » par joueur : celle des raids qui visent sa cité. */
 const RAIDS = 1e6
 /** Le numéro de place de chaque grand campement avance de tant ; et chaque repeuplement compte pour tant de retours. */
@@ -77,10 +79,12 @@ export type Lair =
   | { type: 'band'; block: number }
   | { type: 'camp'; block: number }
   | { type: 'chief'; encampment: number; index: number }
+  | { type: 'boss'; block: number }
   | { type: 'raid'; account: number }
 
 export function lairOf(spot: number): Lair {
   if (spot >= RAIDS) return { type: 'raid', account: spot - RAIDS }
+  if (spot >= BOSS_SPOTS) return { type: 'boss', block: spot - BOSS_SPOTS }
   if (spot >= CHIEFS) return { type: 'chief', encampment: Math.floor((spot - CHIEFS) / CHIEFS_EACH), index: (spot - CHIEFS) % CHIEFS_EACH }
   if (spot >= CAMPS) return { type: 'camp', block: spot - CAMPS }
   return { type: 'band', block: spot - BANDS }
@@ -88,6 +92,7 @@ export function lairOf(spot: number): Lair {
 
 export const bandSpot = (block: number) => BANDS + block
 export const campSpot = (block: number) => CAMPS + block
+export const bossSpot = (block: number) => BOSS_SPOTS + block
 export const chiefSpot = (encampment: number, index: number) => CHIEFS + encampment * CHIEFS_EACH + index
 
 /** Le numéro, chez les autres joueurs, du raid `band` de la partie de ce joueur. */
@@ -154,7 +159,12 @@ export function commonBand(id: number, now: number, bornAt: number | null = null
   const key = `${id}:${invasion?.id ?? ''}:${bornAt ?? ''}`
   let band = fresh.get(key)
   if (band === undefined) {
-    band = lair.type === 'chief' ? chief(id, lair.encampment, lair.index) : patrol(id, spot, times, lair.block, invasion, bornAt)
+    band =
+      lair.type === 'chief'
+        ? chief(id, lair.encampment, lair.index)
+        : lair.type === 'boss'
+          ? bossAt(id, times, lair.block)
+          : patrol(id, spot, times, lair.block, invasion, bornAt)
     // (La carte en a quelques milliers : on n'en garde que le plus utile.)
     if (fresh.size > 20_000) fresh.clear()
     fresh.set(key, band)
@@ -171,6 +181,16 @@ function chief(id: number, encampment: number, index: number): Band | null {
     encampment: camp.id,
     still: def.still,
   }
+}
+
+/** Le boss de ce carré : l'un de ceux qui vivent sur la terre où il s'installe, à une autre place chaque fois qu'il revient. */
+function bossAt(id: number, times: number, block: number): Band | null {
+  const lairs = bossLairsAt(block)
+  const home = lairs[Math.floor(chance('boss', block, times, 'place') * lairs.length)]
+  if (!home) return null
+  const kinds = bossesAt(home)
+  const kind = kinds[Math.floor(chance('boss', block, times, 'sorte') * kinds.length)]
+  return { ...newBand(id, kind, bossOf(kind)!.level, home, bandMonsters(kind, 1), 1, 0), still: true }
 }
 
 function patrol(
@@ -359,6 +379,8 @@ function takeBlows(state: GameState, blow: MonsterChanges['blows'][number], at: 
   const health: Monsters = { ...foe.health }
   let lost = 0
   for (const id of Object.keys(foe.enemies) as (keyof Monsters)[]) {
+    // (Les petits d'un boss ne viennent que dans la partie de celui qui le combat : chacun a les siens.)
+    if (!blow.over && isBrood(foe, id)) continue
     const before = known[id] ?? 0
     const more = Math.max(0, (blow.dealt[id] ?? 0) - before)
     const bite = Math.min(health[id] ?? 0, more)

@@ -1,9 +1,11 @@
 // Les mots et les icônes de la carte des alentours : le nom des cibles et ce que font les armées.
 
-import { CHASE_SPEED, NODE_KINDS, type MonsterId } from '../game/config'
+import { BOSS_PARTS, CHASE_SPEED, NODE_KINDS, type MonsterId } from '../game/config'
 import { getPlace } from '../game/holy'
 import { of, playerName } from '../game/words'
 import {
+  bossOf,
+  bandBattle,
   aggroRadius,
   armyBattle,
   bandFighting,
@@ -178,7 +180,8 @@ export function monstersLead(monsters: Monsters): MonsterId | null {
 export function monstersGroup(monsters: Monsters): MonsterId[] {
   const standing = (Object.keys(monsters) as MonsterId[]).filter((id) => (monsters[id] ?? 0) > 0)
   const group = standing.slice(0, 3)
-  const left = (id: MonsterId) => (monsters[id] ?? 0) - group.filter((shown) => shown === id).length
+  // (Un boss est seul de son espèce : ses « monstres » sont les parts de sa vie.)
+  const left = (id: MonsterId) => (bossOf(id) ? 1 : (monsters[id] ?? 0)) - group.filter((shown) => shown === id).length
   while (group.length < 3) {
     const next = standing.filter((id) => left(id) > 0).sort((a, b) => left(b) - left(a))[0]
     if (!next) break
@@ -283,4 +286,13 @@ export function armyStatusText(state: GameState, army: FieldArmy): string {
     case 'resting':
       return army.rest && state.updatedAt < army.rest.readyAt ? 'Monte son campement' : 'Soigne ses blessés'
   }
+}
+
+/** La part de la vie de ce boss qui lui reste (0 à 1) : celle du combat de tes armées, ou celle que lui ont laissée les derniers. */
+export function bossHealth(state: GameState, band: Band): number {
+  const boss = bossOf(band.kind)
+  if (!boss) return 1
+  const fighter = bandBattle(state, band.id)?.foe
+  const left = fighter ? (fighter.health[boss.id] ?? 0) / getMonster(boss.id).health : (band.monsters[boss.id] ?? 0)
+  return left / BOSS_PARTS
 }

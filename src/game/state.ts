@@ -31,6 +31,7 @@ import type {
   StructureKind,
   TechId,
   UnitId,
+  BossId,
 } from './config.ts'
 
 /** Un chantier en cours : quel bâtiment, vers quel niveau, et quand il se termine. */
@@ -838,6 +839,8 @@ export interface Hero {
   equipment: Partial<Record<SlotId, Item>>
   /** Les troupes de sa dernière sortie, proposées à la suivante (keepFormation) ; null s'il n'a encore rien mené. */
   formation: Army | null
+  /** Les trophées des boss qu'il a vaincus, un de chaque au plus. */
+  trophies: BossId[]
 }
 
 /** Un objet : une arme, une armure ou un bijou, de sa rareté et de son niveau (celui des monstres qui le gardaient). */
@@ -857,6 +860,8 @@ export interface HeroGain {
   levelsGained: number
   /** Il est tombé (ou toute son armée) : il se repose avant de se battre de nouveau. */
   wounded?: true
+  /** Le trophée du boss vaincu, s'il ne l'avait pas encore. */
+  trophy?: BossId
 }
 
 /** Une manche du combat d'une de tes troupes (une armée, ou la cité), telle que la raconte le journal. */
@@ -1011,6 +1016,8 @@ export interface AllyFighter extends FighterBase {
   inspired: { attack: number; until: number } | null
   /** Les objets qu'ont laissés les adversaires qu'elle a le plus frappés : ils rejoindront le coffre de la cité. */
   found: Item[]
+  /** Le boss que cette armée vient de vaincre : son héros en gardera le trophée. */
+  trophy?: BossId
 }
 
 /** L'autre camp : une bande de monstres (ou un raid), ou les défenseurs d'un camp. */
@@ -1035,6 +1042,8 @@ export interface FoeFighter extends FighterBase {
   regen: number
   /** La dernière manche où la compétence d'un héros l'a étourdi : il n'a pas frappé. */
   stunned?: number
+  /** Un boss : la dernière manche où son pouvoir a joué (sa charge, ses petits, ses têtes qui repoussent). */
+  power?: number
   /** Combien de fois plus de monstres que sa sorte et son niveau (Band.growth) : l'expérience qu'ils donnent en tient compte. */
   growth: number
   /** En ligne : ce que tes combattants lui ont pris en tout (points de vie par sorte), et ce que lui font d'autres joueurs. */

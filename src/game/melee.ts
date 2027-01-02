@@ -52,6 +52,9 @@ import {
   type Point,
   type Resources,
   type UnitId,
+  BOSS_ITEM_SHARE,
+  BOSS_PARTS,
+  type BossDef,
 } from './config.ts'
 import { getPlace, type PlaceId } from './holy.ts'
 import type {
@@ -92,6 +95,7 @@ import {
   trialBoost,
   updateArmy,
   addArmies,
+  bossOf,
 } from './basics.ts'
 import {
   canCast,
@@ -121,6 +125,7 @@ import {
 import { forgedFamilies, gearHealth, troopHealth } from './forge.ts'
 import { temperOf } from './temper.ts'
 import {
+  scaled,
   bandPhase,
   bandPosition,
   campDefenders,
@@ -149,6 +154,8 @@ import {
   skillPower,
   stash,
   stoneDrop,
+  bossItem,
+  winTrophy,
 } from './heroes.ts'
 import { armyHealthFactor, armyCapacity, carryHome, fitLoad, loadSize, mergeLoot, nextStep } from './armies.ts'
 import { removeBand, removeCamp, returnKey, returnKeys } from './spawns.ts'
@@ -429,6 +436,68 @@ export function foeSurvivors(foe: FoeFighter): Monsters {
   return monsters
 }
 
+/** Ce boss, au combat (undefined pour un autre adversaire). */
+export const bossFoe = (foe: FoeFighter): BossDef | undefined => (foe.foe.type === 'band' ? bossOf(foe.foe.kind) : undefined)
+
+/** Ces monstres sont-ils les petits que ce boss appelle pendant le combat ? */
+export const isBrood = (foe: FoeFighter, id: MonsterId): boolean => bossFoe(foe)?.brood?.monster === id
+
+/** Ce qui restera d'un adversaire après le combat : ses monstres encore debout, sans les petits d'un boss. */
+export function foeLeft(foe: FoeFighter): Monsters {
+  return Object.fromEntries(Object.entries(foeSurvivors(foe)).filter(([id]) => !isBrood(foe, id as MonsterId))) as Monsters
+}
+
+/** Un adversaire est tombé : tous ses monstres, ou le boss lui-même (ses petits fuient). */
+function foeFallen(foe: FoeFighter): boolean {
+  return sumOf(foeLeft(foe)) === 0
+}
+
+/**
+ * La part de la vie entière de ce boss qu'un des tiens lui a prise dans ce combat : ce que les tiens lui ont pris en tout
+ * (ce qui a repoussé n'est plus pris, et les coups des autres joueurs sont à eux), partagé d'après leurs coups.
+ */
+export function bossShare(foe: FoeFighter, boss: BossDef, ref: string): number {
+  const own = total(Object.values(foe.damageBy))
+  if (own <= 0) return 0
+  const each = getMonster(boss.id).health
+  const lost = (foe.enemies[boss.id] ?? 0) * each - (foe.health[boss.id] ?? 0) - (foe.comrades?.dealt[boss.id] ?? 0)
+  return (Math.max(0, lost) / (BOSS_PARTS * each)) * ((foe.damageBy[ref] ?? 0) / own)
+}
+
+/**
+ * Ce qu'un boss laisse à un des tiens, d'après la vie qu'il lui a prise : sa part du butin, et un objet, peut-être (voir
+ * BOSS_ITEM_SHARE). Le boss tombé, l'armée en emporte aussi le trophée, pour son héros.
+ */
+function bossSpoils(
+  state: GameState,
+  battle: Battle,
+  foe: FoeFighter,
+  boss: BossDef,
+  ref: string,
+  fallen: boolean,
+): { state: GameState; battle: Battle } {
+  const share = bossShare(foe, boss, ref)
+  if (share <= 0) return { state, battle }
+  const drop = bossItem(state, battle.id, boss, ref, fallen ? share / BOSS_ITEM_SHARE : share)
+  const item: Item | null = drop && { id: state.nextId, ...drop }
+  return {
+    state: item ? { ...state, nextId: state.nextId + 1 } : state,
+    battle: {
+      ...battle,
+      allies: battle.allies.map((ally) =>
+        ally.ref === ref
+          ? {
+              ...ally,
+              loot: mergeLoot(ally.loot, scaled(foeLoot(foe.foe), share)),
+              found: item ? [...ally.found, item] : ally.found,
+              ...(fallen ? { trophy: boss.id } : {}),
+            }
+          : ally,
+      ),
+    },
+  }
+}
+
 /** Un combattant de ton camp est tombé : toutes ses troupes (dehors, le dragon ne se bat jamais seul), ou tous les défenseurs de la cité. */
 export function allyFallen(ally: AllyFighter): boolean {
   const { troops, guards, dragon } = allySurvivors(ally)
@@ -651,6 +720,12 @@ export function bandFoe(band: Band): Foe {
   if (band.assault) foe.assault = true
   if (band.victim) foe.victim = band.victim.player
   return foe
+}
+
+/** Ce boss charge-t-il à cette manche ? */
+function charging(foe: FoeFighter, round: number): boolean {
+  const charge = bossFoe(foe)?.charge
+  return charge !== undefined && (round - 1) % charge.every === 0
 }
 
 /** L'expérience que rapportent des monstres vaincus, au héros comme au dragon. */
@@ -1204,6 +1279,7 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
   // cône de Givre, le moral, et l'élan que lui donne la compétence de son héros.
   const factorOf = (fighter: AllyFighter | FoeFighter, flank: number) => {
     let factor = (1 + flank) * (encircled(battle, fighter.ref) ? 1 - ENCIRCLED_ATTACK_MALUS : 1)
+    if ('foe' in fighter && charging(fighter, round)) factor *= bossFoe(fighter)!.charge!.factor
     if ('foe' in fighter && fighter.chilled === round) factor *= 1 - (nature?.chill ?? 0)
     if ((morale.get(fighter.ref) ?? fighter.morale) < MORALE_SHAKEN) factor *= 1 - MORALE_SHAKEN_MALUS
     if (isAlly(fighter)) {
@@ -1327,6 +1403,21 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
         regen += gained
       }
     })
+    // Les têtes d'un boss repoussent, quand on ne le frappe pas assez fort.
+    const boss = bossFoe(spent)
+    const body = boss ? ids.indexOf(boss.id) : -1
+    let power = boss?.charge && charging(spent, round) ? round : spent.power
+    if (boss?.regrow && body >= 0 && after[body] > 1e-9) {
+      const players = 1 + (spent.comrades?.players.length ?? 0)
+      const whole = BOSS_PARTS * getMonster(boss.id).health
+      const full = (spent.enemies[boss.id] ?? 0) * getMonster(boss.id).health - (spent.comrades?.dealt[boss.id] ?? 0)
+      const gained = Math.min(full - after[body], (boss.regrow.share * whole) / players)
+      if (group.health[body] - after[body] < (boss.regrow.below * whole) / players && gained > 0) {
+        after[body] += gained
+        regen += gained
+        power = round
+      }
+    }
     const damageBy = { ...spent.damageBy }
     for (const s of strikers) damageBy[s.from] = (damageBy[s.from] ?? 0) + s.damage
     const health: Monsters = {}
@@ -1347,6 +1438,16 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
       regen: Math.round(regen),
     }
     if (stunned.has(spent.ref)) updated.stunned = round
+    // Ses petits accourent.
+    if (boss?.brood && round % boss.brood.every === 0 && body >= 0 && after[body] > 1e-9) {
+      const { monster, count, max } = boss.brood
+      const each = getMonster(monster).health
+      const room = Math.max(0, Math.min(count, max - Math.ceil((health[monster] ?? 0) / each - 1e-9)))
+      updated.enemies = { ...spent.enemies, [monster]: (spent.enemies[monster] ?? 0) + room }
+      updated.health = { ...health, [monster]: (health[monster] ?? 0) + room * each }
+      if (room > 0) power = round
+    }
+    if (power !== undefined) updated.power = power
     const brave = fearless(state, updated)
     updated.morale = moraleAfter(morale.get(spent.ref) ?? spent.morale, lostShare, encircled(battle, spent.ref), brave)
     if (!brave && updated.morale <= 0 && sumOf(foeSurvivors(updated)) > 0) {
@@ -1459,7 +1560,7 @@ export function playRound(state: GameState, battleId: number, at: number): GameS
 export function settleRound(state: GameState, battleId: number, at: number): GameState {
   const battle = getBattle(state, battleId)
   if (!battle) return state
-  const fallen = battle.foes.filter((foe) => foe.routed || sumOf(foeSurvivors(foe)) === 0)
+  const fallen = battle.foes.filter((foe) => foe.routed || foeFallen(foe))
   let next = state
   for (const foe of fallen) next = foeFalls(next, battleId, foe.ref, at)
   if (fallen.length === battle.foes.length) {
@@ -1507,7 +1608,8 @@ function foeFalls(state: GameState, battleId: number, ref: string, at: number): 
   const battle = getBattle(state, battleId)
   const foe = battle?.foes.find((f) => f.ref === ref)
   if (!battle || !foe) return state
-  const loot = foeLoot(foe.foe)
+  const boss = bossFoe(foe)
+  const loot = boss ? {} : foeLoot(foe.foe)
   const weights = battle.allies.map((ally) => foe.damageBy[ally.ref] ?? 0)
   // Vaincu avec d'autres joueurs, il laisse à chacun sa part, d'après leurs coups : la leur n'est à aucun des tiens.
   const others = sumOf(foe.comrades?.dealt ?? {})
@@ -1521,7 +1623,7 @@ function foeFalls(state: GameState, battleId: number, ref: string, at: number): 
     })
   }
   // Un objet, peut-être : il revient à celui des tiens qui l'a le plus frappé.
-  const drop = itemDrop(state, battleId, foe, part)
+  const drop = boss ? null : itemDrop(state, battleId, foe, part)
   const finder = battle.allies.reduce<AllyFighter | undefined>(
     (best, ally) => (!best || (foe.damageBy[ally.ref] ?? 0) > (foe.damageBy[best.ref] ?? 0) ? ally : best),
     undefined,
@@ -1538,6 +1640,13 @@ function foeFalls(state: GameState, battleId: number, ref: string, at: number): 
       found: item && ally.ref === finder?.ref ? [...ally.found, item] : ally.found,
     })),
   })
+  // Un boss laisse à chacun selon la vie qu'il lui a prise.
+  if (boss) {
+    for (const { ref: ally } of battle.allies) {
+      const spoils = bossSpoils(next, getBattle(next, battleId)!, foe, boss, ally, true)
+      next = updateBattle(spoils.state, spoils.battle)
+    }
+  }
   const stats = next.stats
   const kind = foe.foe
   if (kind.type === 'camp') {
@@ -1561,13 +1670,15 @@ function foeFalls(state: GameState, battleId: number, ref: string, at: number): 
     }
     // Le grand campement de la bande, si elle en vient.
     const encampment = foe.band === null ? null : (getBand(next, foe.band)?.encampment ?? null)
-    const points = kind.raid
-      ? HUNT_POINTS.raid
-      : kind.invasion
-        ? HUNT_POINTS.invader
-        : encampment !== null
-          ? HUNT_POINTS.chief
-          : HUNT_POINTS.band
+    const points = boss
+      ? HUNT_POINTS.boss
+      : kind.raid
+        ? HUNT_POINTS.raid
+        : kind.invasion
+          ? HUNT_POINTS.invader
+          : encampment !== null
+            ? HUNT_POINTS.chief
+            : HUNT_POINTS.band
     next = recordActivity(next, 'hunt', points, at)
     // Chaque raid du grand assaut repoussé rapporte des heures de production à la cité qu'il visait, en plus de son butin.
     if (kind.assault && !kind.victim) next = assaultReward(next, at)
@@ -1591,9 +1702,14 @@ function foeFalls(state: GameState, battleId: number, ref: string, at: number): 
  * que portent ses survivants. Attaquée en chemin, elle reprend sa route ; sinon elle attend sur place.
  */
 export function leave(state: GameState, battleId: number, ref: string, at: number, outcome: Outcome): GameState {
-  const battle = getBattle(state, battleId)
-  const ally = battle?.allies.find((a) => a.ref === ref)
-  if (!battle || !ally) return state
+  let battle = getBattle(state, battleId)
+  if (!battle?.allies.some((a) => a.ref === ref)) return state
+  // Un boss encore debout laisse déjà à cette armée ce qu'elle lui a pris.
+  for (const foe of battle.foes) {
+    const boss: BossDef | undefined = bossFoe(foe)
+    if (boss && outcome !== 'defeat') ({ state, battle } = bossSpoils(state, battle, foe, boss, ref, false))
+  }
+  const ally = battle.allies.find((a) => a.ref === ref)!
   if (ally.army === null) return leaveCity(state, battle, ally, at, outcome)
   let next = updateBattle(state, { ...battle, allies: battle.allies.filter((a) => a.ref !== ref) })
   const { troops: survivors } = allySurvivors(ally)
@@ -1611,6 +1727,11 @@ export function leave(state: GameState, battleId: number, ref: string, at: numbe
     const gained = heroGains(next, hero, xp, ally.hero !== null && (ally.hero.health <= 1e-9 || outcome === 'defeat'), at)
     next = gained.state
     heroGain = gained.gain
+    if (ally.trophy && outcome !== 'defeat') {
+      const won = winTrophy(next, hero.id, ally.trophy)
+      if (won !== next) heroGain = { ...heroGain, trophy: ally.trophy }
+      next = won
+    }
   }
   const room = army ? armyCapacity(next, army, survivors) - loadSize(army.load) : 0
   const loot = outcome === 'defeat' ? {} : fitLoad(ally.loot, room)
@@ -1697,7 +1818,7 @@ export function closeBattle(state: GameState, battleId: number, at: number, fled
   for (const foe of battle.foes) {
     const band = foe.band === null ? undefined : getBand(next, foe.band)
     if (!band) continue
-    const monsters = foeSurvivors(foe)
+    const monsters = foeLeft(foe)
     // Ses lanceurs de sorts gardent le mana qui leur reste : il remontera pendant sa ronde.
     const mana: ManaPool<MonsterId> = { points: keepMana(foe.mana, monsterCastersIn(monsters)), at }
     const prey = canChase(band) ? (fled.find((id) => foe.target === armyRef(id)) ?? fled[0]) : undefined

@@ -30,7 +30,7 @@ import { restoreState } from './save.ts'
 const T0 = Date.UTC(2026, 0, 1)
 
 function hero(id: HeroId, level = 1): Hero {
-  return { id, level, xp: 0, talents: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }
+  return { id, level, xp: 0, talents: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null, trophies: [] }
 }
 
 /** Une cité avec ces troupes et ces héros, sans rien qui bouge autour d'elle. */

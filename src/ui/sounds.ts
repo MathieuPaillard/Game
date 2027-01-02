@@ -124,6 +124,11 @@ const VOICE_OF: Record<MonsterId, Voice> = {
   scorpion: 'insectes',
   behemoth: 'geants',
   demon: 'geants',
+  titanBoar: 'sangliers',
+  spiderQueen: 'insectes',
+  stoneColossus: 'geants',
+  hydra: 'ailes',
+  spiderling: 'insectes',
 }
 
 /**

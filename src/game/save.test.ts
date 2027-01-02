@@ -472,7 +472,7 @@ describe('restoreState', () => {
     const ysolde = { id: 'ysolde' as const, level: 3, xp: 10 }
     const recruited = {
       ...game,
-      heroes: [{ ...ysolde, talents: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }],
+      heroes: [{ ...ysolde, talents: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null, trophies: [] }],
     }
     const troops = armyOf({ warrior: 30 })
     let fighting = startMarch({ ...recruited, troops }, { type: 'camp', camp: CAMP_ID }, troops, T0, 'ysolde')
@@ -486,7 +486,7 @@ describe('restoreState', () => {
     }
     const restored = restoreState(JSON.parse(JSON.stringify(old)))!
     expect(restored.heroes).toEqual([
-      { ...ysolde, talents: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null },
+      { ...ysolde, talents: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null, trophies: [] },
     ])
     expect(attributePoints(restored.heroes[0])).toBe(3 * HERO_ATTRIBUTE_POINTS)
     expect(restored.battles[0].allies[0]).toMatchObject({ hero: null, inspired: null })
