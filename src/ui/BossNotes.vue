@@ -40,6 +40,7 @@ const notes = computed(() =>
         <p v-if="note.gone" class="muted">N’est plus là : vaincu. Un autre rôde peut-être ailleurs.</p>
         <template v-else>
           <p>Dernière trace {{ formatAgo(now - note.seenAt) }} : {{ note.region }}, à {{ formatAmount(note.away) }} pas de ta cité.</p>
+          <p v-if="note.by" class="muted">🤝 Aperçu par {{ note.by }}, de ta guilde.</p>
           <p v-if="note.life !== null">
             ❤️ <strong>{{ Math.round((note.life / BOSS_PARTS) * 100) }} %</strong> de vie ce jour-là
           </p>

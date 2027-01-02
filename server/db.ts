@@ -10,6 +10,7 @@ import type { Point, RaceId } from '../src/game/config.ts'
 import { restoreState } from '../src/game/save.ts'
 import type { Neighbour } from '../src/game/views.ts'
 import { ARMY_TABLES, armyStore } from './armyStore.ts'
+import { BOSS_TABLES, bossStore } from './bossStore.ts'
 import { COMMON_TABLES, commonStore } from './commonStore.ts'
 import { createChanges } from './changes.ts'
 import { GARRISON_TABLES, garrisonStore } from './garrisonStore.ts'
@@ -87,6 +88,8 @@ const MIGRATIONS = [
   RALLY_TABLES,
   // Les attaques d'un même ralliement portent le numéro de la première : elles livrent une seule bataille.
   'ALTER TABLE wars ADD COLUMN rally INTEGER;',
+  // Les boss qu'a découverts chaque guilde.
+  BOSS_TABLES,
 ]
 
 export interface Account {
@@ -315,6 +318,7 @@ export function openStore(file: string) {
 
     /** Les ralliements qui se rassemblent. */
     rallies: rallyStore(db),
+    bosses: bossStore(db),
 
     /** Les monstres communs à tous les joueurs. */
     monsters: lairs,

@@ -137,7 +137,7 @@ export function newsBetween(before: GameState, state: GameState): News[] {
         text: `💀 ${name} : ${monsterCount(note.kind, note.life)} de vie. Ses forces sont dans ton carnet (Rapports, Boss).`,
         good: true,
       })
-    } else if (!old) news.push({ text: `💀 Tu as découvert une créature : ${name} !`, good: true })
+    } else if (!old) news.push({ text: `💀 ${note.by ?? 'Tu'} ${note.by ? 'a' : 'as'} découvert une créature : ${name} !`, good: true })
   }
   // Une pierre de passage gagnée (un objectif, un palier, un camp vaincu) s'annonce aussi.
   const found = state.travelStones - before.travelStones
