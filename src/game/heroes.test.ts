@@ -115,7 +115,9 @@ describe('leurs compétences', () => {
 
   it('Maëlle relève des tombés', () => {
     const [cast, not] = both('maelle', troops, 1, wounded)
-    expect(standing(cast)).toBeGreaterThan(standing(not) * 1.1)
+    // (4 % des pertes, et davantage avec son Esprit : un peu à chaque fois, beaucoup sur toute une bataille.)
+    expect(standing(cast)).toBeGreaterThan(standing(not) * 1.03)
+    expect(standing(cast)).toBeLessThan(standing(not) * 1.15)
     expect(ally(cast).rounds.at(-1)!.healed).toBeGreaterThan(0)
   })
 
