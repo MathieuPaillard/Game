@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { RestCampMark } from './MapPicture'
 import type { FightFx } from './melee'
 /** L'armée d'un autre joueur, telle que la grande carte la montre (voir `foreigners`, dans WorldMap). */
 export interface ForeignArmyMark {
@@ -11,6 +12,8 @@ export interface ForeignArmyMark {
   icon: string
   label: string
   walking: boolean
+  /** Son campement, quand elle se repose. */
+  camp: RestCampMark | null
   /** Le chemin qu'on lui connaît part vers la gauche. */
   startsLeft: boolean
   /** Une armée de la guilde du joueur. */
@@ -27,7 +30,7 @@ import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import MapFilm from './MapFilm.vue'
-import MapPicture, { ARMY, ARMY_FILMS } from './MapPicture'
+import MapPicture, { ARMY, ARMY_FILMS, restCampFilm } from './MapPicture'
 import { formatShort } from './format'
 import { useHeading } from './heading'
 import type { Lod } from './maps'
@@ -46,6 +49,9 @@ const { leftward, away } = useHeading(() => props.army, props.army.startsLeft)
 const fight = computed(() => props.army.duel?.fight ?? null)
 const move = computed(() => (fight.value ? 'attack' : !props.army.walking ? 'idle' : away.value ? 'walkBack' : 'walk'))
 const film = computed(() => (props.lod === 'near' ? ARMY_FILMS[move.value] : null))
+/** Le côté de son campement de repos, à l'échelle de ses soldats. */
+const CAMP_SIZE = 192
+const camp = computed(() => props.army.camp && restCampFilm(props.army.camp))
 const mirrored = computed(() => (props.army.duel ? props.army.duel.foeOnLeft : leftward.value))
 </script>
 
@@ -68,7 +74,17 @@ const mirrored = computed(() => (props.army.duel ? props.army.duel.foeOnLeft : l
         <ellipse rx="52" ry="23" cy="20" class="foreign-base" />
         <ellipse rx="56" ry="26" cy="20" class="spot-ring" />
         <ellipse rx="40" ry="48" cy="-18" fill="transparent" />
-        <g class="walker" :class="{ walking: army.walking && !film }" pointer-events="none">
+        <g v-if="camp" pointer-events="none">
+          <MapFilm
+            :film="camp.film"
+            :size="CAMP_SIZE"
+            :x="-CAMP_SIZE / 2"
+            :y="17 - CAMP_SIZE * (camp.film.ground ?? 0.5)"
+            :frame="camp.frame"
+            :still="lod !== 'near'"
+          />
+        </g>
+        <g v-else class="walker" :class="{ walking: army.walking && !film }" pointer-events="none">
           <g :transform="mirrored ? 'scale(-1 1)' : undefined">
             <MapFilm
               v-if="film"
@@ -83,11 +99,11 @@ const mirrored = computed(() => (props.army.duel ? props.army.duel.foeOnLeft : l
             <MapPicture v-else :picture="ARMY" :size="SIZE" :y="FEET" />
           </g>
         </g>
-        <g transform="translate(-48 20)">
+        <g :transform="camp ? 'translate(-82 28)' : 'translate(-48 20)'">
           <circle r="15" class="badge foreign-badge" />
           <MapEmoji class="emoji" :icon="army.icon" :size="18" />
         </g>
-        <text class="map-label foreign-name" y="-78">{{ army.name }}</text>
+        <text class="map-label foreign-name" :y="camp ? -114 : -78">{{ army.name }}</text>
         <g v-if="fight" transform="translate(0 -48)">
           <HealthBar :ratio="fight.ratio" foe :y="-56" />
           <text

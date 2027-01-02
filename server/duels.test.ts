@@ -115,6 +115,21 @@ describe('les batailles entre armées, en pleine carte', () => {
     expect(server.store.wars.hunts()).toEqual([])
   })
 
+  it('attaquée dans son campement de repos, une armée le lève et se bat', async () => {
+    const { server, tokens, attack, fighting } = await start({ rider: 3000 }, { archer: 300 })
+    const game = server.savedGame('Morgane')
+    const hurt = { ...game.armies[0], wounded: armyOf({ archer: 200 }), supplies: { bandages: 200, rations: 500 } }
+    server.giveGame('Morgane', { ...game, armies: [hurt] })
+    const rest = { type: 'rest', army: hurt.id }
+    expect((await server.call('POST', '/api/game/actions', { token: tokens.Morgane, body: rest })).data.ok).toBe(true)
+    server.heart.beat()
+    expect((await attack()).data.error).toBeUndefined()
+    live(server, 600, fighting)
+    live(server, 2)
+    const [army] = advance(server.savedGame('Morgane'), server.now()).armies
+    expect(army).toMatchObject({ status: 'fighting', rest: null })
+  })
+
   it('l’armée poursuit sa proie quand elle change de route, et la rattrape', async () => {
     const { server, attack, order, fighting } = await start({ rider: 500 }, { warrior: 300 })
     server.heart.beat()

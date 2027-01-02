@@ -122,7 +122,21 @@ const REST_CAMPS = {
   orcs: camping(campOrcs, montageOrcs),
 } satisfies Record<RaceId, unknown>
 
-export const restCampFilms = (race: RaceId) => REST_CAMPS[race]
+/** Un campement sur la carte : son peuple, et l'étape de son montage (0 à 2 ; null une fois monté). */
+export interface RestCampMark {
+  race: RaceId
+  pitching: number | null
+}
+
+export function restCampMark(race: RaceId, { since, readyAt }: { since: number; readyAt: number }, now: number): RestCampMark {
+  const stage = Math.floor(((now - since) / (readyAt - since)) * 3)
+  return { race, pitching: now >= readyAt ? null : Math.min(2, Math.max(0, stage)) }
+}
+
+/** Le film de ce campement, et la case où l'arrêter pendant le montage. */
+export function restCampFilm({ race, pitching }: RestCampMark): { film: Film; frame?: number } {
+  return pitching === null ? { film: REST_CAMPS[race].rest } : { film: REST_CAMPS[race].pitch, frame: pitching }
+}
 
 const PINES = [sapin1, sapin2, sapin3].map((href): Picture => ({ href, ground: 0.885 }))
 const LEAFY = [feuillu1, feuillu2, feuillu3].map((href): Picture => ({ href, ground: 0.885 }))

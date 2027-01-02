@@ -1,8 +1,8 @@
 // Les armées des autres joueurs, vues de sa cité : GET /api/world/armies.
 
 import { describe, expect, it } from 'vitest'
-import { TRACE_SECONDS, type Point } from '../src/game/config.ts'
-import { distance, type GameState } from '../src/game/rules.ts'
+import { REST_SETUP_SECONDS, TRACE_SECONDS, type Point } from '../src/game/config.ts'
+import { advance, armyOf, distance, restForecast, type GameState } from '../src/game/rules.ts'
 import { emptyFog, reveal } from '../src/game/fog.ts'
 import type { ForeignArmy } from '../src/game/views.ts'
 import { ABC, HOME, HOUR, LYS, NEXT_DOOR, cityAt, spotNear, testServer } from './testServer.ts'
@@ -53,6 +53,37 @@ describe('les armées des autres joueurs', () => {
     const [army] = await sees('Arthur')
     const fields = ['account', 'army', 'arriveAt', 'departAt', 'guild', 'key', 'name', 'route', 'size', 'then']
     expect(Object.keys(army).sort()).toEqual(fields)
+  })
+
+  it('une armée au repos montre son campement, sans ses blessés ni ses réserves, jusqu’à ce qu’elle le lève', async () => {
+    const { server, goal, act, sees, march } = await neighbours()
+    const id = await march()
+    server.wait(120 * SECOND)
+    const game = advance(server.savedGame('Morgane'), server.now())
+    const hurt = { ...game.armies[0], wounded: armyOf({ warrior: 6 }), supplies: { bandages: 6, rations: 60 } }
+    server.giveGame('Morgane', { ...game, armies: [hurt] })
+    expect((await act('Morgane', { type: 'rest', army: id })).data).toMatchObject({ ok: true })
+    const since = server.now()
+    const camp = { race: game.race, since, readyAt: since + REST_SETUP_SECONDS * SECOND }
+    const [army] = await sees('Arthur')
+    expect(army).toMatchObject({ then: 'resting', camp, route: [goal] })
+    const fields = ['account', 'army', 'arriveAt', 'camp', 'departAt', 'guild', 'key', 'name', 'route', 'size', 'then']
+    expect(Object.keys(army).sort()).toEqual(fields)
+
+    // Morgane ne revient pas : le serveur voit ses blessés se relever, puis le campement levé.
+    const end = restForecast(server.savedGame('Morgane').armies[0], since).endsAt
+    const beats = (until: number) => {
+      while (server.now() < until) {
+        server.wait(SECOND)
+        server.heart.beat()
+      }
+    }
+    beats(end - SECOND)
+    expect(await sees('Arthur')).toMatchObject([{ then: 'resting', camp }])
+    beats(end + 12 * SECOND)
+    const [waiting] = await sees('Arthur')
+    expect(waiting).toMatchObject({ then: 'idle', route: [goal] })
+    expect(waiting.camp).toBeUndefined()
   })
 
   it('une armée qui rentre disparaît à son arrivée, même si son joueur est parti', async () => {

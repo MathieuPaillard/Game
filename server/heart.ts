@@ -307,7 +307,7 @@ export function createHeart({
   function retrace(life: Life, now: number): boolean {
     const state = life.state!
     const doing = JSON.stringify(
-      state.armies.map(({ id, status, order, plan, war, post, rally, duel }) => [
+      state.armies.map(({ id, status, order, plan, war, post, rally, duel, rest }) => [
         id,
         status,
         order,
@@ -317,6 +317,7 @@ export function createHeart({
         post?.place,
         rally?.arriveAt,
         duel?.id,
+        rest?.since,
       ]),
     )
     if (life.traces && doing === life.doing && now - life.tracedAt < TRACES_EVERY_MS) return false
@@ -529,6 +530,7 @@ function sameTrace(before: ArmyTrace, after: ArmyTrace, now: number): boolean {
     before.army === after.army &&
     before.troops === after.troops &&
     before.halt === after.halt &&
+    before.camp?.since === after.camp?.since &&
     before.againstPlayer === after.againstPlayer &&
     before.againstGuild === after.againstGuild &&
     marching === after.arriveAt > now &&
@@ -550,6 +552,8 @@ export function armiesMoved(sent: ForeignArmy[], seen: ForeignArmy[], now: numbe
     const before = known.get(army.key)
     if (!before || before.size !== army.size || before.guild?.id !== army.guild?.id) return true
     const doing = (one: ForeignArmy) => (one.arriveAt > now ? 'marching' : one.then)
-    return doing(before) !== doing(army) || distance(warPosition(before, now), army.route[0]) > ASTRAY
+    return (
+      doing(before) !== doing(army) || before.camp?.since !== army.camp?.since || distance(warPosition(before, now), army.route[0]) > ASTRAY
+    )
   })
 }

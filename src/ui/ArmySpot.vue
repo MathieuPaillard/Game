@@ -1,6 +1,7 @@
 <script lang="ts">
-import type { HeroDef, RaceId } from '../game/config'
+import type { HeroDef } from '../game/config'
 import type { FieldArmy } from '../game/rules'
+import type { RestCampMark } from './MapPicture'
 import type { FightFx } from './melee'
 
 /** Une de tes armées, telle que la grande carte la montre (voir `armies`, dans WorldMap). */
@@ -30,8 +31,8 @@ export interface ArmyMark {
   hurry: boolean
   /** Ce qui vient de lui arriver, quelques instants (voir armyFates.ts). */
   mood: 'born' | 'won' | 'fled' | null
-  /** Son campement de repos : le peuple, et où en est le montage (0 à 2 ; null une fois monté) ; null hors d'un campement. */
-  camp: { race: RaceId; pitching: number | null } | null
+  /** Son campement, quand elle se repose. */
+  camp: RestCampMark | null
 }
 </script>
 
@@ -41,7 +42,7 @@ import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import MapFilm from './MapFilm.vue'
-import MapPicture, { ARMY, ARMY_FILMS, restCampFilms } from './MapPicture'
+import MapPicture, { ARMY, ARMY_FILMS, restCampFilm } from './MapPicture'
 import MapPuff from './MapPuff.vue'
 import { formatShort } from './format'
 import { useHeading } from './heading'
@@ -70,10 +71,7 @@ const filmSize = computed(() => SIZE * (film.value?.scale ?? 1))
 const mirrored = computed(() => (props.army.fight ? props.army.foeOnLeft : props.army.walking && leftward.value))
 /** Le côté de son campement de repos. */
 const CAMP_SIZE = 230
-const camp = computed(() => {
-  const rest = props.army.camp
-  return rest && { film: restCampFilms(rest.race)[rest.pitching === null ? 'rest' : 'pitch'], frame: rest.pitching ?? undefined }
-})
+const camp = computed(() => props.army.camp && restCampFilm(props.army.camp))
 const running = computed(() => props.army.walking && props.army.hurry && !props.army.fight)
 </script>
 

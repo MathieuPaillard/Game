@@ -302,7 +302,7 @@ export function journeyTo(state: GameState, from: Point, place: Point, speed: nu
 export function huntJourney(
   state: GameState,
   from: Point,
-  prey: Journey & { halt: 'idle' | 'fighting' | 'gathering' | 'gone' },
+  prey: Journey & { halt: 'idle' | 'fighting' | 'gathering' | 'resting' | 'gone' },
   speed: number,
   now: number,
 ): Journey | null {

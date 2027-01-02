@@ -79,6 +79,7 @@ function send(request: ArmyRequest) {
     <p v-if="dueling" class="warning" role="status">⚔️ Elle se bat contre ton armée.</p>
     <p v-else-if="status === 'fighting'">Elle se bat. Une armée qui vient l’attaquer attend la fin de son combat.</p>
     <p v-else-if="status === 'gathering'">Elle récolte un gisement : il est pris jusqu’à son départ.</p>
+    <p v-else-if="status === 'resting'">🏕️ Elle se repose et soigne ses blessés. Une attaque lèverait son campement.</p>
     <p v-if="sheltered" class="muted">{{ sheltered }}</p>
     <template v-else-if="!dueling">
       <p class="muted">
