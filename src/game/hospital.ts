@@ -5,7 +5,16 @@
 // plus tout le monde guérit vite. L'état ne retient pas les lits un par un, mais des groupes (BedGroup) : ceux d'une même
 // troupe entrés ensemble, qui guérissent ensemble et laissent leurs lits ensemble aux suivants.
 
-import { BUILDINGS, HEAL_COST_SHARE, HEAL_JOIN_SHARE, HEAL_RANK_TIME, HEAL_TIME_PER_TRAINING, RESOURCE_IDS, SOUND_CONDITION, UNIT_IDS } from './config.ts'
+import {
+  BUILDINGS,
+  HEAL_COST_SHARE,
+  HEAL_JOIN_SHARE,
+  HEAL_RANK_TIME,
+  HEAL_TIME_PER_TRAINING,
+  RESOURCE_IDS,
+  SOUND_CONDITION,
+  UNIT_IDS,
+} from './config.ts'
 import type { Army, Resources, UnitId } from './config.ts'
 import type { BedGroup, Check, GameState, HelpWork } from './state.ts'
 import { apportion, armyOf, armySize, emptyArmy, getRace, getUnit, HOUR, SECOND } from './basics.ts'

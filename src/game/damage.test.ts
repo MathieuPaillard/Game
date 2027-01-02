@@ -279,7 +279,7 @@ describe('les dégâts d’un assaut', () => {
       ...startUpgrade(city(), 'farm', T0),
       research: { tech: 'agriculture', targetLevel: 1, startedAt: T0, endsAt: until(5) },
       trainings: [{ unit: 'warrior', count: 5, startedAt: T0, endsAt: until(6) }],
-      healing: { troops: armyOf({ archer: 3 }), startedAt: T0, endsAt: until(7) },
+      healing: { startedAt: T0, healed: 0, groups: [{ unit: 'archer', count: 3, startedAt: T0, endsAt: until(7) }] },
       crafting: { family: 'warrior', piece: 'weapon', targetLevel: 1, startedAt: T0, endsAt: until(8) },
       spells: [{ spell: 'harvest', endsAt: until(9) }],
     }
