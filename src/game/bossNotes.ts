@@ -2,6 +2,8 @@
 // au carnet que si la cité, une armée ou un éclaireur l'a vu. Ses forces restent inconnues tant qu'un éclaireur n'est pas allé
 // l'étudier (ou qu'une armée ne l'a pas combattu) ; la vie notée est celle de ce jour-là.
 //
+// Les membres d'une guilde partagent leurs découvertes : le serveur les ajoute au carnet de chacun (`BossNote.by`).
+//
 // Le serveur seul sait quels boss vivent où (server/monsters.ts) : il complète les rapports des éclaireurs (`bosses`), et
 // dit ceux du carnet qui ne sont plus là. Un boss du carnet reste sur la carte là où on l'a vu la dernière fois, même si, depuis, il
 // rôde ailleurs : pour le retrouver, on y renvoie un éclaireur, ou une armée, qui suit sa piste.
@@ -52,7 +54,8 @@ export function noteBosses(state: GameState, bands: Band[], at: number): GameSta
     const place = bandPosition(band, at)
     if (!note) next = write(next, { id: band.id, kind: boss.id, place, seenAt: at, life: null })
     else if ((note.life !== null && note.life !== life) || distance(note.place, place) > BOSS_NOTE_STEP) {
-      next = write(next, { ...note, place, life: note.life === null ? null : life, seenAt: at })
+      const { by: _by, ...own } = note
+      next = write(next, { ...own, place, life: note.life === null ? null : life, seenAt: at })
     }
   }
   return next

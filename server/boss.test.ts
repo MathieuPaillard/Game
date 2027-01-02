@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest'
 import { BOSSES, BOSS_HEAL_HOURS, BOSS_PARTS } from '../src/game/config.ts'
 import { bossBlocksNear } from '../src/game/geography.ts'
 import { advance, bandPosition, bossSpot, commonBand, distance, monsterId, recruitHero, type GameState } from '../src/game/rules.ts'
-import { ABC, HOME, HOUR, NEXT_DOOR, T0, cityAt, testServer } from './testServer.ts'
+import { ABC, FAR, HOME, HOUR, NEXT_DOOR, T0, cityAt, testServer } from './testServer.ts'
 
 vi.mock('../src/game/config.ts', async (original) => (await import('../src/game/testCommand.ts')).withoutCommandLimit(await original()))
 
@@ -121,4 +121,39 @@ it('rien ne dit où sont les boss : un éclaireur les découvre, étudie leur vi
   await visit()
   expect(arthur().bossNotes).toMatchObject([{ id: BOAR, gone: true }])
   expect(arthur().bands).toEqual([])
+})
+
+it('en guilde, la découverte de l’un entre au carnet de l’autre, avec son nom, et la discussion l’annonce', async () => {
+  const server = testServer()
+  server.store.monsters.save({ spot: Math.floor(BOAR / 1e9), times: 0, dead: false, band: null, renewsAt: null })
+  const game = (place: typeof HOME) => ({ ...cityAt(place, {}, { castle: 10, scoutRelay: 1 }), nextRaidAt: null, assaultAt: T0 + 1e12 })
+  const tokens = await server.players({ Arthur: game(HOME), Merlin: game(NEXT_DOOR), Morgane: game(FAR) })
+  const { Morgane: _outsider, ...members } = tokens
+  const guild = await server.foundGuild(members, ABC)
+  const visit = (name: string) => server.call('GET', '/api/game', { token: tokens[name] })
+  const notes = (name: string) => advance(server.savedGame(name), server.now()).bossNotes
+  for (const name of Object.keys(tokens)) {
+    await visit(name)
+    server.giveGame(name, { ...server.savedGame(name), bossNotes: [], bossLore: [] })
+  }
+
+  const { x, y } = bandPosition(commonBand(BOAR, T0)!, T0 + 60 * SECOND)
+  const body = { type: 'scout', x: Math.round(x), y: Math.round(y) }
+  const sent = await server.call('POST', '/api/game/actions', { token: tokens.Arthur, body })
+  server.wait(sent.data.game.scouts[0].arriveAt - server.now() + SECOND)
+  await visit('Arthur')
+  await visit('Merlin')
+  await visit('Morgane')
+  expect(notes('Arthur')).toMatchObject([{ id: BOAR, life: 100 }])
+  expect(notes('Arthur')[0].by).toBeUndefined()
+  expect(notes('Merlin')).toMatchObject([{ id: BOAR, life: 100, by: 'Arthur' }])
+  expect(server.savedGame('Merlin').bossLore).toEqual(['titanBoar'])
+  expect(server.savedGame('Merlin').bands).toMatchObject([{ id: BOAR }])
+  expect(server.savedGame('Morgane').bossLore).toEqual([])
+  expect(server.chat(guild).filter((text: string) => text.startsWith('💀'))).toHaveLength(1)
+
+  // Vaincu : la guilde l'oublie, les carnets le disent.
+  server.store.monsters.save({ spot: Math.floor(BOAR / 1e9), times: 0, dead: true, band: null, renewsAt: server.now() + HOUR })
+  await visit('Merlin')
+  expect(notes('Merlin')).toMatchObject([{ id: BOAR, gone: true }])
 })

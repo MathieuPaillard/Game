@@ -513,6 +513,8 @@ export interface BossNote {
   place: Point
   seenAt: number
   life: number | null
+  /** Le membre de la guilde qui l'a vu (absent : toi). */
+  by?: string
   /** Il n'est plus là : vaincu, par toi ou par d'autres. */
   gone?: true
 }

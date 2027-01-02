@@ -29,7 +29,7 @@ import {
   type Point,
 } from '../src/game/config.ts'
 import { isExplored } from '../src/game/fog.ts'
-import { bandBlocksNear, bossBlocksNear, campBlocksNear, ENCAMPMENTS, levelOf } from '../src/game/geography.ts'
+import { bandBlocksNear, bossBlocksNear, campBlocksNear, ENCAMPMENTS, levelOf, regionAt } from '../src/game/geography.ts'
 import {
   bandFighting,
   bandPosition,
@@ -50,6 +50,7 @@ import {
   bossSpot,
   foeLeft,
   getBand,
+  getBandKind,
   getCamp,
   holdsBand,
   isCommonMonster,
@@ -63,6 +64,7 @@ import {
   withCommonMonsters,
   type Band,
   type BossNews,
+  type BossNote,
   type Battle,
   type Camp,
   type EncampmentState,
@@ -83,6 +85,8 @@ const NEWS_RADIUS = 560
 const ASTRAY = 15
 /** Les places des cités sont relues à ce rythme. */
 const CITIES_EVERY_MS = 10 * SECOND
+/** Un boss découvert depuis moins longtemps que cela s'annonce à la guilde (pas ceux qu'apporte un nouveau membre). */
+const FRESH_FIND_MS = 10 * 60 * SECOND
 /** Un raid fini, on retient comment pendant ce temps : ceux qui le combattaient l'apprennent. */
 const ENDS_KEPT_MS = 60 * SECOND
 
@@ -365,6 +369,7 @@ export function monsters(store: Store) {
     const { spot, times } = monsterOf(id)
     const lair = lairOf(spot)
     const kind = lair.type === 'boss' ? commonBand(id, now)?.kind : undefined
+    if (kind) store.bosses.remove(id)
     const boss = kind && bossOf(kind)
     const wait = boss ? boss.returnHours * 3600 : lair.type === 'camp' ? COMMON_CAMP_RETURN_SECONDS : COMMON_BAND_RETURN_SECONDS
     holds.delete(id)
@@ -425,6 +430,7 @@ export function monsters(store: Store) {
   function report(account: number, game: GameState, now: number, late = false) {
     if (!game.commonMonsters) return
     for (const id of game.felled) if (isCommonMonster(id)) fell(id, account, now)
+    if (!late) shareBosses(account, game, now)
     // (Une partie qui rattrape son retard ne montre pas les raids d'hier.)
     if (!late) readRaids(account, game, now)
     const held = heldBy(account, game, now)
@@ -572,24 +578,25 @@ export function monsters(store: Store) {
    * autour de l'endroit qu'ils exploraient), où sont ceux qu'il a sous les yeux, et ceux qui ne sont plus là. `changed` : sa
    * partie ne le sait pas encore.
    */
-  function bossNews(game: GameState, now: number): { news: BossNews; changed: boolean } {
+  function bossNews(account: number, game: GameState, now: number): { news: BossNews; changed: boolean } {
     let changed = false
     const armies = watched(game)
     const inSight = (place: Point) =>
       (distance(place, game.city) <= COMMON_MONSTERS_CITY_RADIUS && isExplored(game.explored, place)) ||
       armies.some((army) => distance(army.position, place) <= COMMON_MONSTERS_ARMY_RADIUS)
-    const notes = new Map(
-      game.bossNotes.map((note) => {
+    const notes = new Map<number, BossNote>(
+      game.bossNotes.map((note): [number, BossNote] => {
         if (note.gone) return [note.id, note]
         const boss = bossNow(note.id, now)
         if (!boss) {
           changed = true
-          return [note.id, { ...note, gone: true as const }]
+          return [note.id, { ...note, gone: true }]
         }
         const life = note.life === null ? null : boss.life
         if (!inSight(boss.place) || (life === note.life && distance(boss.place, note.place) <= BOSS_NOTE_STEP)) return [note.id, note]
         changed = true
-        return [note.id, { ...note, place: boss.place, life, seenAt: now }]
+        const { by: _by, ...own } = note
+        return [note.id, { ...own, place: boss.place, life, seenAt: now }]
       }),
     )
     const lore = new Set(game.bossLore)
@@ -607,8 +614,52 @@ export function monsters(store: Store) {
       })
       return [{ id: report.id, bosses }]
     })
+    // Ce qu'ont découvert les autres membres de la guilde : ce qui est plus frais, et la vie d'un boss que lui n'a pas étudié.
+    const guild = guildNow(account, now)
+    for (const found of guild === null ? [] : store.bosses.ofGuild(guild)) {
+      if (!alive(found.boss, now)) continue
+      const own = notes.get(found.boss)
+      if (found.life !== null && !lore.has(found.kind)) {
+        lore.add(found.kind)
+        changed = true
+      }
+      const fresher = !own || found.seenAt > own.seenAt
+      if (!fresher && (own.life !== null || found.life === null)) continue
+      const { boss: id, kind, place, seenAt } = found
+      const by = found.accountId === account || found.accountId === null ? undefined : playerNow(found.accountId, now)?.name
+      const life = found.life ?? own?.life ?? null
+      notes.set(id, fresher ? { id, kind, place, seenAt, life, ...(by && { by }) } : { ...own, life })
+      changed = true
+    }
     const all = [...notes.values()].sort((a, b) => b.seenAt - a.seenAt)
     return { news: { notes: all, lore: [...lore], reports }, changed }
+  }
+
+  /** Les boss que ce joueur a vus lui-même vont au carnet de sa guilde, s'il en sait plus qu'elle ; un nouveau s'annonce dans sa discussion. */
+  function shareBosses(account: number, game: GameState, now: number) {
+    const fresh = game.bossNotes.filter((note) => !note.gone && !note.by)
+    const guild = fresh.length > 0 ? guildNow(account, now) : null
+    if (guild === null) return
+    const known = new Map(store.bosses.ofGuild(guild).map((found) => [found.boss, found]))
+    for (const { id, kind, place, life, seenAt } of fresh) {
+      const old = known.get(id)
+      if ((old && seenAt <= old.seenAt && (life === null || old.life !== null)) || !alive(id, now)) continue
+      const newer = !old || seenAt > old.seenAt
+      store.bosses.save(guild, {
+        boss: id,
+        kind,
+        place: newer ? place : old.place,
+        life: life ?? old?.life ?? null,
+        seenAt: newer ? seenAt : old.seenAt,
+        accountId: newer ? account : old.accountId,
+      })
+      store.monsters.touch()
+      const name = playerNow(account, now)?.name
+      if (old || !name || now - seenAt > FRESH_FIND_MS) continue
+      const text = `💀 ${name} a découvert une créature : ${getBandKind(kind).name}, ${regionAt(place).region.name}. Elle est dans vos carnets (Rapports, Boss).`
+      store.guilds.addMessage(guild, null, text, now)
+      store.changes.touchGuild(guild)
+    }
   }
 
   /** Tout ce que voit ce joueur : autour de sa cité, sur les terres explorées, et autour de ses armées. */
@@ -633,7 +684,7 @@ export function monsters(store: Store) {
     for (const army of watched(game)) look(army.position, COMMON_MONSTERS_ARMY_RADIUS, () => true)
     // Les boss du carnet restent sur la carte, même hors de vue, là où on les a vus la dernière fois. Une armée lancée sur l'un
     // d'eux suit sa piste : on le voit alors où il est.
-    const { news: bosses } = bossNews(game, now)
+    const { news: bosses } = bossNews(account, game, now)
     const tracked = new Set(game.armies.flatMap(({ order }) => (order?.type === 'band' ? [order.band] : [])))
     for (const { id, gone, life, place } of bosses.notes) {
       if (gone || bands.has(id) || own.includes(id)) continue
@@ -671,6 +722,7 @@ export function monsters(store: Store) {
       report(account, game, now)
       const joined = game.commonMonsters ? game : withCommonMonsters(game, nothing())
       const fresh = withCommonMonsters(joined, { ...view(account, joined, now), blows: blowsFor(account, joined, now) })
+      shareBosses(account, fresh, now)
       return { ...fresh, felled: [] }
     },
 
@@ -734,7 +786,7 @@ export function monsters(store: Store) {
         if (!sameGate(game.encampments[id], gate)) news.encampments[id] = gate
       }
       news.blows = blowsFor(account, game, now)
-      const bosses = bossNews(game, now)
+      const bosses = bossNews(account, game, now)
       if (bosses.changed) news.bosses = bosses.news
       const lists = [news.bands, news.camps, news.gone, news.blows, news.raids, news.rescued, news.left]
       const some = lists.reduce((sum, list) => sum + (list?.length ?? 0), Object.keys(news.encampments).length)
