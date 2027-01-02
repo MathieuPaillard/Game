@@ -57,7 +57,8 @@ import { bandFatesBetween } from './bandFates'
 import CampSpot, { type CampMark } from './CampSpot.vue'
 import CitySpot, { CITY_TARGET } from './CitySpot.vue'
 import MapEmoji from './MapEmoji'
-import MapPicture, { decorPicture, grovePicture, peakPicture, scoutPicture, treePicture, restCampMark } from './MapPicture'
+import MapFilm from './MapFilm.vue'
+import MapPicture, { decorPicture, grovePicture, peakPicture, scoutFilm, scoutPicture, treePicture, restCampMark } from './MapPicture'
 import MapViewport from './MapViewport.vue'
 import ForeignArmySpot, { type ForeignArmyMark } from './ForeignArmySpot.vue'
 import { doing, doingIcon, doingText, foreignPosition, sizeName } from './foreignArmies'
@@ -1067,13 +1068,21 @@ watch(armies, (_, before) => {
   }
 })
 
+/** Le côté de l'image d'un éclaireur. */
+const SCOUT_SIZE = 92
+
 /** Tes éclaireurs dehors : où ils sont, et à l'aller, le chemin qui leur reste. */
 const scouts = computed(() =>
   props.state.scouts.map((scout) => {
     const going = props.now < scout.arriveAt
+    // De quel côté il court : vers où il sera dans un instant (au bout du chemin, d'où il vient).
+    const [from, to] = [scoutPosition(scout, props.now), scoutPosition(scout, props.now + 500)]
+    const film = scoutFilm(props.state.race ?? 'humans', to.y < from.y - 0.5)
     return {
       key: scout.id,
-      ...scoutPosition(scout, props.now),
+      ...from,
+      film,
+      leftward: to.x < from.x,
       points: going ? marchLeft(scout) : '',
       label: going
         ? `Ton éclaireur, en route : il arrive dans ${formatDuration(scout.arriveAt - props.now)}`
@@ -1580,8 +1589,17 @@ defineExpose({ seesBattle })
         :aria-label="scout.label"
       >
         <g class="far-scale steady">
-          <g class="walker walking">
-            <MapPicture :picture="scoutPicture(state.race)" :size="92" :y="26" />
+          <!-- De près, il court vraiment ; de plus loin, son image se balance -->
+          <g v-if="lod === 'near'" :transform="scout.leftward ? 'scale(-1 1)' : undefined">
+            <MapFilm
+              :film="scout.film"
+              :size="SCOUT_SIZE * 1.125"
+              :x="(-SCOUT_SIZE * 1.125) / 2"
+              :y="26 - SCOUT_SIZE * 1.125 * (scout.film.ground ?? 0.82)"
+            />
+          </g>
+          <g v-else class="walker walking">
+            <MapPicture :picture="scoutPicture(state.race)" :size="SCOUT_SIZE" :y="26" />
           </g>
         </g>
       </g>
