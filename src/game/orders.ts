@@ -20,7 +20,7 @@ import {
   type TechId,
   type UnitId,
 } from './config.ts'
-import type { ConditionId, Dragon, FieldArmy, GameState, Target } from './state.ts'
+import type { Dragon, FieldArmy, GameState, Target } from './state.ts'
 import { getArmy, getBuilding, getTech, getUnit, SECOND, updateArmy } from './basics.ts'
 import {
   addResources,
@@ -59,6 +59,7 @@ import {
   talentRank,
   updateHero,
 } from './heroes.ts'
+import type { ConditionId } from './state.ts'
 import { beginRepair, checkRepair, finishRepairs } from './damage.ts'
 import { checkCraft, gearCost, gearDuration } from './forge.ts'
 import { checkArrange } from './layout.ts'
