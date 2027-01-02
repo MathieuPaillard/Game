@@ -16,6 +16,8 @@ import {
   checkRally,
   checkRallyGoal,
   journeyTo,
+  hostGroups,
+  hostOf,
   marchSpeed,
   rallyGoal,
   rallyJourney,
@@ -27,8 +29,8 @@ import {
   withRallyStart,
   checkPacked,
   type GameState,
-  type Journey,
   type RallyOrder,
+  type RallyStart,
   type RallyTarget,
   type WarPlayer,
 } from '../src/game/rules.ts'
@@ -69,7 +71,7 @@ export function rallies(store: Store, realm: Realm, player: (account: Account) =
    * Un ralliement part contre la cité d'un joueur : chaque armée devient une attaque (elles portent toutes le numéro de la
    * première), et la cité visée voit venir le ralliement. Si on ne peut plus l'attaquer, il est annulé. Renvoie s'il est parti.
    */
-  function departOnCity(rally: RallyRow, ready: RallyArmyRow[], journey: Journey, at: number): boolean {
+  function departOnCity(rally: RallyRow, ready: RallyArmyRow[], journey: RallyStart, at: number): boolean {
     if (rally.target.type !== 'player') return false
     const leader = store.accountById(rally.leaderId)!
     const city = enemyCity(store, leader, rally.target.account)
@@ -88,7 +90,8 @@ export function rallies(store: Store, realm: Realm, player: (account: Account) =
       store.wars.setRally(id, first)
       rewrite([army], at, (state, armyId) => withRallyStart(state, armyId, { ...journey, war: { id, result: null } }))
     }
-    const incoming = { id: first, attacker: player(leader), ...journey, rally: true as const, result: null }
+    const { host = [], ...way } = journey
+    const incoming = { id: first, attacker: player(leader), ...way, rally: true as const, host: hostGroups(host), result: null }
     store.saveGame(city.enemy.id, withIncoming(city.game, incoming), at)
     return true
   }
@@ -109,7 +112,8 @@ export function rallies(store: Store, realm: Realm, player: (account: Account) =
       const ready = all.filter((army) => army.arriveAt <= at)
       const late = all.filter((army) => army.arriveAt > at)
       if (ready.length === 0) return cancel(rally, 'personne n’était au rendez-vous', at)
-      const journey = rallyJourney(rally.route, Math.min(...ready.map((army) => army.speed)), at)
+      const host = hostOf(ready.map(({ accountId, troops }) => ({ race: store.loadGame(accountId)?.race ?? 'humans', troops })))
+      const journey = { ...rallyJourney(rally.route, Math.min(...ready.map((army) => army.speed)), at), host }
       if (onCity) {
         if (!departOnCity(rally, ready, journey, at)) return
       } else rewrite(ready, at, (state, army) => withRallyStart(state, army, journey))

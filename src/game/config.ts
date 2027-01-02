@@ -4179,6 +4179,16 @@ export const CONVOY_LOSS = 0.1
 /** Les ralliements : les délais avant le départ que le meneur peut choisir, en minutes, et les troupes de toute l'armée réunie. */
 export const RALLY_DELAYS = [5, 15, 30, 60]
 export const RALLY_MAX_TROOPS = 20_000
+/** Une armée de ralliement se dessine en groupes de soldats : combien, à partir de ce nombre de troupes réunies (et un au moins par peuple). */
+export const HOST_GROUPS: [troops: number, groups: number][] = [
+  [0, 1],
+  [200, 2],
+  [600, 3],
+  [1500, 4],
+  [4000, 6],
+  [8000, 8],
+  [14_000, 10],
+]
 
 /** Les recherches de guilde. */
 export type GuildTechId = 'granaries' | 'brotherhood' | 'shields' | 'forges' | 'worksites' | 'roads' | 'helpingHands'

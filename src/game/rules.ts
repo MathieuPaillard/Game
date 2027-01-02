@@ -356,7 +356,7 @@ export {
   type SpyOrder,
 } from './scouts.ts'
 export { duelOf, foeWithdrew, meet, withDuel } from './duels.ts'
-export { armyTraces, traceOf, sightArmy, type ArmySighting, type ArmyTrace, type Halt } from './sightings.ts'
+export { armyTraces, rallyOf, traceOf, sightArmy, type RallySighting, type ArmySighting, type ArmyTrace, type Halt } from './sightings.ts'
 export { advance } from './time.ts'
 export {
   arrangeBuilding,
@@ -399,6 +399,8 @@ export { checkConvoy, checkReceive, convoyDuration, convoyLoad, convoyRoom, with
 export {
   checkRally,
   checkRallyGoal,
+  hostGroups,
+  hostOf,
   rallyGoal,
   rallyJourney,
   withRallyLeave,
