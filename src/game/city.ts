@@ -18,8 +18,6 @@ import {
   GIFT_CASTLE_LEVEL,
   GUILD_HALL_BOOST,
   GUILD_TECHS,
-  HEAL_COST_SHARE,
-  HEAL_TIME_SHARE,
   HOSPITAL_BEDS_BASE,
   LEVEL_OFFSET,
   MAX_EVENT_REWARDS,
@@ -65,22 +63,9 @@ import {
 } from './config.ts'
 import { challengesAt, contractsOf, openContractDays, type ChallengeInstance } from './events.ts'
 import { getPlace, placeEffects } from './holy.ts'
-import type { ActiveSpell, ChallengeProgress, Check, Construction, EventReward, GameState, GuildLink, HelpWork, Training } from './state.ts'
+import type { ActiveSpell, ChallengeProgress, Check, Construction, EventReward, GameState, GuildLink, Training } from './state.ts'
 import { ofResource } from './words.ts'
-import {
-  addArmies,
-  apportion,
-  armySize,
-  byId,
-  emptyArmy,
-  emptyResources,
-  getBuilding,
-  getRace,
-  getTech,
-  getUnit,
-  HOUR,
-  SECOND,
-} from './basics.ts'
+import { addArmies, armySize, byId, emptyResources, getBuilding, getRace, getTech, getUnit, HOUR, SECOND } from './basics.ts'
 
 // --- Ressources et production ---
 
@@ -441,46 +426,7 @@ export function admitWounded(state: GameState, wounded: Army): GameState {
   return armySize(wounded) === 0 ? state : { ...state, wounded: addArmies(state.wounded, wounded) }
 }
 
-/** Les blessés qui attendent, autant que les lits permettent d'en soigner à la fois ; quand ils manquent, un peu de chaque sorte. */
-export function nextToHeal(state: GameState): Army {
-  const beds = hospitalBeds(state)
-  if (armySize(state.wounded) <= beds) return { ...state.wounded }
-  const chosen = emptyArmy()
-  apportion(
-    beds,
-    UNIT_IDS.map((id) => state.wounded[id]),
-  ).forEach((count, i) => (chosen[UNIT_IDS[i]] = count))
-  return chosen
-}
-
-/** Ce que coûte la guérison de ces blessés : une part de leur entraînement (HEAL_COST_SHARE), arrondie au-dessus. */
-export function healingCost(troops: Army): Partial<Resources> {
-  const cost: Partial<Resources> = {}
-  for (const id of RESOURCE_IDS) {
-    const training = UNIT_IDS.reduce((sum, unit) => sum + troops[unit] * (getUnit(unit).cost[id] ?? 0), 0)
-    if (training > 0) cost[id] = Math.ceil(training * HEAL_COST_SHARE - 1e-9)
-  }
-  return cost
-}
-
-/** Combien de temps (en millisecondes) dure leur guérison : une part de leur entraînement (HEAL_TIME_SHARE). */
-export function healingDuration(state: GameState, troops: Army): number {
-  const training = UNIT_IDS.reduce((sum, id) => sum + trainingDuration(state, getUnit(id), troops[id]), 0)
-  return Math.round(training * HEAL_TIME_SHARE)
-}
-
-export function checkHealing(state: GameState, troops: Army): Check {
-  if (state.levels.hospital === 0) return { ok: false, reason: 'Construis d’abord l’Hôpital' }
-  if (state.healing) return { ok: false, reason: 'Des blessés sont déjà en soins' }
-  if (UNIT_IDS.some((id) => !Number.isInteger(troops[id]) || troops[id] < 0)) {
-    return { ok: false, reason: 'Nombre de blessés invalide' }
-  }
-  if (armySize(troops) === 0) return { ok: false, reason: 'Choisis les blessés à soigner' }
-  if (UNIT_IDS.some((id) => troops[id] > state.wounded[id])) return { ok: false, reason: 'Tu n’as pas autant de blessés' }
-  const beds = hospitalBeds(state)
-  if (armySize(troops) > beds) return { ok: false, reason: `L’Hôpital ne soigne que ${beds} blessés à la fois` }
-  return checkCost(state.resources, healingCost(troops))
-}
+// (Les soins eux-mêmes : hospital.ts.)
 
 // --- Les sorts de la Tour des mages ---
 
@@ -767,38 +713,6 @@ export function scheduleGuild(state: GameState, at: number, guild: GuildLink | n
   const when = Math.max(at, state.updatedAt)
   const kept = state.guildChanges.filter((change) => change.at <= when)
   return { ...state, guildChanges: [...kept, { at: when, guild }] }
-}
-
-/**
- * Ce travail de la cité, s'il est encore en cours à l'heure `at` : son début et sa fin. `startedAt`, s'il
- * est donné, vérifie que c'est bien le même travail (et pas un autre, commencé depuis sur ce bâtiment).
- */
-export function workInProgress(
-  state: GameState,
-  work: HelpWork,
-  at: number,
-  startedAt?: number,
-): { startedAt: number; endsAt: number } | null {
-  const found =
-    work.kind === 'construction' ? constructionOf(state, work.building) : work.kind === 'research' ? state.research : state.healing
-  if (!found || found.endsAt <= at) return null
-  if (startedAt !== undefined && found.startedAt !== startedAt) return null
-  return { startedAt: found.startedAt, endsAt: found.endsAt }
-}
-
-/**
- * L'aide d'un membre de la guilde, à l'heure `at` : le travail finit `cut` millisecondes plus tôt, mais
- * jamais avant `at`. La partie peut être restée à une heure plus ancienne (le joueur aidé est absent) :
- * avancée plus tard, elle verra le travail finir à la bonne heure.
- */
-export function helpWork(state: GameState, work: HelpWork, at: number, cut: number): GameState {
-  if (!workInProgress(state, work, at)) return state
-  const sooner = <T extends { endsAt: number }>(item: T): T => ({ ...item, endsAt: Math.max(at, item.endsAt - cut) })
-  if (work.kind === 'construction') {
-    return { ...state, constructions: state.constructions.map((c) => (c.building === work.building ? sooner(c) : c)) }
-  }
-  if (work.kind === 'research') return { ...state, research: state.research && sooner(state.research) }
-  return { ...state, healing: state.healing && sooner(state.healing) }
 }
 
 /** Le niveau du Château à l'instant `at`, un chantier fini entre-temps compris : sans rejouer toute l'absence du joueur. */

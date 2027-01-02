@@ -3,6 +3,7 @@
 import { FORT_HITS, GEAR_NAMES, GUILD_TECHS, RESOURCE_IDS, TRAVEL_STONE, type Resources } from '../game/config'
 import {
   armySize,
+  carePause,
   currentQuest,
   dragonLevel,
   dragonNature,
@@ -71,11 +72,8 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
     )
   }
   // Les soins finis à l'hôpital.
-  const cared = before.healing
-  if (cared && after.healing?.startedAt !== cared.startedAt) {
-    const count = armySize(cared.troops)
-    events.push(`Soins terminés : ${count} blessé${count > 1 ? 's ont' : ' a'} rejoint la garnison.`)
-  }
+  const cured = after.stats.healed - before.stats.healed
+  if (cured > 0) events.push(`Soins terminés : ${formatAmount(cured)} blessé${cured > 1 ? 's ont' : ' a'} rejoint la garnison.`)
   for (const report of after.reports.filter((r) => r.at > before.updatedAt).reverse()) {
     // Une bataille pour un poste : ton armée contre la garnison d'une autre guilde, ou ta garnison attaquée.
     if (report.foe.type === 'post' || (report.foe.type === 'player' && report.post)) {
@@ -126,10 +124,12 @@ export function makeAwayReport(before: GameState, after: GameState): AwayReport 
   }
   // Les blessés de ces combats, qui attendent à l'hôpital.
   const waiting = armySize(after.wounded)
-  if (waiting > armySize(before.wounded)) {
-    events.push(
-      `${waiting} blessé${waiting > 1 ? 's attendent' : ' attend'} ${inWordsOf(after.race, 'à l’Hôpital')} : soigne-les pour qu’ils reprennent du service.`,
-    )
+  const pause = carePause(after)
+  const wait = `${formatAmount(waiting)} blessé${waiting > 1 ? 's attendent' : ' attend'} ${inWordsOf(after.race, 'à l’Hôpital')}`
+  if (pause) events.push(`🩹 Soins automatiques en pause : ${pause.reason.charAt(0).toLowerCase()}${pause.reason.slice(1)}. ${wait}.`)
+  else if (after.autoHealing.on && waiting > 0) events.push(`${wait} qu’un lit se libère : les soins automatiques continuent.`)
+  else if (waiting > armySize(before.wounded)) {
+    events.push(`${wait} : soigne-les pour qu’ils reprennent du service.`)
   }
   // Ceux d'une armée entièrement vaincue, encore en chemin.
   const carried = after.stretchers.reduce((sum, group) => sum + armySize(group.troops), 0)

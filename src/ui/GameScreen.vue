@@ -157,6 +157,7 @@ const emit = defineEmits<{
   spy: [request: SpyRequest]
   dismiss: [troops: Army]
   heal: [troops: Army]
+  autoHeal: [on: boolean, reserve: number]
   trial: [on: boolean]
   finish: []
   restart: []
@@ -1194,7 +1195,13 @@ onBeforeUnmount(() => {
             @craft="(family, piece) => emit('craft', family, piece)"
           />
           <DefenseCard v-else-if="buildingId === 'walls'" :state="state" :now="now" @show-raid="showRaid" />
-          <HospitalCard v-else-if="buildingId === 'hospital'" :state="state" :now="now" @heal="(troops) => emit('heal', troops)" />
+          <HospitalCard
+            v-else-if="buildingId === 'hospital'"
+            :state="state"
+            :now="now"
+            @heal="(troops) => emit('heal', troops)"
+            @auto-heal="(on, reserve) => emit('autoHeal', on, reserve)"
+          />
           <DragonCard
             v-else-if="buildingId === 'dragonRoost'"
             :state="state"

@@ -21,7 +21,7 @@ function busyCity(race: RaceId): GameState {
       { unit: 'warrior', count: 1, ...from(10, 20) },
     ],
     crafting: { family: 'warrior', piece: 'weapon', targetLevel: 1, ...from(0, 60) },
-    healing: { troops: game.troops, ...from(75, 25) },
+    healing: { startedAt: NOW - 75_000, healed: 0, groups: [{ unit: 'warrior', count: 20, ...from(75, 25) }] },
     spells: [{ spell: 'harvest', endsAt: NOW + 30 * 60_000 }],
     dragon: { stage: 'hatching', hatchAt: NOW + 60_000, xp: 0, restUntil: null, nature: null },
   }

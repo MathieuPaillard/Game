@@ -7,6 +7,7 @@ import type { Construction, GameState } from './state.ts'
 import { armyOf, getBuilding, getTech, getUnit, HOUR, SECOND, TICK } from './basics.ts'
 import { joinGarrison } from './mana.ts'
 import { levelDuration, netPerHour, recordActivity, researchDuration, workMinutes, admitWounded } from './city.ts'
+import { careHelped, fillBeds, leaveBeds, nextCareAt, nextHealedAt } from './hospital.ts'
 import { finishCrafting, gearDuration } from './forge.ts'
 import { hatch } from './heroes.ts'
 import { endSpell, resetEncampment, spawnBand, spawnCamp, spawnNode, worldIsQuiet, worldTick } from './world.ts'
@@ -91,10 +92,12 @@ function nextEvent(state: GameState): PendingEvent | null {
       apply: (s) => ({ ...admitWounded(s, group.troops), stretchers: s.stretchers.filter((one) => one !== group) }),
     })
   }
-  const healing = state.healing
-  if (healing) {
-    events.push({ at: healing.endsAt, apply: (s) => ({ ...joinGarrison(s, healing.troops, healing.endsAt), healing: null }) })
-  }
+  // L'hôpital : des lits se libèrent, une aide de la guilde arrive, ou les soins automatiques remplissent les lits libres.
+  const healedAt = nextHealedAt(state)
+  if (healedAt !== null) events.push({ at: healedAt, apply: (s) => leaveBeds(s, healedAt) })
+  if (state.healingHelps.length > 0) events.push({ at: state.healingHelps[0].at, apply: careHelped })
+  const careAt = nextCareAt(state)
+  if (careAt !== null) events.push({ at: careAt, apply: (s) => fillBeds(s, careAt) })
   if (nextBandAt !== null) events.push({ at: nextBandAt, apply: (s) => spawnBand(s, nextBandAt) })
   if (nextNodeAt !== null) events.push({ at: nextNodeAt, apply: (s) => spawnNode(s, nextNodeAt) })
   // Les gisements deviennent communs à tous les joueurs ; puis ce que le serveur dit de ceux que visent les armées.

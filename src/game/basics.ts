@@ -76,6 +76,7 @@ export function emptyStats(): Stats {
     citiesPlundered: 0,
     attacksRepelled: 0,
     scouted: 0,
+    healed: 0,
   }
 }
 

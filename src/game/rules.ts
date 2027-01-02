@@ -6,6 +6,7 @@
 //   - mana.ts : le mana des lanceurs de sorts ;
 //   - layout.ts : le plan de la cité (la place des bâtiments, et où l'on peut les poser) ;
 //   - city.ts : la cité (production, chantiers, recherches, entraînement, hôpital, sorts, objectifs, événements, guilde) ;
+//   - hospital.ts : les lits de l'hôpital, les soins choisis ou automatiques, et l'aide de la guilde sur un travail ;
 //   - forge.ts : les armes et les armures de la Forge, et le savoir-faire de chaque peuple ;
 //   - monsters.ts : la taille, le niveau et le butin des bandes, des camps et des raids ;
 //   - heroes.ts : les héros, leur équipement, et le dragon ;
@@ -74,7 +75,6 @@ export {
   checkClaim,
   checkCost,
   checkGift,
-  checkHealing,
   checkResearch,
   checkTraining,
   checkUpgrade,
@@ -84,13 +84,9 @@ export {
   dragonLevel,
   dragonXpForLevel,
   admitWounded,
-  nextToHeal,
   getQuest,
   getSpell,
   guildHallBoost,
-  healingCost,
-  healingDuration,
-  helpWork,
   hospitalBeds,
   isStarving,
   levelDuration,
@@ -128,8 +124,25 @@ export {
   upkeepPerHour,
   wallGuards,
   wallHealthBonus,
-  workInProgress,
 } from './city.ts'
+export {
+  bedsTaken,
+  bedTime,
+  careEndsAt,
+  carePause,
+  careReserve,
+  checkAutoHealing,
+  checkHealing,
+  freeBeds,
+  healingCost,
+  healingDuration,
+  helpCare,
+  helpWork,
+  inBeds,
+  inCare,
+  nextToHeal,
+  workInProgress,
+} from './hospital.ts'
 export { checkCraft, forgedFamily, gearCost, gearDuration, gearForgeLevel, gearHealth, noGear, specialtyOf, troopHealth } from './forge.ts'
 export { lostShare, temperOf, weightyFamilies, type Temper } from './temper.ts'
 export {
@@ -390,6 +403,7 @@ export {
   sendToWar,
   setPlan,
   setTrial,
+  setAutoHealing,
   startHealing,
   startMarch,
   startPosting,

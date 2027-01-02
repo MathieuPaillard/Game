@@ -63,6 +63,7 @@ import {
   convoyLoad,
   emptyResources,
   giveResources,
+  helpCare,
   helpWork,
   scheduleGuild,
   sendConvoy,
@@ -237,14 +238,22 @@ export function guildRoutes(
     if (help.helpers.includes(helper)) return 'Tu as déjà aidé pour ce travail.'
     if (help.helpers.length >= max) return 'Ce travail a reçu toutes les aides possibles.'
     const game = store.loadGame(help.accountId)
-    if (!game || !workInProgress(game, help.work, now, help.startedAt)) {
+    // Les soins automatiques ont pu commencer depuis le dernier enregistrement de la partie : la demande fait alors foi.
+    const unseen =
+      help.work.kind === 'healing' &&
+      game !== null &&
+      game.healing?.startedAt !== help.startedAt &&
+      game.updatedAt <= help.startedAt &&
+      help.endsAt > now
+    if (!game || (!unseen && !workInProgress(game, help.work, now, help.startedAt))) {
       guilds.deleteHelp(help.id)
       return 'Ce travail est déjà terminé.'
     }
-    const next = helpWork(game, help.work, now, helpCut(help.duration))
+    const cut = helpCut(help.duration)
+    const next = unseen ? helpCare(game, help.startedAt, now, cut) : helpWork(game, help.work, now, cut)
     store.saveGame(help.accountId, next, now)
     const helpers = [...help.helpers, helper]
-    const endsAt = workInProgress(next, help.work, now)?.endsAt ?? now
+    const endsAt = unseen ? help.endsAt - cut : (workInProgress(next, help.work, now)?.endsAt ?? now)
     if (helpers.length >= max || endsAt <= now) guilds.deleteHelp(help.id)
     else guilds.updateHelp(help.id, helpers, endsAt)
     guilds.addHelps(helper, 1)
@@ -515,7 +524,9 @@ export function guildRoutes(
   memberRoute('POST', '/api/guild/helps', (c, { member, guild, body, now }) => {
     const work = parseHelpWork(field(body, 'work'))
     if (!work) return c.json({ error: 'Ce travail n’existe pas.' }, 400)
-    const game = store.loadGame(member.accountId)
+    const saved = store.loadGame(member.accountId)
+    // Avec les soins automatiques, des blessés ont pu entrer dans les lits depuis le dernier enregistrement.
+    const game = saved && work.kind === 'healing' ? advance(saved, now) : saved
     const current = game && workInProgress(game, work, now)
     if (!current) return c.json({ error: 'Ce travail est déjà terminé.' }, 409)
     const asked = guilds

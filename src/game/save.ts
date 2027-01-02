@@ -19,6 +19,7 @@ import {
   RARITIES,
   RESOURCE_IDS,
   GUILD_TECH_MAX_LEVEL,
+  HEAL_RESERVES,
   MORALE_MAX,
   QUESTS,
   RACES,
@@ -78,6 +79,8 @@ import {
   type GuildChange,
   type GuildLink,
   type GuildPost,
+  type Healing,
+  type HealingHelp,
   type Hero,
   type IncomingAttack,
   type Item,
@@ -170,10 +173,18 @@ type SavedHero = Omit<Hero, 'talents' | 'attributes' | 'restUntil' | 'equipment'
   equipment?: Partial<Record<SlotId, Item>>
 }
 
+/** Avant qu'un lit ne soigne qu'un blessé à la fois, un seul groupe était soigné, de toutes sortes de troupes, et guérissait d'un coup. */
+interface OldHealing {
+  troops: Army
+  startedAt: number
+  endsAt: number
+}
+
 type SavedState = Partial<
-  Omit<GameState, 'reports' | 'bands' | 'battles' | 'armies' | 'heroes' | 'explored' | 'scouts' | 'scoutReports' | 'spotted'>
+  Omit<GameState, 'healing' | 'reports' | 'bands' | 'battles' | 'armies' | 'heroes' | 'explored' | 'scouts' | 'scoutReports' | 'spotted'>
 > & {
   heroes?: SavedHero[]
+  healing?: Healing | OldHealing | null
   /** Avant le brouillard de guerre et les éclaireurs, rien de tout cela. */
   explored?: unknown
   scouts?: unknown
@@ -265,7 +276,7 @@ function druidsBecomeArcanists(state: SavedState): SavedState {
     ...state,
     troops: arcanists(state.troops),
     wounded: arcanists(state.wounded),
-    healing: state.healing ? { ...state.healing, troops: arcanists(state.healing.troops) } : state.healing,
+    healing: state.healing && 'troops' in state.healing ? { ...state.healing, troops: arcanists(state.healing.troops) } : state.healing,
     trainings: state.trainings?.map((t) => (t.unit === 'druid' ? { ...t, unit: 'arcanist' } : t)),
     training: state.training?.unit === 'druid' ? { ...state.training, unit: 'arcanist' } : state.training,
     armies: state.armies?.map((army) => ({ ...army, troops: arcanists(army.troops) })),
@@ -340,7 +351,13 @@ export function restoreState(saved: unknown): GameState | null {
       // Avant l'hôpital, personne n'était blessé : les troupes tombées mouraient.
       wounded: armyOf(state.wounded),
       stretchers: (state.stretchers ?? []).map((group) => ({ ...group, troops: armyOf(group.troops) })),
-      healing: state.healing ? { ...state.healing, troops: armyOf(state.healing.troops) } : null,
+      healing: restoreHealing(state.healing),
+      // Avant les soins automatiques, le joueur choisissait toujours : ils restent éteints.
+      autoHealing: {
+        on: state.autoHealing?.on === true,
+        reserve: HEAL_RESERVES.find((share) => share === state.autoHealing?.reserve) ?? 0,
+      },
+      healingHelps: Array.isArray(state.healingHelps) ? state.healingHelps.filter(isHealingHelp) : [],
       trainings: state.trainings ?? (state.training ? [state.training] : []),
       // Avant les attributs, aucun point n'était placé : le héros reçoit tous ceux de ses niveaux. Et personne n'était blessé.
       // Avant les arbres de talents, il avait des compétences : elles disparaissent, et leurs points sont à placer de nouveau.
@@ -477,6 +494,20 @@ export function restoreState(saved: unknown): GameState | null {
 }
 
 /** Un objet relu : une sorte et une rareté qui existent, un numéro et un niveau entiers. */
+/** Des soins d'avant les lits d'un seul blessé continuent, et finissent à l'heure prévue : un groupe par sorte de troupe. */
+function restoreHealing(healing: Healing | OldHealing | null | undefined): Healing | null {
+  if (!healing) return null
+  if (!('troops' in healing)) return healing
+  const { startedAt, endsAt } = healing
+  const troops = armyOf(healing.troops)
+  const groups = UNIT_IDS.filter((unit) => troops[unit] !== 0).map((unit) => ({ unit, count: troops[unit], startedAt, endsAt }))
+  return groups.length > 0 ? { startedAt, healed: 0, groups } : null
+}
+
+function isHealingHelp(help: unknown): help is HealingHelp {
+  return isObject(help) && finite(help.at) && finite(help.startedAt) && finite(help.cut)
+}
+
 function isItem(item: unknown): item is Item {
   if (!isObject(item)) return false
   const { id, kind, rarity, level } = item as Partial<Item>
@@ -510,7 +541,7 @@ function isSound(state: GameState): boolean {
     ...state.spells,
     ...(state.research ? [state.research] : []),
     ...(state.crafting ? [state.crafting] : []),
-    ...(state.healing ? [state.healing] : []),
+    ...(state.healing?.groups ?? []),
   ]
   const dragon = state.dragon
   return (
@@ -534,7 +565,13 @@ function isSound(state: GameState): boolean {
       ({ wounded, supplies, rest }) =>
         isCounts(wounded) && isCounts(supplies) && (rest === null || [rest.since, rest.readyAt, rest.nextAt].every(finite)),
     ) &&
-    (state.healing === null || (isCounts(state.healing.troops) && finite(state.healing.startedAt))) &&
+    (state.healing === null ||
+      (finite(state.healing.startedAt) &&
+        finite(state.healing.healed) &&
+        state.healing.groups.length > 0 &&
+        state.healing.groups.every(
+          (group) => UNIT_IDS.includes(group.unit) && Number.isInteger(group.count) && group.count > 0 && finite(group.startedAt),
+        ))) &&
     typeof state.trial === 'boolean' &&
     isObject(state.encampments) &&
     Object.values(state.encampments).every(

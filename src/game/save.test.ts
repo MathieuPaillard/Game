@@ -302,13 +302,41 @@ describe('restoreState', () => {
 
   it('reprend les blessés et leurs soins, mais pas des soins abîmés', () => {
     const game = newGame('humans', T0)
-    const healing = { troops: armyOf({ warrior: 3 }), startedAt: T0, endsAt: T0 + 5000 }
-    const cared = { ...game, wounded: armyOf({ archer: 2 }), healing }
+    const group = { unit: 'warrior' as const, count: 3, startedAt: T0, endsAt: T0 + 5000 }
+    const healing = { startedAt: T0, healed: 2, groups: [group] }
+    const helps = { autoHealing: { on: true, reserve: 0.5 }, healingHelps: [{ at: T0 + 1, startedAt: T0, cut: 1000 }] }
+    const cared = { ...game, wounded: armyOf({ archer: 2 }), healing, ...helps }
     expect(restoreState(JSON.parse(JSON.stringify(cared)))).toEqual(cared)
-    // Des soins d'une version sans les troupes de race : celles-ci comptent pour zéro.
-    expect(restoreState({ ...cared, healing: { ...healing, troops: { warrior: 3 } } })?.healing).toEqual(healing)
-    expect(restoreState({ ...cared, healing: { ...healing, endsAt: 'bientôt' } })).toBeNull()
+    for (const broken of [{ endsAt: 'bientôt' }, { count: 0.5 }, { count: -3 }, { unit: 'licorne' }])
+      expect(restoreState({ ...cared, healing: { ...healing, groups: [{ ...group, ...broken }] } })).toBeNull()
+    expect(restoreState({ ...cared, healing: { startedAt: T0, healed: 0 } })).toBeNull()
+    // Une réserve inconnue revient à « rien », une aide abîmée s'oublie.
+    const odd = restoreState({ ...cared, autoHealing: { on: 'oui', reserve: 3 }, healingHelps: [{ at: null }] })
+    expect(odd).toMatchObject({ autoHealing: { on: false, reserve: 0 }, healingHelps: [] })
     expect(restoreState({ ...cared, wounded: { archer: Number.NaN } })).toBeNull()
+  })
+
+  it('des soins d’avant les lits d’un seul blessé continuent, et finissent à l’heure prévue', () => {
+    const { autoHealing: _auto, healingHelps: _helps, ...game } = newGame('humans', T0)
+    const { healed: _healed, ...stats } = game.stats
+    // (Une version plus ancienne encore ne comptait pas toutes les troupes : elles valent zéro.)
+    const healing = { troops: { warrior: 3, archer: 2 }, startedAt: T0 - 1000, endsAt: T0 + 60_000 }
+    const restored = restoreState({ ...game, stats, healing })!
+    const span = { startedAt: T0 - 1000, endsAt: T0 + 60_000 }
+    expect(restored).toMatchObject({ autoHealing: { on: false, reserve: 0 }, healingHelps: [], stats: { healed: 0 } })
+    expect(restored.healing).toEqual({
+      startedAt: T0 - 1000,
+      healed: 0,
+      groups: [
+        { unit: 'warrior', count: 3, ...span },
+        { unit: 'archer', count: 2, ...span },
+      ],
+    })
+    expect(advance(restored, T0 + 59_999).troops).toEqual(restored.troops)
+    const done = advance(restored, T0 + 60_000)
+    expect(done.healing).toBeNull()
+    expect(done.troops.warrior - restored.troops.warrior).toBe(3)
+    expect(done.troops.archer - restored.troops.archer).toBe(2)
   })
 
   it('une partie d’avant les sorts qui se rechargent peut relancer chaque sort', () => {

@@ -11,7 +11,7 @@ import {
 } from '../src/game/config.ts'
 import { placeKey } from '../src/game/geography.ts'
 import { guildTechCost, guildTechDuration, helpCut } from '../src/game/guilds.ts'
-import { advance, armyOf, buildingOutput, getBuilding, getRace, startMarch, startUpgrade } from '../src/game/rules.ts'
+import { advance, armyOf, buildingOutput, careEndsAt, getBuilding, getRace, startMarch, startUpgrade } from '../src/game/rules.ts'
 import { getStructure, territoryPlace } from '../src/game/territory.ts'
 import { getPlace, placeKind } from '../src/game/holy.ts'
 import { ABC, HOME, HOUR, NEXT_DOOR, T0, cityAt, richGame, spotNear, testServer, type TestServer } from './testServer.ts'
@@ -260,6 +260,35 @@ describe('l’entraide', () => {
     expect(server.savedGame('Arthur').constructions[0].endsAt).toBe(
       works.endsAt - HELPS_PER_REQUEST * helpCut(works.endsAt - works.startedAt),
     )
+  })
+
+  it('les soins automatiques s’aident aussi, même commencés depuis le dernier enregistrement', async () => {
+    const server = testServer()
+    const tokens = await players(server, 'Arthur', 'Merlin', 'Viviane')
+    await server.foundGuild(tokens, ABC)
+    const saved = server.savedGame('Arthur')
+    const resources = { ...saved.resources, food: 1e6, wood: 1e6 }
+    // Mille blessés attendent ; la partie enregistrée n'a encore personne dans les lits.
+    server.giveGame('Arthur', { ...saved, resources, levels: { ...saved.levels, hospital: 1 }, wounded: armyOf({ warrior: 1000 }) })
+    const order = (body: object) => server.call('POST', '/api/game/actions', { token: tokens.Arthur, body })
+    expect((await order({ type: 'autoHeal', on: true, reserve: 0.3 })).status).toBe(400)
+    const waiting = server.savedGame('Arthur')
+    server.giveGame('Arthur', { ...waiting, autoHealing: { on: true, reserve: 0 } })
+    server.wait(10_000)
+    const work = { kind: 'healing' }
+    expect((await server.call('POST', '/api/guild/helps', { token: tokens.Arthur, body: { work } })).status).toBe(201)
+    expect(server.savedGame('Arthur').healing).toBeNull()
+    const asked = (await server.call('GET', '/api/guild', { token: tokens.Merlin })).data.helps[0]
+    expect((await server.call('POST', `/api/guild/helps/${asked.id}`, { token: tokens.Merlin, body: {} })).status).toBe(200)
+    const helped = (await server.call('GET', '/api/guild', { token: tokens.Viviane })).data.helps[0]
+    expect(helped).toMatchObject({ work, helps: 1, endsAt: asked.endsAt - 60_000 })
+    // Arthur revient : l'aide a compté. Puis Viviane aide une partie enregistrée où les soins sont en cours.
+    await server.call('GET', '/api/game', { token: tokens.Arthur })
+    const seen = server.savedGame('Arthur')
+    expect(seen.healingHelps).toEqual([])
+    expect(careEndsAt(seen)).toBe(asked.endsAt - 60_000)
+    expect((await server.call('POST', `/api/guild/helps/${asked.id}`, { token: tokens.Viviane, body: {} })).status).toBe(200)
+    expect(careEndsAt(server.savedGame('Arthur'))).toBe(asked.endsAt - 120_000)
   })
 
   it('la Maison de la guilde de celui qui demande lui vaut des aides de plus', async () => {

@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { HELP_MIN_SECONDS, HELP_SHARE } from '../game/config'
 import { maxHelps, sameWork } from '../game/guilds'
-import { armySize, getBuilding, getTech, type GameState, type HelpWork } from '../game/rules'
+import { getBuilding, getTech, inCare, workInProgress, type GameState, type HelpWork } from '../game/rules'
 import { plural } from '../game/words'
 import { guildServer, type GuildPage } from './api'
 import { formatDuration } from './format'
@@ -43,13 +43,12 @@ const works = computed(() => {
       endsAt: research.endsAt,
     })
   }
-  const healing = props.state.healing
+  const healing = workInProgress(props.state, { kind: 'healing' }, props.now)
   if (healing) {
-    const count = armySize(healing.troops)
     list.push({
       key: 'healing',
       work: { kind: 'healing' },
-      label: `🩹 Soins de ${plural(count, 'blessé')}`,
+      label: `🩹 Soins de ${plural(inCare(props.state), 'blessé')}`,
       startedAt: healing.startedAt,
       endsAt: healing.endsAt,
     })

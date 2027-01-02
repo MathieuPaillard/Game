@@ -85,6 +85,7 @@ describe('parseAction', () => {
       { type: 'plan', army: 7, steps: [] },
       { type: 'dismiss', troops: armyOf({ mage: 2 }) },
       { type: 'heal', troops: armyOf({ warrior: 3, archer: 1 }) },
+      { type: 'autoHeal', on: true, reserve: 0.25 },
     ]
     // Comme s'ils arrivaient du réseau : transformés en texte, puis relus.
     for (const action of actions) expect(parseAction(JSON.parse(JSON.stringify(action)))).toEqual(action)

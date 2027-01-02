@@ -609,6 +609,7 @@ export function useGame() {
     spy: (request: SpyRequest) => sendArmy((token) => server.spy(token, request)),
     dismiss: (troops: Army) => perform({ type: 'dismiss', troops }),
     heal: (troops: Army) => perform({ type: 'heal', troops }),
+    autoHeal: (on: boolean, reserve: number) => perform({ type: 'autoHeal', on, reserve }),
     /** Le mode d'essai, pour tester seul : seulement sans compte (le serveur refuse cet ordre). */
     setTrial: (on: boolean) => {
       if (!session) perform({ type: 'trial', on })

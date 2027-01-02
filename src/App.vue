@@ -55,6 +55,7 @@ const {
   spy,
   dismiss,
   heal,
+  autoHeal,
   setTrial,
   finishNow,
   restart,
@@ -144,6 +145,7 @@ watch(
     @spy="spy"
     @dismiss="dismiss"
     @heal="heal"
+    @auto-heal="autoHeal"
     @trial="setTrial"
     @finish="finishNow"
     @restart="restart"

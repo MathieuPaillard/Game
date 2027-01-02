@@ -1,5 +1,5 @@
 import { DRAGON_HATCH_SECONDS, type BuildingId } from '../game/config'
-import { getSpell, getTech, getUnit, type GameState } from '../game/rules'
+import { getSpell, getTech, getUnit, workInProgress, type GameState } from '../game/rules'
 
 // Ce qui avance dans chaque bâtiment de la cité : un chantier, une recherche, un entraînement, des soins… La carte le montre
 // par des barres, sous le nom du bâtiment.
@@ -41,8 +41,9 @@ export function cityTasks(state: GameState, now: number): CityTask[] {
       state.crafting.startedAt,
       state.crafting.endsAt,
     )
-  if (state.healing)
-    add({ key: 'heal', building: 'hospital', kind: 'heal', icon: '🩹', words: 'soins' }, state.healing.startedAt, state.healing.endsAt)
+  // Une seule barre pour tout l'hôpital : du premier blessé entré dans un lit jusqu'au dernier guéri.
+  const care = workInProgress(state, { kind: 'healing' }, now)
+  if (care) add({ key: 'heal', building: 'hospital', kind: 'heal', icon: '🩹', words: 'soins' }, care.startedAt, care.endsAt)
   const hatchAt = state.dragon?.stage === 'hatching' ? state.dragon.hatchAt : null
   if (hatchAt !== null)
     add(

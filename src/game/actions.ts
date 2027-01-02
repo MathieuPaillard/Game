@@ -6,6 +6,7 @@ import {
   BUILDINGS,
   FAMILIES,
   GEAR_PIECES,
+  HEAL_RESERVES,
   HEROES,
   PLAN_MAX_STEPS,
   RALLY_DELAYS,
@@ -43,6 +44,7 @@ import {
   checkDismiss,
   checkFinish,
   checkHatch,
+  checkAutoHealing,
   checkHealing,
   checkMarch,
   checkOrder,
@@ -71,6 +73,7 @@ import {
   setTrial,
   startCrafting,
   startMarch,
+  setAutoHealing,
   startHealing,
   startResearch,
   startTraining,
@@ -99,6 +102,8 @@ export type Action =
   | { type: 'dismiss'; troops: Army }
   /** Soigner des blessés à l'hôpital. */
   | { type: 'heal'; troops: Army }
+  /** Allumer ou couper les soins automatiques, et choisir la réserve qu'ils ne touchent pas (HEAL_RESERVES). */
+  | { type: 'autoHeal'; on: boolean; reserve: number }
   /** Recruter un héros. */
   | { type: 'recruit'; hero: HeroId }
   /** Placer un point de talent d'un héros. */
@@ -191,6 +196,8 @@ export function checkAction(state: GameState, action: Action): Check {
       return checkDismiss(state, action.troops)
     case 'heal':
       return checkHealing(state, action.troops)
+    case 'autoHeal':
+      return checkAutoHealing(state)
     case 'recruit':
       return checkRecruit(state, action.hero)
     case 'talent':
@@ -254,6 +261,8 @@ function run(state: GameState, action: Action, now: number): GameState {
       return dismissTroops(state, action.troops, now)
     case 'heal':
       return startHealing(state, action.troops, now)
+    case 'autoHeal':
+      return setAutoHealing(state, action.on, action.reserve, now)
     case 'recruit':
       return recruitHero(state, action.hero, now)
     case 'talent':
@@ -335,6 +344,10 @@ export function parseAction(input: unknown): Action | null {
       const troops = parseArmy(input.troops)
       return troops ? { type: 'heal', troops } : null
     }
+    case 'autoHeal':
+      return typeof input.on === 'boolean' && isOneOf(input.reserve, HEAL_RESERVES)
+        ? { type: 'autoHeal', on: input.on, reserve: input.reserve }
+        : null
     case 'recruit':
       return isOneOf(input.hero, HERO_IDS) ? { type: 'recruit', hero: input.hero } : null
     case 'claim':
@@ -507,8 +520,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function isOneOf<T extends string>(value: unknown, allowed: readonly T[]): value is T {
-  return typeof value === 'string' && (allowed as readonly string[]).includes(value)
+function isOneOf<T extends string | number>(value: unknown, allowed: readonly T[]): value is T {
+  return (allowed as readonly unknown[]).includes(value)
 }
 
 /** Le numéro d'un gisement ou d'une bande : ceux qui sont communs à tous les joueurs en ont de très grands. */

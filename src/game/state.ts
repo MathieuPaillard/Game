@@ -50,11 +50,35 @@ export interface Training {
   endsAt: number
 }
 
-/** Des blessés en soins à l'hôpital : ils rejoignent la garnison à `endsAt`. */
-export interface Healing {
-  troops: Army
+/** Des blessés d'une même troupe, entrés ensemble dans des lits de l'hôpital : ils rejoignent la garnison à `endsAt`. */
+export interface BedGroup {
+  unit: UnitId
+  count: number
   startedAt: number
   endsAt: number
+}
+
+/** La guérison en cours : du premier blessé entré dans un lit, jusqu'à ce que tous les lits soient vides. */
+export interface Healing {
+  startedAt: number
+  /** Ceux qu'elle a déjà guéris. */
+  healed: number
+  /** Ceux qui sont dans les lits. */
+  groups: BedGroup[]
+}
+
+/** Les soins automatiques : les lits libres prennent d'eux-mêmes les blessés suivants. */
+export interface AutoHealing {
+  on: boolean
+  /** Ce qu'ils laissent de chaque ressource : cette part de ce que l'Entrepôt met à l'abri (HEAL_RESERVES). */
+  reserve: number
+}
+
+/** L'aide d'un membre de la guilde, pour la guérison commencée à `startedAt` : à l'heure `at`, elle gagne `cut` millisecondes. */
+export interface HealingHelp {
+  at: number
+  startedAt: number
+  cut: number
 }
 
 /**
@@ -1223,6 +1247,8 @@ export interface Stats {
   attacksRepelled: number
   /** Les éclaireurs arrivés là où on les avait envoyés (explorer, ou espionner). */
   scouted: number
+  /** Les blessés que l'hôpital a guéris. */
+  healed: number
 }
 
 /** Tout ce qu'il faut savoir sur une partie. Les heures sont en millisecondes (comme Date.now()). */
@@ -1255,8 +1281,12 @@ export interface GameState {
   wounded: Army
   /** Les blessés des armées entièrement vaincues, qu'on ramène à l'hôpital. */
   stretchers: Stretchers[]
-  /** Les blessés en soins, un seul groupe à la fois ; null si personne n'est soigné. */
+  /** Les blessés en soins ; null si tous les lits sont vides. */
   healing: Healing | null
+  /** L'interrupteur des soins automatiques, et la réserve qu'ils ne touchent pas. */
+  autoHealing: AutoHealing
+  /** Les aides de la guilde pour les soins, qui attendent leur heure (le joueur aidé est absent). */
+  healingHelps: HealingHelp[]
   /** Entraînements en cours à la Caserne : au plus un par type de troupe. */
   trainings: Training[]
   /** Les héros recrutés, dans l'ordre de leur arrivée. */

@@ -52,15 +52,17 @@ function worksOf(state: GameState): { key: string; endsAt: number; done: string 
       done: `⚒️ ${GEAR_NAMES[family][piece].name} : niveau ${targetLevel} forgé`,
     })
   }
-  if (state.healing) {
-    const count = armySize(state.healing.troops)
-    list.push({
-      key: `heal-${state.healing.endsAt}`,
-      endsAt: state.healing.endsAt,
-      done: `🩹 ${plural(count, 'blessé')} ${agree(count, 'guéri')}`,
-    })
-  }
   return list
+}
+
+/**
+ * Combien de blessés vient de guérir l'hôpital, une fois la guérison finie (sinon 0). Avec les soins automatiques, on
+ * attend le dernier : faute de ressources, ils s'arrêtent et reprennent souvent.
+ */
+function curedBetween(before: GameState, state: GameState): number {
+  if (!before.healing || state.healing?.startedAt === before.healing.startedAt) return 0
+  if (state.autoHealing.on && armySize(state.wounded) > 0) return 0
+  return before.healing.healed + Math.max(0, state.stats.healed - before.stats.healed)
 }
 
 /** Ce qui s'est passé d'un état de la partie au suivant, dans l'ordre où on l'annonce. */
@@ -68,8 +70,12 @@ export function newsBetween(before: GameState, state: GameState): News[] {
   const news: News[] = []
   // Un travail qui se termine pendant qu'on joue s'annonce : « 🔨 Ferme : niveau 3 terminé ».
   const left = new Set(worksOf(state).map((work) => work.key))
-  const done = worksOf(before).filter((work) => !left.has(work.key) && work.endsAt <= state.updatedAt)
-  if (done.length) news.push({ text: done.map((work) => work.done).join(' · '), good: true })
+  const done = worksOf(before)
+    .filter((work) => !left.has(work.key) && work.endsAt <= state.updatedAt)
+    .map((work) => work.done)
+  const cured = curedBetween(before, state)
+  if (cured > 0) done.push(`🩹 ${plural(cured, 'blessé')} ${agree(cured, 'guéri')}`)
+  if (done.length) news.push({ text: done.join(' · '), good: true })
   // Des bandes partent aider les leurs contre une de tes armées : il est encore temps de réagir.
   const coming = state.bands.filter(
     (band) => comingToHelp(state, band) && before.bands.find((old) => old.id === band.id)?.chase?.help !== band.chase?.help,
