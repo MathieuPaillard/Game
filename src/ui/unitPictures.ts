@@ -22,7 +22,7 @@ const LINE_FILES: Record<LineId, string> = {
   runist: 'runiste',
 }
 
-/** Les troupes de base des autres peuples, au rang I : à chacun la sienne (voir `peoples.ts`). */
+/** Les troupes de base des autres peuples (voir `peoples.ts`) : `danselame` au rang I, puis `danselame2` à `danselame5`. */
 const OWN_FILES: Record<Exclude<RaceId, 'humans'>, Record<Family, string>> = {
   elves: { warrior: 'danselame', archer: 'sentinelle', rider: 'cavalier_de_cerf', mage: 'chantelune' },
   dwarves: { warrior: 'garde_pierre', archer: 'lanceur_de_haches', rider: 'cavalier_de_belier', mage: 'souffle_forge' },
@@ -31,9 +31,8 @@ const OWN_FILES: Record<Exclude<RaceId, 'humans'>, Record<Family, string>> = {
 
 function nameOf(id: UnitId, race: RaceId): string {
   const unit = getUnit(id)
-  if (race !== 'humans' && hasOwnLook(race, unit)) return OWN_FILES[race][unit.family]
-  const { line, rank } = unit
-  return LINE_FILES[line] + (rank > 1 ? rank : '')
+  const name = race !== 'humans' && hasOwnLook(race, unit) ? OWN_FILES[race][unit.family] : LINE_FILES[unit.line]
+  return name + (unit.rank > 1 ? unit.rank : '')
 }
 
 /**

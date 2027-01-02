@@ -69,10 +69,7 @@ const NAMES: Record<Exclude<RaceId, 'humans'>, Record<BuildingId, Noun>> = {
   },
 }
 
-/**
- * Les troupes de base de chaque peuple, au rang I : leur nom (toujours au pluriel) et leur description. Leurs rangs
- * suivants ont encore les noms et les images des humains.
- */
+/** Les troupes de base de chaque peuple, au rang I : leur nom (toujours au pluriel), et leur description, la même à tous les rangs. */
 const TROOPS: Record<Exclude<RaceId, 'humans'>, Record<Family, Noun & { description: string }>> = {
   elves: {
     warrior: { name: 'Danselames', plural: true, description: 'Leurs deux lames courbes dansent au premier rang et brisent les charges.' },
@@ -139,18 +136,105 @@ const TROOPS: Record<Exclude<RaceId, 'humans'>, Record<Family, Noun & { descript
   },
 }
 
+/** Leurs noms aux rangs II à V. */
+const RANKS: Record<Exclude<RaceId, 'humans'>, Record<Family, [Noun, Noun, Noun, Noun]>> = {
+  elves: {
+    warrior: [
+      { name: 'Lames du vent', feminine: true, plural: true },
+      { name: 'Danseurs d’argent', plural: true },
+      { name: 'Gardes de l’orée', plural: true },
+      { name: 'Lames de l’aurore', feminine: true, plural: true },
+    ],
+    archer: [
+      { name: 'Sentinelles des cimes', feminine: true, plural: true },
+      { name: 'Flèches d’argent', feminine: true, plural: true },
+      { name: 'Yeux de la forêt', plural: true },
+      { name: 'Archers d’étoiles', plural: true },
+    ],
+    rider: [
+      { name: 'Coureurs des bois', plural: true },
+      { name: 'Cerfs d’argent', plural: true },
+      { name: 'Lances sylvestres', feminine: true, plural: true },
+      { name: 'Seigneurs des cerfs', plural: true },
+    ],
+    mage: [
+      { name: 'Chanteurs d’étoiles', plural: true },
+      { name: 'Tisse-brumes', plural: true },
+      { name: 'Voix de la lune', feminine: true, plural: true },
+      { name: 'Oracles célestes', plural: true },
+    ],
+  },
+  dwarves: {
+    warrior: [
+      { name: 'Marteaux de bronze', plural: true },
+      { name: 'Briseurs de roc', plural: true },
+      { name: 'Gardes de granit', plural: true },
+      { name: 'Montagnes vivantes', feminine: true, plural: true },
+    ],
+    archer: [
+      { name: 'Haches jumelles', feminine: true, plural: true },
+      { name: 'Lames tournoyantes', feminine: true, plural: true },
+      { name: 'Fendeurs d’acier', plural: true },
+      { name: 'Tempêtes de haches', feminine: true, plural: true },
+    ],
+    rider: [
+      { name: 'Béliers cuirassés', plural: true },
+      { name: 'Cornes de fer', feminine: true, plural: true },
+      { name: 'Enfonceurs', plural: true },
+      { name: 'Avalanches', feminine: true, plural: true },
+    ],
+    mage: [
+      { name: 'Attise-braises', plural: true },
+      { name: 'Cracheurs de lave', plural: true },
+      { name: 'Cœurs de magma', plural: true },
+      { name: 'Volcans vivants', plural: true },
+    ],
+  },
+  orcs: {
+    warrior: [
+      { name: 'Fend-crânes', plural: true },
+      { name: 'Bras sanglants', plural: true },
+      { name: 'Brutes de fer', feminine: true, plural: true },
+      { name: 'Seigneurs de guerre', plural: true },
+    ],
+    archer: [
+      { name: 'Perce-cuirs', plural: true },
+      { name: 'Javelots noirs', plural: true },
+      { name: 'Empaleurs', plural: true },
+      { name: 'Pluies de fer', feminine: true, plural: true },
+    ],
+    rider: [
+      { name: 'Défenses de fer', feminine: true, plural: true },
+      { name: 'Groins sanglants', plural: true },
+      { name: 'Charges brutales', feminine: true, plural: true },
+      { name: 'Maîtres des hardes', plural: true },
+    ],
+    mage: [
+      { name: 'Souffle-cendres', plural: true },
+      { name: 'Langues de feu', feminine: true, plural: true },
+      { name: 'Mange-flammes', plural: true },
+      { name: 'Gueules du volcan', feminine: true, plural: true },
+    ],
+  },
+}
+
 const IDS = new Map(BUILDINGS.map(({ id, name }) => [name, id]))
-const LINES = new Map(UNITS.filter(({ id, family }) => id === family).map(({ name, family }) => [name, family]))
+/** Les troupes de base (Guerriers, Archers, Cavaliers et Mages), à tous leurs rangs, par leur nom chez les humains. */
+const LINES = new Map(UNITS.filter(({ line, family }) => line === family).map((unit) => [unit.name, unit]))
 
 /** Les noms de troupes qui contiennent celui d'une autre, ou d'un bâtiment, sans le désigner : « Archers de l’aube », « Remparts vivants ». */
-const KEPT = [...UNITS, ...Object.values(TROOPS).flatMap((troops) => Object.values(troops))]
+const KEPT = [
+  ...UNITS,
+  ...Object.values(TROOPS).flatMap((troops) => Object.values(troops)),
+  ...Object.values(RANKS).flatMap((lines) => Object.values(lines).flat()),
+]
   .map(({ name }) => name)
   .filter((name) => !LINES.has(name) && [...LINES.keys(), ...IDS.keys()].some((other) => name.includes(other)))
 
 /** Ce qui peut précéder un nom, et changer avec lui. Les plus longs d'abord : « de la » avant « de ». */
 const BEFORE = 'à l’|à la |au |aux |de l’|de la |du |des |d’|de |l’|la |le |les |une? |[mts](?:on|a|es) '
 const NAMED = new RegExp(
-  `(^|[^\\p{L}])(${BEFORE})?(${[...KEPT, ...IDS.keys(), ...LINES.keys()].join('|')})(?![\\p{L}-])(?! adverses)`,
+  `(^|[^\\p{L}])(${BEFORE})?(${[...KEPT, ...IDS.keys(), ...LINES.keys()].sort((a, b) => b.length - a.length).join('|')})(?![\\p{L}-])(?! adverses)`,
   'giu',
 )
 
@@ -178,7 +262,7 @@ export function inWordsOf(race: RaceId, text: string): string {
     // Seul un nom propre désigne le bâtiment ou la troupe : « les remparts » et « les archers » sont ceux de tout le monde.
     const building = IDS.get(name)
     const line = LINES.get(name)
-    const noun = building ? NAMES[race][building] : line ? TROOPS[race][line] : null
+    const noun = building ? NAMES[race][building] : line ? ownTroop(race, line) : null
     if (!noun) return whole
     if (!before) return edge + noun.name
     const word = agreed(before, noun)
@@ -191,11 +275,15 @@ export function buildingNameOf(race: RaceId, id: BuildingId): string {
   return race === 'humans' ? BUILDINGS.find((building) => building.id === id)!.name : NAMES[race][id].name
 }
 
-/** La troupe d'un peuple à la place de celle-ci : une troupe de base, au rang I. */
-const ownTroop = (race: RaceId, unit: UnitDef) => (race !== 'humans' && unit.id === unit.family ? TROOPS[race][unit.family] : null)
+/** La troupe d'un peuple à la place de celle-ci, une troupe de base, à son rang ; null si c'est la même pour tous. */
+function ownTroop(race: RaceId, { line, family, rank }: UnitDef): Noun | null {
+  if (race === 'humans' || line !== family) return null
+  return rank === 1 ? TROOPS[race][family] : RANKS[race][family][rank - 2]
+}
 
 /** Cette troupe a-t-elle, chez ce peuple, son nom et son image à lui ? */
 export const hasOwnLook = (race: RaceId, unit: UnitDef): boolean => ownTroop(race, unit) !== null
 
 /** La description d'une troupe chez un peuple. */
-export const unitDescriptionOf = (race: RaceId, unit: UnitDef): string => ownTroop(race, unit)?.description ?? unit.description
+export const unitDescriptionOf = (race: RaceId, unit: UnitDef): string =>
+  race !== 'humans' && hasOwnLook(race, unit) ? TROOPS[race][unit.family].description : unit.description

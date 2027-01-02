@@ -98,7 +98,17 @@ Boucle de jeu : récolter des ressources → construire et améliorer → entra�
   | Cavaliers | Cavaliers | Cavaliers de cerf | Cavaliers de bélier | Cavaliers de sanglier |
   | Mages     | Mages     | Chantelunes       | Souffle-forges      | Crache-braises        |
 
-- **[Proposition]** Seuls le nom et l'image changent : les chiffres restent ceux de la famille. Les rangs II à V ont encore les noms et les images des humains, en attendant les leurs. Les éclaireurs de chaque peuple ont aussi leur figure sur la grande carte.
+- **[Proposition]** Seuls le nom et l'image changent : les chiffres restent ceux de la famille. Les éclaireurs de chaque peuple ont aussi leur figure sur la grande carte.
+- **[Décidé]** (2 janvier 2027) Aux rangs II à V aussi, les troupes de base de chaque peuple ont leur apparence et leur attaque animée à elles.
+- **[Proposition]** Leurs noms, du rang II au rang V :
+
+  | | Elfes | Nains | Orcs |
+  |---|---|---|---|
+  | Guerriers | Lames du vent, Danseurs d'argent, Gardes de l'orée, Lames de l'aurore | Marteaux de bronze, Briseurs de roc, Gardes de granit, Montagnes vivantes | Fend-crânes, Bras sanglants, Brutes de fer, Seigneurs de guerre |
+  | Archers | Sentinelles des cimes, Flèches d'argent, Yeux de la forêt, Archers d'étoiles | Haches jumelles, Lames tournoyantes, Fendeurs d'acier, Tempêtes de haches | Perce-cuirs, Javelots noirs, Empaleurs, Pluies de fer |
+  | Cavaliers | Coureurs des bois, Cerfs d'argent, Lances sylvestres, Seigneurs des cerfs | Béliers cuirassés, Cornes de fer, Enfonceurs, Avalanches | Défenses de fer, Groins sanglants, Charges brutales, Maîtres des hardes |
+  | Mages | Chanteurs d'étoiles, Tisse-brumes, Voix de la lune, Oracles célestes | Attise-braises, Cracheurs de lave, Cœurs de magma, Volcans vivants | Souffle-cendres, Langues de feu, Mange-flammes, Gueules du volcan |
+
 - **[Décidé]** (2 janvier 2027) Chaque peuple a son **tempérament au combat**, dès la première partie, contre les monstres comme contre les joueurs, en campagne comme aux portes de sa cité. Chaque force s'y paie.
 - **[Proposition]** Les quatre tempéraments :
 

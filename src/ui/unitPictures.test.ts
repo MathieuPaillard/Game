@@ -10,10 +10,13 @@ it('chaque troupe a une image et une attaque à chacun de ses rangs, et aucune n
 })
 
 it('chaque peuple a ses propres images et ses propres attaques pour ses quatre troupes de base, et les mêmes que tous pour les autres', () => {
-  const own = RACES.flatMap(({ id }) => FAMILIES.flatMap((family) => [unitPicture(family, id), unitStrike(family, id)]))
+  // À tous leurs rangs : « warrior », puis « warrior2 » à « warrior5 ».
+  const base = UNIT_IDS.filter((id) => FAMILIES.some((family) => id.replace(/\d$/, '') === family))
+  const own = RACES.flatMap(({ id }) => base.flatMap((unit) => [unitPicture(unit, id), unitStrike(unit, id)]))
   expect(own).not.toContain('')
-  expect(new Set(own).size).toBe(RACES.length * FAMILIES.length * 2)
-  for (const { id } of RACES) expect(unitPicture('warrior2', id)).toBe(unitPicture('warrior2', 'humans'))
+  expect(new Set(own).size).toBe(RACES.length * base.length * 2)
+  expect(base).toHaveLength(20)
+  for (const { id } of RACES) expect(unitPicture('paladin2', id)).toBe(unitPicture('paladin2', 'humans'))
 })
 
 // Une image d'une autre taille montrerait sa troupe à une autre échelle, ou déformée.
