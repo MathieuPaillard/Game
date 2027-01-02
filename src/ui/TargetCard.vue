@@ -540,21 +540,24 @@ const verb = computed(() => {
             </p>
             <div class="boss-bar" aria-hidden="true"><span :style="{ width: `${bossLife}%` }" /></div>
           </div>
-          <p v-if="comrades" class="hint" role="status">⚔️ {{ comrades }} : vous le combattez ensemble.</p>
-          <p v-else-if="info.taken && !info.fighting" class="warning" role="status">Il {{ info.taken }}. Tu peux l’attaquer aussi.</p>
+          <p v-if="comrades" class="hint" role="status">⚔️ {{ comrades }} : vous combattez ce boss ensemble.</p>
+          <p v-else-if="info.taken && !info.fighting" class="warning" role="status">Ce boss {{ info.taken }}. Tu peux l’attaquer aussi.</p>
           <p class="hint">{{ info.boss.home }}</p>
           <p class="warning">
             <span aria-hidden="true">{{ info.boss.power.icon }}</span> <strong>{{ info.boss.power.name }}</strong> :
             {{ info.boss.power.text }}
           </p>
           <p class="muted">
-            Il garde ses blessures d’un combat à l’autre : on peut l’user peu à peu, seul, à plusieurs ou en ralliement. Laissé tranquille
-            {{ BOSS_HEAL_HOURS }} heures, il est de nouveau au complet. Il n’attaque personne de lui-même.
+            Un boss garde ses blessures d’un combat à l’autre : on peut l’user peu à peu, seul, à plusieurs ou en ralliement. Laissé
+            tranquille
+            {{ BOSS_HEAL_HOURS }} heures, il est de nouveau au complet. Un boss n’attaque personne de lui-même.
           </p>
           <div>
             <p><strong>🎁 Récompenses des héros</strong></p>
             <ul class="boss-gifts">
-              <li>Beaucoup d’expérience, et une part du butin, selon la vie que ton armée lui a prise, même s’il tient encore debout.</li>
+              <li>
+                Beaucoup d’expérience, et une part du butin, selon la vie que ton armée lui a prise, même si le boss tient encore debout.
+              </li>
               <li>
                 Un objet {{ getRarity(info.boss.item).name.toLowerCase() }} ou mieux, de niveau {{ info.boss.level }}, pour chaque armée
                 présente à sa chute qui lui a pris {{ Math.round(BOSS_ITEM_SHARE * 100) }} % de sa vie. Avant sa chute, ou avec moins, c’est

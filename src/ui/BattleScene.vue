@@ -94,7 +94,7 @@ const theirs = computed<Row[]>(() => {
         key: `foe:${id}`,
         picture: MONSTER_PICTURES[id].picture.href,
         // Un gros monstre est plus grand qu'un gobelin, comme sur la carte.
-        size: Math.min(5.2, MONSTER_PICTURES[id].size / 38),
+        size: Math.min(3.2, MONSTER_PICTURES[id].size / 38),
         name: monster.name,
         count: left[id] ?? 0,
         of: foe.enemies[id] ?? 0,

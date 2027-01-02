@@ -180,7 +180,8 @@ export function monstersLead(monsters: Monsters): MonsterId | null {
 export function monstersGroup(monsters: Monsters): MonsterId[] {
   const standing = (Object.keys(monsters) as MonsterId[]).filter((id) => (monsters[id] ?? 0) > 0)
   const group = standing.slice(0, 3)
-  const left = (id: MonsterId) => (monsters[id] ?? 0) - group.filter((shown) => shown === id).length
+  // (Un boss est seul de son espèce : ses « monstres » sont les parts de sa vie.)
+  const left = (id: MonsterId) => (bossOf(id) ? 1 : (monsters[id] ?? 0)) - group.filter((shown) => shown === id).length
   while (group.length < 3) {
     const next = standing.filter((id) => left(id) > 0).sort((a, b) => left(b) - left(a))[0]
     if (!next) break

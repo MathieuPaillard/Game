@@ -2884,7 +2884,7 @@ export const BOSSES: BossDef[] = [
     power: {
       icon: '🪨',
       name: 'Peau de pierre',
-      text: 'Son armure arrête les trois quarts des coups physiques, mais rien contre la magie : amène des mages.',
+      text: 'Son armure arrête près des trois quarts des coups physiques, mais rien contre la magie : amène des mages.',
     },
     returnHours: 48,
     item: 'epic',
