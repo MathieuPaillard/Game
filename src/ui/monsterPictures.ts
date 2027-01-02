@@ -20,6 +20,10 @@ import troll from './images/bandes/troll.webp'
 import vampire from './images/bandes/vampire.webp'
 import vouivre from './images/bandes/vouivre.webp'
 
+/** Les images et les films des boss, par leur nom de fichier : « hydre », « hydre-repos ». */
+const BOSS_FILES = import.meta.glob<string>('./images/boss/*.webp', { eager: true, import: 'default' })
+const bossFile = (name: string) => BOSS_FILES[`./images/boss/${name}.webp`] ?? ''
+
 /**
  * Les monstres des bandes, sur la grande carte : l'image de chacun, et le côté qu'elle prend (en unités de la carte),
  * plus grand pour les plus gros. Une bande se montre en petit groupe (`bandFigures`).
@@ -44,6 +48,12 @@ export const MONSTER_PICTURES: Record<MonsterId, { picture: Picture; size: numbe
   behemoth: { picture: { href: behemoth, ground: 0.708 }, size: 135 },
   chimera: { picture: { href: chimere, ground: 0.732 }, size: 123 },
   demon: { picture: { href: demon, ground: 0.761 }, size: 128 },
+  titanBoar: { picture: { href: bossFile('sanglier'), ground: 0.719 }, size: 220 },
+  spiderQueen: { picture: { href: bossFile('araignee'), ground: 0.704 }, size: 240 },
+  stoneColossus: { picture: { href: bossFile('colosse'), ground: 0.756 }, size: 270 },
+  hydra: { picture: { href: bossFile('hydre'), ground: 0.736 }, size: 320 },
+  // Les petits de la Reine araignée : on ne les voit qu'autour d'elle.
+  spiderling: { picture: { href: araignee, ground: 0.648 }, size: 62 },
 }
 
 /** Ce que fait un monstre : il marche, attend, frappe, tombe ou fête sa victoire. Le reste (la fuite, le secours…) s'en sert. */
@@ -78,6 +88,19 @@ function filmsOf(id: MonsterId, name: string, pace: Pace, scale: number, rise: n
   }
 }
 
+/** Les films d'un boss : il garde sa place, et n'a pas de marche. Ses gestes tiennent dans son image (graphismes/scripts/boss.py). */
+function bossFilms(name: string): FilmSet {
+  const idle = { href: bossFile(`${name}-repos`), frames: 8, seconds: 3.6 }
+  return {
+    walk: idle,
+    walkBack: idle,
+    idle,
+    attack: { href: bossFile(`${name}-attaque`), frames: 6, seconds: 1.05 },
+    death: { href: bossFile(`${name}-mort`), frames: 8, seconds: 1.4 },
+    victory: { href: bossFile(`${name}-victoire`), frames: 8, seconds: 1.5 },
+  }
+}
+
 /** Les films de chaque monstre, vus de près. Les deux derniers nombres sont ceux du rendu (`docs/graphismes.md`). */
 export const MONSTER_FILMS: Record<MonsterId, FilmSet> = {
   wolf: {
@@ -102,6 +125,11 @@ export const MONSTER_FILMS: Record<MonsterId, FilmSet> = {
   behemoth: filmsOf('behemoth', 'behemoth', HEAVY, 1.5, 1.2),
   chimera: filmsOf('chimera', 'chimere', STEADY, 1.45, 1.15),
   demon: filmsOf('demon', 'demon', STEADY, 1.45, 1.15),
+  titanBoar: bossFilms('sanglier'),
+  spiderQueen: bossFilms('araignee'),
+  stoneColossus: bossFilms('colosse'),
+  hydra: bossFilms('hydre'),
+  spiderling: filmsOf('spider', 'araignee', QUICK, 1.35, 1.25),
 }
 
 const loaded = new Set<string>()

@@ -34,6 +34,8 @@ import {
   type TechId,
   type UnitDef,
   type UnitId,
+  BOSSES,
+  type BossDef,
 } from './config.ts'
 import { ENCAMPMENTS } from './geography.ts'
 import type { Band, Camp, FieldArmy, GameState, ResourceNode, Stats } from './state.ts'
@@ -137,6 +139,11 @@ export function getCamp(state: GameState, id: CampId): Camp | undefined {
 /** Une sorte de camp : son nom, son niveau, ses défenseurs et son butin. */
 export function getCampKind(id: CampKindId): CampKindDef {
   return byId(CAMP_KINDS, id)
+}
+
+/** Le boss que montre cette bande, ou ce monstre ; undefined pour tous les autres. */
+export function bossOf(id: BandKindId | MonsterId): BossDef | undefined {
+  return BOSSES.find((boss) => boss.id === id)
 }
 
 export function getBandKind(id: BandKindId): BandKindDef {

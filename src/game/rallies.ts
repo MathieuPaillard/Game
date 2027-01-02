@@ -13,7 +13,7 @@
 import { HOST_GROUPS, type Army, type HeroId, type Point, type RaceId } from './config.ts'
 import { ENCAMPMENTS } from './geography.ts'
 import type { Check, FieldArmy, GameState, HostPart, Journey, Rally, RallyStart, RallyTarget } from './state.ts'
-import { distance, getArmy, getBand, getBandKind, getCamp, getCampKind, updateArmy } from './basics.ts'
+import { bossOf, distance, getArmy, getBand, getBandKind, getCamp, getCampKind, updateArmy } from './basics.ts'
 import { foeLevel } from './monsters.ts'
 import { marchSpeed } from './armies.ts'
 import { wakeSpawns } from './world.ts'
@@ -30,7 +30,7 @@ export interface RallyGoal {
 }
 
 /**
- * Ce qu'un ralliement peut viser : un camp de monstres, ou un chef d'un grand campement (il ne quitte pas sa place). Les
+ * Ce qu'un ralliement peut viser : un camp de monstres, un chef d'un grand campement ou un boss (ils ne quittent pas leur place). Les
  * bandes qui rôdent, non : elles ne seraient plus là. null si ce n'en est pas un, ou s'il n'y est plus.
  */
 export function rallyGoal(state: GameState, target: RallyTarget): RallyGoal | null {
@@ -41,6 +41,8 @@ export function rallyGoal(state: GameState, target: RallyTarget): RallyGoal | nu
     return { place: { ...camp.position }, name: `${kind.name}, niveau ${kind.level}` }
   }
   const band = target.type === 'band' ? getBand(state, target.band) : undefined
+  const boss = band && bossOf(band.kind)
+  if (band && boss) return { place: { ...band.home }, name: `${getBandKind(band.kind).name}, niveau ${boss.level}` }
   if (!band?.still || band.encampment === null) return null
   const def = ENCAMPMENTS.find((one) => one.id === band.encampment)
   const where = def ? ` (${def.name})` : ''
@@ -51,7 +53,7 @@ export function rallyGoal(state: GameState, target: RallyTarget): RallyGoal | nu
 export function checkRallyGoal(state: GameState, target: RallyTarget, city?: Point): Check {
   if (city) return checkWarRoute(state, state.city, city)
   const goal = rallyGoal(state, target)
-  if (!goal) return { ok: false, reason: 'Un ralliement vise un camp de monstres, un chef d’un grand campement ou une cité' }
+  if (!goal) return { ok: false, reason: 'Un ralliement vise un camp de monstres, un chef d’un grand campement, un boss ou une cité' }
   return checkWarRoute(state, state.city, goal.place)
 }
 

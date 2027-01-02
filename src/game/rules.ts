@@ -48,6 +48,7 @@ export {
   emptyTechs,
   getArmy,
   getBand,
+  bossOf,
   getBandKind,
   getBuilding,
   getCamp,
@@ -252,6 +253,8 @@ export {
   fighterOf,
   fighterPosition,
   flankOf,
+  bossFoe,
+  foeLeft,
   foeSurvivors,
   frontLine,
   frontRank,
@@ -271,6 +274,7 @@ export {
   bandSpot,
   campSpot,
   canReturn,
+  bossSpot,
   chiefSpot,
   commonBand,
   commonCamp,
@@ -394,7 +398,7 @@ export {
   restArmy,
 } from './orders.ts'
 
-export { campNumber, fieldArmies, inWorld } from './spawns.ts'
+export { campNumber, fieldArmies, inWorld, newBand } from './spawns.ts'
 export { checkConvoy, checkReceive, convoyDuration, convoyLoad, convoyRoom, withConvoy } from './convoys.ts'
 export {
   checkRally,

@@ -72,7 +72,17 @@ function armyOut(): FieldArmy {
 
 /** Un héros recruté, de ce niveau. */
 function hero(level: number): Hero {
-  return { id: 'ysolde', level, xp: 0, talents: {}, attributes: noAttributes(), restUntil: null, equipment: {}, formation: null }
+  return {
+    id: 'ysolde',
+    level,
+    xp: 0,
+    talents: {},
+    attributes: noAttributes(),
+    restUntil: null,
+    equipment: {},
+    formation: null,
+    trophies: [],
+  }
 }
 
 describe('le résumé « Bon retour »', () => {

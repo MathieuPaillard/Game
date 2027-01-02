@@ -14,6 +14,8 @@
 // comme le reste : arrêté en chemin, reparti, ou vaincu sans lui.
 
 import {
+  BOSS_HEAL_HOURS,
+  BOSS_SIGHT,
   COMMON_BAND_CITY_CLEAR,
   COMMON_BAND_HEAL_SECONDS,
   COMMON_BAND_RETURN_SECONDS,
@@ -25,7 +27,7 @@ import {
   type Point,
 } from '../src/game/config.ts'
 import { isExplored } from '../src/game/fog.ts'
-import { bandBlocksNear, campBlocksNear, ENCAMPMENTS, levelOf } from '../src/game/geography.ts'
+import { bandBlocksNear, bossBlocksNear, campBlocksNear, ENCAMPMENTS, levelOf } from '../src/game/geography.ts'
 import {
   bandFighting,
   bandPosition,
@@ -42,7 +44,9 @@ import {
   exploredAt,
   fieldArmies,
   foeLevel,
-  foeSurvivors,
+  bossOf,
+  bossSpot,
+  foeLeft,
   getBand,
   getCamp,
   holdsBand,
@@ -205,7 +209,7 @@ export function monsters(store: Store) {
     const fresh = commonBand(id, now, lair.bornAt)
     // (Une invasion finie, ses envahisseurs laissent la place.)
     const band = lair.band && !(lair.band.invasion && lair.band.invasion.endsAt <= now) ? lair.band : fresh
-    if (!band || band.encampment !== null) return band
+    if (!band || band.encampment !== null || bossOf(band.kind)) return band
     const strong = foeLevel(band.kind, band.level) > levelOf(band.home)
     return strong && nearCity(band.home, now) ? null : band
   }
@@ -252,7 +256,8 @@ export function monsters(store: Store) {
     }
     const back = left && !left.taken && !left.chase ? left : { ...hold.band, monsters: hold.monsters, chase: null, since: now }
     const { spot, times } = monsterOf(id)
-    store.monsters.save({ spot, times, dead: false, band: back, renewsAt: now + COMMON_BAND_HEAL_SECONDS * SECOND })
+    const heal = bossOf(back.kind) ? BOSS_HEAL_HOURS * 3600 : COMMON_BAND_HEAL_SECONDS
+    store.monsters.save({ spot, times, dead: false, band: back, renewsAt: now + heal * SECOND })
   }
 
   /** Ce raid est fini : vaincu (par ces joueurs, si celui qu'il visait n'y était pas), ou reparti. */
@@ -347,7 +352,9 @@ export function monsters(store: Store) {
     }
     const { spot, times } = monsterOf(id)
     const lair = lairOf(spot)
-    const wait = lair.type === 'camp' ? COMMON_CAMP_RETURN_SECONDS : COMMON_BAND_RETURN_SECONDS
+    const kind = lair.type === 'boss' ? commonBand(id, now)?.kind : undefined
+    const boss = kind && bossOf(kind)
+    const wait = boss ? boss.returnHours * 3600 : lair.type === 'camp' ? COMMON_CAMP_RETURN_SECONDS : COMMON_BAND_RETURN_SECONDS
     holds.delete(id)
     past.delete(id)
     store.monsters.save({ spot, times, dead: true, band: null, renewsAt: lair.type === 'chief' ? null : now + wait * SECOND })
@@ -367,7 +374,7 @@ export function monsters(store: Store) {
       battle: battle?.id ?? null,
       position: band ? bandPosition(band, now) : camp!.position,
       band,
-      monsters: foe ? foeSurvivors(foe) : (band?.monsters ?? {}),
+      monsters: foe ? foeLeft(foe) : (band?.monsters ?? {}),
       dealt: foe?.dealt ?? {},
       ...(battle && foe ? pressureOn(game, battle, foe) : { armies: 0, presence: 0 }),
     }
@@ -468,6 +475,7 @@ export function monsters(store: Store) {
       if (home && distance(home, center) <= radius) bands.add(id)
     }
     for (const block of bandBlocksNear(center, radius)) add(bandSpot(block))
+    for (const block of bossBlocksNear(center, radius)) add(bossSpot(block))
     ENCAMPMENTS.forEach((def, index) => {
       if (distance(def.center, center) > radius + def.radius) return
       encampments.push(index)
@@ -551,6 +559,12 @@ export function monsters(store: Store) {
     }
     look(game.city, COMMON_MONSTERS_CITY_RADIUS, (point) => isExplored(fog, point))
     for (const army of watched(game)) look(army.position, COMMON_MONSTERS_ARMY_RADIUS, () => true)
+    // Les boss se voient de loin, sur les terres explorées : on prépare un ralliement contre eux.
+    for (const block of bossBlocksNear(game.city, BOSS_SIGHT)) {
+      const id = monsterId(bossSpot(block), lairNow(bossSpot(block), now).times)
+      const band = bands.has(id) ? null : bandSeenBy(account, id, now)
+      if (band && band !== 'own' && distance(band.home, game.city) <= BOSS_SIGHT && isExplored(fog, band.home)) bands.set(id, band)
+    }
     // Les raids qui visent la guilde, où qu'ils soient : on peut aller aider.
     for (const [id, row] of raids) {
       const band = bands.has(id) || !allies(account, row.account, now) ? null : raidSeenBy(account, id, now)

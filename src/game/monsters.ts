@@ -41,7 +41,7 @@ import {
 import { levelOf, regionAt, type Place } from './geography.ts'
 import { getPlace, guardianCamp, placeKind } from './holy.ts'
 import type { Band, Camp, Foe, GameState, Monsters } from './state.ts'
-import { along, distance, distanceToSegment, getBandKind, getCampKind, SECOND } from './basics.ts'
+import { along, bossOf, distance, distanceToSegment, getBandKind, getCampKind, SECOND } from './basics.ts'
 import { levelScale, rankOfLevel } from './city.ts'
 
 // --- Ce que vaut un adversaire : ses défenseurs, son butin ---
@@ -150,7 +150,7 @@ export function regrouping(band: Band, at: number): boolean {
 
 /** Les monstres d'une bande au complet, selon sa sorte et son niveau. */
 export function bandMonsters(kind: BandKindId, level: number): Monsters {
-  return scaled(getBandKind(kind).monsters, BAND_GROWTH ** (level - 1))
+  return scaled(getBandKind(kind).monsters, bossOf(kind) ? 1 : BAND_GROWTH ** (level - 1))
 }
 
 /**
@@ -222,7 +222,7 @@ export function fullBand(band: Band): Monsters {
 
 /** Ce que rapporte la victoire sur une bande. */
 export function bandLoot(kind: BandKindId, level: number): Partial<Resources> {
-  return scaled(getBandKind(kind).loot, BAND_LOOT_GROWTH ** (level - 1))
+  return scaled(getBandKind(kind).loot, bossOf(kind) ? 1 : BAND_LOOT_GROWTH ** (level - 1))
 }
 
 export function scaled<K extends string>(base: Partial<Record<K, number>>, factor: number): Partial<Record<K, number>> {

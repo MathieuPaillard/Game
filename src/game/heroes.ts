@@ -2,7 +2,7 @@
 // le coffre de la cité.
 
 import { statsOf } from './battle.ts'
-import { chance } from './chance.ts'
+import { chance, type ChanceKey } from './chance.ts'
 import {
   AGILITY_CRITICAL,
   AGILITY_DODGE,
@@ -63,6 +63,8 @@ import {
   type TalentDef,
   type TalentEffect,
   type TalentTree,
+  type BossDef,
+  type BossId,
 } from './config.ts'
 import { getPlace, guardianCamp } from './holy.ts'
 import type {
@@ -79,7 +81,7 @@ import type {
   Item,
   Outcome,
 } from './state.ts'
-import { apportion, armyOf, armySize, byId, getCampKind, random, SECOND } from './basics.ts'
+import { apportion, armyOf, armySize, byId, getCampKind, random, SECOND, bossOf } from './basics.ts'
 import { addResources, checkPay, dragonLevel, techBonus } from './city.ts'
 import { foeLevel, monsterGrowth } from './monsters.ts'
 
@@ -156,6 +158,12 @@ export function heroGains(state: GameState, hero: Hero, xp: number, wounded: boo
       ...(wounded ? { wounded: true as const } : {}),
     },
   }
+}
+
+/** Le trophée de ce boss, pour ce héros ; la même partie s'il l'a déjà. */
+export function winTrophy(state: GameState, id: HeroId, boss: BossId): GameState {
+  const hero = getHero(state, id)
+  return !hero || hero.trophies.includes(boss) ? state : updateHero(state, { ...hero, trophies: [...hero.trophies, boss] })
 }
 
 /** Le dragon gagne cette expérience ; blessé (`wounded`), il se repose dans son aire. Renvoie la partie, et ce qu'il a gagné. */
@@ -375,7 +383,7 @@ export function noAttributes(): Attributes {
   return { strength: 0, agility: 0, spirit: 0, vigor: 0 }
 }
 
-/** Ses attributs : ceux de sa naissance, ceux qu'il a placés, et ceux de son équipement. */
+/** Ses attributs : ceux de sa naissance, ceux qu'il a placés, ceux de son équipement, et ceux de ses trophées. */
 export function heroAttributes(hero: Hero): Attributes {
   const born = getHeroDef(hero.id).attributes
   const attributes = noAttributes()
@@ -384,6 +392,10 @@ export function heroAttributes(hero: Hero): Attributes {
     if (!item) continue
     const bonus = itemAttributes(item)
     for (const id of ATTRIBUTE_IDS) attributes[id] += bonus[id]
+  }
+  for (const boss of hero.trophies) {
+    const bonus = bossOf(boss)?.trophy.attributes ?? {}
+    for (const id of ATTRIBUTE_IDS) attributes[id] += bonus[id] ?? 0
   }
   return attributes
 }
@@ -537,10 +549,19 @@ export function itemDrop(state: GameState, battleId: number, foe: FoeFighter, pa
   } else {
     return null
   }
-  const key = [state.seed, battleId, foe.ref]
-  if (chance(...key, 'objet') >= drop.chance * part) return null
+  return drawItem([state.seed, battleId, foe.ref], drop.chance * part, drop.min, level)
+}
+
+/** L'objet que laisse un boss à une armée qui lui a pris ces parts de sa vie (voir BOSS_ITEM_SHARE) : à la fin du combat, même s'il est encore debout. */
+export function bossItem(state: GameState, battleId: number, boss: BossDef, ref: string, odds: number): Omit<Item, 'id'> | null {
+  return drawItem([state.seed, battleId, ref, boss.id], odds, boss.item, boss.level)
+}
+
+/** Un objet de ce niveau, avec cette chance : sa rareté (au moins `min`) et sa sorte tirées au sort, toujours pareil pour la même clef. */
+function drawItem(key: ChanceKey, odds: number, min: RarityId, level: number): Omit<Item, 'id'> | null {
+  if (chance(...key, 'objet') >= odds) return null
   // La rareté, parmi celles qui ne sont pas en dessous du minimum, selon leurs chances.
-  const rarities = RARITIES.slice(RARITIES.findIndex((rarity) => rarity.id === drop.min))
+  const rarities = RARITIES.slice(RARITIES.findIndex((rarity) => rarity.id === min))
   let roll = chance(...key, 'rareté') * rarities.reduce((sum, rarity) => sum + rarity.chance, 0)
   let rarity = rarities[rarities.length - 1]
   for (const candidate of rarities) {

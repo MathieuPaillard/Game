@@ -3,6 +3,7 @@ import { HERO_PICTURES } from './heroPictures'
 import { computed } from 'vue'
 import { ATTRIBUTES, HERO_MAX_LEVEL, RAGE_MAX, SLOTS, type AttributeId, type HeroDef, type SlotId } from '../game/config'
 import {
+  bossOf,
   attributePoints,
   checkAttribute,
   checkRecruit,
@@ -27,7 +28,7 @@ import {
 import { of, plural } from '../game/words'
 import HeroTalents from './HeroTalents.vue'
 import ItemLine from './ItemLine.vue'
-import { formatAmount, formatDuration } from './format'
+import { attributesText, formatAmount, formatDuration } from './format'
 import { heroWords, statLines } from './stats'
 import { armyStatusText } from './world'
 import CostList from './CostList.vue'
@@ -75,6 +76,7 @@ const shown = computed<Hero>(
       restUntil: null,
       equipment: {},
       formation: null,
+      trophies: [],
     },
 )
 const fighting = computed(() => heroFighting(shown.value))
@@ -90,6 +92,8 @@ const power = computed(() => skillPower(shown.value))
 const steadiness = computed(() => heroSteadiness(shown.value))
 /** Le nombre de manches pour remplir sa rage. */
 const rageRounds = computed(() => Math.ceil(RAGE_MAX / ragePerRound(shown.value)))
+
+const trophies = computed(() => shown.value.trophies.flatMap((id) => bossOf(id) ?? []))
 
 const attributes = computed(() => {
   const values = heroAttributes(shown.value)
@@ -226,6 +230,21 @@ const percent = (share: number) => `${Math.round(share * 100)} %`
         </li>
       </ul>
       <p v-if="steadiness > 0" class="muted">Son armée perd {{ percent(steadiness) }} de moral en moins.</p>
+    </section>
+
+    <section v-if="trophies.length" class="block" aria-label="Trophées">
+      <h4 class="block-title">Trophées des boss</h4>
+      <ul class="skills">
+        <li v-for="boss in trophies" :key="boss.id" class="skill">
+          <span class="skill-icon" aria-hidden="true">{{ boss.trophy.icon }}</span>
+          <div class="skill-text">
+            <p>
+              <strong>{{ boss.trophy.name }}</strong>
+            </p>
+            <p class="muted">{{ attributesText(boss.trophy.attributes) }}, déjà dans ses attributs</p>
+          </div>
+        </li>
+      </ul>
     </section>
 
     <HeroTalents :hero="shown" :state="state" @learn="(talent) => emit('learn', talent)" />

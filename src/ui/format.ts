@@ -1,5 +1,16 @@
-import { RESOURCES, RESOURCE_IDS, TRAVEL_STONE, UNIT_IDS, type Army, type MonsterId, type Resources } from '../game/config'
-import { getMonster, getUnit } from '../game/rules'
+import {
+  ATTRIBUTES,
+  BOSS_PARTS,
+  type AttributeId,
+  RESOURCES,
+  RESOURCE_IDS,
+  TRAVEL_STONE,
+  UNIT_IDS,
+  type Army,
+  type MonsterId,
+  type Resources,
+} from '../game/config'
+import { bossOf, getMonster, getUnit } from '../game/rules'
 
 const exact = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 })
 const compact = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 })
@@ -43,11 +54,16 @@ export function formatArmy(army: Army): string {
     .join(' · ')
 }
 
+/** Combien de ces monstres, en texte : « 12 », ou pour un boss, la part de sa vie, « 63 % ». */
+export function monsterCount(id: MonsterId, count: number): string {
+  return bossOf(id) ? `${Math.round((count / BOSS_PARTS) * 100)} %` : String(count)
+}
+
 /** Des monstres en texte : « 🐺 Loups 12 · 👺 Gobelins 3 ». */
 export function formatMonsters(monsters: Partial<Record<MonsterId, number>>): string {
   return (Object.entries(monsters) as [MonsterId, number][])
     .filter(([, count]) => count > 0)
-    .map(([id, count]) => `${getMonster(id).icon} ${getMonster(id).name} ${count}`)
+    .map(([id, count]) => `${getMonster(id).icon} ${getMonster(id).name} ${monsterCount(id, count)}`)
     .join(' · ')
 }
 
@@ -93,4 +109,11 @@ export function formatDuration(ms: number): string {
   if (hours > 0) return minutes ? `${hours} h ${twoDigits(minutes)} min` : `${hours} h`
   if (minutes > 0) return seconds ? `${minutes} min ${twoDigits(seconds)} s` : `${minutes} min`
   return `${seconds} s`
+}
+
+/** Des points d'attributs, en texte : « +2 Force, +2 Vigueur ». */
+export function attributesText(points: Partial<Record<AttributeId, number>>): string {
+  return ATTRIBUTES.filter(({ id }) => points[id])
+    .map(({ id, name }) => `+${points[id]} ${name}`)
+    .join(', ')
 }

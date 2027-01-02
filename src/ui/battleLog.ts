@@ -34,7 +34,7 @@ import {
 import { getInvasionTheme } from '../game/events'
 import { getPlace } from '../game/holy'
 import { agree, of, playerName, plural } from '../game/words'
-import { formatAmount, formatArmy, formatDuration } from './format'
+import { monsterCount, formatAmount, formatArmy, formatDuration } from './format'
 
 /** L'issue d'une bataille, pour le titre d'un rapport. */
 export const OUTCOME_NAMES: Record<Outcome, string> = {
@@ -364,7 +364,7 @@ export function describeBattle(report: BattleReport): BattleStory {
         const lost = round.enemyLost[id] ?? 0
         foes[id] = (foes[id] ?? 0) - lost
         const monster = getMonster(id)
-        return `${monster.icon} ${monster.name} −${lost}${alone ? ` (reste ${foes[id]})` : ''}`
+        return `${monster.icon} ${monster.name} −${monsterCount(id, lost)}${alone ? ` (reste ${monsterCount(id, foes[id] ?? 0)})` : ''}`
       })
     // Les troupes de l'autre joueur abattues.
     for (const id of theirs) {

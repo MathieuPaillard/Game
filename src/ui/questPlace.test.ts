@@ -14,6 +14,7 @@ const YSOLDE: Hero = {
   restUntil: null,
   equipment: {},
   formation: null,
+  trophies: [],
 }
 
 /** Une partie neuve : ses bandes, ses gisements et ses camps sont ceux que tire le jeu. */

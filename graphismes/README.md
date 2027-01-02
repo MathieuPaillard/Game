@@ -28,6 +28,7 @@ Les `.sh` se lancent avec Git Bash. Les rendus (653 Mo) ne sont pas copiés : il
 | `troupes_peuples.py` | les quatre troupes de base des Elfes, des Nains et des Orcs, et l'éclaireur de chaque peuple ; `gestes_peuples.py` anime leurs attaques, et `exporter_peuples.py` en fait les images du jeu |
 | `rangs_elfes.py`, `rangs_nains.py`, `rangs_orcs.py` | ces troupes de base aux rangs II à V et leurs attaques ; `rendre_peuple.py` les rend, puis `exporter_peuples.py` |
 | `armees_peuples.py` | l'armée de la grande carte, pour les Elfes, les Nains et les Orcs ; `rendre_armees_peuples.sh` en fait les films du jeu |
+| `boss.py` | les quatre boss de la carte : l'image fixe et quatre films chacun, puis l'export |
 | `ralliement.py` | le char de guerre des armées de ralliement : l'image fixe et trois films, puis l'export |
 | `ville_peuples.py` | la garnison et la statue des héros des Elfes, des Nains et des Orcs, rendues et exportées d'un coup |
 | `campement.py` | le campement de repos de chaque peuple ; `rendre_campement.sh` en fait les films du jeu |

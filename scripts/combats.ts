@@ -227,6 +227,7 @@ function setup(stage: Stage, troops: Partial<Army>, seed: number): GameState {
               restUntil: null,
               equipment: {},
               formation: null,
+              trophies: [],
             }
           }),
     dragon:

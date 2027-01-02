@@ -18,6 +18,8 @@ export interface BandMark {
   /** Un chef du grand campement garde sa place : pas de ronde, mais un insigne (`chief`). */
   still: boolean
   chief: string | null
+  /** Un boss : la part de sa vie qui lui reste ; null pour les autres. */
+  boss: number | null
   /** L'insigne de l'invasion d'un envahisseur. */
   invader: string | null
   /** Sa ronde (les points d'un polygone), vide pour un chef ou un raid. */
@@ -33,6 +35,8 @@ export interface BandMark {
   level: number
   /** Les monstres qui la montrent, trois au plus, le premier en tête. */
   group: MonsterId[]
+  /** Le pouvoir de ce boss qui vient de jouer, à la dernière manche. */
+  power: string | null
   /** Elle guette le chemin choisi. */
   danger: boolean
   selected: boolean
@@ -94,7 +98,7 @@ const spread = computed(() => Math.max(0, ...figures.value.map((f) => Math.abs(f
 <template>
   <MapButton
     class="mover spot band"
-    :class="{ selected: band.selected, raid: band.raid }"
+    :class="{ selected: band.selected, raid: band.raid, boss: band.boss !== null }"
     :style="{ transform: `translate(${band.x}px, ${band.y}px)` }"
     :aria-label="band.label"
     :aria-pressed="band.selected"
@@ -103,8 +107,10 @@ const spread = computed(() => Math.max(0, ...figures.value.map((f) => Math.abs(f
   >
     <!-- De loin, un raid (et tout ce qu'on voit encore de très loin) garde sa taille à l'écran -->
     <g :class="{ 'far-scale steady': band.raid || lod === 'far' }">
-      <ellipse class="spot-base band-base" rx="34" ry="13" cy="20" />
-      <ellipse class="spot-ring" rx="44" ry="19" cy="20" />
+      <ellipse class="spot-base band-base" :rx="band.boss === null ? 34 : 96" :ry="band.boss === null ? 13 : 38" cy="20" />
+      <ellipse class="spot-ring" :rx="band.boss === null ? 44 : 106" :ry="band.boss === null ? 19 : 44" cy="20" />
+      <!-- Un boss se touche partout où on le voit -->
+      <ellipse v-if="band.boss !== null" rx="92" ry="100" cy="-56" fill="transparent" />
       <MapPuff v-if="band.mood === 'born'" />
       <g :class="{ born: band.mood === 'born' }">
         <g :key="`band-hit-${band.fight?.round ?? 0}`" :class="{ hit: (band.fight?.round ?? 0) > 0 }">
@@ -146,6 +152,8 @@ const spread = computed(() => Math.max(0, ...figures.value.map((f) => Math.abs(f
         <circle r="15" class="badge invader-badge" />
         <MapEmoji class="emoji" :icon="band.invader" :size="18" />
       </g>
+      <!-- Un boss blessé montre la vie qui lui reste, même sans combat -->
+      <HealthBar v-if="band.boss !== null && band.boss < 1 && !band.fight" :ratio="band.boss" :y="rise - 54" :width="120" foe />
       <!-- Elle a repéré une de tes armées -->
       <g v-if="band.hunting" :transform="`translate(${-28 - spread} ${rise - 22})`" class="alert-badge">
         <circle r="14" class="badge hunt-badge" />
@@ -158,12 +166,14 @@ const spread = computed(() => Math.max(0, ...figures.value.map((f) => Math.abs(f
         <MapEmoji class="emoji" icon="⚔️" :size="18" />
       </g>
       <!-- D'assez loin, plus de noms : on ne les lirait plus -->
-      <template v-if="lod !== 'mid'">
-        <text class="map-label" y="50">{{ band.name }}</text>
-        <text v-if="band.sublabel" class="map-sublabel raid-state" y="72">{{ band.sublabel }}</text>
+      <template v-if="lod !== 'mid' || band.boss !== null">
+        <text class="map-label" :y="band.boss === null ? 50 : 88">{{ band.name }}</text>
+        <text v-if="band.sublabel" class="map-sublabel raid-state" :y="band.boss === null ? 72 : 110">{{ band.sublabel }}</text>
       </template>
       <g v-if="band.fight" :transform="`translate(0 ${rise})`">
-        <HealthBar :ratio="band.fight.ratio" :y="-54" foe />
+        <HealthBar :ratio="band.boss ?? band.fight.ratio" :y="-54" :width="band.boss === null ? 64 : 120" foe />
+        <!-- Son pouvoir vient de jouer -->
+        <text v-if="band.power" :key="`band-power-${band.fight.round}`" class="float-tag power" y="-112">{{ band.power }}</text>
         <text
           v-if="band.fight.taken > 0"
           :key="`band-dealt-${band.fight.round}`"
@@ -195,6 +205,16 @@ const spread = computed(() => Math.max(0, ...figures.value.map((f) => Math.abs(f
 .band-base {
   fill: var(--map-camp);
   opacity: 0.85;
+}
+
+/* Le socle d'un boss, sombre, et le nom de son pouvoir quand il joue. */
+.band.boss .band-base {
+  fill: var(--map-aggro-badge);
+  opacity: 0.4;
+}
+
+.power {
+  fill: var(--ember);
 }
 
 /* Un raid : son socle et son niveau sont rouges. */

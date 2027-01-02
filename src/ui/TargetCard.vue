@@ -2,6 +2,8 @@
 import { computed, ref } from 'vue'
 import type { ArmyRequest, GarrisonRequest, SpyRequest, WarRequest } from '../game/actions'
 import {
+  BOSS_HEAL_HOURS,
+  BOSS_ITEM_SHARE,
   GARRISON_MAX_ARMIES,
   NODE_KINDS,
   RESOURCES,
@@ -16,6 +18,8 @@ import {
   type Resources,
 } from '../game/config'
 import {
+  bossOf,
+  getRarity,
   bandBattle,
   bandFoe,
   bandFighting,
@@ -71,12 +75,12 @@ import SpySection from './SpySection.vue'
 import FieldArmies from './FieldArmies.vue'
 import NewArmyPicks from './NewArmyPicks.vue'
 import ManaList from './ManaList.vue'
-import { formatAmount, formatDuration } from './format'
+import { attributesText, monsterCount, formatAmount, formatDuration } from './format'
 import { holyOf, ownProgress, placeBonusText } from './holy'
 import { useNewArmy } from './newArmy'
 import { monsterMana, tired } from './mana'
 import { statLines, traitLines } from './stats'
-import { bandName, comradesOf, foreignRaidText, playersText, takenText } from './world'
+import { bossHealth, bandName, comradesOf, foreignRaidText, playersText, takenText } from './world'
 import RallyForm from './RallyForm.vue'
 import { useSpeech } from './speech'
 
@@ -171,6 +175,9 @@ const info = computed(() => {
       // Elle se bat contre une de tes armées : une autre armée peut la prendre à revers.
       fighting: bandFighting(props.state, band.id),
       encampment: band.encampment !== null,
+      // Un boss : ce qu'il sait faire, ce qu'il laisse, et la vie qui lui reste.
+      boss: bossOf(band.kind) ?? null,
+      life: bossHealth(props.state, band),
       // En ligne, elle a affaire à un autre joueur.
       taken: band.taken ? takenText(band.taken) : null,
       // Quand son grand campement se repeuplera.
@@ -315,6 +322,12 @@ function launched() {
   rallying.value = false
   called.value = true
 }
+/** La vie d'un boss, en pour cent : celle du combat en cours, ou celle que lui ont laissée les derniers. */
+const bossLife = computed(() => {
+  const target = info.value
+  if (target?.kind !== 'band' || !target.boss) return 0
+  return Math.ceil(target.life * 100)
+})
 const canRally = computed(() => props.guild !== null && rallyGoal(props.state, props.target) !== null)
 
 // --- La garnison d'un lieu saint que tient une guilde : la tenir (la sienne), ou l'attaquer (une autre) ---
@@ -520,6 +533,41 @@ const verb = computed(() => {
             pièges sont tendus à nouveau, et sa porte se referme.
           </p>
         </template>
+        <template v-else-if="info.kind === 'band' && info.boss">
+          <div class="boss-life">
+            <p>
+              ❤️ Vie : <strong>{{ bossLife }} %</strong>
+            </p>
+            <div class="boss-bar" aria-hidden="true"><span :style="{ width: `${bossLife}%` }" /></div>
+          </div>
+          <p v-if="comrades" class="hint" role="status">⚔️ {{ comrades }} : vous le combattez ensemble.</p>
+          <p v-else-if="info.taken && !info.fighting" class="warning" role="status">Il {{ info.taken }}. Tu peux l’attaquer aussi.</p>
+          <p class="hint">{{ info.boss.home }}</p>
+          <p class="warning">
+            <span aria-hidden="true">{{ info.boss.power.icon }}</span> <strong>{{ info.boss.power.name }}</strong> :
+            {{ info.boss.power.text }}
+          </p>
+          <p class="muted">
+            Il garde ses blessures d’un combat à l’autre : on peut l’user peu à peu, seul, à plusieurs ou en ralliement. Laissé tranquille
+            {{ BOSS_HEAL_HOURS }} heures, il est de nouveau au complet. Il n’attaque personne de lui-même.
+          </p>
+          <div>
+            <p><strong>🎁 Récompenses des héros</strong></p>
+            <ul class="boss-gifts">
+              <li>Beaucoup d’expérience, et une part du butin, selon la vie que ton armée lui a prise, même s’il tient encore debout.</li>
+              <li>
+                Un objet {{ getRarity(info.boss.item).name.toLowerCase() }} ou mieux, de niveau {{ info.boss.level }}, pour chaque armée
+                présente à sa chute qui lui a pris {{ Math.round(BOSS_ITEM_SHARE * 100) }} % de sa vie. Avant sa chute, ou avec moins, c’est
+                une chance.
+              </li>
+              <li>
+                Le trophée <strong>{{ info.boss.trophy.icon }} {{ info.boss.trophy.name }}</strong> ({{
+                  attributesText(info.boss.trophy.attributes)
+                }}, pour toujours) à chaque héros présent à sa chute, une seule fois.
+              </li>
+            </ul>
+          </div>
+        </template>
         <template v-else-if="info.kind === 'band'">
           <p v-if="info.invasion" class="hint" role="status">
             <span aria-hidden="true">{{ info.invasion.icon }}</span> Une bande d’invasion ({{ info.invasion.name }}) : deux fois plus de
@@ -548,8 +596,10 @@ const verb = computed(() => {
         </template>
         <ul class="foes" aria-label="Monstres">
           <li v-for="f in foes" :key="f.monster.id">
-            <span aria-hidden="true">{{ f.monster.icon }}</span> {{ f.monster.name }} <strong>{{ f.count }}</strong>
-            <span class="muted"> · se battent comme des {{ getUnit(f.monster.family).name }}</span>
+            <span aria-hidden="true">{{ f.monster.icon }}</span> {{ f.monster.name }}
+            <strong>{{ monsterCount(f.monster.id, f.count) }}</strong>
+            <span v-if="bossOf(f.monster.id)" class="muted"> · se bat comme les {{ getUnit(f.monster.family).name }}</span>
+            <span v-else class="muted"> · se battent comme des {{ getUnit(f.monster.family).name }}</span>
             <span v-if="f.monster.spellCost !== undefined" class="caster"> · lancent des sorts</span>
             <span v-if="traitLines(f.monster).length" class="traits" :title="statLines(f.monster).join(' · ')">
               {{ traitLines(f.monster).join(' · ') }}
@@ -569,7 +619,7 @@ const verb = computed(() => {
           <ManaList :casters="foeMana" label="Mana des monstres" />
         </template>
         <p class="loot">
-          Butin :
+          {{ info.kind === 'band' && info.boss ? 'Butin, à partager :' : 'Butin :' }}
           <span v-for="item in loot" :key="item.id">
             <span aria-hidden="true">{{ RESOURCES[item.id].icon }}</span> {{ formatAmount(item.amount) }}
             <span class="sr-only">{{ RESOURCES[item.id].name }}</span>
@@ -692,6 +742,26 @@ const verb = computed(() => {
 
 .garrison strong {
   color: var(--gilt);
+}
+
+/* La vie d'un boss, et ce qu'il laisse aux héros. */
+.boss-bar {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--stone);
+  overflow: hidden;
+}
+
+.boss-bar span {
+  display: block;
+  height: 100%;
+  background: var(--ember);
+}
+
+.boss-gifts {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+  list-style: disc;
 }
 
 .foes {

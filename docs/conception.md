@@ -430,6 +430,27 @@ Un score, calculé par le jeu, qui dit en un nombre où en est une cité (le 1er
 - **[Proposition]** (Avant les camps au hasard et les bandes plus nombreuses, le 1er décembre 2026.) Ce que cela coûtait, d'après le banc d'essai (`npm run combats`, sans recherche ni équipement), en part des troupes tombées (blessés compris) pour une petite et une grande armée. Au Château 2 (20 ou 50 troupes, Ysolde niveau 1) : 12 à 27 %, ou 6 à 10 %. Au Château 3 (80 ou 200 troupes) : de 6 % contre des loups à 44 % contre des squelettes, ou 2 à 13 %. Au Château 6 (400 ou 1 000 troupes, avec le dragon) : une bande de trolls de niveau 4 coûte 86 % ou 12 %, l'Antre du troll 53 % ou 8 %, et le Nid de la vouivre bat la petite armée et coûte 31 % à la grande. Un raid coûte à la petite cité 25 % de ses troupes au Château 3, 16 % au Château 6 et 6 % au Château 10 (les Remparts grandissent aussi). Le joueur virtuel de la simulation, qui se bat sans arrêt, perd 5 à 7 % de ses troupes par combat (0,2 % avant), jusqu'à 27 à 55 % au Nid de la vouivre, et atteint toujours les 28 objectifs, en 3 h 40 à 4 h de jeu (3 h 30 avant).
 - **[À trancher]** Faut-il que les raids grandissent encore avec la cité au-delà du Château 10 ? Pour l'instant, non : ce sont les paliers qui prennent le relais. Au Château 15, les bandes du palier II coûtent de 0 à 22 % d'une armée du rang II. L'équilibre de la fin de partie sera à revoir quand on y jouera.
 
+### Les boss
+
+Demandés par le propriétaire le 2 janvier 2027 : de grosses créatures sur la carte, avec des récompenses pour les héros, à attaquer seul ou en ralliement.
+
+- **[Décidé]** Quatre boss, en ligne, les mêmes pour tous :
+
+  | Boss | Niveau | Où | Son pouvoir | Pour qui | Revient après |
+  |---|---|---|---|---|---|
+  | 🐗 Sanglier titanesque | 5 | Les Marches | Charge : ses coups doublent à la première manche, puis toutes les 5 | Un joueur seul | 6 h |
+  | 🕷️ Reine araignée | 11 | Les forêts | Couvée : 20 petites araignées toutes les 4 manches ; venin | Un joueur fort, ou 2 à 3 | 24 h |
+  | 🗿 Colosse de pierre | 14 | Les collines | Peau de pierre : armure énorme, aucune résistance aux sorts | Un ralliement | 48 h |
+  | 🐲 Hydre à cinq têtes | 21 | Le Cœur du royaume, une seule | Ses têtes repoussent (+0,5 % de vie) à chaque manche où elle perd moins de 1 % | Un grand ralliement | 72 h |
+
+- **[Décidé]** Un boss garde ses blessures d'un combat à l'autre : on peut l'user peu à peu, à plusieurs. Vaincu, il revient ailleurs.
+- **[Proposition]** Blessé, il frappe aussi moins fort. Laissé tranquille 24 heures, il est de nouveau au complet. Il ne bouge pas, n'attaque personne de lui-même, et les autres monstres ne viennent pas l'aider.
+- **[Proposition]** Chacun voit les boss des terres qu'il a explorées, jusqu'à 5 000 pas de sa cité, même de très loin sur la carte.
+- **[Décidé]** Chaque joueur est récompensé selon la vie qu'il a prise au boss : expérience et part du butin à la fin de chaque combat, même si le boss tient encore debout (sauf si l'armée est anéantie).
+- **[Proposition]** Un objet rare ou mieux (épique ou mieux pour le Colosse et l'Hydre), sûr pour chaque armée présente à sa chute qui lui a pris au moins 10 % de sa vie dans ce combat ; avant sa chute, la chance est égale à la part prise (30 % de sa vie : 30 % de chance).
+- **[Proposition]** Un trophée pour chaque héros présent à sa chute, une fois par héros et par boss : Défense gravée (+2 Force), Crochet venimeux (+2 Adresse), Éclat du cœur (+3 Vigueur), Écaille de l'Hydre (+2 partout).
+- **[Proposition]** Mesuré (`npm run combats:boss`) : 1 200 troupes de rang I battent le sanglier avec 29 % de blessés ; trois armées de 4 000 troupes de rang II battent la Reine, une seule lui prend 13 % ; 10 000 troupes de rang III battent le Colosse avec 35 % de mages, pas avec 10 % ; 20 000 troupes de rang V battent l'Hydre avec 11 % de blessés, 20 000 de rang IV lui prennent 45 %.
+
 ### Les guildes
 
 - **[Décidé]** Le socle des guildes : les **créer**, les **rejoindre**, **cinq rangs** (Suzerain, Sénéchaux, Chevaliers, Écuyers et Recrues), l'**entraide**, la **discussion**, le **trésor** et les **recherches de guilde** (le 30 novembre 2026).
