@@ -68,7 +68,7 @@ const natureTitle = computed(() => {
 })
 
 // Son portrait, qui grandit avec lui ; on le touche, et il crache.
-const dragonPortrait = computed(() => 150 + 9 * level.value)
+const dragonPortrait = computed(() => 140 + 5 * level.value)
 const show = ref(0)
 watch(show, (times) => {
   if (times) window.setTimeout(() => show.value === times && (show.value = 0), 1400)
@@ -121,7 +121,7 @@ const rest = computed(() => {
     <template v-else>
       <p class="dragon-line">
         <button v-if="dragon.nature" type="button" class="portrait" aria-label="Le faire cracher" @click="show++">
-          <svg viewBox="-100 -130 200 190" aria-hidden="true">
+          <svg viewBox="-100 -138 200 180" aria-hidden="true">
             <DragonFigure
               :nature="dragon.nature"
               :level="level"

@@ -85,6 +85,8 @@ const dragonMove = computed<DragonMove>(() => {
 })
 /** En marche, ceux qui volent passent au-dessus des soldats. */
 const dragonHeight = computed(() => (props.army.dragon && props.army.walking && dragonAge(props.army.dragon.level) >= 3 ? 40 : 0))
+/** Plus il est grand, plus il se tient à l'écart : la bannière ne lui cache pas la tête. */
+const dragonAside = computed(() => 20 + 0.27 * dragonSize(props.army.dragon?.level ?? 1))
 const running = computed(() => props.army.walking && props.army.hurry && !props.army.fight)
 </script>
 
@@ -105,7 +107,7 @@ const running = computed(() => props.army.walking && props.army.hurry && !props.
       <!-- Ce qu'on touche : les soldats et leur bannière, pas tout le carré de l'image -->
       <ellipse rx="46" ry="58" cy="-22" fill="transparent" />
       <MapPuff v-if="army.mood === 'born'" />
-      <g v-if="army.dragon" :transform="`translate(${mirrored ? 46 : -46} ${-4 - dragonHeight})`">
+      <g v-if="army.dragon" :transform="`translate(${mirrored ? dragonAside : -dragonAside} ${-4 - dragonHeight})`">
         <DragonFigure
           v-bind="army.dragon"
           :move="dragonMove"

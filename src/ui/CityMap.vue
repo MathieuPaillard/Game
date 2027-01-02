@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
-import { BUILDINGS, DRAGON_ICON, RESOURCES, type BuildingId } from '../game/config'
+import { BUILDINGS, RESOURCES, type BuildingId } from '../game/config'
 import {
   armySize,
   fighterHealth,
@@ -256,7 +256,7 @@ const lair = computed(() => {
   if (dragon.stage !== 'grown') return null
   // Parti avec une armée, il n'est pas dans son aire.
   if (dragonArmy(props.state)) return null
-  return { icon: DRAGON_ICON, egg: false, resting: dragonResting(props.state, props.now), progress: null }
+  return { resting: dragonResting(props.state, props.now) }
 })
 
 // Pendant une fête du calendrier (Lanternes, Citrouilles, Feux de l'Hiver…), la cité se pare de ses couleurs.
@@ -765,28 +765,6 @@ function lairText(id: string): string {
   animation: puff 4.6s ease-out infinite;
 }
 
-@keyframes puff {
-  0% {
-    opacity: 0;
-    transform: translateY(0);
-  }
-  12% {
-    opacity: 0.95;
-  }
-  55%,
-  100% {
-    opacity: 0;
-    transform: translateY(-48px);
-  }
-}
-
-/* L'œuf de dragon remue ; le dragon respire, endormi s'il se repose. */
-.wobble {
-  transform-box: fill-box;
-  transform-origin: 50% 90%;
-  animation: wobble 1.6s ease-in-out infinite;
-}
-
 /* Les décorations d'une fête se balancent doucement, comme suspendues. */
 .festive {
   pointer-events: none;
@@ -805,36 +783,18 @@ function lairText(id: string): string {
   }
 }
 
-@keyframes wobble {
-  0%,
-  60%,
+@keyframes puff {
+  0% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+  12% {
+    opacity: 0.95;
+  }
+  55%,
   100% {
-    transform: rotate(0deg);
-  }
-  70% {
-    transform: rotate(-12deg);
-  }
-  80% {
-    transform: rotate(10deg);
-  }
-  90% {
-    transform: rotate(-5deg);
-  }
-}
-
-.breathe {
-  transform-box: fill-box;
-  transform-origin: 50% 80%;
-  animation: breathe 3s ease-in-out infinite;
-}
-
-@keyframes breathe {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.06);
+    opacity: 0;
+    transform: translateY(-48px);
   }
 }
 
