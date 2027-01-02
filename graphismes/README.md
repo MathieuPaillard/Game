@@ -26,6 +26,7 @@ Les `.sh` se lancent avec Git Bash. Les rendus (653 Mo) ne sont pas copiés : il
 | `bandes.py`, `gobelins.py`, `pantins.py` | les monstres, et leurs gestes |
 | `troupes.py`, `rangs.py`, `rangs2.py`, `heros.py` | les troupes à chaque rang, l'armée, les héros |
 | `heros_peuples.py` | les onze autres héros des quatre peuples, rendus et exportés d'un coup |
+| `activites.py` | ceux qui travaillent devant les bâtiments de la cité, chez chaque peuple ; l'orbe de la Tour, le mannequin et l'œuf (`tout` : rendre et exporter) |
 | `troupes_peuples.py` | les quatre troupes de base des Elfes, des Nains et des Orcs, et l'éclaireur de chaque peuple ; `gestes_peuples.py` anime leurs attaques, et `exporter_peuples.py` en fait les images du jeu |
 | `rangs_elfes.py`, `rangs_nains.py`, `rangs_orcs.py` | ces troupes de base aux rangs II à V et leurs attaques ; `rendre_peuple.py` les rend, puis `exporter_peuples.py` |
 | `armees_peuples.py` | l'armée de la grande carte, pour les Elfes, les Nains et les Orcs ; `rendre_armees_peuples.sh` en fait les films du jeu |

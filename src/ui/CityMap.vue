@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
-import { BUILDINGS, DRAGON_EGG_ICON, DRAGON_HATCH_SECONDS, DRAGON_ICON, RESOURCES, type BuildingId } from '../game/config'
+import { BUILDINGS, DRAGON_ICON, RESOURCES, type BuildingId } from '../game/config'
 import {
   armySize,
   fighterHealth,
@@ -20,10 +20,14 @@ import {
 } from '../game/rules'
 import { festivalAt } from '../game/events'
 import { CITY_PLOTS, CITY_SIEGE, CITY_SPOTS, footprint, movable, occupant } from '../game/layout'
+import BuildingActivity from './BuildingActivity.vue'
+import { activitiesAt } from './activities'
 import BuildingWorkers from './BuildingWorkers.vue'
 import { buildingPicture, garrisonPicture, heroesPicture, RIVER, wallPicture, workStage } from './buildingPictures'
 import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
+import TaskBars from './TaskBars.vue'
+import { cityTasks, type CityTask } from './cityTasks'
 import MapEmoji from './MapEmoji'
 import MapGround from './MapGround.vue'
 import MapPicture, { fieldPicture, peakPicture, treePicture } from './MapPicture'
@@ -95,15 +99,8 @@ watch(building, (id) => id && viewport.value?.centerOn(places.value[id]), { flus
 watch(siegeId, (id, before) => id !== null && before === null && focusSiege(), { flush: 'post' })
 onMounted(() => (props.selection ? focus(props.selection) : siegeId.value !== null && focusSiege()))
 
-// Ce qui s'active dans un bâtiment : un entraînement à la Caserne, une recherche à l'Académie, une pièce à la Forge, un sort
-// lancé depuis la Tour des mages, des blessés en soins à l'Hôpital.
-const busy = computed<Partial<Record<string, string>>>(() => ({
-  ...(props.state.trainings.length > 0 ? { barracks: '⚔️' } : {}),
-  ...(props.state.research ? { academy: '✨' } : {}),
-  ...(props.state.crafting ? { forge: '⚒️' } : {}),
-  ...(props.state.spells.length > 0 ? { mageTower: '✨' } : {}),
-  ...(props.state.healing ? { hospital: '🩹' } : {}),
-}))
+/** Ce qui avance dans les bâtiments : une barre pour chaque travail, sous leur nom. */
+const tasks = computed(() => cityTasks(props.state, props.now))
 
 // Les bâtiments du bas de la carte sont dessinés en dernier, pour passer devant ceux du haut.
 const plots = computed(() =>
@@ -126,7 +123,8 @@ const plots = computed(() =>
       // La vie du bâtiment : ce qu'il produit s'envole de temps en temps, et ce qui s'y fait se voit.
       puff: level > 0 && building.produces ? RESOURCES[building.produces].icon : null,
       puffDelay: `${-index * 1.3}s`,
-      busy: busy.value[building.id] ?? null,
+      activities: activitiesAt(props.state, building.id),
+      tasks: tasks.value.filter((task) => task.building === building.id),
     }
   }).sort((a, b) => a.y - b.y),
 )
@@ -248,15 +246,12 @@ const heroes = computed(() => ({
   ready: props.state.heroes.some((hero) => talentPoints(hero) > 0 || attributePoints(hero) > 0),
 }))
 
-// L'Aire du dragon : l'œuf qui attend ou éclôt, ou le dragon quand il est chez lui (endormi s'il se repose).
+// L'Aire du dragon : le dragon quand il est chez lui (endormi s'il se repose).
 const lair = computed(() => {
   const dragon = props.state.dragon
   if (!dragon) return null
-  if (dragon.stage !== 'grown') {
-    const at = dragon.stage === 'hatching' ? dragon.hatchAt : null
-    const progress = at === null ? null : Math.min(1, Math.max(0, 1 - (at - props.now) / (DRAGON_HATCH_SECONDS * 1000)))
-    return { icon: DRAGON_EGG_ICON, egg: true, resting: false, progress }
-  }
+  // L'œuf fait partie de ce qui s'active devant les bâtiments (activities.ts).
+  if (dragon.stage !== 'grown') return null
   // Parti avec une armée, il n'est pas dans son aire.
   if (dragonArmy(props.state)) return null
   return { icon: DRAGON_ICON, egg: false, resting: dragonResting(props.state, props.now), progress: null }
@@ -385,7 +380,16 @@ function describe(plot: (typeof plots.value)[number]): string {
   const name = say(plot.building.name)
   if (plot.locked) return `${name} : ${say('se débloque au Château')} niveau ${plot.building.unlockedAtCastleLevel}`
   if (plot.level === 0) return `${name} : pas encore construit${lairText(plot.building.id)}`
-  return `${name} : niveau ${plot.level}${plot.works ? ', en construction' : ''}${lairText(plot.building.id)}`
+  return `${name} : niveau ${plot.level}${tasksText(plot.tasks)}${lairText(plot.building.id)}`
+}
+
+/** Ce qui s'y fait, pour les lecteurs d'écran (l'œuf qui éclôt est déjà dit par `lairText`). */
+function tasksText(tasks: CityTask[]): string {
+  return tasks
+    .filter((task) => task.kind !== 'hatch')
+    .map((task) => `, ${task.words}`)
+    .filter((words, i, all) => all.indexOf(words) === i)
+    .join('')
 }
 
 /** Ce que l'on voit sur l'Aire du dragon, pour les lecteurs d'écran. */
@@ -493,7 +497,7 @@ function lairText(id: string): string {
         :y="-30"
         :style="{ animationDelay: plot.puffDelay }"
       />
-      <MapEmoji v-if="plot.busy" class="emoji busy" :icon="plot.busy" :size="28" :x="-42" :y="-30" />
+      <BuildingActivity :activities="plot.activities" />
       <g v-if="plot.building.id === 'dragonRoost' && lair" class="lair" transform="translate(4 -46)">
         <MapEmoji class="emoji" :class="lair.egg ? 'wobble' : 'breathe'" :icon="lair.icon" :size="lair.egg ? 34 : 48" />
         <MapEmoji v-if="lair.resting" class="emoji zzz" icon="💤" :size="22" :x="20" :y="-28" />
@@ -549,13 +553,8 @@ function lairText(id: string): string {
         <tspan x="0" y="62">{{ plot.name[0] }}</tspan>
         <tspan x="0" y="81">{{ plot.name[1] }}</tspan>
       </text>
-      <g v-if="plot.works" :transform="`translate(-50 ${underName(plot)})`">
-        <rect width="100" height="9" rx="4.5" class="bar" />
-        <rect :width="100 * plot.progress" height="9" rx="4.5" class="bar-fill" />
-      </g>
-      <g v-else-if="plot.building.id === 'dragonRoost' && lair?.progress != null" :transform="`translate(-50 ${underName(plot)})`">
-        <rect width="100" height="9" rx="4.5" class="bar" />
-        <rect :width="100 * lair.progress" height="9" rx="4.5" class="bar-fill hatch" />
+      <g v-if="plot.tasks.length" :transform="`translate(0 ${underName(plot) - 2})`">
+        <TaskBars :tasks="plot.tasks" />
       </g>
       <text v-else-if="plot.locked" class="map-sublabel" :y="underName(plot) + 8">
         {{ say('Château') }} niv. {{ plot.building.unlockedAtCastleLevel }}
@@ -859,24 +858,6 @@ function lairText(id: string): string {
   }
 }
 
-/* Un bâtiment au travail : les épées de la Caserne s'agitent, les étincelles de l'Académie et de la
-   Tour des mages brillent. */
-.busy {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: busy 1.1s ease-in-out infinite alternate;
-}
-
-@keyframes busy {
-  from {
-    transform: rotate(-12deg) scale(0.9);
-    opacity: 0.7;
-  }
-  to {
-    transform: rotate(12deg) scale(1.1);
-    opacity: 1;
-  }
-}
 .tag .long {
   font-size: 19px;
 }
