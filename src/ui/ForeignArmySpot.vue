@@ -1,11 +1,14 @@
 <script lang="ts">
 import type { RestCampMark } from './MapPicture'
+import type { RaceId } from '../game/config'
 import type { FightFx } from './melee'
 /** L'armée d'un autre joueur, telle que la grande carte la montre (voir `foreigners`, dans WorldMap). */
 export interface ForeignArmyMark {
   key: string
   x: number
   y: number
+  /** Le peuple de ses soldats. */
+  race: RaceId
   /** Son joueur, avec le sigle de sa guilde. */
   name: string
   /** Ce qu'elle fait. */
@@ -30,14 +33,14 @@ import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import MapFilm from './MapFilm.vue'
-import MapPicture, { ARMY, ARMY_FILMS, restCampFilm } from './MapPicture'
+import MapPicture, { ARMY_GROUND, armyFilm, armyPicture, restCampFilm } from './MapPicture'
 import { formatShort } from './format'
 import { useHeading } from './heading'
 import type { Lod } from './maps'
 import type { Selection } from './world'
 
-// L'armée d'un autre joueur, qui passe : la toucher dit à qui elle est. Les mêmes soldats que les tiens, un peu plus
-// petits, sur un sol bleu (vert pour ta guilde) au lieu de l'or, avec le nom de leur joueur au lieu de leur nombre.
+// L'armée d'un autre joueur, qui passe : la toucher dit à qui elle est. Les soldats de son peuple, un peu plus petits que les
+// tiens, sur un sol bleu (vert pour ta guilde) au lieu de l'or, avec le nom de leur joueur au lieu de leur nombre.
 const props = defineProps<{ army: ForeignArmyMark; lod: Lod }>()
 const emit = defineEmits<{ select: [selection: Selection] }>()
 
@@ -48,7 +51,7 @@ const { leftward, away } = useHeading(() => props.army, props.army.startsLeft)
 // sur place. Contre une de tes armées, on les voit.
 const fight = computed(() => props.army.duel?.fight ?? null)
 const move = computed(() => (fight.value ? 'attack' : !props.army.walking ? 'idle' : away.value ? 'walkBack' : 'walk'))
-const film = computed(() => (props.lod === 'near' ? ARMY_FILMS[move.value] : null))
+const film = computed(() => (props.lod === 'near' ? armyFilm(props.army.race, move.value) : null))
 /** Le côté de son campement de repos, à l'échelle de ses soldats. */
 const CAMP_SIZE = 192
 const camp = computed(() => props.army.camp && restCampFilm(props.army.camp))
@@ -92,11 +95,11 @@ const mirrored = computed(() => (props.army.duel ? props.army.duel.foeOnLeft : l
               :film="film"
               :size="SIZE * (film.scale ?? 1)"
               :x="(-SIZE * (film.scale ?? 1)) / 2"
-              :y="FEET - SIZE * (film.scale ?? 1) * (film.ground ?? ARMY.ground)"
+              :y="FEET - SIZE * (film.scale ?? 1) * (film.ground ?? ARMY_GROUND)"
               :once="move === 'attack' ? 'back' : undefined"
               :still="move === 'attack' && !fight?.round"
             />
-            <MapPicture v-else :picture="ARMY" :size="SIZE" :y="FEET" />
+            <MapPicture v-else :picture="armyPicture(army.race)" :size="SIZE" :y="FEET" />
           </g>
         </g>
         <g :transform="camp ? 'translate(-82 28)' : 'translate(-48 20)'">

@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { HeroDef } from '../game/config'
+import type { HeroDef, RaceId } from '../game/config'
 import type { FieldArmy } from '../game/rules'
 import type { RestCampMark } from './MapPicture'
 import type { FightFx } from './melee'
@@ -17,6 +17,8 @@ export interface ArmyMark {
   selected: boolean
   /** On la tire du doigt vers sa destination. */
   dragged: boolean
+  /** Le peuple de ses soldats. */
+  race: RaceId
   status: FieldArmy['status']
   /** En chemin (et pas arrivée à sa garnison). */
   walking: boolean
@@ -42,7 +44,7 @@ import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import MapEmoji from './MapEmoji'
 import MapFilm from './MapFilm.vue'
-import MapPicture, { ARMY, ARMY_FILMS, restCampFilm } from './MapPicture'
+import MapPicture, { ARMY_GROUND, armyFilm, armyPicture, restCampFilm } from './MapPicture'
 import MapPuff from './MapPuff.vue'
 import { formatShort } from './format'
 import { useHeading } from './heading'
@@ -65,7 +67,7 @@ const move = computed(() => {
   if (mood === 'won') return 'victory'
   return !walking ? 'idle' : away.value ? 'walkBack' : 'walk'
 })
-const film = computed(() => (props.lod === 'near' ? ARMY_FILMS[move.value] : null))
+const film = computed(() => (props.lod === 'near' ? armyFilm(props.army.race, move.value) : null))
 const filmSize = computed(() => SIZE * (film.value?.scale ?? 1))
 /** Au combat, elle fait face à son adversaire ; en marche, à son chemin. */
 const mirrored = computed(() => (props.army.fight ? props.army.foeOnLeft : props.army.walking && leftward.value))
@@ -118,12 +120,12 @@ const running = computed(() => props.army.walking && props.army.hurry && !props.
                 :film="film"
                 :size="filmSize"
                 :x="-filmSize / 2"
-                :y="FEET - filmSize * (film.ground ?? ARMY.ground)"
+                :y="FEET - filmSize * (film.ground ?? ARMY_GROUND)"
                 :pace="running ? 0.65 : 1"
                 :once="move === 'attack' ? 'back' : undefined"
                 :still="move === 'attack' && !army.fight?.round"
               />
-              <MapPicture v-else :picture="ARMY" :size="SIZE" :y="FEET" />
+              <MapPicture v-else :picture="armyPicture(army.race)" :size="SIZE" :y="FEET" />
             </g>
           </g>
         </g>
