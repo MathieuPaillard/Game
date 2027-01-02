@@ -217,6 +217,7 @@ import {
   fullBand,
   monsterGrowth,
   raidGrowth,
+  raidToughness,
   bandsNearPath,
   buildingOutput,
   challengeProgress,
@@ -5024,11 +5025,17 @@ describe('la force des monstres', () => {
     expect(fullBand(band)).toEqual(band.monsters)
   })
 
+  it('les raids se renforcent peu à peu face aux cités en bon état, mais pas chez les débutants', () => {
+    expect([3, 4, 5].map(raidToughness)).toEqual([1, 1, 1])
+    for (const castle of [6, 7, 8, 9, 10]) expect(raidToughness(castle)).toBeGreaterThan(raidToughness(castle - 1))
+    expect(raidToughness(50)).toBe(raidToughness(10))
+  })
+
   it('un raid grandit avec la cité comme une bande de niveau 1 : son niveau, qui suit le Château, ne compte pas deux fois', () => {
     const game = richGame({ castle: 6 })
     expect(raidLevel(game)).toBeGreaterThan(1)
     // (BAND_SIZE ne vaut que pour les bandes qui patrouillent.)
-    expect(raidGrowth(game) * BAND_GROWTH ** (raidLevel(game) - 1)).toBeCloseTo(cityBandGrowth(6) / BAND_SIZE)
+    expect(raidGrowth(game) * BAND_GROWTH ** (raidLevel(game) - 1)).toBeCloseTo((cityBandGrowth(6) / BAND_SIZE) * raidToughness(6))
     const raid = advance({ ...game, nextRaidAt: T0 + 1000 }, T0 + 1000).bands.find((band) => band.raid)!
     expect(raid).toMatchObject({ level: raidLevel(game), growth: raidGrowth(game) })
     for (const [id, count] of Object.entries(raidMonsters(raid.kind, raid.level)) as [MonsterId, number][]) {

@@ -177,6 +177,7 @@ export {
   placeFoe,
   placeGrowth,
   raidGrowth,
+  raidToughness,
   raidLevel,
   raidLoot,
   raidMonsters,

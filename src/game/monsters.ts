@@ -29,6 +29,7 @@ import {
   RAID_LEVEL_EVERY,
   RAID_SIZE,
   RAID_SPEED,
+  RAID_TOUGHER,
   RANK_STEP,
   RESOURCE_IDS,
   TERRAIN_NODE_SHARE,
@@ -206,6 +207,12 @@ export function campLoot(kind: CampKindId, growth: number): Partial<Resources> {
   return scaled(getCampKind(kind).loot, (CAMP_LOOT * growth) / CAMP_BASE_GROWTH)
 }
 
+/** Combien de fois plus de monstres compte un raid, contre la défense d'une cité en bon état (RAID_TOUGHER) ; 1 pour un débutant. */
+export function raidToughness(castle: number): number {
+  const { from, to, most } = RAID_TOUGHER
+  return 1 + most * Math.min(1, Math.max(0, (castle - from) / (to - from)))
+}
+
 /**
  * Combien de fois plus de monstres que raidMonsters compte un raid de cette cité : il a RAID_SIZE fois les
  * monstres d'une bande de niveau 1 de son espèce, grandie avec la cité (sans BAND_SIZE, qui ne vaut que pour
@@ -213,7 +220,7 @@ export function campLoot(kind: CampKindId, growth: number): Partial<Resources> {
  * seuls comptent les niveaux en plus du grand assaut.
  */
 export function raidGrowth(state: GameState): number {
-  return cityMonsterGrowth(state) / BAND_GROWTH ** (raidLevel(state) - 1)
+  return (cityMonsterGrowth(state) * raidToughness(state.levels.castle)) / BAND_GROWTH ** (raidLevel(state) - 1)
 }
 
 /** Les monstres d'une bande au complet, telle qu'elle est arrivée (selon sa taille, Band.growth). */

@@ -4185,6 +4185,11 @@ export const RAID_SPEED = 6
 /** Un raid compte une fois et demie plus de monstres qu'une bande du même niveau, et rapporte autant de plus. */
 export const RAID_SIZE = 1.5
 /**
+ * Une cité en bon état se défend à 125 % : ses raids comptent plus de monstres, pour rester aussi durs. Les débutants gardent
+ * leur avantage : rien jusqu'au Château `from`, puis un peu plus à chaque niveau, jusqu'à `most` en plus au Château `to`.
+ */
+export const RAID_TOUGHER = { from: 5, to: 10, most: 0.15 }
+/**
  * Les raids sont du palier du Château. Au premier palier, leur niveau monte d'un par niveau du Château
  * (à partir de RAID_CASTLE_LEVEL) ; aux suivants, d'un tous les RAID_LEVEL_EVERY niveaux du Château.
  */
