@@ -118,6 +118,21 @@ export function armyFilm(race: RaceId, move: keyof typeof ARMY_MOVES): Film {
   return { href: armyFile(race, file), ...film }
 }
 
+/** Le char du ralliement (le grand cor, le tambour, l'étendard au soleil), au milieu d'une armée de ralliement. */
+const WAGON_MOVES = {
+  walk: { file: '-marche', frames: 8, seconds: 0.9 },
+  walkBack: { file: '-marche-dos', frames: 8, seconds: 0.9 },
+  idle: { file: '-repos', frames: 8, seconds: 2 },
+}
+export type HostMove = keyof typeof WAGON_MOVES
+const wagonFile = (film = '') => ARMY_FILES[`./images/armees/ralliement${film}.webp`] ?? ''
+export const WAGON: Picture = { href: wagonFile(), ground: ARMY_GROUND }
+
+export function wagonFilm(move: HostMove): Film {
+  const { file, ...film } = WAGON_MOVES[move]
+  return { href: wagonFile(file), ...film }
+}
+
 /**
  * Le campement de repos de chaque peuple : sa boucle (le feu, le soigneur et ses blessés, la bannière), et les trois étapes
  * de son montage.

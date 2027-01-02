@@ -10,6 +10,7 @@ import {
   commonCamp,
   distance,
   monsterId,
+  rallyOf,
   recruitHero,
   type FieldArmy,
   type GameState,
@@ -97,6 +98,13 @@ describe('les ralliements', () => {
     expect(a.started && m.started).toBe(true)
     expect([m.route, m.departAt, m.arriveAt]).toEqual([a.route, a.departAt, a.arriveAt])
     expect(a.departAt).toBe(T0 + 15 * MINUTE)
+    // Chaque partie sait l'armée qu'ils forment ensemble ; les autres joueurs, seulement ses groupes de soldats.
+    expect([a.host, m.host]).toEqual([[{ race: 'humans', troops: 6000 }], [{ race: 'humans', troops: 6000 }]])
+    expect(rallyOf(army('Merlin')!, a.departAt)).toMatchObject({
+      id: rally.id,
+      leader: { name: 'Arthur' },
+      groups: Array(6).fill('humans'),
+    })
     expect(await seen()).toEqual([])
     expect(server.chat(guild).at(-1)).toMatch(/^📯 Le ralliement est parti \(.+\) : 2 armées, 6\D?000 troupes\.$/)
 

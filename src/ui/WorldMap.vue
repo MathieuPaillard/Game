@@ -60,6 +60,9 @@ import MapPicture, { decorPicture, grovePicture, peakPicture, scoutPicture, tree
 import MapViewport from './MapViewport.vue'
 import ForeignArmySpot, { type ForeignArmyMark } from './ForeignArmySpot.vue'
 import { doing, doingIcon, doingText, foreignPosition, sizeName } from './foreignArmies'
+import HostFigure from './HostFigure.vue'
+import HostSpot, { type HostMark } from './HostSpot.vue'
+import { rallyHosts } from './hosts'
 import NeighbourSpot, { type NeighbourMark } from './NeighbourSpot.vue'
 import NodeSpot, { type NodeMark } from './NodeSpot.vue'
 import PowerMark from './PowerMark.vue'
@@ -958,40 +961,79 @@ const chases = computed(() =>
 const patrols = computed(() => bands.value.filter((band) => !band.raid && !band.still))
 const raids = computed(() => bands.value.filter((band) => band.raid))
 
+/** Les ralliements : leurs armées, rassemblées ou en chemin ensemble, se montrent en une seule troupe. */
+const hosts = computed(() => rallyHosts(props.state, props.foreignArmies ?? [], props.now))
+const HOST_OFFSET = { x: -165, y: 80 }
+const rallyMarks = computed<HostMark[]>(() =>
+  hosts.value.flatMap((host) => {
+    // Au rassemblement, elle se tient devant la cité du meneur, sans la cacher.
+    const at = host.walking ? host.place : { x: host.place.x + HOST_OFFSET.x, y: host.place.y + HOST_OFFSET.y }
+    if (!shown(at.x, at.y)) return []
+    const allied = (props.foreignArmies ?? []).some(
+      (army) => army.key === host.others[0] && army.guild !== null && army.guild.id === props.guild,
+    )
+    const { selection } = props
+    const detail =
+      host.troops === null
+        ? host.walking
+          ? ''
+          : 'se rassemble'
+        : `${host.troops.toLocaleString('fr-FR')} ${host.troops > 1 ? 'troupes' : 'troupe'}`
+    return [
+      {
+        key: `rally-${host.id}`,
+        ...at,
+        groups: host.groups,
+        name: `📯 ${host.leader}`,
+        detail,
+        label: `Le ralliement ${of(host.leader)}, ${host.walking ? 'en marche' : 'qui se rassemble'}${host.troops === null ? '' : ` : ${detail}`}`,
+        walking: host.walking,
+        side: host.mine.length > 0 ? 'mine' : allied ? 'allied' : 'foreign',
+        selected:
+          selectedArmies.value.some((army) => host.mine.includes(army.id)) ||
+          (selection?.kind === 'foreign' && host.others.includes(selection.id)),
+        opens: host.mine.length > 0 ? { kind: 'army', id: host.mine[0] } : { kind: 'foreign', id: host.others[0] },
+      },
+    ]
+  }),
+)
+
 const armyMoods = ref(new Map<number, 'born' | 'won' | 'fled'>())
 const armyGhosts = ref<ArmyGhostMark[]>([])
 const armies = computed<ArmyMark[]>(() =>
-  props.state.armies.map((army) => {
-    const fighting = armyBattle(props.state, army.id)
-    const position = armyPosition(army)
-    const duel = duelOf(army)
-    const view = duelView(army, props.now)
-    const foeAt = duel ? duelPlaces(duel).theirs : fighting?.ally.target ? placed.value.get(fighting.ally.target) : undefined
-    const mood = armyMoods.value.get(army.id) ?? null
-    return {
-      key: army.id,
-      ...position,
-      // En marche sur la cité d'un autre joueur (ou un poste) : les épées croisées ; en garnison, le bouclier.
-      icon: armyIcon(army),
-      hero: army.hero === null ? null : getHeroDef(army.hero),
-      size: armySize(view ? view.ours.left : army.troops),
-      selected: selectedArmies.value.includes(army),
-      dragged: aimed.value.includes(army),
-      race: props.state.race,
-      status: army.status,
-      walking: army.status === 'marching' && !inGarrison(army, props.now) && !(army.rally && gathered(army.rally)),
-      fight: view ? duelFx(army, view, 'ours') : fighting ? fightFx(fighting.battle, fighting.ally) : null,
-      // Attaquée d'au moins trois côtés : son attaque baisse.
-      surrounded: fighting ? encircled(fighting.battle, fighting.ally.ref) : false,
-      dragon: army.dragon,
-      hasKey: army.keys.length > 0,
-      camp: army.rest && restCampMark(props.state.race, army.rest, props.now),
-      foeOnLeft: foeAt ? foeAt.x < position.x : null,
-      // Elle fuit, ou accourt dans une bataille où d'autres se battent déjà.
-      hurry: mood === 'fled' || (army.order?.type === 'band' && bandBattle(props.state, army.order.band) !== undefined),
-      mood,
-    }
-  }),
+  props.state.armies
+    .filter((army) => !hosts.value.some((host) => host.mine.includes(army.id)))
+    .map((army) => {
+      const fighting = armyBattle(props.state, army.id)
+      const position = armyPosition(army)
+      const duel = duelOf(army)
+      const view = duelView(army, props.now)
+      const foeAt = duel ? duelPlaces(duel).theirs : fighting?.ally.target ? placed.value.get(fighting.ally.target) : undefined
+      const mood = armyMoods.value.get(army.id) ?? null
+      return {
+        key: army.id,
+        ...position,
+        // En marche sur la cité d'un autre joueur (ou un poste) : les épées croisées ; en garnison, le bouclier.
+        icon: armyIcon(army),
+        hero: army.hero === null ? null : getHeroDef(army.hero),
+        size: armySize(view ? view.ours.left : army.troops),
+        selected: selectedArmies.value.includes(army),
+        dragged: aimed.value.includes(army),
+        race: props.state.race,
+        status: army.status,
+        walking: army.status === 'marching' && !inGarrison(army, props.now) && !(army.rally && gathered(army.rally)),
+        fight: view ? duelFx(army, view, 'ours') : fighting ? fightFx(fighting.battle, fighting.ally) : null,
+        // Attaquée d'au moins trois côtés : son attaque baisse.
+        surrounded: fighting ? encircled(fighting.battle, fighting.ally.ref) : false,
+        dragon: army.dragon,
+        hasKey: army.keys.length > 0,
+        camp: army.rest && restCampMark(props.state.race, army.rest, props.now),
+        foeOnLeft: foeAt ? foeAt.x < position.x : null,
+        // Elle fuit, ou accourt dans une bataille où d'autres se battent déjà.
+        hurry: mood === 'fled' || (army.order?.type === 'band' && bandBattle(props.state, army.order.band) !== undefined),
+        mood,
+      }
+    }),
 )
 
 // Ce qui arrive à tes armées, montré comme pour les bandes : la poussière d'un départ, une victoire, une fuite, une chute.
@@ -1073,6 +1115,7 @@ const foreigners = computed<ForeignArmyMark[]>(() => [
   }),
   ...(props.foreignArmies ?? []).flatMap((army) => {
     if (doing(army, props.now) === 'gone' || duelists.value.some((foe) => foe.key === army.key)) return []
+    if (hosts.value.some((host) => host.others.includes(army.key))) return []
     const at = foreignPosition(army, props.now)
     if (!shown(at.x, at.y)) return []
     const name = playerName({ name: army.name, tag: army.guild?.tag ?? null })
@@ -1099,10 +1142,15 @@ const enemies = computed(() => [
   ...props.state.incoming.filter(onCity).map((attack) => {
     const left = Math.max(0, attack.arriveAt - props.now)
     const name = playerName(attack.attacker)
+    // De quel côté elle marche, pour tourner ses soldats.
+    const [from, to] = [warPosition(attack, props.now), warPosition(attack, props.now + 1000)]
     const who = attack.rally ? `Le ralliement ${of(name)}` : `L’armée ${of(name)}`
     return {
       key: `city-${attack.id}`,
-      ...warPosition(attack, props.now),
+      ...from,
+      groups: attack.host ?? [],
+      leftward: to.x < from.x,
+      move: left === 0 ? ('idle' as const) : to.y < from.y ? ('walkBack' as const) : ('walk' as const),
       points: left > 0 ? marchLeft(attack) : '',
       name,
       sublabel: left > 0 ? `arrive dans ${formatClock(left)}` : 'à tes portes',
@@ -1119,6 +1167,9 @@ const enemies = computed(() => [
       return {
         key: `post-${march.id}`,
         ...warPosition(march, props.now),
+        groups: [],
+        leftward: false,
+        move: 'walk' as const,
         points: marchLeft(march),
         name,
         sublabel: `arrive dans ${formatClock(left)}`,
@@ -1471,6 +1522,9 @@ defineExpose({ seesBattle })
       <!-- Les armées des autres joueurs, qui passent : les toucher dit à qui elles sont -->
       <ForeignArmySpot v-for="army in foreigners" :key="`foreign-${army.key}`" :army="army" :lod="lod" @select="select" />
 
+      <!-- Les ralliements : toutes leurs armées ensemble -->
+      <HostSpot v-for="host in rallyMarks" :key="host.key" :host="host" :lod="lod" @select="select" />
+
       <!-- Les armées d'autres joueurs qui marchent sur ta cité : leur nom, et quand elles arrivent -->
       <g
         v-for="enemy in enemies"
@@ -1481,13 +1535,20 @@ defineExpose({ seesBattle })
         :aria-label="enemy.label"
       >
         <g class="far-scale steady">
-          <circle r="34" class="spot-ring enemy-ring" />
-          <g class="walker walking">
-            <circle r="26" class="enemy-dot" />
-            <MapEmoji class="emoji" icon="⚔️" :size="28" />
-          </g>
-          <text class="map-label" y="-46">{{ enemy.name }}</text>
-          <text class="map-sublabel" y="60">{{ enemy.sublabel }}</text>
+          <!-- Un ralliement : toute sa troupe -->
+          <template v-if="enemy.groups.length > 0 && lod !== 'far'">
+            <ellipse rx="150" ry="70" cy="20" class="enemy-ring enemy-ground" />
+            <HostFigure :groups="enemy.groups" :move="enemy.move" :mirrored="enemy.leftward" :lod="lod" />
+          </template>
+          <template v-else>
+            <circle r="34" class="spot-ring enemy-ring" />
+            <g class="walker walking">
+              <circle r="26" class="enemy-dot" />
+              <MapEmoji class="emoji" icon="⚔️" :size="28" />
+            </g>
+          </template>
+          <text class="map-label" :y="enemy.groups.length > 0 && lod !== 'far' ? -122 : -46">{{ enemy.name }}</text>
+          <text class="map-sublabel" :y="enemy.groups.length > 0 && lod !== 'far' ? 122 : 60">{{ enemy.sublabel }}</text>
         </g>
       </g>
 
@@ -1783,6 +1844,11 @@ defineExpose({ seesBattle })
   stroke: var(--ember);
   stroke-width: 4;
   opacity: 0.8;
+}
+
+.enemy-ring.enemy-ground {
+  fill: var(--map-aggro-badge);
+  fill-opacity: 0.45;
 }
 
 /* Le chemin d'un raid jusqu'à la cité : une ligne rouge, qu'on voit de loin. */

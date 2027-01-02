@@ -202,6 +202,9 @@ export interface WarMarch extends Journey {
   prey?: Prey
   /** Elle est partie avec un ralliement de sa guilde : son meneur. Toutes ses armées livrent la même bataille. */
   rally?: WarPlayer
+  /** Le numéro de ce ralliement, et l'armée qu'elles forment ensemble. */
+  rallyId?: number
+  host?: HostPart[]
   /** L'issue de la bataille, une fois que le serveur l'a jouée ; null avant. */
   result: WarResult | null
 }
@@ -279,6 +282,8 @@ export interface Rally extends Journey {
   /** Le chemin commun, écrit par le serveur à l'heure du départ ; puis l'armée est en route avec les autres (`started`). */
   next: RallyStart | null
   started: boolean
+  /** Parti : l'armée qu'elles forment ensemble (absent des ralliements d'avant). */
+  host?: HostPart[]
   /** Le ralliement est annulé : à cette heure, elle rentre. */
   leaveAt: number | null
 }
@@ -286,11 +291,18 @@ export interface Rally extends Journey {
 /** Ce que vise un ralliement : des monstres qui ne bougent pas (voir rallyGoal), ou la cité d'un autre joueur. */
 export type RallyTarget = Target | ({ type: 'player' } & WarPlayer)
 
+/** Ce qu'un peuple met dans une armée de ralliement : ses troupes, toutes armées et tous joueurs confondus, à l'heure du départ. */
+export interface HostPart {
+  race: RaceId
+  troops: number
+}
+
 /**
- * Le départ d'un ralliement : le chemin commun ; et contre une cité, le numéro de l'attaque de cette armée, et son issue si
+ * Le départ d'un ralliement : le chemin commun, l'armée qu'elles forment ensemble (`host`) ; et contre une cité, le numéro de l'attaque de cette armée, et son issue si
  * le serveur l'a déjà jouée. L'armée devient alors une armée en marche de guerre (`WarMarch`).
  */
 export interface RallyStart extends Journey {
+  host?: HostPart[]
   war?: { id: number; result: WarResult | null }
 }
 
@@ -368,6 +380,8 @@ export interface IncomingAttack {
   army?: number
   /** Tout un ralliement vient : `attacker` est son meneur. */
   rally?: true
+  /** Les groupes de ce ralliement, tels que la carte les dessine (voir hostGroups) : la cité visée ne sait pas les nombres. */
+  host?: RaceId[]
   /** L'issue de la bataille, une fois que le serveur l'a jouée ; null avant (et toujours pour une poursuite : voir Duel). */
   result: DefenseResult | null
 }

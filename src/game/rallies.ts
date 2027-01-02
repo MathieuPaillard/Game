@@ -10,9 +10,9 @@
 // Contre la cité d'un autre joueur, chaque armée devient au départ une armée en marche de guerre (warOf), et le serveur joue à
 // l'arrivée une seule bataille pour toutes (assaultTogether, dans wars.ts).
 
-import type { Army, HeroId, Point } from './config.ts'
+import { HOST_GROUPS, type Army, type HeroId, type Point, type RaceId } from './config.ts'
 import { ENCAMPMENTS } from './geography.ts'
-import type { Check, FieldArmy, GameState, Journey, Rally, RallyStart, RallyTarget } from './state.ts'
+import type { Check, FieldArmy, GameState, HostPart, Journey, Rally, RallyStart, RallyTarget } from './state.ts'
 import { distance, getArmy, getBand, getBandKind, getCamp, getCampKind, updateArmy } from './basics.ts'
 import { foeLevel } from './monsters.ts'
 import { marchSpeed } from './armies.ts'
@@ -106,6 +106,31 @@ export function newRally(state: GameState, order: RallyOrder, hero: HeroId | nul
 /** La marche commune, du rassemblement à la cible : partie à l'instant `at`, à cette allure (celle de la plus lente). */
 export function rallyJourney(route: Point[], speed: number, at: number): Journey {
   return { route, departAt: at, arriveAt: warArrival(at, routeLength(route), speed) }
+}
+
+/** L'armée que forment ces armées ensemble : les troupes de chaque peuple, les plus nombreuses d'abord. */
+export function hostOf(armies: HostPart[]): HostPart[] {
+  const sums = new Map<RaceId, number>()
+  for (const { race, troops } of armies) sums.set(race, (sums.get(race) ?? 0) + troops)
+  return [...sums].map(([race, troops]) => ({ race, troops })).sort((a, b) => b.troops - a.troops)
+}
+
+/**
+ * Les groupes de soldats d'une armée de ralliement, à dessiner sur la carte : d'autant plus qu'elle est nombreuse
+ * (`HOST_GROUPS`), partagés selon les troupes de chaque peuple, un au moins pour chacun, et mêlés les uns aux autres.
+ */
+export function hostGroups(host: HostPart[]): RaceId[] {
+  const parts = hostOf(host).filter((part) => part.troops > 0)
+  if (parts.length === 0) return []
+  const total = parts.reduce((sum, part) => sum + part.troops, 0)
+  const count = Math.max(parts.length, HOST_GROUPS.filter(([from]) => total >= from).at(-1)![1])
+  const groups = parts.map(({ race, troops }) => ({ race, troops, given: 1 }))
+  // Chaque groupe suivant va au peuple qui en a le moins pour ses troupes.
+  for (let left = count - groups.length; left > 0; left--) {
+    groups.reduce((best, one) => (one.troops / one.given > best.troops / best.given ? one : best)).given++
+  }
+  const most = Math.max(...groups.map((group) => group.given))
+  return Array.from({ length: most }, (_, row) => groups.filter((group) => group.given > row).map((group) => group.race)).flat()
 }
 
 // --- Ce que le serveur écrit dans les parties, telles qu'elles sont enregistrées ---

@@ -374,6 +374,7 @@ export function warOf(army: FieldArmy): WarMarch | null {
     place: { ...rally.place },
     ...journey,
     rally: { ...rally.leader },
+    rallyId: rally.id,
     result: attack.result,
   }
 }
