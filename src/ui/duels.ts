@@ -64,6 +64,12 @@ export function duelView(army: FieldArmy, now: number): DuelView | null {
   }
 }
 
+/** Le dragon de cette armée est-il tombé, à cette manche ou avant ? */
+const dragonFell = (army: FieldArmy, round: number) =>
+  duelOf(army)
+    ?.result.rounds.slice(0, round)
+    .some((r) => r.dragonFell) ?? false
+
 /** Ce qui anime un des deux camps sur la carte. (De l'autre, on ne connaît que les pertes et les coups reçus.) */
 export function duelFx(army: FieldArmy, view: DuelView, side: 'ours' | 'theirs'): FightFx {
   const { last, round } = view
@@ -86,6 +92,7 @@ export function duelFx(army: FieldArmy, view: DuelView, side: 'ours' | 'theirs')
     skill: own?.skill && active ? { icon: active.icon, name: active.name } : null,
     heroFell: own?.heroFell === true,
     fled: (own?.fled ?? 0) > 0,
+    dragon: !ours || !army.dragon ? null : dragonFell(army, round) ? 'fallen' : own?.breath ? 'breath' : 'bite',
   }
 }
 

@@ -28,6 +28,8 @@ import HealthBar from './HealthBar.vue'
 import MapButton from './MapButton.vue'
 import TaskBars from './TaskBars.vue'
 import { cityTasks, type CityTask } from './cityTasks'
+import DragonFigure from './DragonFigure.vue'
+import { dragonSize, type DragonMove } from './dragonPictures'
 import MapEmoji from './MapEmoji'
 import MapGround from './MapGround.vue'
 import MapPicture, { fieldPicture, peakPicture, treePicture } from './MapPicture'
@@ -344,6 +346,9 @@ const siege = computed(() => {
   }
 })
 
+/** Ce que fait le dragon dans son aire : il dort ou veille, et pendant un siège, il mord et crache. */
+const lairMove = computed<DragonMove>(() => (siege.value?.city.round ? (siege.value.city.dragon ?? 'idle') : 'idle'))
+
 /** Le siège vient de finir : les monstres tombent, ou fêtent leur victoire, le temps de le voir. */
 const AFTERMATH_MS = 1900
 const aftermath = ref<{ marks: RaidMark[]; move: Move } | null>(null)
@@ -499,7 +504,16 @@ function lairText(id: string): string {
       />
       <BuildingActivity :activities="plot.activities" />
       <g v-if="plot.building.id === 'dragonRoost' && lair" class="lair" transform="translate(4 -46)">
-        <MapEmoji class="emoji" :class="lair.egg ? 'wobble' : 'breathe'" :icon="lair.icon" :size="lair.egg ? 34 : 48" />
+        <DragonFigure
+          v-if="state.dragon?.nature"
+          :nature="state.dragon.nature"
+          :level="dragonLevel(state)"
+          :move="lairMove"
+          :size="dragonSize(dragonLevel(state)) * 0.6"
+          :asleep="lair.resting && !siege?.city.dragon"
+          :round="siege?.city.round"
+          :mirrored="siege !== null && CITY_SIEGE.x + (siege.marks[0]?.at.x ?? 0) < plot.x"
+        />
         <MapEmoji v-if="lair.resting" class="emoji zzz" icon="💤" :size="22" :x="20" :y="-28" />
       </g>
     </MapButton>
