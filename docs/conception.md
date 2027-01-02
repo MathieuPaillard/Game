@@ -460,6 +460,10 @@ Demandés par le propriétaire le 1er janvier 2027 (il les appelle « raids » ;
 - **[Proposition]** C'est une seule bataille : la cité contre toutes les armées, huit au plus autour d'elle à la fois ; les suivantes prennent la place de celles qui tombent ou qui fuient. Si, au départ, la cité est à l'abri (elle vient d'être pillée), a changé de place ou n'est plus attaquable, le ralliement est annulé. En chemin, chacun peut encore rappeler son armée : les autres continuent.
 - **[À trancher]** Des améliorations pour dépasser les 20 000 troupes (une recherche de guilde, la Maison de la guilde…) : le propriétaire verra plus tard.
 
+### Les armées sur la carte
+
+- **[Décidé]** (2 janvier 2027) Chaque armée se montre avec les soldats et la bannière de **son peuple**, la tienne comme celles des autres joueurs. Le peuple d'un joueur n'est pas un secret : sa cité le montre déjà.
+
 ### Les blessés en campagne
 
 - **[Décidé]** (1er janvier 2027) Les blessés **restent avec leur armée** : l'Hôpital ne les reçoit qu'à son retour à la cité. Ceux d'un siège y vont tout de suite.

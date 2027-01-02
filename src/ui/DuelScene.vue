@@ -4,6 +4,7 @@
 import { computed } from 'vue'
 import { MORALE_MAX, UNIT_IDS } from '../game/config'
 import { duelOf, getHeroDef, getUnit, type FieldArmy } from '../game/rules'
+import { inWordsOf } from '../game/peoples'
 import { plural, playerName } from '../game/words'
 import { useRace, useSpeech } from './speech'
 import UnitFigure from './UnitFigure.vue'
@@ -18,11 +19,12 @@ const race = useRace()
 const duel = computed(() => duelOf(props.army))
 const view = computed(() => duelView(props.army, props.now))
 
-/** Les troupes d'un camp. Le peuple de l'autre joueur n'est pas connu ici : les siennes ont les noms et les images des humains. */
+/** Le peuple de l'autre joueur : ses troupes ont leurs noms et leurs images à elles. */
+const foeRace = computed(() => duel.value?.foeRace ?? 'humans')
 const rowsOf = (side: DuelSide, mine: boolean) =>
   UNIT_IDS.filter((id) => side.sent[id] > 0).map((id) => ({
     id,
-    name: mine ? say(getUnit(id).name) : getUnit(id).name,
+    name: mine ? say(getUnit(id).name) : inWordsOf(foeRace.value, getUnit(id).name),
     count: side.left[id],
     of: side.sent[id],
     lost: side.fallen[id] ?? 0,
@@ -35,7 +37,7 @@ const sides = computed(() => {
     {
       key: 'theirs',
       name: playerName(duel.value.foe),
-      race: 'humans' as const,
+      race: foeRace.value,
       rows: rowsOf(theirs, false),
       hero: duel.value.foes.hero,
       dragon: duel.value.foes.dragon,

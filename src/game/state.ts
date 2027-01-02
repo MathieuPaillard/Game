@@ -222,6 +222,8 @@ export interface Duel {
   /** Le numéro de l'attaque, le même dans les deux parties. */
   id: number
   foe: WarPlayer
+  /** Le peuple de l'autre joueur (absent des rencontres d'avant). */
+  foeRace?: RaceId
   foeArmy: number
   /** C'est ton armée qui attaquait. */
   attacking: boolean

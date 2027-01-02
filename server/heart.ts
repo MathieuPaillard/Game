@@ -528,6 +528,7 @@ function sameTrace(before: ArmyTrace, after: ArmyTrace, now: number): boolean {
   const marching = before.arriveAt > now
   return (
     before.army === after.army &&
+    before.race === after.race &&
     before.troops === after.troops &&
     before.halt === after.halt &&
     before.camp?.since === after.camp?.since &&

@@ -725,6 +725,7 @@ function isDuel(value: unknown): boolean {
   return (
     [value.id, value.foeArmy, value.startAt, value.endAt].every(finite) &&
     isWarPlayer(value.foe) &&
+    (value.foeRace === undefined || RACES.some((race) => race.id === value.foeRace)) &&
     isPoint(value.place) &&
     isPoint(value.foePlace) &&
     typeof result.outcome === 'string' &&

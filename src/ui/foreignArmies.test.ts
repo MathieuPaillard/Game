@@ -6,6 +6,7 @@ const ARMY: ForeignArmy = {
   key: '2-1',
   account: 2,
   army: 1,
+  race: 'elves',
   name: 'Morgane',
   guild: null,
   size: 'medium',

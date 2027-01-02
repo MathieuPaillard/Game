@@ -33,7 +33,7 @@ describe('les armées des autres joueurs', () => {
     expect(seen.then).toBe('marching')
     expect(seen.arriveAt).toBe(NOW + (10 + SIGHT_HORIZON_SECONDS) * SECOND)
     expect(ARMY_SIZES.map((size) => size.id)).toContain(seen.size)
-    expect(Object.keys(seen).sort()).toEqual(['arriveAt', 'departAt', 'route', 'size', 'then'])
+    expect(Object.keys(seen).sort()).toEqual(['arriveAt', 'departAt', 'race', 'route', 'size', 'then'])
   })
 
   it('dit ce qu’elle fait une fois arrivée, puis l’oublie sans nouvelles de son joueur', () => {

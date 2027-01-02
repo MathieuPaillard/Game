@@ -977,6 +977,7 @@ const armies = computed<ArmyMark[]>(() =>
       size: armySize(view ? view.ours.left : army.troops),
       selected: selectedArmies.value.includes(army),
       dragged: aimed.value.includes(army),
+      race: props.state.race,
       status: army.status,
       walking: army.status === 'marching' && !inGarrison(army, props.now) && !(army.rally && gathered(army.rally)),
       fight: view ? duelFx(army, view, 'ours') : fighting ? fightFx(fighting.battle, fighting.ally) : null,
@@ -1008,7 +1009,7 @@ watch(armies, (_, before) => {
     const mark = before.find((other) => other.key === army)
     if (!mark) continue
     const key = `army-ghost-${army}`
-    armyGhosts.value.push({ key, fate, x: mark.x, y: mark.y, leftward: mark.foeOnLeft ?? false })
+    armyGhosts.value.push({ key, race: props.state.race, fate, x: mark.x, y: mark.y, leftward: mark.foeOnLeft ?? false })
     later(GHOST_MS, () => (armyGhosts.value = armyGhosts.value.filter((ghost) => ghost.key !== key)))
   }
 })
@@ -1057,6 +1058,7 @@ const foreigners = computed<ForeignArmyMark[]>(() => [
     const name = playerName(foe.foe)
     return {
       key: foe.key,
+      race: foe.race,
       ...foe.place,
       name,
       icon: '⚔️',
@@ -1077,12 +1079,13 @@ const foreigners = computed<ForeignArmyMark[]>(() => [
     return [
       {
         key: army.key,
+        race: army.race,
         ...at,
         name,
         icon: doingIcon(army, props.now),
         label: `Armée ${of(name)} : ${sizeName(army).toLowerCase()}, ${doingText(army, props.now).toLowerCase()}`,
         walking: doing(army, props.now) === 'marching',
-        camp: army.camp && doing(army, props.now) === 'resting' ? restCampMark(army.camp.race, army.camp, props.now) : null,
+        camp: army.camp && doing(army, props.now) === 'resting' ? restCampMark(army.race, army.camp, props.now) : null,
         startsLeft: army.route[army.route.length - 1].x < army.route[0].x,
         allied: army.guild !== null && army.guild.id === props.guild,
         selected: props.selection?.kind === 'foreign' && props.selection.id === army.key,

@@ -120,6 +120,7 @@ export function duelFoes(state: GameState, now: number) {
     return {
       key: `${duel.foe.account}-${duel.foeArmy}`,
       foe: duel.foe,
+      race: duel.foeRace ?? ('humans' as const),
       place: places.theirs,
       size: armySize(view.theirs.left),
       fight: duelFx(army, view, 'theirs'),
